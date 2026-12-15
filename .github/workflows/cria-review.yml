@@ -1,0 +1,73 @@
+# Agentic security and code standards reviews, posted as PR comments.
+# Advisory only. See docs/cria/contributing.md.
+name: Cria review
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+jobs:
+  review:
+    # Upstream syncs bring in code upstream already reviewed. Drafts wait until ready.
+    if: >-
+      !github.event.pull_request.draft &&
+      !contains(github.event.pull_request.labels.*.name, 'upstream-sync')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: write
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [security, standards]
+    concurrency:
+      group: cria-review-${{ github.event.pull_request.number }}-${{ matrix.kind }}
+      cancel-in-progress: true
+    env:
+      KIND: ${{ matrix.kind }}
+      REPO: ${{ github.repository }}
+      PR: ${{ github.event.pull_request.number }}
+      BASE: ${{ github.event.pull_request.base.sha }}
+      HEAD: ${{ github.event.pull_request.head.sha }}
+      DIR: ${{ github.workspace }}/review
+      HAS_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
+    steps:
+      - name: No token for this PR
+        if: env.HAS_TOKEN != 'true'
+        run: echo "::notice::CLAUDE_CODE_OAUTH_TOKEN is not available (PRs from forks don't get secrets). Skipping the $KIND review."
+
+      - uses: actions/checkout@v4
+        if: env.HAS_TOKEN == 'true'
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: review/branch
+          fetch-depth: 0
+          # Keep the GitHub token out of .git/config, where the reviewer can read.
+          persist-credentials: false
+
+      - name: Gather context
+        if: env.HAS_TOKEN == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: review/branch/.github/cria/review.sh context
+
+      - name: Install Claude Code
+        if: env.HAS_TOKEN == 'true'
+        run: npm install -g @anthropic-ai/claude-code@2.1.347
+
+      - name: Review
+        if: env.HAS_TOKEN == 'true'
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: review/branch/.github/cria/review.sh run
+
+      - name: Post
+        if: env.HAS_TOKEN == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: review/branch/.github/cria/review.sh post

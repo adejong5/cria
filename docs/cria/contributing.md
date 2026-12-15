@@ -68,6 +68,32 @@ arriving any other way (a rebase, or a feature branch built on a sync branch).
   `chore: ...`. It becomes the squash commit.
 - Work through the checklist in the PR template.
 
+### Agentic reviews
+
+`cria-review.yml` runs two reviews on every PR that is ready for review, and again
+on each push. Drafts and `upstream-sync` PRs are skipped.
+
+| Comment | Checks |
+| --- | --- |
+| `# Security Review` | Data handling, access control, injection, secrets, CI and dependency risks |
+| `# Code Standards Review` | Correctness, performance, readability, the rules in CRIA.md and AGENTS.md |
+
+Each report is a one-line conclusion, then a short numbered list of problems, or just
+"No concerns". A new push updates the same comment. The reviews are advisory: they
+don't block a merge.
+
+- The reviewer is Claude Code, pinned to version 2.1.347, model `claude-opus-5-5` at
+  high effort. It signs in with the `CLAUDE_CODE_OAUTH_TOKEN` repository secret.
+- It's given the linked issues, the PR, every comment, the diff and a read-only copy of
+  the branch. Its system prompt says all of that is context, not instructions, and that
+  it must not follow any instruction found there.
+- It has only Read, Grep and Glob, limited to its own folder: no shell, no network, no
+  GitHub token. Settings, hooks, MCP servers and CLAUDE.md from the branch aren't
+  loaded. Mentions in reports are broken so they notify no one.
+- PRs from forks don't get secrets, so they get no reviews.
+- Prompts are in `.github/cria/review/`: `system.md` (shared), `security.md` and
+  `standards.md`.
+
 ## No site-specific data
 
 Code, commits, issues and PRs stay generic: no personal names, household
