@@ -79,8 +79,13 @@ The `policy` check enforces this using the **`CRIA_SITE_DENYLIST`** Actions
 secret, so the terms themselves never enter the repo.
 
 - **Format:** one term per line, matched as plain text (not a regex),
-  ignoring case. Blank lines and lines starting with `#` are skipped. Use
-  terms of at least 4 characters, specific enough not to match ordinary code.
+  ignoring case. Blank lines and lines starting with `#` are skipped.
+  - A plain line matches anywhere, even inside a longer word.
+  - A line starting with `word:` matches whole words only. Use it for short
+    terms that are also parts of ordinary words: `word:cat` matches "cat"
+    and "Cat-server" but not "category". Letters, digits and `_` count as
+    part of a word, so it also won't match "cat_id".
+  - Keep terms specific enough not to match ordinary code.
 - **What it scans:** added lines and file paths in the PR's diff, commit
   messages and author/committer emails, and the PR title and description. In
   a sync, only Cria's side is scanned, not upstream's commits.

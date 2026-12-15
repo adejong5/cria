@@ -35,11 +35,30 @@ upstream_merge() {
 	done
 }
 
+# Line numbers (1-based) of lines in file $1 that contain a denylisted term.
+# $SUB holds terms matched anywhere, $WORD terms matched as whole words only.
+matching_lines() {
+	{
+		grep -n -F -i -f "$SUB" "$1" || true
+		grep -n -F -i -w -f "$WORD" "$1" || true
+	} | cut -d: -f1 | sort -un
+}
+
+# True if stdin contains a denylisted term.
+contains_term() {
+	local t
+	t=$(mktemp)
+	cat >"$t"
+	[ -n "$(matching_lines "$t")" ]
+}
+
 site_data() {
 	fetch_upstream
 	local list added up hits=0 n c
 	list=$(mktemp)
 	added=$(mktemp)
+	SUB=$(mktemp)
+	WORD=$(mktemp)
 	printf '%s\n' "${CRIA_SITE_DENYLIST:-}" | tr -d '\r' |
 		sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' |
 		grep -v -e '^$' -e '^#' >"$list" || true
@@ -47,8 +66,11 @@ site_data() {
 		echo "::error::The CRIA_SITE_DENYLIST secret is missing or empty."
 		exit 1
 	fi
+	# "word:term" matches whole words only; any other line matches anywhere.
+	sed -n 's/^word:[[:space:]]*//p' "$list" | grep -v '^$' >"$WORD" || true
+	grep -v '^word:' "$list" >"$SUB" || true
 	# Mask every term so none can ever show up in the log.
-	while IFS= read -r n; do echo "::add-mask::$n"; done <"$list"
+	cat "$SUB" "$WORD" | while IFS= read -r n; do echo "::add-mask::$n"; done
 
 	local diffspec logrange
 	up=$(upstream_merge)
@@ -67,11 +89,14 @@ site_data() {
 		/^@@/ { split($3, a, ","); n = substr(a[1], 2); next }
 		/^\+/ { print f ":" n "\t" substr($0, 2); n++ }
 	' >"$added"
-	for n in $(cut -f2- "$added" | grep -n -F -i -f "$list" | cut -d: -f1); do
+	local texts
+	texts=$(mktemp)
+	cut -f2- "$added" >"$texts"
+	for n in $(matching_lines "$texts"); do
 		echo "::error::Site-specific term at $(sed -n "${n}p" "$added" | cut -f1)"
 		hits=1
 	done
-	if git diff --name-only "${diffspec[@]}" | grep -q -F -i -f "$list"; then
+	if git diff --name-only "${diffspec[@]}" | contains_term; then
 		echo "::error::Site-specific term in a file path"
 		hits=1
 	fi
@@ -79,16 +104,16 @@ site_data() {
 		# GitHub no-reply addresses only carry the account name, which the
 		# repo URL already shows.
 		if { git log -1 --format='%ae%n%ce' "$c" | grep -v -i '@users\.noreply\.github\.com$' || true; git log -1 --format=%B "$c"; } |
-			grep -q -F -i -f "$list"; then
+			contains_term; then
 			echo "::error::Site-specific term in commit ${c:0:9} (message or email)"
 			hits=1
 		fi
 	done
-	if printf '%s' "${PR_TITLE:-}" | grep -q -F -i -f "$list"; then
+	if printf '%s\n' "${PR_TITLE:-}" | contains_term; then
 		echo "::error::Site-specific term in the PR title"
 		hits=1
 	fi
-	if printf '%s' "${PR_BODY:-}" | grep -q -F -i -f "$list"; then
+	if printf '%s\n' "${PR_BODY:-}" | contains_term; then
 		echo "::error::Site-specific term in the PR description"
 		hits=1
 	fi
