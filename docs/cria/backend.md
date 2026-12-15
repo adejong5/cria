@@ -49,9 +49,10 @@ Follow the `api-v2-routes` skill. On top of it:
 - A feature registers its migrations from an `init()` with
   `migration.AddPluginMigrations`. Follow the `migration` skill.
 - Create a new table with `tx.Sync2`, marked
-  `//nolint:forbidigo // brand-new table`. To add columns to one of Cria's own
-  tables later, use `migration.PartialSync`, never plain `Sync`: it would drop
-  the table's other indexes.
+  `//nolint:forbidigo // brand-new table`. Never use plain `Sync` to change an
+  existing table: it drops the table's other indexes. The first Cria migration
+  that adds columns exports upstream's `partialSync` from
+  `pkg/migration/cria_plugins.go`, with a test, and uses that.
 - Migration IDs are timestamps (`date +%Y%m%d%H%M%S`), like upstream's.
 
 ### Fresh installs
