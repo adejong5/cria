@@ -1,0 +1,27 @@
+name: Feature
+description: Something new Cria should do.
+labels: [feature]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Keep it generic: no names, hostnames, addresses or other site details.
+  - type: textarea
+    id: want
+    attributes:
+      label: What it should do
+      description: Describe it from the user's side.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      multiple: true
+      options: [backend, web, android, ai]
+    validations:
+      required: true

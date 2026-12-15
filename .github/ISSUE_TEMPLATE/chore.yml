@@ -1,0 +1,10 @@
+name: Chore
+description: Maintenance, CI, dependencies, upstream syncs, docs.
+labels: [chore]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What needs doing
+    validations:
+      required: true

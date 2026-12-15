@@ -1,0 +1,156 @@
+#!/usr/bin/env bash
+# Cria policy checks, run by .github/workflows/cria-ci.yml.
+#
+#   ci.sh site-data       fail if site-specific terms appear in Cria's changes
+#   ci.sh secrets         gitleaks over Cria's own commits
+#   ci.sh upstream-sync   upstream may only arrive through a proper sync PR
+#
+# Env: EVENT (pull_request|push), BASE and HEAD (commit SHAs), and for PRs
+# PR_TITLE, PR_BODY, PR_LABELS (comma-separated). site-data also needs
+# CRIA_SITE_DENYLIST (see docs/cria/contributing.md).
+#
+# In an upstream sync, only Cria's side is checked: upstream's own commits are
+# not ours to police.
+set -euo pipefail
+
+UPSTREAM_URL=https://github.com/go-vikunja/vikunja
+
+fetch_upstream() {
+	git show-ref --quiet refs/upstream/heads/main && return 0
+	git fetch --quiet --no-tags "$UPSTREAM_URL" \
+		'+refs/heads/main:refs/upstream/heads/main' \
+		'+refs/tags/v*:refs/upstream/tags/v*'
+}
+
+# The newest upstream commit merged in BASE..HEAD, or nothing.
+upstream_merge() {
+	local m p2
+	for m in $(git rev-list --merges "$BASE..$HEAD"); do
+		p2=$(git rev-parse "$m^2")
+		if [ -n "$(git for-each-ref --count=1 --contains "$p2" refs/upstream)" ] &&
+			! git merge-base --is-ancestor "$p2" "$BASE"; then
+			echo "$p2"
+			return 0
+		fi
+	done
+}
+
+site_data() {
+	fetch_upstream
+	local list added up hits=0 n c
+	list=$(mktemp)
+	added=$(mktemp)
+	printf '%s\n' "${CRIA_SITE_DENYLIST:-}" | tr -d '\r' |
+		sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' |
+		grep -v -e '^$' -e '^#' >"$list" || true
+	if [ ! -s "$list" ]; then
+		echo "::error::The CRIA_SITE_DENYLIST secret is missing or empty."
+		exit 1
+	fi
+	# Mask every term so none can ever show up in the log.
+	while IFS= read -r n; do echo "::add-mask::$n"; done <"$list"
+
+	local diffspec logrange
+	up=$(upstream_merge)
+	if [ -n "$up" ]; then
+		# Sync: check everything Cria has on top of the merged upstream commit.
+		diffspec=("$up" "$HEAD")
+		logrange=("$BASE..$HEAD" --not --glob='refs/upstream/*')
+	else
+		diffspec=("$BASE...$HEAD")
+		logrange=("$BASE..$HEAD")
+	fi
+
+	# Added lines as "path:line<TAB>text". Only the location is ever printed.
+	git diff --no-color --no-ext-diff --unified=0 "${diffspec[@]}" | awk '
+		/^\+\+\+ / { f = substr($0, 7); next }
+		/^@@/ { split($3, a, ","); n = substr(a[1], 2); next }
+		/^\+/ { print f ":" n "\t" substr($0, 2); n++ }
+	' >"$added"
+	for n in $(cut -f2- "$added" | grep -n -F -i -f "$list" | cut -d: -f1); do
+		echo "::error::Site-specific term at $(sed -n "${n}p" "$added" | cut -f1)"
+		hits=1
+	done
+	if git diff --name-only "${diffspec[@]}" | grep -q -F -i -f "$list"; then
+		echo "::error::Site-specific term in a file path"
+		hits=1
+	fi
+	for c in $(git rev-list "${logrange[@]}"); do
+		if git log -1 --format='%ae%n%ce%n%B' "$c" | grep -q -F -i -f "$list"; then
+			echo "::error::Site-specific term in commit ${c:0:9} (message or email)"
+			hits=1
+		fi
+	done
+	if printf '%s' "${PR_TITLE:-}" | grep -q -F -i -f "$list"; then
+		echo "::error::Site-specific term in the PR title"
+		hits=1
+	fi
+	if printf '%s' "${PR_BODY:-}" | grep -q -F -i -f "$list"; then
+		echo "::error::Site-specific term in the PR description"
+		hits=1
+	fi
+	[ "$hits" = 0 ] && echo "No site-specific terms found."
+	exit "$hits"
+}
+
+secrets() {
+	fetch_upstream
+	local opts="$BASE..$HEAD"
+	[ -n "$(upstream_merge)" ] && opts="$BASE..$HEAD --not --glob=refs/upstream/*"
+	gitleaks detect --source . --redact --no-banner --log-opts="$opts"
+}
+
+upstream_sync() {
+	fetch_upstream
+	if [ "$EVENT" = push ]; then
+		# A sync must land as a merge commit. Squashed, it flattens upstream's
+		# history and every later sync conflicts on everything.
+		local subj parents
+		subj=$(git log -1 --format=%s "$HEAD")
+		parents=$(git log -1 --format=%p "$HEAD" | wc -w)
+		if [[ "$subj" == "chore: merge upstream"* ]] && [ "$parents" -lt 2 ]; then
+			echo "::error::An upstream sync landed without a merge commit. Revert it and merge the sync PR again with 'Create a merge commit'."
+			exit 1
+		fi
+		echo "OK"
+		return 0
+	fi
+
+	local up total own labeled=0 bad=0
+	up=$(upstream_merge)
+	total=$(git rev-list --count "$BASE..$HEAD")
+	own=$(git rev-list --count "$BASE..$HEAD" --not --glob='refs/upstream/*')
+	[[ ",${PR_LABELS:-}," == *",upstream-sync,"* ]] && labeled=1
+
+	if [ -n "$up" ]; then
+		echo "Upstream sync, merging upstream $(git for-each-ref --points-at "$up" --format='%(refname:lstrip=3)' refs/upstream/tags | head -1) ${up:0:9}."
+		if [[ "${PR_TITLE:-}" != "chore: merge upstream "*"(merge commit)" ]]; then
+			echo "::error::Sync PR title must be 'chore: merge upstream <tag or main> (merge commit)'."
+			bad=1
+		fi
+		if [ "$labeled" = 0 ]; then
+			echo "::error::Sync PRs need the upstream-sync label."
+			bad=1
+		fi
+		exit "$bad"
+	fi
+	if [ "$total" != "$own" ]; then
+		echo "::error::This PR brings in upstream commits without merging them. Upstream only arrives through a sync PR (.github/cria/sync-upstream.sh)."
+		exit 1
+	fi
+	if [ "$labeled" = 1 ] || [[ "${PR_TITLE:-}" == "chore: merge upstream"* ]]; then
+		echo "::error::Marked as an upstream sync, but it doesn't merge any upstream commits."
+		exit 1
+	fi
+	echo "Not an upstream sync; no upstream commits included."
+}
+
+case "${1:-}" in
+site-data) site_data ;;
+secrets) secrets ;;
+upstream-sync) upstream_sync ;;
+*)
+	echo "usage: $0 site-data|secrets|upstream-sync" >&2
+	exit 2
+	;;
+esac
