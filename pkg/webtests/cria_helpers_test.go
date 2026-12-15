@@ -17,25 +17,36 @@
 package webtests
 
 import (
+	"sync"
+
 	"code.vikunja.io/api/pkg/db"
 	"code.vikunja.io/api/pkg/migration"
 
 	"github.com/labstack/echo/v5"
 )
 
+var (
+	criaMigrateOnce sync.Once
+	errCriaMigrate  error
+)
+
 // criaSetupTestEnv is setupTestEnv with Cria's migrations applied, so route
-// tests can use cria_ tables. Every Cria route test starts with it.
+// tests can use cria_ tables. Every Cria route test starts with it. The tables
+// outlive fixture loads, so the migrations run once per test process.
 func criaSetupTestEnv() (*echo.Echo, error) {
 	e, err := setupTestEnv()
 	if err != nil {
 		return nil, err
 	}
-	x, err := db.CreateTestEngine()
-	if err != nil {
-		return nil, err
-	}
-	if err := migration.RunPluginMigrations(x); err != nil {
-		return nil, err
+	criaMigrateOnce.Do(func() {
+		var x, err = db.CreateTestEngine()
+		if err == nil {
+			err = migration.RunPluginMigrations(x)
+		}
+		errCriaMigrate = err
+	})
+	if errCriaMigrate != nil {
+		return nil, errCriaMigrate
 	}
 	return e, nil
 }

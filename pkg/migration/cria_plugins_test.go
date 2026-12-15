@@ -17,6 +17,7 @@
 package migration
 
 import (
+	"errors"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -119,4 +120,27 @@ func TestCriaPluginMigrationErrorFailsFreshInstall(t *testing.T) {
 	err := initSchema(x)
 	require.ErrorIs(t, err, xormigrate.ErrMissingMigrate)
 	require.ErrorContains(t, err, "29990101000001")
+}
+
+// SQLite's DDL is transactional, so a failing session migration leaves nothing behind.
+func TestCriaPluginSessionMigrationRollsBack(t *testing.T) {
+	saved := slices.Clone(pluginMigrations)
+	t.Cleanup(func() { pluginMigrations = saved })
+	failed := errors.New("failed halfway")
+	pluginMigrations = []*xormigrate.Migration{{
+		ID: "29990101000003",
+		MigrateSession: func(s *xorm.Session) error {
+			if err := s.Sync2(criaSample{}); err != nil { //nolint:forbidigo // brand-new table
+				return err
+			}
+			return failed
+		},
+	}}
+
+	x := freshCriaTestEngine(t)
+	require.ErrorIs(t, RunPluginMigrations(x), failed)
+
+	exists, err := x.IsTableExist("cria_sample")
+	require.NoError(t, err)
+	require.False(t, exists, "the failed migration's table was not rolled back")
 }

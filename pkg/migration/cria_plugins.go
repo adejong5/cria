@@ -53,7 +53,9 @@ func RunPluginMigrations(x *xorm.Engine) error {
 	return nil
 }
 
-// Runs one migration the way xormigrate does.
+// Runs one migration the way xormigrate does, except that a MigrateSession
+// migration runs in a transaction (xormigrate never begins one), so a failure
+// rolls back what it did where the database allows.
 func runPluginMigration(x *xorm.Engine, m *xormigrate.Migration) error {
 	if m.Migrate != nil {
 		return m.Migrate(x)
@@ -63,6 +65,9 @@ func runPluginMigration(x *xorm.Engine, m *xormigrate.Migration) error {
 	}
 	s := x.NewSession()
 	defer s.Close()
+	if err := s.Begin(); err != nil {
+		return err
+	}
 	if err := m.MigrateSession(s); err != nil {
 		_ = s.Rollback() // the migration's error is the one to report
 		return err
