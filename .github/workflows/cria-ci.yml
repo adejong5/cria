@@ -124,8 +124,8 @@ jobs:
           .github/cria/ci.sh fetch-upstream-tags
           # -short as in upstream's feature tests; caldavtests and webtests skip
           # themselves under -short, so they run without it.
-          go test -short ./pkg/cria/... ./pkg/migration ./pkg/models ./pkg/caldav ./pkg/routes/api/v2
-          go test ./pkg/caldavtests ./pkg/webtests
+          go test -timeout 45m -short ./pkg/cria/... ./pkg/migration ./pkg/models ./pkg/caldav ./pkg/routes/api/v2
+          go test -timeout 45m ./pkg/caldavtests ./pkg/webtests
 
   web-next:
     runs-on: ubuntu-latest

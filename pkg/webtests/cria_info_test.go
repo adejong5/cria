@@ -26,7 +26,7 @@ import (
 )
 
 func TestCriaInfo(t *testing.T) {
-	e, err := setupTestEnv()
+	e, err := criaSetupTestEnv()
 	require.NoError(t, err)
 
 	t.Run("needs authentication", func(t *testing.T) {

@@ -58,6 +58,7 @@ func TestHarness(t *testing.T) {
 	})
 
 	t.Run("Cria migrations have run", func(t *testing.T) {
+		// s is never committed, so the row is rolled back when s closes.
 		_, err := s.Insert(&criaHarness{})
 		require.NoError(t, err)
 	})

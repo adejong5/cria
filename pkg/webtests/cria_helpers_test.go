@@ -1,0 +1,41 @@
+// Cria: Built on Vikunja.
+// Copyright 2026-present Cria contributors. All rights reserved.
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU Affero General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+package webtests
+
+import (
+	"code.vikunja.io/api/pkg/db"
+	"code.vikunja.io/api/pkg/migration"
+
+	"github.com/labstack/echo/v5"
+)
+
+// criaSetupTestEnv is setupTestEnv with Cria's migrations applied, so route
+// tests can use cria_ tables. Every Cria route test starts with it.
+func criaSetupTestEnv() (*echo.Echo, error) {
+	e, err := setupTestEnv()
+	if err != nil {
+		return nil, err
+	}
+	x, err := db.CreateTestEngine()
+	if err != nil {
+		return nil, err
+	}
+	if err := migration.RunPluginMigrations(x); err != nil {
+		return nil, err
+	}
+	return e, nil
+}

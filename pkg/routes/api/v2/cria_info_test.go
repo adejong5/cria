@@ -44,7 +44,7 @@ func TestCriaOperationsArePrefixedAndTagged(t *testing.T) {
 	require.NoError(t, err)
 
 	for path, item := range api.OpenAPI().Paths {
-		for _, op := range []*huma.Operation{item.Get, item.Put, item.Post, item.Delete, item.Patch} {
+		for _, op := range []*huma.Operation{item.Get, item.Put, item.Post, item.Delete, item.Patch, item.Head, item.Options, item.Trace} {
 			if op == nil {
 				continue
 			}

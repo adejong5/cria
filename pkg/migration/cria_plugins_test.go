@@ -108,7 +108,8 @@ func TestCriaPluginMigrationOnExistingInstall(t *testing.T) {
 	requireCriaSample(t, x)
 }
 
-// A failing plugin migration must fail the fresh install, not leave it half made.
+// A failing plugin migration must fail the fresh install, so the error is seen
+// and the next start retries it, rather than the install carrying on without it.
 func TestCriaPluginMigrationErrorFailsFreshInstall(t *testing.T) {
 	saved := slices.Clone(pluginMigrations)
 	t.Cleanup(func() { pluginMigrations = saved })

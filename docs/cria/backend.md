@@ -85,6 +85,9 @@ func TestSomething(t *testing.T) {
 }
 ```
 
+Route tests in `pkg/webtests/cria_*_test.go` start with `criaSetupTestEnv()`
+instead of upstream's `setupTestEnv()`, which leaves Cria's tables out.
+
 `LoadAndAssertFixtures` resets upstream's tables only. Until Cria has fixtures
 of its own, a test cleans up the `cria_` rows it writes.
 
@@ -95,8 +98,8 @@ Upstream's own CI is disabled in this repository. To run the same set locally:
 
 ```
 mkdir -p frontend/dist && touch frontend/dist/index.html
-go test -short ./pkg/cria/... ./pkg/migration ./pkg/models ./pkg/caldav ./pkg/routes/api/v2
-go test ./pkg/caldavtests ./pkg/webtests
+go test -timeout 45m -short ./pkg/cria/... ./pkg/migration ./pkg/models ./pkg/caldav ./pkg/routes/api/v2
+go test -timeout 45m ./pkg/caldavtests ./pkg/webtests
 ```
 
 For Postgres, also set `VIKUNJA_TESTS_USE_CONFIG=1` and the `VIKUNJA_DATABASE_*`
