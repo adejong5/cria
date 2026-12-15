@@ -664,6 +664,21 @@ export type CreateUserBody = {
     username?: string;
 };
 
+export type CriaInfoBodyBody = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    /**
+     * Cria's version: a release like "0.1.0", "unreleased" for a build before the first release, or "dev" for a local build.
+     */
+    version?: string;
+    /**
+     * The Vikunja version Cria is built on, as upstream's git describe.
+     */
+    vikunja_version?: string;
+};
+
 export type DatabaseNotification = {
     /**
      * A timestamp when this notification was created. You cannot change this value.
@@ -4542,6 +4557,17 @@ export type CreateUserBodyWritable = {
     username?: string;
 };
 
+export type CriaInfoBodyBodyWritable = {
+    /**
+     * Cria's version: a release like "0.1.0", "unreleased" for a build before the first release, or "dev" for a local build.
+     */
+    version?: string;
+    /**
+     * The Vikunja version Cria is built on, as upstream's git describe.
+     */
+    vikunja_version?: string;
+};
+
 export type DatabaseNotificationsWritable = {
     /**
      * Set true to mark the notification read, false to mark it unread.
@@ -6768,6 +6794,31 @@ export type BackgroundsUnsplashSearchResponses = {
 };
 
 export type BackgroundsUnsplashSearchResponse = BackgroundsUnsplashSearchResponses[keyof BackgroundsUnsplashSearchResponses];
+
+export type CriaInfoData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/cria/info';
+};
+
+export type CriaInfoErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type CriaInfoError = CriaInfoErrors[keyof CriaInfoErrors];
+
+export type CriaInfoResponses = {
+    /**
+     * OK
+     */
+    200: CriaInfoBodyBody;
+};
+
+export type CriaInfoResponse = CriaInfoResponses[keyof CriaInfoResponses];
 
 export type FiltersCreateData = {
     body: SavedFilterWritable;

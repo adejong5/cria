@@ -45,7 +45,7 @@ func TestImageVersionParses(t *testing.T) {
 		"v2.8.0-604-g379529bc30+cria",
 		"v2.9.0+cria.1.0.0",
 	}
-	out, err := exec.Command("../../.github/cria/ci.sh", "image-version").Output()
+	out, err := exec.CommandContext(t.Context(), "../../.github/cria/ci.sh", "image-version").Output()
 	switch {
 	case err == nil:
 		versions = append(versions, string(out))
@@ -68,6 +68,23 @@ func TestImageVersionParses(t *testing.T) {
 		}
 		if !strings.Contains(v.Metadata(), "cria") {
 			t.Errorf("%q lost its Cria build metadata: %q", raw, v.Metadata())
+		}
+	}
+}
+
+func TestVersion(t *testing.T) {
+	tests := []struct{ build, cria, vikunja string }{
+		{"v2.8.0-605-796a41bd54+cria.0.1.0", "0.1.0", "v2.8.0-605-796a41bd54"},
+		{"v2.8.0-607-abcdef1234+cria.0.1.0-3-gabcdef1234", "0.1.0-3-gabcdef1234", "v2.8.0-607-abcdef1234"},
+		{"v2.8.0-605-796a41bd54+cria", "unreleased", "v2.8.0-605-796a41bd54"},
+		{"v2.9.0+cria.1.0.0", "1.0.0", "v2.9.0"},
+		{"dev", "dev", "dev"},
+		{"v2.8.0+other", "dev", "v2.8.0"},
+	}
+	for _, tt := range tests {
+		c, v := Version(tt.build)
+		if c != tt.cria || v != tt.vikunja {
+			t.Errorf("Version(%q) = %q, %q; want %q, %q", tt.build, c, v, tt.cria, tt.vikunja)
 		}
 	}
 }
