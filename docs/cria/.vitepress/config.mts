@@ -73,7 +73,7 @@ export default defineConfig({
 			// Markdown on the page and in the search index alike.
 			md.core.ruler.before('normalize', 'cria-config-reference', state => {
 				if (state.src.includes(configReferenceMarker)) {
-					state.src = state.src.replace(configReferenceMarker, configReferenceMarkdown())
+					state.src = state.src.replace(configReferenceMarker, () => configReferenceMarkdown())
 				}
 			})
 			md.core.ruler.push('cria-repo-file-links', state => {
