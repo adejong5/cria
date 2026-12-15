@@ -75,7 +75,8 @@ jobs:
         options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
     env:
       VIKUNJA_TESTS_USE_CONFIG: ${{ matrix.db == 'postgres' && 1 || 0 }}
-      VIKUNJA_DATABASE_TYPE: postgres
+      # Matches the job's database: tests that load the config read it.
+      VIKUNJA_DATABASE_TYPE: ${{ matrix.db }}
       VIKUNJA_DATABASE_HOST: localhost
       VIKUNJA_DATABASE_USER: postgres
       VIKUNJA_DATABASE_PASSWORD: vikunjatest

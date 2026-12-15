@@ -57,7 +57,9 @@ On an empty database, upstream creates its whole schema in one step and then
 marks every known migration as done, plugin migrations included, so their
 tables would never be created. Cria fixes this in `pkg/migration/cria_plugins.go`:
 after upstream's schema is created, every plugin migration runs in ID order, as
-it would on an upgrade, and is then recorded as done like the rest. `pkg/migration/cria_plugins_test.go` covers a fresh
+it would on an upgrade, and is then recorded as done like the rest. If one fails,
+the install stops and nothing is recorded. A failed fresh install holds no data:
+empty the database and start again. `pkg/migration/cria_plugins_test.go` covers a fresh
 install and an existing one. Upstream isn't taking new pull requests, so the fix
 is carried here.
 

@@ -36,7 +36,16 @@ func MigratePlugins(x *xorm.Engine) error {
 	if len(pluginMigrations) == 0 {
 		return nil // xormigrate refuses an empty list
 	}
-	return xormigrate.New(x, slices.Clone(pluginMigrations)).Migrate()
+	return xormigrate.New(x, sortedPluginMigrations()).Migrate()
+}
+
+// In ID order, as initMigration sorts upstream's.
+func sortedPluginMigrations() []*xormigrate.Migration {
+	ms := slices.Clone(pluginMigrations)
+	slices.SortStableFunc(ms, func(a, b *xormigrate.Migration) int {
+		return strings.Compare(a.ID, b.ID)
+	})
+	return ms
 }
 
 // runPluginMigrations runs every plugin migration in ID order, for a fresh
@@ -45,12 +54,12 @@ func MigratePlugins(x *xorm.Engine) error {
 // their tables would never be created. Plugin migrations are written against
 // upstream's schema, which initSchema has just created, so they run here just
 // as they would on an upgrade, and xormigrate then records them as done.
+//
+// If one fails, the install fails and nothing is recorded, so the next start
+// begins the fresh install again from the top. A failed fresh install holds no
+// data: empty the database before retrying.
 func runPluginMigrations(x *xorm.Engine) error {
-	ms := slices.Clone(pluginMigrations)
-	slices.SortStableFunc(ms, func(a, b *xormigrate.Migration) int {
-		return strings.Compare(a.ID, b.ID)
-	})
-	for _, m := range ms {
+	for _, m := range sortedPluginMigrations() {
 		if err := runPluginMigration(x, m); err != nil {
 			return fmt.Errorf("migration %s failed: %w", m.ID, err)
 		}
