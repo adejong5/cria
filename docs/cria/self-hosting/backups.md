@@ -20,6 +20,10 @@ docker compose exec cria /app/vikunja/vikunja restore /path/to/dump.zip
 
 If you use SQLite, copying the database file while Cria is stopped works too.
 
+::: warning Keep backups private
+A dump holds everything: every task, password hashes, and API and CalDAV tokens. Keep dumps somewhere only you can read, encrypt them if they leave the machine, and delete old ones you no longer need.
+:::
+
 ## Updates
 
 1. Read the release notes on the repo's GitHub releases page. Each one says which Vikunja version it's built on.
