@@ -9,6 +9,7 @@
 #   ci.sh image-version   print the version built into the image
 #   ci.sh upstream-version <commit> [--abbrev=0]   upstream's describe of a commit
 #   ci.sh fetch-upstream-tags   fetch upstream's v* tags (run before the two above)
+#   ci.sh cria-version <commit> [--abbrev=0]       Cria's describe, release tags only
 #
 # Env: EVENT (pull_request|push), BASE and HEAD (commit SHAs), and for PRs
 # PR_TITLE, PR_BODY, PR_LABELS (comma-separated). site-data also needs
@@ -19,6 +20,7 @@
 set -euo pipefail
 
 UPSTREAM_URL=https://github.com/go-vikunja/vikunja
+RELEASE_TAG_RE='^cria-v[0-9]+\.[0-9]+\.[0-9]+$'
 
 fetch_upstream() {
 	git show-ref --quiet refs/upstream/heads/main && return 0
@@ -182,7 +184,7 @@ upstream_sync() {
 
 # Env: TAG (the tag name). Needs a full clone with origin/main.
 release_tag() {
-	if ! [[ "$TAG" =~ ^cria-v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+	if ! [[ "$TAG" =~ $RELEASE_TAG_RE ]]; then
 		echo "::error::Release tags must be cria-vX.Y.Z; got '$TAG'. Nothing is published."
 		exit 1
 	fi
@@ -201,24 +203,33 @@ release_tag() {
 # minor (true|false): whether TAG is the highest release, and the highest patch
 # of its X.Y.
 release_rank() {
-	local tags highest minor
-	tags=$(gh api --paginate "repos/$REPO/git/matching-refs/tags/cria-v" --jq '.[].ref | ltrimstr("refs/tags/")' |
-		grep -E '^cria-v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | while read -r t; do
-		# Only tags on main count; release-tag rejected the rest.
-		case "$(gh api "repos/$REPO/compare/$t...main" --jq .status)" in
-		ahead | identical) echo "$t" ;;
-		esac
-	done) || true
-	if ! grep -qxF "$TAG" <<<"$tags"; then
-		echo "::error::Couldn't list release tags on main, or $TAG isn't among them; leaving X.Y and latest alone."
+	local all t status latest=true minor=true
+	all=$(gh api --paginate "repos/$REPO/git/matching-refs/tags/cria-v" --jq '.[].ref | ltrimstr("refs/tags/")')
+	if ! grep -qxF "$TAG" <<<"$all"; then
+		echo "::error::$TAG isn't among the repo's tags; leaving X.Y and latest alone."
 		exit 1
 	fi
-	highest=$(tail -1 <<<"$tags")
-	minor=$(grep -F "${TAG%.*}." <<<"$tags" | tail -1 || true)
-	out latest "$([ "$highest" = "$TAG" ] && echo true || echo false)"
-	out minor "$([ "$minor" = "$TAG" ] && echo true || echo false)"
-	[ "$highest" = "$TAG" ] || echo "::notice::$TAG is older than $highest; latest stays on $highest."
-	[ "$minor" = "$TAG" ] || echo "::notice::$TAG is older than $minor; ${TAG%.*} stays on $minor."
+	# Only a higher release tag on main can outrank TAG. release-tag already
+	# checked TAG itself; tags not on main were rejected and don't count.
+	for t in $(grep -E "$RELEASE_TAG_RE" <<<"$all" | sort -V | awk -v t="$TAG" 'f; $0 == t {f = 1}'); do
+		status=$(gh api "repos/$REPO/compare/$t...main" --jq .status)
+		case "$status" in
+		ahead | identical) ;;
+		behind | diverged) continue ;;
+		*)
+			echo "::error::Unexpected compare status '$status' for $t; leaving X.Y and latest alone."
+			exit 1
+			;;
+		esac
+		latest=false
+		echo "::notice::$t is newer than $TAG; latest stays on it."
+		if [[ "$t" == "${TAG%.*}."* ]]; then
+			minor=false
+			echo "::notice::$t is newer than $TAG; ${TAG%.*} stays on it."
+		fi
+	done
+	out latest "$latest"
+	out minor "$minor"
 }
 
 out() { echo "$1=$2" >>"${GITHUB_OUTPUT:-/dev/stdout}"; }
@@ -234,6 +245,12 @@ upstream_version() {
 	git describe --tags --match 'v[0-9]*' --abbrev=10 "$@"
 }
 
+# Cria's describe of a commit, from well-formed release tags only:
+# cria_version <commit> [--abbrev=0]
+cria_version() {
+	git describe --tags --match 'cria-v[0-9]*.[0-9]*.[0-9]*' --exclude 'cria-v*-*' --abbrev=10 "$@"
+}
+
 # Upstream's describe, with Cria's version as semver build metadata:
 #   v2.8.0-604-g379529bc30+cria.0.1.0         a release
 #   v2.8.0-607-gabcdef1234+cria.0.1.0-3-gab…  main, after a release
@@ -243,7 +260,7 @@ upstream_version() {
 image_version() {
 	local up cria
 	up=$(upstream_version HEAD)
-	if cria=$(git describe --tags --match 'cria-v*' --abbrev=10 HEAD 2>/dev/null); then
+	if cria=$(cria_version HEAD 2>/dev/null); then
 		echo "$up+cria.${cria#cria-v}"
 	else
 		echo "$up+cria"
@@ -259,8 +276,9 @@ release-rank) release_rank ;;
 image-version) image_version ;;
 upstream-version) shift; upstream_version "$@" ;;
 fetch-upstream-tags) fetch_upstream_tags ;;
+cria-version) shift; cria_version "$@" ;;
 *)
-	echo "usage: $0 site-data|secrets|upstream-sync|release-tag|release-rank|image-version|upstream-version|fetch-upstream-tags" >&2
+	echo "usage: $0 site-data|secrets|upstream-sync|release-tag|release-rank|image-version|upstream-version|fetch-upstream-tags|cria-version" >&2
 	exit 2
 	;;
 esac
