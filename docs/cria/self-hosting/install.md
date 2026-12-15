@@ -2,7 +2,7 @@
 
 <Status />
 
-Cria is published as a Docker image on the GitHub Container Registry.
+Cria is published as a Docker image on the GitHub Container Registry, at `ghcr.io/<owner>/cria`, where `<owner>` is the GitHub account that hosts the repo.
 
 ## Image tags
 
@@ -20,7 +20,7 @@ Stick to `latest` or an `X.Y` tag unless you're testing something.
 ```yaml
 services:
   cria:
-    image: ghcr.io/adejong5/cria:latest
+    image: ghcr.io/<owner>/cria:latest
     restart: unless-stopped
     ports:
       - "3456:3456"

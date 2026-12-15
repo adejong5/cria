@@ -1,3 +1,4 @@
+import {execSync} from 'node:child_process'
 import {dirname, relative, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {defineConfig} from 'vitepress'
@@ -5,7 +6,23 @@ import {defineConfig} from 'vitepress'
 // Served from the root of its own host by default. Set DOCS_BASE (for example
 // /docs/) when the site lives under a path.
 const base = process.env.DOCS_BASE ?? '/'
-const repo = 'https://github.com/adejong5/cria'
+// The repo's GitHub URL, for edit links. It comes from the build rather than
+// being written here, so the repo stays free of account names: GitHub Actions
+// sets GITHUB_REPOSITORY, and local builds read the git remote.
+function githubRepoUrl(): string | undefined {
+	if (process.env.GITHUB_REPOSITORY) {
+		return `${process.env.GITHUB_SERVER_URL ?? 'https://github.com'}/${process.env.GITHUB_REPOSITORY}`
+	}
+	try {
+		const remote = execSync('git config --get remote.origin.url', {encoding: 'utf8'}).trim()
+		const match = remote.match(/github\.com[:/](.+?)(?:\.git)?$/)
+		return match ? `https://github.com/${match[1]}` : undefined
+	} catch {
+		return undefined
+	}
+}
+
+const repo = githubRepoUrl()
 const docsRoot = fileURLToPath(new URL('..', import.meta.url))
 const repoRoot = resolve(docsRoot, '../..')
 
@@ -13,7 +30,7 @@ const repoRoot = resolve(docsRoot, '../..')
 // AGENTS.md). Those work on GitHub but don't exist on the site, so point them
 // at the file on GitHub instead.
 function repoFileLink(href: string, sourceFile: string): string | undefined {
-	if (!href.startsWith('../')) {
+	if (!repo || !href.startsWith('../')) {
 		return undefined
 	}
 	const [path, hash] = href.split('#')
@@ -138,12 +155,11 @@ export default defineConfig({
 
 		search: {provider: 'local'},
 
-		editLink: {
-			pattern: `${repo}/edit/main/docs/cria/:path`,
-			text: 'Suggest a change to this page',
-		},
+		editLink: repo
+			? {pattern: `${repo}/edit/main/docs/cria/:path`, text: 'Suggest a change to this page'}
+			: undefined,
 
-		socialLinks: [{icon: 'github', link: repo}],
+		socialLinks: repo ? [{icon: 'github', link: repo}] : [],
 
 		outline: {level: [2, 3], label: 'On this page'},
 		docFooter: {prev: 'Previous', next: 'Next'},

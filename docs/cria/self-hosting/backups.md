@@ -22,7 +22,7 @@ If you use SQLite, copying the database file while Cria is stopped works too.
 
 ## Updates
 
-1. Read the [release notes](https://github.com/adejong5/cria/releases). Each one says which Vikunja version it's built on.
+1. Read the release notes on the repo's GitHub releases page. Each one says which Vikunja version it's built on.
 2. Take a backup.
 3. Pull the new image and restart:
 

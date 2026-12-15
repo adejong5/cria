@@ -1,6 +1,6 @@
 # Roadmap
 
-Cria is built in six steps. Each one is a [milestone on GitHub](https://github.com/adejong5/cria/milestones), and every docs page names the step its feature arrives in.
+Cria is built in six steps. Each one is a milestone on GitHub, and every docs page names the step its feature arrives in.
 
 | Step | What it brings |
 | --- | --- |
