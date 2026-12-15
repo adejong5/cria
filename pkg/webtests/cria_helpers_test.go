@@ -41,7 +41,7 @@ func criaSetupTestEnv() (*echo.Echo, error) {
 	criaMigrateOnce.Do(func() {
 		var x, err = db.CreateTestEngine()
 		if err == nil {
-			err = migration.RunPluginMigrations(x)
+			err = migration.MigratePlugins(x)
 		}
 		errCriaMigrate = err
 	})

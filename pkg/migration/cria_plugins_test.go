@@ -44,7 +44,8 @@ var criaSampleMigration = &xormigrate.Migration{
 }
 
 // A database of its own: the shared test engine already has tables, and
-// InitSchema only runs on an empty one.
+// InitSchema only runs on an empty one. Always SQLite, even in the Postgres CI
+// job: these tests cover the migration logic, not the dialect.
 func freshCriaTestEngine(t *testing.T) *xorm.Engine {
 	t.Helper()
 	x, err := xorm.NewEngine("sqlite3", filepath.Join(t.TempDir(), "cria.db"))
@@ -138,7 +139,7 @@ func TestCriaPluginSessionMigrationRollsBack(t *testing.T) {
 	}}
 
 	x := freshCriaTestEngine(t)
-	require.ErrorIs(t, RunPluginMigrations(x), failed)
+	require.ErrorIs(t, runPluginMigrations(x), failed)
 
 	exists, err := x.IsTableExist("cria_sample")
 	require.NoError(t, err)

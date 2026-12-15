@@ -34,7 +34,8 @@ Follow the `api-v2-routes` skill. On top of it:
   checks that the two always go together.
 - Paths are natural (`/tasks/{id}/schedule`), with no `/cria` prefix. If upstream
   later adds the same path, Huma refuses to start and CI fails, so the clash
-  can't slip through.
+  can't slip through. Use `/cria/...` only for something about Cria itself whose
+  natural path upstream already has, like `/cria/info` next to upstream's `/info`.
 - Register from an `init()` in the route file with `AddRouteRegistrar`, like
   upstream's resources. Importing the feature package from the route file is
   what links its migrations and listeners into the binary.
@@ -47,9 +48,7 @@ Follow the `api-v2-routes` skill. On top of it:
   To attach data to a task or user, use a `cria_` table keyed by its ID.
 - A feature registers its migrations from an `init()` with
   `migration.AddPluginMigrations`. Follow the `migration` skill.
-- Create new tables with `tx.Sync2`. A Cria migration must be safe to run again
-  on a database that already has its table: fresh installs and the test harness
-  run it outside xormigrate's bookkeeping (below).
+- Create new tables with `tx.Sync2`.
 - Migration IDs are timestamps (`date +%Y%m%d%H%M%S`), like upstream's.
 
 ### Fresh installs
@@ -58,7 +57,7 @@ On an empty database, upstream creates its whole schema in one step and then
 marks every known migration as done, plugin migrations included, so their
 tables would never be created. Cria fixes this in `pkg/migration/cria_plugins.go`:
 after upstream's schema is created, every plugin migration runs in ID order, as
-it would on an upgrade. `pkg/migration/cria_plugins_test.go` covers a fresh
+it would on an upgrade, and is then recorded as done like the rest. `pkg/migration/cria_plugins_test.go` covers a fresh
 install and an existing one. Upstream isn't taking new pull requests, so the fix
 is carried here.
 
@@ -74,7 +73,7 @@ See [config.md](config.md).
 ## Tests
 
 A feature package's tests run on upstream's test database and fixtures, with
-every Cria migration applied:
+Cria's migrations applied and recorded, as on an upgrade:
 
 ```go
 func TestMain(m *testing.M) { criatest.Main(m) }

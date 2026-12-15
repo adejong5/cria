@@ -34,9 +34,9 @@ import (
 )
 
 // Main sets up a test package the way upstream's model tests are set up (test
-// config, the test database with upstream's fixtures, fake events), runs every
-// migration added through migration.AddPluginMigrations so Cria's tables
-// exist, then runs the tests. Call it from TestMain:
+// config, the test database with upstream's fixtures, fake events), runs the
+// Cria migrations that haven't run on it yet (migration.MigratePlugins) so
+// Cria's tables exist, then runs the tests. Call it from TestMain:
 //
 //	func TestMain(m *testing.M) { criatest.Main(m) }
 //
@@ -58,7 +58,7 @@ func Main(m *testing.M) {
 	if err != nil {
 		log.Fatal(err)
 	}
-	if err := migration.RunPluginMigrations(x); err != nil {
+	if err := migration.MigratePlugins(x); err != nil {
 		log.Fatal(err)
 	}
 

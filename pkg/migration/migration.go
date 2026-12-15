@@ -279,7 +279,7 @@ func initSchema(tx *xorm.Engine) error {
 	if err := tx.Sync2(schemaBeans()...); err != nil { //nolint:forbidigo // fresh install, no existing tables
 		return err
 	}
-	return RunPluginMigrations(tx) // cria: see cria_plugins.go
+	return runPluginMigrations(tx) // cria: see cria_plugins.go
 }
 
 // partialSync syncs a partial struct into an existing table. Plain tx.Sync would

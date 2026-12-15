@@ -29,18 +29,23 @@ import (
 // Cria's, and those of any loaded plugin.
 var pluginMigrations []*xormigrate.Migration
 
-// RunPluginMigrations runs every migration added through AddPluginMigrations,
-// in ID order, without recording them.
-//
-// A fresh install needs it: xormigrate's InitSchema creates upstream's tables in
-// one step and then marks every known migration as done, plugin migrations
-// included, so their tables would never be created. Plugin migrations are
-// written against upstream's schema, which initSchema has just created, so they
-// run here just as they would on an upgrade. Cria's test harness uses it too.
-//
-// Each migration must be safe to run on a database that already has its
-// tables, which xorm's Sync2 is for brand-new tables.
-func RunPluginMigrations(x *xorm.Engine) error {
+// MigratePlugins runs the plugin migrations that haven't run on this database
+// yet and records them, as an upgrade does. Cria's test harnesses use it to add
+// Cria's tables to upstream's test database.
+func MigratePlugins(x *xorm.Engine) error {
+	if len(pluginMigrations) == 0 {
+		return nil // xormigrate refuses an empty list
+	}
+	return xormigrate.New(x, slices.Clone(pluginMigrations)).Migrate()
+}
+
+// runPluginMigrations runs every plugin migration in ID order, for a fresh
+// install. xormigrate's InitSchema creates upstream's tables in one step and
+// then marks every known migration as done, plugin migrations included, so
+// their tables would never be created. Plugin migrations are written against
+// upstream's schema, which initSchema has just created, so they run here just
+// as they would on an upgrade, and xormigrate then records them as done.
+func runPluginMigrations(x *xorm.Engine) error {
 	ms := slices.Clone(pluginMigrations)
 	slices.SortStableFunc(ms, func(a, b *xormigrate.Migration) int {
 		return strings.Compare(a.ID, b.ID)
