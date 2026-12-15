@@ -13,8 +13,10 @@ Agents open PRs; they never merge them.
 | Cria work | **Squash and merge** | One commit per change. The PR title becomes the commit message, so it must be a Conventional Commit. |
 | Upstream sync | **Create a merge commit** | Squashing would flatten upstream's history into one commit. Git would lose track of what's merged, and every later sync would conflict on everything. |
 
-Rebase merging is turned off. The `main` ruleset requires a PR, the `policy`,
-`go` and `web-next` checks to pass, and forbids force pushes and deletion.
+Rebase merging is turned off. A PR merges only once the `policy`, `go (sqlite)`,
+`go (postgres)` and `web-next` checks pass. The current GitHub plan has no rulesets
+for a private repository, so this is a rule the maintainer keeps, not one GitHub
+enforces.
 
 If a sync PR is squashed by mistake, CI fails on `main` with instructions:
 revert the squashed commit and merge the sync PR again with a merge commit.

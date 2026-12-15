@@ -1,4 +1,4 @@
-# Cria CI: the checks main's ruleset requires (policy, go, web-next).
+# Cria CI: the checks a PR must pass (policy, go on SQLite and Postgres, web-next).
 # See docs/cria/contributing.md.
 name: Cria CI
 
@@ -55,8 +55,33 @@ jobs:
       - name: No secrets
         run: .github/cria/ci.sh secrets
 
+  # Cria's tests, plus upstream's for the packages Cria hooks into (upstream's
+  # own CI is disabled here), on SQLite and Postgres.
   go:
+    name: go (${{ matrix.db }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        db: [sqlite, postgres]
+    services:
+      postgres:
+        image: ${{ matrix.db == 'postgres' && 'postgres:18@sha256:073e7c8b84e2197f94c8083634640ab37105effe1bc853ca4d5fbece3219b0e8' || '' }}
+        env:
+          POSTGRES_PASSWORD: vikunjatest
+          POSTGRES_DB: vikunjatest
+        ports:
+          - 5432:5432
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      VIKUNJA_TESTS_USE_CONFIG: ${{ matrix.db == 'postgres' && 1 || 0 }}
+      VIKUNJA_DATABASE_TYPE: postgres
+      VIKUNJA_DATABASE_HOST: localhost
+      VIKUNJA_DATABASE_USER: postgres
+      VIKUNJA_DATABASE_PASSWORD: vikunjatest
+      VIKUNJA_DATABASE_DATABASE: vikunjatest
+      VIKUNJA_DATABASE_SSLMODE: disable
+      VIKUNJA_SERVICE_PUBLICURL: http://127.0.0.1:3456
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -74,22 +99,33 @@ jobs:
           go build ./...
 
       - name: Format of changed Go files
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && matrix.db == 'sqlite'
         run: |
           files=$(git diff --name-only --diff-filter=AM "${{ github.event.pull_request.base.sha }}...HEAD" -- '*.go')
           [ -z "$files" ] && exit 0
           bad=$(gofmt -l $files)
           [ -z "$bad" ] || { echo "::error::Run gofmt on: $bad"; exit 1; }
 
-      - name: Vet and test Cria packages
+      - name: Vet Cria packages
+        if: matrix.db == 'sqlite'
+        run: go vet ./pkg/cria/...
+
+      - name: Prepare Postgres
+        if: matrix.db == 'postgres'
+        env:
+          PGPASSWORD: vikunjatest
         run: |
-          if [ -d pkg/cria ]; then
-            .github/cria/ci.sh fetch-upstream-tags
-            go vet ./pkg/cria/...
-            go test ./pkg/cria/...
-          else
-            echo "No pkg/cria yet."
-          fi
+          psql -h localhost -U postgres -d vikunjatest -c "CREATE EXTENSION IF NOT EXISTS unaccent;"
+          # Test speed only: this database is thrown away.
+          psql -h localhost -U postgres -d vikunjatest -c "ALTER SYSTEM SET fsync = off;" -c "ALTER SYSTEM SET synchronous_commit = off;" -c "SELECT pg_reload_conf();"
+
+      - name: Test
+        run: |
+          .github/cria/ci.sh fetch-upstream-tags
+          # -short as in upstream's feature tests; caldavtests and webtests skip
+          # themselves under -short, so they run without it.
+          go test -short ./pkg/cria/... ./pkg/migration ./pkg/models ./pkg/caldav ./pkg/routes/api/v2
+          go test ./pkg/caldavtests ./pkg/webtests
 
   web-next:
     runs-on: ubuntu-latest

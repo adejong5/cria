@@ -1,0 +1,103 @@
+# Cria backend
+
+How Cria's Go code plugs into upstream Vikunja without editing upstream's files.
+Every edit to an upstream file is a possible conflict at the next sync, so Cria
+adds files and keeps the few edits it needs listed in [CRIA.md](../../CRIA.md#hooks-in-upstream-files).
+
+## Where things go
+
+| What | Where |
+| --- | --- |
+| Logic, models, migrations, event listeners | `pkg/cria/<feature>/`, one package per feature |
+| `/api/v2` routes | `pkg/routes/api/v2/cria_<feature>.go` |
+| Route tests | `pkg/webtests/cria_<feature>_test.go` |
+| Shared helpers | `pkg/cria/` |
+| Test setup | `pkg/cria/criatest` |
+
+Routes go in upstream's `apiv2` package, not in `pkg/cria`, for two reasons:
+
+- The OpenAPI document, and the frontend client generated from it, is built from
+  the `apiv2` package alone (`pkg/routes/api/v2/cmd/openapi`). Routes registered
+  from anywhere else would be missing from it.
+- The handlers can use the package's helpers (`authFromCtx`,
+  `translateDomainError`, the envelopes) without Cria exporting anything.
+
+Name every file Cria adds to an upstream package with a `cria_` prefix, so a sync
+can never collide with it. Cria's files start with Cria's license header (copy it
+from `pkg/cria/doc.go`); the linter accepts it there.
+
+## Routes
+
+Follow the `api-v2-routes` skill. On top of it:
+
+- Operation IDs start with `cria-` and every operation has the `cria` tag. A test
+  checks that the two always go together.
+- Paths are natural (`/tasks/{id}/schedule`), with no `/cria` prefix. If upstream
+  later adds the same path, Huma refuses to start and CI fails, so the clash
+  can't slip through.
+- Register from an `init()` in the route file with `AddRouteRegistrar`, like
+  upstream's resources. Importing the feature package from the route file is
+  what links its migrations and listeners into the binary.
+
+`GET /cria/info` (`cria_info.go`) is the smallest example.
+
+## Tables and migrations
+
+- Cria creates only `cria_`-prefixed tables and never changes upstream's tables.
+  To attach data to a task or user, use a `cria_` table keyed by its ID.
+- A feature registers its migrations from an `init()` with
+  `migration.AddPluginMigrations`. Follow the `migration` skill.
+- Create new tables with `tx.Sync2`. A Cria migration must be safe to run again
+  on a database that already has its table: fresh installs and the test harness
+  run it outside xormigrate's bookkeeping (below).
+- Migration IDs are timestamps (`date +%Y%m%d%H%M%S`), like upstream's.
+
+### Fresh installs
+
+On an empty database, upstream creates its whole schema in one step and then
+marks every known migration as done, plugin migrations included, so their
+tables would never be created. Cria fixes this in `pkg/migration/cria_plugins.go`:
+after upstream's schema is created, every plugin migration runs in ID order, as
+it would on an upgrade. `pkg/migration/cria_plugins_test.go` covers a fresh
+install and an existing one. Upstream isn't taking new pull requests, so the fix
+is carried here.
+
+## Events
+
+Listen to upstream's events with `events.RegisterListener` from the feature's
+`init()`, for example `task.reminder.fired` (`models.TaskReminderFiredEvent`).
+
+## Config
+
+See [config.md](config.md).
+
+## Tests
+
+A feature package's tests run on upstream's test database and fixtures, with
+every Cria migration applied:
+
+```go
+func TestMain(m *testing.M) { criatest.Main(m) }
+
+func TestSomething(t *testing.T) {
+	db.LoadAndAssertFixtures(t) // upstream's fixtures, as upstream's tests do
+	// ...
+}
+```
+
+`LoadAndAssertFixtures` resets upstream's tables only. Until Cria has fixtures
+of its own, a test cleans up the `cria_` rows it writes.
+
+CI (`go (sqlite)` and `go (postgres)` in `cria-ci.yml`) runs Cria's tests, plus
+upstream's for the packages Cria hooks into: `pkg/migration`, `pkg/models`,
+`pkg/caldav`, `pkg/caldavtests`, `pkg/routes/api/v2` and `pkg/webtests`.
+Upstream's own CI is disabled in this repository. To run the same set locally:
+
+```
+mkdir -p frontend/dist && touch frontend/dist/index.html
+go test -short ./pkg/cria/... ./pkg/migration ./pkg/models ./pkg/caldav ./pkg/routes/api/v2
+go test ./pkg/caldavtests ./pkg/webtests
+```
+
+For Postgres, also set `VIKUNJA_TESTS_USE_CONFIG=1` and the `VIKUNJA_DATABASE_*`
+variables, as the workflow does.
