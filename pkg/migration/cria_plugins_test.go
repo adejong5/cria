@@ -121,3 +121,22 @@ func TestCriaPluginMigrationErrorFailsFreshInstall(t *testing.T) {
 	require.ErrorIs(t, err, xormigrate.ErrMissingMigrate)
 	require.ErrorContains(t, err, "29990101000001")
 }
+
+// MigrateSession migrations run on fresh installs too.
+func TestCriaPluginSessionMigrationOnFreshInstall(t *testing.T) {
+	saved := slices.Clone(pluginMigrations)
+	t.Cleanup(func() { pluginMigrations = saved })
+	pluginMigrations = []*xormigrate.Migration{{
+		ID: "29990101000003",
+		MigrateSession: func(s *xorm.Session) error {
+			return s.Sync2(criaSample{}) //nolint:forbidigo // brand-new table
+		},
+	}}
+
+	x := freshCriaTestEngine(t)
+	require.NoError(t, initSchema(x))
+
+	exists, err := x.IsTableExist("cria_sample")
+	require.NoError(t, err)
+	require.True(t, exists, "the session migration's table was not created")
+}

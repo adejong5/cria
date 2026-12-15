@@ -26,5 +26,7 @@ None yet. Each option is added to this table by the change that introduces it.
   time, never in `init()`, which runs before the config is loaded.
 - Don't add Cria options to upstream's `config-raw.json`. That would edit an
   upstream file, and `config.yml.sample` is generated from it.
-- An option that turns a feature on or off is checked inside the route
-  registrar, so a disabled feature registers no routes.
+- An option that turns a feature on or off is checked in the handlers, which
+  refuse requests while the feature is off. The routes always register: the
+  OpenAPI document and the generated client are built with the default config,
+  so a route registered only when enabled would be missing from them.
