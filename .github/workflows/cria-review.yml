@@ -1,0 +1,75 @@
+# Agentic security and code standards reviews, posted as PR comments.
+# Advisory only. See docs/cria/contributing.md.
+#
+# pull_request_target runs this file, review.sh and the prompts as they are on the
+# base branch, so a PR can't rewrite its own reviewer. The PR's branch is checked
+# out as data only: nothing from it is ever run.
+name: Cria review
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions: {}
+
+jobs:
+  review:
+    # Upstream syncs bring in code upstream already reviewed. Drafts wait until ready.
+    if: >-
+      !github.event.pull_request.draft &&
+      !contains(github.event.pull_request.labels.*.name, 'upstream-sync')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: write
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [security, standards]
+    concurrency:
+      group: cria-review-${{ github.event.pull_request.number }}-${{ matrix.kind }}
+      cancel-in-progress: true
+    env:
+      KIND: ${{ matrix.kind }}
+      REPO: ${{ github.repository }}
+      PR: ${{ github.event.pull_request.number }}
+      BASE: ${{ github.event.pull_request.base.sha }}
+      HEAD: ${{ github.event.pull_request.head.sha }}
+      DIR: ${{ github.workspace }}/review
+      TOOLS: ${{ github.workspace }}/trusted/.github/cria/review.sh
+    steps:
+      - name: Base branch (trusted script and prompts)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: trusted
+          persist-credentials: false
+
+      - name: PR branch (data only, never run)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: review/branch
+          fetch-depth: 0
+          # Keep the GitHub token out of .git/config, where the reviewer can read.
+          persist-credentials: false
+
+      - name: Gather context
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: '"$TOOLS" context'
+
+      - name: Install Claude Code
+        run: npm install -g @anthropic-ai/claude-code@2.1.347
+
+      - name: Review
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: '"$TOOLS" run'
+
+      - name: Post
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: '"$TOOLS" post'
