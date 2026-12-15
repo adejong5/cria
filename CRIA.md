@@ -27,7 +27,7 @@ site-specific is configuration, supplied at deploy time.
 | --- | --- |
 | `pkg/`, `frontend/` | Upstream Vikunja (Go API, existing Vue UI). Keep changes here small and well-placed so upstream merges stay easy. |
 | `pkg/cria/` | Cria backend code. Planned: AI endpoints, push notifications, Google Calendar, RRULE recurrence, store departments. |
-| `docs/cria/` | Cria docs, including [contributing.md](docs/cria/contributing.md). |
+| `docs/cria/` | Cria docs, built into a site with VitePress (`pnpm dev` there to preview), including [contributing.md](docs/cria/contributing.md). |
 | `.github/cria/` | Cria CI checks (`ci.sh`), agentic PR reviews (`review.sh`, prompts in `review/`) and the upstream sync helper (`sync-upstream.sh`). |
 | `.github/workflows/cria-*.yml` | Cria CI (`cria-ci.yml`), PR reviews (`cria-review.yml`) and the image build to GHCR (`cria-image.yml`). Upstream's workflows are kept but disabled in GitHub. |
 

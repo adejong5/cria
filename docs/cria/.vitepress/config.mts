@@ -1,0 +1,160 @@
+import {dirname, relative, resolve} from 'node:path'
+import {fileURLToPath} from 'node:url'
+import {defineConfig} from 'vitepress'
+
+// Served from the root of its own host by default. Set DOCS_BASE (for example
+// /docs/) when the site lives under a path.
+const base = process.env.DOCS_BASE ?? '/'
+const repo = 'https://github.com/adejong5/cria'
+const docsRoot = fileURLToPath(new URL('..', import.meta.url))
+const repoRoot = resolve(docsRoot, '../..')
+
+// Pages such as contributing.md link to repo files outside docs/cria (CRIA.md,
+// AGENTS.md). Those work on GitHub but don't exist on the site, so point them
+// at the file on GitHub instead.
+function repoFileLink(href: string, sourceFile: string): string | undefined {
+	if (!href.startsWith('../')) {
+		return undefined
+	}
+	const [path, hash] = href.split('#')
+	const target = resolve(dirname(sourceFile), path)
+	if (!relative(docsRoot, target).startsWith('..')) {
+		return undefined
+	}
+	return `${repo}/blob/main/${relative(repoRoot, target)}${hash ? `#${hash}` : ''}`
+}
+
+export default defineConfig({
+	title: 'Cria',
+	titleTemplate: ':title · Cria docs',
+	description: 'A calm, AI-assisted to-do list for your household, running on your own hardware.',
+	lang: 'en-US',
+	base,
+	cleanUrls: true,
+	lastUpdated: true,
+	srcExclude: ['README.md', 'node_modules/**'],
+	rewrites: {
+		// Keep the flat files other docs link to (config.md, google.md,
+		// contributing.md) where they are, but give them tidy URLs.
+		'config.md': 'self-hosting/cria-settings.md',
+		'google.md': 'self-hosting/google-calendar.md',
+		'contributing.md': 'development/contributing.md',
+	},
+
+	head: [
+		['link', {rel: 'icon', type: 'image/svg+xml', href: `${base}logo.svg`}],
+		['meta', {name: 'theme-color', content: '#2F6B4F'}],
+	],
+
+	markdown: {
+		config(md) {
+			md.core.ruler.push('cria-repo-file-links', state => {
+				// realPath is the file on disk when a rewrite moved the page's URL.
+				const sourceFile: string | undefined = state.env.realPath ?? state.env.path
+				if (!sourceFile) {
+					return
+				}
+				for (const block of state.tokens) {
+					for (const token of block.children ?? []) {
+						if (token.type !== 'link_open') {
+							continue
+						}
+						const link = repoFileLink(token.attrGet('href') ?? '', sourceFile)
+						if (link) {
+							token.attrSet('href', link)
+						}
+					}
+				}
+			})
+		},
+	},
+
+	themeConfig: {
+		logo: '/logo.svg',
+		siteTitle: 'Cria',
+
+		nav: [
+			{text: 'Get started', link: '/getting-started/'},
+			{text: 'Using Cria', link: '/guide/adding-tasks'},
+			{text: 'Running Cria', link: '/self-hosting/'},
+			{text: 'Development', link: '/development/'},
+		],
+
+		sidebar: [
+			{
+				text: 'Get started',
+				items: [
+					{text: 'What Cria is', link: '/getting-started/'},
+					{text: 'A quick tour', link: '/getting-started/tour'},
+					{text: 'Roadmap', link: '/getting-started/roadmap'},
+				],
+			},
+			{
+				text: 'Using Cria',
+				items: [
+					{text: 'Adding tasks', link: '/guide/adding-tasks'},
+					{text: 'Due dates and reminders', link: '/guide/dates-and-reminders'},
+					{text: 'Repeating tasks', link: '/guide/repeating-tasks'},
+					{text: 'Lists, groups and sorting', link: '/guide/lists-and-sorting'},
+					{text: 'Sharing and assignees', link: '/guide/sharing'},
+					{text: 'Grocery lists', link: '/guide/grocery-lists'},
+					{text: 'Calendar and Google', link: '/guide/calendar'},
+					{text: 'Notifications', link: '/guide/notifications'},
+					{text: 'Voice and AI', link: '/guide/voice-and-ai'},
+					{text: 'Themes', link: '/guide/themes'},
+					{text: 'Android app', link: '/guide/android'},
+				],
+			},
+			{
+				text: 'Running Cria',
+				items: [
+					{text: 'How it fits together', link: '/self-hosting/'},
+					{text: 'Install with Docker', link: '/self-hosting/install'},
+					{text: 'Remote access', link: '/self-hosting/remote-access'},
+					{text: 'Cria settings', link: '/self-hosting/cria-settings'},
+					{text: 'Vikunja settings', link: '/self-hosting/configuration'},
+					{text: 'Ollama', link: '/self-hosting/ollama'},
+					{text: 'Speech-to-text', link: '/self-hosting/whisper'},
+					{text: 'Google Calendar setup', link: '/self-hosting/google-calendar'},
+					{text: 'Push notifications setup', link: '/self-hosting/push'},
+					{text: 'Home Assistant', link: '/self-hosting/home-assistant'},
+					{text: 'Moving from Todoist', link: '/self-hosting/todoist'},
+					{text: 'Backups and updates', link: '/self-hosting/backups'},
+				],
+			},
+			{
+				text: 'Development',
+				items: [
+					{text: 'Repo layout', link: '/development/'},
+					{text: 'Local development', link: '/development/local-dev'},
+					{text: 'AI endpoints', link: '/development/ai-endpoints'},
+					{text: 'Keeping up with Vikunja', link: '/development/upstream'},
+					{text: 'Building the Android app', link: '/development/android'},
+					{text: 'Contributing', link: '/development/contributing'},
+					{text: 'Writing these docs', link: '/development/docs'},
+				],
+			},
+		],
+
+		search: {provider: 'local'},
+
+		editLink: {
+			pattern: `${repo}/edit/main/docs/cria/:path`,
+			text: 'Suggest a change to this page',
+		},
+
+		socialLinks: [{icon: 'github', link: repo}],
+
+		outline: {level: [2, 3], label: 'On this page'},
+		docFooter: {prev: 'Previous', next: 'Next'},
+		lastUpdated: {text: 'Updated'},
+		darkModeSwitchLabel: 'Dark mode',
+		sidebarMenuLabel: 'Menu',
+		returnToTopLabel: 'Back to top',
+		notFound: {
+			title: 'Nothing here',
+			quote: 'This page wandered off. Let\'s get you back on track.',
+			linkText: 'Take me home',
+		},
+	},
+})

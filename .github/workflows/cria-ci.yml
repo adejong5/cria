@@ -1,4 +1,5 @@
-# Cria CI: the checks main's ruleset requires (policy, go, web-next).
+# Cria CI: the checks main's ruleset requires (policy, go, web-next), plus a
+# docs build that is not required yet.
 # See docs/cria/contributing.md.
 name: Cria CI
 
@@ -120,3 +121,21 @@ jobs:
       - name: Nothing to check
         if: steps.present.outputs.present != 'true'
         run: echo "No web-next yet."
+
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: lts/*
+
+      - name: Build the docs site
+        working-directory: docs/cria
+        run: |
+          npm install -g corepack && corepack enable
+          pnpm install --frozen-lockfile
+          pnpm run build
