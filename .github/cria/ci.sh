@@ -197,15 +197,24 @@ release_tag() {
 }
 
 # Env: TAG, plus GH_TOKEN and REPO. Run after the image is pushed: reads the live
-# list of release tags, so a newer tag pushed meanwhile wins. Sets latest and
+# list of release tags on main, so a newer tag pushed meanwhile wins. Sets latest and
 # minor (true|false): whether TAG is the highest release, and the highest patch
 # of its X.Y.
 release_rank() {
 	local tags highest minor
 	tags=$(gh api --paginate "repos/$REPO/git/matching-refs/tags/cria-v" --jq '.[].ref | ltrimstr("refs/tags/")' |
-		grep -E '^cria-v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V)
+		grep -E '^cria-v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | while read -r t; do
+		# Only tags on main count; release-tag rejected the rest.
+		case "$(gh api "repos/$REPO/compare/$t...main" --jq .status)" in
+		ahead | identical) echo "$t" ;;
+		esac
+	done) || true
+	if ! grep -qxF "$TAG" <<<"$tags"; then
+		echo "::error::Couldn't list release tags on main, or $TAG isn't among them; leaving X.Y and latest alone."
+		exit 1
+	fi
 	highest=$(tail -1 <<<"$tags")
-	minor=$(grep -F "${TAG%.*}." <<<"$tags" | tail -1)
+	minor=$(grep -F "${TAG%.*}." <<<"$tags" | tail -1 || true)
 	out latest "$([ "$highest" = "$TAG" ] && echo true || echo false)"
 	out minor "$([ "$minor" = "$TAG" ] && echo true || echo false)"
 	[ "$highest" = "$TAG" ] || echo "::notice::$TAG is older than $highest; latest stays on $highest."

@@ -1,6 +1,6 @@
 # Cria: build the container image and push it to GHCR.
 #   push to main      -> tags main, sha-<commit>
-#   tag cria-vX.Y.Z   -> tags X.Y.Z, sha-<commit>, plus a GitHub release;
+#   tag cria-vX.Y.Z   -> tag X.Y.Z, plus a GitHub release;
 #                        X.Y and latest only when it is the highest of each
 #                        (decided after the push, from the live tag list)
 # A tag must be cria-vX.Y.Z on a commit that is on main, or nothing is published.
@@ -83,7 +83,7 @@ jobs:
           tags: |
             type=match,pattern=cria-v(\d+\.\d+\.\d+)$,group=1
             type=raw,value=main,enable={{is_default_branch}}
-            type=sha,prefix=sha-
+            type=sha,prefix=sha-,enable=${{ github.ref_type == 'branch' }}
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
@@ -149,12 +149,14 @@ jobs:
           .github/cria/ci.sh fetch-upstream-tags
           prev=$(git describe --tags --match 'cria-v*' --abbrev=0 "$TAG^" 2>/dev/null || true)
           upstream=$(.github/cria/ci.sh upstream-version "$TAG" --abbrev=0)
-          # The first release has no earlier Cria tag; start from the upstream base.
-          start=${prev:-$upstream}
+          # The first release has no earlier Cria tag: GitHub then lists every
+          # merged PR. Upstream's tags aren't on origin, so they can't be a start.
+          start=()
+          [ -n "$prev" ] && start=(--notes-start-tag "$prev")
           {
             echo "Built on Vikunja ${upstream} (\`$(.github/cria/ci.sh upstream-version "$TAG")\`)."
             echo
             echo "Image: \`$REGISTRY/${IMAGE_NAME,,}:${TAG#cria-v}\`"
           } > notes.md
           gh release create "$TAG" --verify-tag --title "Cria ${TAG#cria-v}" \
-            --latest="$LATEST" --notes-file notes.md --generate-notes --notes-start-tag "$start"
+            --latest="$LATEST" --notes-file notes.md --generate-notes "${start[@]}"

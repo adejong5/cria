@@ -134,11 +134,11 @@ from upstream's `v*` tags, which are in the same history.
 | Trigger | Image tags |
 | --- | --- |
 | Merge to `main` | `main`, `sha-<commit>` |
-| Push of tag `cria-vX.Y.Z` | `X.Y.Z`, `X.Y`, `latest`, `sha-<commit>` |
+| Push of tag `cria-vX.Y.Z` | `X.Y.Z`, plus `X.Y` and `latest` when it's the highest |
 
 `latest` always means the highest release, never an unreleased `main` build, and
 `X.Y` the highest patch of that minor version. Both are decided after the image is
-pushed, from the tags that exist then, so tags can be pushed in any order. An older
+pushed, from the tags on `main` that exist then, so tags can be pushed in any order. An older
 tag gets its own `X.Y.Z` and moves neither, and its GitHub release isn't marked
 Latest. A newer merge to `main` cancels an older `main` build still running, so
 `main` never moves back; that merge's `sha-` image is then skipped.
@@ -159,7 +159,7 @@ git push origin cria-v0.2.0
 
 The tag push builds the image and creates the GitHub release. The release notes
 start with the upstream Vikunja version the release is built on, followed by the
-PRs merged since the previous Cria release, grouped by label
+PRs merged since the previous Cria release (for the first release, all of them), grouped by label
 (`.github/release.yml`). The version built into the image is upstream's version with
 Cria's as build metadata, e.g. `v2.8.0-604-g379529bc30+cria.0.1.0`
 (`ci.sh image-version`). Upstream's dump restore and import parse it as a version,
