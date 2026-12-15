@@ -4,6 +4,8 @@
 #   ci.sh site-data       fail if site-specific terms appear in Cria's changes
 #   ci.sh secrets         gitleaks over Cria's own commits
 #   ci.sh upstream-sync   upstream may only arrive through a proper sync PR
+#   ci.sh release-tag     a pushed tag must be cria-vX.Y.Z on a commit on main;
+#                         sets latest=true in $GITHUB_OUTPUT if it's the highest
 #
 # Env: EVENT (pull_request|push), BASE and HEAD (commit SHAs), and for PRs
 # PR_TITLE, PR_BODY, PR_LABELS (comma-separated). site-data also needs
@@ -175,12 +177,37 @@ upstream_sync() {
 	echo "Not an upstream sync; no upstream commits included."
 }
 
+# Env: TAG (the tag name). Needs a full clone with origin/main and all tags.
+release_tag() {
+	local highest
+	if ! [[ "$TAG" =~ ^cria-v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+		echo "::error::Release tags must be cria-vX.Y.Z; got '$TAG'. Nothing is published."
+		exit 1
+	fi
+	git show-ref --quiet refs/remotes/origin/main || {
+		echo "::error::origin/main is missing; check out with fetch-depth: 0."
+		exit 1
+	}
+	if ! git merge-base --is-ancestor "$TAG^{commit}" refs/remotes/origin/main; then
+		echo "::error::$TAG is not on main. Tag a commit that has been merged to main."
+		exit 1
+	fi
+	highest=$(git tag -l 'cria-v*' | grep -E '^cria-v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+	if [ "$highest" = "$TAG" ]; then
+		echo "latest=true" >>"${GITHUB_OUTPUT:-/dev/stdout}"
+	else
+		echo "::notice::$TAG is older than $highest; latest stays on $highest."
+		echo "latest=false" >>"${GITHUB_OUTPUT:-/dev/stdout}"
+	fi
+}
+
 case "${1:-}" in
 site-data) site_data ;;
 secrets) secrets ;;
 upstream-sync) upstream_sync ;;
+release-tag) release_tag ;;
 *)
-	echo "usage: $0 site-data|secrets|upstream-sync" >&2
+	echo "usage: $0 site-data|secrets|upstream-sync|release-tag" >&2
 	exit 2
 	;;
 esac

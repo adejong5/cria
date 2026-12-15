@@ -136,7 +136,12 @@ from upstream's `v*` tags, which are in the same history.
 | Merge to `main` | `main`, `sha-<commit>` |
 | Push of tag `cria-vX.Y.Z` | `X.Y.Z`, `X.Y`, `latest`, `sha-<commit>` |
 
-`latest` always means the newest release, never an unreleased `main` build.
+`latest` always means the highest release, never an unreleased `main` build. A
+tag older than the highest release gets its own tags but doesn't move `latest`.
+
+A tag publishes nothing unless it is exactly `cria-vX.Y.Z` and points to a commit
+that is on `main` (`ci.sh release-tag`). That keeps unreviewed branch commits out of
+releases. GitHub can't limit who creates tags on this plan, so this check is the guard.
 
 To release, tag `main` and push the tag:
 
