@@ -212,32 +212,24 @@
 	border-radius: 14px;
 }
 
-.cria-config__option p {
+.vp-doc .cria-config__option h3 {
+	margin: 0 0 0.4rem;
+	padding-top: 0;
+	font-size: 1rem;
+}
+
+.vp-doc .cria-config__option p {
 	margin: 0.25rem 0;
-}
-
-.cria-config__path code {
-	font-weight: 600;
-}
-
-.cria-config__comment {
 	color: var(--cria-muted);
-	white-space: pre-line;
 }
 
-.cria-config__option dl {
-	display: grid;
-	grid-template-columns: max-content 1fr;
-	gap: 0.15rem 1rem;
+.vp-doc .cria-config__option ul {
 	margin: 0.5rem 0 0;
+	padding-left: 1.1rem;
 	font-size: 0.9rem;
-}
-
-.cria-config__option dt {
-	color: var(--cria-muted);
-}
-
-.cria-config__option dd {
-	margin: 0;
 	overflow-wrap: anywhere;
+}
+
+.vp-doc .cria-config__option li + li {
+	margin-top: 0;
 }

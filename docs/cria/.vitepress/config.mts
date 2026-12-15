@@ -2,6 +2,7 @@ import {execSync} from 'node:child_process'
 import {dirname, relative, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {defineConfig} from 'vitepress'
+import {configReferenceMarker, configReferenceMarkdown} from './config-reference'
 
 // Served from the root of its own host by default. Set DOCS_BASE (for example
 // /docs/) when the site lives under a path.
@@ -68,6 +69,13 @@ export default defineConfig({
 
 	markdown: {
 		config(md) {
+			// Expand the settings reference before parsing, so it's ordinary
+			// Markdown on the page and in the search index alike.
+			md.core.ruler.before('normalize', 'cria-config-reference', state => {
+				if (state.src.includes(configReferenceMarker)) {
+					state.src = state.src.replace(configReferenceMarker, configReferenceMarkdown())
+				}
+			})
 			md.core.ruler.push('cria-repo-file-links', state => {
 				// realPath is the file on disk when a rewrite moved the page's URL.
 				const sourceFile: string | undefined = state.env.realPath ?? state.env.path

@@ -1,3 +1,7 @@
+---
+outline: 2
+---
+
 # Vikunja settings
 
 <Status />
@@ -10,4 +14,4 @@ Set them in `config.yml`, or as environment variables. Every setting has an envi
 This page is built from `config-raw.json` in the repo each time the docs are built, so it always matches the code.
 :::
 
-<ConfigReference />
+<!-- cria:config-reference -->
