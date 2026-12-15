@@ -4,6 +4,12 @@
 #   ci.sh site-data       fail if site-specific terms appear in Cria's changes
 #   ci.sh secrets         gitleaks over Cria's own commits
 #   ci.sh upstream-sync   upstream may only arrive through a proper sync PR
+#   ci.sh release-tag     a pushed tag must be cria-vX.Y.Z on a commit on main
+#   ci.sh release-rank    is the tag the highest release / highest of its X.Y?
+#   ci.sh image-version   print the version built into the image
+#   ci.sh upstream-version <commit> [--abbrev=0]   upstream's describe of a commit
+#   ci.sh fetch-upstream-tags   fetch upstream's v* tags (run before the two above)
+#   ci.sh cria-version <commit> [--abbrev=0]       Cria's describe, release tags only
 #
 # Env: EVENT (pull_request|push), BASE and HEAD (commit SHAs), and for PRs
 # PR_TITLE, PR_BODY, PR_LABELS (comma-separated). site-data also needs
@@ -14,6 +20,7 @@
 set -euo pipefail
 
 UPSTREAM_URL=https://github.com/go-vikunja/vikunja
+RELEASE_TAG_RE='^cria-v[0-9]+\.[0-9]+\.[0-9]+$'
 
 fetch_upstream() {
 	git show-ref --quiet refs/upstream/heads/main && return 0
@@ -175,12 +182,103 @@ upstream_sync() {
 	echo "Not an upstream sync; no upstream commits included."
 }
 
+# Env: TAG (the tag name). Needs a full clone with origin/main.
+release_tag() {
+	if ! [[ "$TAG" =~ $RELEASE_TAG_RE ]]; then
+		echo "::error::Release tags must be cria-vX.Y.Z; got '$TAG'. Nothing is published."
+		exit 1
+	fi
+	git show-ref --quiet refs/remotes/origin/main || {
+		echo "::error::origin/main is missing; check out with fetch-depth: 0."
+		exit 1
+	}
+	if ! git merge-base --is-ancestor "$TAG^{commit}" refs/remotes/origin/main; then
+		echo "::error::$TAG is not on main. Tag a commit that has been merged to main."
+		exit 1
+	fi
+}
+
+# Env: TAG, plus GH_TOKEN and REPO. Run after the image is pushed: reads the live
+# list of release tags on main, so a newer tag pushed meanwhile wins. Sets latest and
+# minor (true|false): whether TAG is the highest release, and the highest patch
+# of its X.Y.
+release_rank() {
+	local all t status latest=true minor=true
+	all=$(gh api --paginate "repos/$REPO/git/matching-refs/tags/cria-v" --jq '.[].ref | ltrimstr("refs/tags/")')
+	if ! grep -qxF "$TAG" <<<"$all"; then
+		echo "::error::$TAG isn't among the repo's tags; leaving X.Y and latest alone."
+		exit 1
+	fi
+	# Only a higher release tag on main can outrank TAG. release-tag already
+	# checked TAG itself; tags not on main were rejected and don't count.
+	for t in $(grep -E "$RELEASE_TAG_RE" <<<"$all" | sort -V | awk -v t="$TAG" 'f; $0 == t {f = 1}'); do
+		status=$(gh api "repos/$REPO/compare/$t...main" --jq .status)
+		case "$status" in
+		ahead | identical) ;;
+		behind | diverged) continue ;;
+		*)
+			echo "::error::Unexpected compare status '$status' for $t; leaving X.Y and latest alone."
+			exit 1
+			;;
+		esac
+		latest=false
+		echo "::notice::$t is newer than $TAG; latest stays on it."
+		if [[ "$t" == "${TAG%.*}."* ]]; then
+			minor=false
+			echo "::notice::$t is newer than $TAG; ${TAG%.*} stays on it."
+		fi
+	done
+	out latest "$latest"
+	out minor "$minor"
+}
+
+out() { echo "$1=$2" >>"${GITHUB_OUTPUT:-/dev/stdout}"; }
+
+# Upstream's v* tags as local tags, for describe. Syncs don't push them to
+# origin, so CI fetches them from upstream before naming a version.
+fetch_upstream_tags() {
+	git fetch --quiet --no-tags "$UPSTREAM_URL" '+refs/tags/v*:refs/tags/v*'
+}
+
+# Upstream's describe of a commit: upstream_version <commit> [--abbrev=0]
+upstream_version() {
+	git describe --tags --match 'v[0-9]*' --abbrev=10 "$@"
+}
+
+# Cria's describe of a commit, from well-formed release tags only:
+# cria_version <commit> [--abbrev=0]
+cria_version() {
+	git describe --tags --match 'cria-v[0-9]*.[0-9]*.[0-9]*' --exclude 'cria-v*-*' --abbrev=10 "$@"
+}
+
+# Upstream's describe, with Cria's version as semver build metadata:
+#   v2.8.0-604-g379529bc30+cria.0.1.0         a release
+#   v2.8.0-607-gabcdef1234+cria.0.1.0-3-gab…  main, after a release
+#   v2.8.0-604-g379529bc30+cria               before the first release
+# Upstream's checks parse this as a version (dump restore, Vikunja-file import
+# needs >= 0.20.1), which a bare Cria version like 0.1.0 would fail.
+image_version() {
+	local up cria
+	up=$(upstream_version HEAD)
+	if cria=$(cria_version HEAD 2>/dev/null); then
+		echo "$up+cria.${cria#cria-v}"
+	else
+		echo "$up+cria"
+	fi
+}
+
 case "${1:-}" in
 site-data) site_data ;;
 secrets) secrets ;;
 upstream-sync) upstream_sync ;;
+release-tag) release_tag ;;
+release-rank) release_rank ;;
+image-version) image_version ;;
+upstream-version) shift; upstream_version "$@" ;;
+fetch-upstream-tags) fetch_upstream_tags ;;
+cria-version) shift; cria_version "$@" ;;
 *)
-	echo "usage: $0 site-data|secrets|upstream-sync" >&2
+	echo "usage: $0 site-data|secrets|upstream-sync|release-tag|release-rank|image-version|upstream-version|fetch-upstream-tags|cria-version" >&2
 	exit 2
 	;;
 esac

@@ -29,10 +29,11 @@ jobs:
       PR_BODY: ${{ github.event.pull_request.body }}
       PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
+          persist-credentials: false
 
       - name: First push to a branch has no "before"
         if: github.event_name == 'push' && github.event.before == '0000000000000000000000000000000000000000'
@@ -57,11 +58,12 @@ jobs:
   go:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
+          persist-credentials: false
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version-file: go.mod
 
@@ -82,6 +84,7 @@ jobs:
       - name: Vet and test Cria packages
         run: |
           if [ -d pkg/cria ]; then
+            .github/cria/ci.sh fetch-upstream-tags
             go vet ./pkg/cria/...
             go test ./pkg/cria/...
           else
@@ -91,13 +94,15 @@ jobs:
   web-next:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Check for web-next
         id: present
         run: echo "present=$([ -f web-next/package.json ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         if: steps.present.outputs.present == 'true'
         with:
           node-version: lts/*

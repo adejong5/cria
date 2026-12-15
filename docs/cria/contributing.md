@@ -126,9 +126,44 @@ secret, so the terms themselves never enter the repo.
 Set or update it with `gh secret set CRIA_SITE_DENYLIST -R <owner>/cria < file`
 and delete the file afterwards; never commit it.
 
-## Tags and images
+## Releases
 
-- Each merge to `main` builds the container image to GHCR (`latest` and
-  `sha-<commit>`). Deploying is a separate, manual step.
-- Cria release tags use the prefix `cria-v` (`cria-v0.1.0`) so they never
-  collide with upstream's `v*` tags.
+Cria versions are `cria-v<major>.<minor>.<patch>`. The prefix keeps them apart
+from upstream's `v*` tags, which are in the same history.
+
+| Trigger | Image tags |
+| --- | --- |
+| Merge to `main` | `main`, `sha-<commit>` |
+| Push of tag `cria-vX.Y.Z` | `X.Y.Z`, plus `X.Y` and `latest` when it's the highest |
+
+`latest` always means the highest release, never an unreleased `main` build, and
+`X.Y` the highest patch of that minor version. Both are decided after the image is
+pushed, from the tags on `main` that exist then, so tags can be pushed in any order. An older
+tag gets its own `X.Y.Z` and moves neither, and its GitHub release isn't marked
+Latest. A newer merge to `main` cancels an older `main` build still running, so
+`main` never moves back; that merge's `sha-` image is then skipped.
+
+A tag publishes nothing unless it is exactly `cria-vX.Y.Z` and points to a commit
+that is on `main` (`ci.sh release-tag`). This catches mistakes, not abuse: a tag push
+runs the workflow from the tagged commit, which could change the check. Only people
+with write access can push tags, and on the current GitHub plan nothing narrower
+(a tag ruleset) is available.
+
+To release, tag `main` and push the tag:
+
+```
+git switch main && git pull --ff-only
+git tag -a cria-v0.2.0 -m "Cria 0.2.0"
+git push origin cria-v0.2.0
+```
+
+The tag push builds the image and creates the GitHub release. The release notes
+start with the upstream Vikunja version the release is built on, followed by the
+PRs merged since the previous Cria release (for the first release, all of them), grouped by label
+(`.github/release.yml`). The version built into the image is upstream's version with
+Cria's as build metadata, e.g. `v2.8.0-604-g379529bc30+cria.0.1.0`
+(`ci.sh image-version`). Upstream's dump restore and import parse it as a version,
+which a bare `0.1.0` would fail. Deploying a release is a separate, manual step.
+
+Before 1.0, bump the minor version for features and the patch version for
+fixes. An upstream sync on its own is a minor bump.

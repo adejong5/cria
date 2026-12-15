@@ -1,4 +1,10 @@
-# Cria: build the container image and push it to GHCR on every push to main.
+# Cria: build the container image and push it to GHCR.
+#   push to main      -> tags main, sha-<commit>
+#   tag cria-vX.Y.Z   -> tag X.Y.Z, plus a GitHub release;
+#                        X.Y and latest only when it is the highest of each
+#                        (decided after the push, from the live tag list)
+# A tag must be cria-vX.Y.Z on a commit that is on main, or nothing is published.
+# See "Releases" in docs/cria/contributing.md.
 # Upstream Vikunja's own workflows are kept in this folder for easy merging but
 # are disabled in the GitHub repo settings (gh workflow disable).
 name: Cria image
@@ -6,7 +12,15 @@ name: Cria image
 on:
   push:
     branches: [main]
+    tags: ['cria-v*']
   workflow_dispatch:
+
+# A newer merge to main cancels an older main build, so main never moves back.
+# Each tag has its own group and is never cancelled; latest and X.Y are set
+# after the push from the live tag list, so build order doesn't matter.
+concurrency:
+  group: cria-image-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type == 'branch' }}
 
 env:
   REGISTRY: ghcr.io
@@ -18,6 +32,8 @@ jobs:
     permissions:
       contents: read
       packages: write
+    outputs:
+      latest: ${{ steps.rank.outputs.latest || 'false' }}
 
     steps:
       # The xgo build image (Go cross-compilers, osxcross) doesn't fit in a
@@ -31,16 +47,28 @@ jobs:
           df -h /
 
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check release tag
+        id: tag
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          TAG: ${{ github.ref_name }}
+        run: .github/cria/ci.sh release-tag
 
       - name: Version
         id: version
-        run: echo "version=$(git describe --tags --always)" >> "$GITHUB_OUTPUT"
+        # Upstream's version plus Cria's as build metadata; see ci.sh image-version.
+        run: |
+          .github/cria/ci.sh fetch-upstream-tags
+          v=$(.github/cria/ci.sh image-version)
+          echo "version=$v" >> "$GITHUB_OUTPUT"
 
       - name: Log in to GHCR
-        uses: docker/login-action@v3
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
@@ -48,18 +76,20 @@ jobs:
 
       - name: Extract metadata
         id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5.10.0
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          flavor: latest=false
           tags: |
-            type=raw,value=latest
-            type=sha,prefix=sha-
+            type=match,pattern=cria-v(\d+\.\d+\.\d+)$,group=1
+            type=raw,value=main,enable={{is_default_branch}}
+            type=sha,prefix=sha-,enable=${{ github.ref_type == 'branch' }}
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
 
       - name: Build and push
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .
           push: true
@@ -70,3 +100,63 @@ jobs:
             RELEASE_VERSION=${{ steps.version.outputs.version }}
           cache-from: type=gha
           cache-to: type=gha,mode=min
+
+      - name: Rank the release
+        id: rank
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: .github/cria/ci.sh release-rank
+
+      - name: Move X.Y and latest
+        if: steps.rank.outputs.minor == 'true' || steps.rank.outputs.latest == 'true'
+        env:
+          TAG: ${{ github.ref_name }}
+          MINOR: ${{ steps.rank.outputs.minor }}
+          LATEST: ${{ steps.rank.outputs.latest }}
+        run: |
+          image="$REGISTRY/${IMAGE_NAME,,}"
+          v=${TAG#cria-v}
+          tags=()
+          [ "$MINOR" = true ] && tags+=(-t "$image:${v%.*}")
+          [ "$LATEST" = true ] && tags+=(-t "$image:latest")
+          docker buildx imagetools create "${tags[@]}" "$image:$v"
+
+  release:
+    # The build job has already checked the tag.
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/cria-v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          # gh gets the token from GH_TOKEN; keep it out of .git/config.
+          persist-credentials: false
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          LATEST: ${{ needs.build.outputs.latest }}
+        run: |
+          .github/cria/ci.sh fetch-upstream-tags
+          prev=$(.github/cria/ci.sh cria-version "$TAG^" --abbrev=0 2>/dev/null || true)
+          upstream=$(.github/cria/ci.sh upstream-version "$TAG" --abbrev=0)
+          # The first release has no earlier Cria tag: GitHub then lists every
+          # merged PR. Upstream's tags aren't on origin, so they can't be a start.
+          start=()
+          [ -n "$prev" ] && start=(--notes-start-tag "$prev")
+          {
+            echo "Built on Vikunja ${upstream} (\`$(.github/cria/ci.sh upstream-version "$TAG")\`)."
+            echo
+            echo "Image: \`$REGISTRY/${IMAGE_NAME,,}:${TAG#cria-v}\`"
+          } > notes.md
+          gh release create "$TAG" --verify-tag --title "Cria ${TAG#cria-v}" \
+            --latest="$LATEST" --notes-file notes.md --generate-notes "${start[@]}"
