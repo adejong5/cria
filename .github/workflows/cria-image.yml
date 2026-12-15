@@ -2,6 +2,7 @@
 #   push to main      -> tags main, sha-<commit>
 #   tag cria-vX.Y.Z   -> tags X.Y.Z, sha-<commit>, plus a GitHub release;
 #                        X.Y and latest only when it is the highest of each
+#                        (decided after the push, from the live tag list)
 # A tag must be cria-vX.Y.Z on a commit that is on main, or nothing is published.
 # See "Releases" in docs/cria/contributing.md.
 # Upstream Vikunja's own workflows are kept in this folder for easy merging but
@@ -14,11 +15,12 @@ on:
     tags: ['cria-v*']
   workflow_dispatch:
 
-# One build at a time per kind of ref, in push order, so an older tag's build
-# can't finish last and move latest back.
+# A newer merge to main cancels an older main build, so main never moves back.
+# Each tag has its own group and is never cancelled; latest and X.Y are set
+# after the push from the live tag list, so build order doesn't matter.
 concurrency:
-  group: cria-image-${{ github.ref_type }}
-  cancel-in-progress: false
+  group: cria-image-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type == 'branch' }}
 
 env:
   REGISTRY: ghcr.io
@@ -30,6 +32,8 @@ jobs:
     permissions:
       contents: read
       packages: write
+    outputs:
+      latest: ${{ steps.rank.outputs.latest || 'false' }}
 
     steps:
       # The xgo build image (Go cross-compilers, osxcross) doesn't fit in a
@@ -58,7 +62,9 @@ jobs:
       - name: Version
         id: version
         # Upstream's version plus Cria's as build metadata; see ci.sh image-version.
-        run: echo "version=$(.github/cria/ci.sh image-version)" >> "$GITHUB_OUTPUT"
+        run: |
+          v=$(.github/cria/ci.sh image-version)
+          echo "version=$v" >> "$GITHUB_OUTPUT"
 
       - name: Log in to GHCR
         uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
@@ -75,8 +81,6 @@ jobs:
           flavor: latest=false
           tags: |
             type=match,pattern=cria-v(\d+\.\d+\.\d+)$,group=1
-            type=match,pattern=cria-v(\d+\.\d+)\.\d+$,group=1,enable=${{ steps.tag.outputs.minor == 'true' }}
-            type=raw,value=latest,enable=${{ steps.tag.outputs.latest == 'true' }}
             type=raw,value=main,enable={{is_default_branch}}
             type=sha,prefix=sha-
 
@@ -95,6 +99,29 @@ jobs:
             RELEASE_VERSION=${{ steps.version.outputs.version }}
           cache-from: type=gha
           cache-to: type=gha,mode=min
+
+      - name: Rank the release
+        id: rank
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: .github/cria/ci.sh release-rank
+
+      - name: Move X.Y and latest
+        if: steps.rank.outputs.minor == 'true' || steps.rank.outputs.latest == 'true'
+        env:
+          TAG: ${{ github.ref_name }}
+          MINOR: ${{ steps.rank.outputs.minor }}
+          LATEST: ${{ steps.rank.outputs.latest }}
+        run: |
+          image="$REGISTRY/$IMAGE_NAME"
+          v=${TAG#cria-v}
+          tags=()
+          [ "$MINOR" = true ] && tags+=(-t "$image:${v%.*}")
+          [ "$LATEST" = true ] && tags+=(-t "$image:latest")
+          docker buildx imagetools create "${tags[@]}" "$image:$v"
 
   release:
     # The build job has already checked the tag.
@@ -116,15 +143,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
+          LATEST: ${{ needs.build.outputs.latest }}
         run: |
           prev=$(git describe --tags --match 'cria-v*' --abbrev=0 "$TAG^" 2>/dev/null || true)
-          upstream=$(git describe --tags --match 'v*' --abbrev=0 "$TAG")
+          upstream=$(.github/cria/ci.sh upstream-version "$TAG" --abbrev=0)
           # The first release has no earlier Cria tag; start from the upstream base.
           start=${prev:-$upstream}
           {
-            echo "Built on Vikunja ${upstream} (\`$(git describe --tags --match 'v*' "$TAG")\`)."
+            echo "Built on Vikunja ${upstream} (\`$(.github/cria/ci.sh upstream-version "$TAG")\`)."
             echo
             echo "Image: \`ghcr.io/${GITHUB_REPOSITORY}:${TAG#cria-v}\`"
           } > notes.md
           gh release create "$TAG" --verify-tag --title "Cria ${TAG#cria-v}" \
-            --notes-file notes.md --generate-notes --notes-start-tag "$start"
+            --latest="$LATEST" --notes-file notes.md --generate-notes --notes-start-tag "$start"

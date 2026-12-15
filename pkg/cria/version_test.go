@@ -17,6 +17,7 @@
 package cria
 
 import (
+	"os"
 	"os/exec"
 	"strings"
 	"testing"
@@ -24,7 +25,9 @@ import (
 	"github.com/hashicorp/go-version"
 )
 
-// The magefile turns RELEASE_VERSION into version.Version this way.
+// The magefile turns RELEASE_VERSION into version.Version this way (setVersion
+// in magefile.go). It's copied, not shared, to keep Cria out of upstream's
+// magefile; update it if setVersion changes.
 func asBuilt(releaseVersion string) string {
 	return strings.Replace(strings.TrimSpace(releaseVersion), "-g", "-", 1)
 }
@@ -43,10 +46,14 @@ func TestImageVersionParses(t *testing.T) {
 		"v2.9.0+cria.1.0.0",
 	}
 	out, err := exec.Command("../../.github/cria/ci.sh", "image-version").Output()
-	if err != nil {
-		t.Logf("ci.sh image-version unavailable (shallow clone?): %v", err)
-	} else {
+	switch {
+	case err == nil:
 		versions = append(versions, string(out))
+	case os.Getenv("GITHUB_ACTIONS") == "true":
+		// CI checks out the full history, so this must work there.
+		t.Fatalf("ci.sh image-version failed: %v", err)
+	default:
+		t.Logf("ci.sh image-version unavailable (shallow clone?): %v", err)
 	}
 
 	minVersion := version.Must(version.NewVersion(minImportVersion))

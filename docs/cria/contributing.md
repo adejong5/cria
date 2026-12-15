@@ -137,9 +137,11 @@ from upstream's `v*` tags, which are in the same history.
 | Push of tag `cria-vX.Y.Z` | `X.Y.Z`, `X.Y`, `latest`, `sha-<commit>` |
 
 `latest` always means the highest release, never an unreleased `main` build, and
-`X.Y` the highest patch of that minor version. An older tag gets its own `X.Y.Z` but
-moves neither. Image builds run one at a time in push order, so push one release
-tag at a time.
+`X.Y` the highest patch of that minor version. Both are decided after the image is
+pushed, from the tags that exist then, so tags can be pushed in any order. An older
+tag gets its own `X.Y.Z` and moves neither, and its GitHub release isn't marked
+Latest. A newer merge to `main` cancels an older `main` build still running, so
+`main` never moves back; that merge's `sha-` image is then skipped.
 
 A tag publishes nothing unless it is exactly `cria-vX.Y.Z` and points to a commit
 that is on `main` (`ci.sh release-tag`). This catches mistakes, not abuse: a tag push
