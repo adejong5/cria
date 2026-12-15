@@ -23,15 +23,24 @@ services:
     image: ghcr.io/<owner>/cria:latest
     restart: unless-stopped
     ports:
-      - "3456:3456"
+      # Only this machine can reach Cria directly; the HTTPS proxy talks to it.
+      # If the proxy runs on another machine, bind to this machine's private
+      # address instead of 127.0.0.1.
+      - "127.0.0.1:3456:3456"
     environment:
       VIKUNJA_SERVICE_PUBLICURL: https://cria.example.com/
-      VIKUNJA_SERVICE_SECRET: change-me-to-a-long-random-string
+      VIKUNJA_SERVICE_SECRET: ${CRIA_SECRET:?set CRIA_SECRET in .env}
       VIKUNJA_DATABASE_TYPE: sqlite
       VIKUNJA_DATABASE_PATH: /db/vikunja.db
     volumes:
       - ./files:/app/vikunja/files
       - ./db:/db
+```
+
+The secret signs everyone's logins, so it must be your own long random value. Put it in a `.env` file next to `docker-compose.yml`, and Compose refuses to start without it:
+
+```sh
+echo "CRIA_SECRET=$(openssl rand -hex 32)" > .env
 ```
 
 The container runs as user `1000`, so make sure it can write to `./files` and `./db`:
@@ -41,7 +50,17 @@ mkdir -p files db && sudo chown 1000:1000 files db
 docker compose up -d
 ```
 
-Then open `http://localhost:3456` and create your account.
+Then open `http://localhost:3456` and create everyone's accounts.
+
+## Close sign-ups
+
+Anyone who can reach Cria can create an account until you turn sign-ups off. Once everyone at home has an account, add this to the `environment` list and restart:
+
+```yaml
+      VIKUNJA_SERVICE_ENABLEREGISTRATION: "false"
+```
+
+Do this before you make Cria reachable from outside your home.
 
 ## Next steps
 
