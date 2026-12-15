@@ -1,0 +1,66 @@
+// Cria: Built on Vikunja.
+// Copyright 2026-present Cria contributors. All rights reserved.
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU Affero General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+package cria
+
+import (
+	"os/exec"
+	"strings"
+	"testing"
+
+	"github.com/hashicorp/go-version"
+)
+
+// The magefile turns RELEASE_VERSION into version.Version this way.
+func asBuilt(releaseVersion string) string {
+	return strings.Replace(strings.TrimSpace(releaseVersion), "-g", "-", 1)
+}
+
+// minImportVersion is the lowest export version the Vikunja-file import accepts
+// (pkg/modules/migration/vikunja-file).
+const minImportVersion = "0.20.1+61"
+
+// The image's version must parse for dump restore and Vikunja-file import, and
+// exports from Cria must pass the import's minimum version.
+func TestImageVersionParses(t *testing.T) {
+	versions := []string{
+		"v2.8.0-604-g379529bc30+cria.0.1.0",
+		"v2.8.0-607-gabcdef1234+cria.0.1.0-3-gabcdef1234",
+		"v2.8.0-604-g379529bc30+cria",
+		"v2.9.0+cria.1.0.0",
+	}
+	out, err := exec.Command("../../.github/cria/ci.sh", "image-version").Output()
+	if err != nil {
+		t.Logf("ci.sh image-version unavailable (shallow clone?): %v", err)
+	} else {
+		versions = append(versions, string(out))
+	}
+
+	minVersion := version.Must(version.NewVersion(minImportVersion))
+	for _, raw := range versions {
+		v, err := version.NewVersion(asBuilt(raw))
+		if err != nil {
+			t.Errorf("%q does not parse: %v", raw, err)
+			continue
+		}
+		if v.LessThan(minVersion) {
+			t.Errorf("%q is below the import minimum %s", raw, minImportVersion)
+		}
+		if !strings.Contains(v.Metadata(), "cria") {
+			t.Errorf("%q lost its Cria build metadata: %q", raw, v.Metadata())
+		}
+	}
+}

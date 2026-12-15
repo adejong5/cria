@@ -5,7 +5,8 @@
 #   ci.sh secrets         gitleaks over Cria's own commits
 #   ci.sh upstream-sync   upstream may only arrive through a proper sync PR
 #   ci.sh release-tag     a pushed tag must be cria-vX.Y.Z on a commit on main;
-#                         sets latest=true in $GITHUB_OUTPUT if it's the highest
+#                         sets latest and minor (true|false) in $GITHUB_OUTPUT
+#   ci.sh image-version   print the version built into the image
 #
 # Env: EVENT (pull_request|push), BASE and HEAD (commit SHAs), and for PRs
 # PR_TITLE, PR_BODY, PR_LABELS (comma-separated). site-data also needs
@@ -179,7 +180,6 @@ upstream_sync() {
 
 # Env: TAG (the tag name). Needs a full clone with origin/main and all tags.
 release_tag() {
-	local highest
 	if ! [[ "$TAG" =~ ^cria-v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
 		echo "::error::Release tags must be cria-vX.Y.Z; got '$TAG'. Nothing is published."
 		exit 1
@@ -192,12 +192,31 @@ release_tag() {
 		echo "::error::$TAG is not on main. Tag a commit that has been merged to main."
 		exit 1
 	fi
-	highest=$(git tag -l 'cria-v*' | grep -E '^cria-v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
-	if [ "$highest" = "$TAG" ]; then
-		echo "latest=true" >>"${GITHUB_OUTPUT:-/dev/stdout}"
+	local tags highest minor
+	tags=$(git tag -l 'cria-v*' | grep -E '^cria-v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V)
+	highest=$(tail -1 <<<"$tags")
+	minor=$(grep -F "${TAG%.*}." <<<"$tags" | tail -1)
+	out latest "$([ "$highest" = "$TAG" ] && echo true || echo false)"
+	out minor "$([ "$minor" = "$TAG" ] && echo true || echo false)"
+	[ "$highest" = "$TAG" ] || echo "::notice::$TAG is older than $highest; latest stays on $highest."
+	[ "$minor" = "$TAG" ] || echo "::notice::$TAG is older than $minor; ${TAG#cria-v} gets no X.Y tag."
+}
+
+out() { echo "$1=$2" >>"${GITHUB_OUTPUT:-/dev/stdout}"; }
+
+# Upstream's describe, with Cria's version as semver build metadata:
+#   v2.8.0-604-g379529bc30+cria.0.1.0         a release
+#   v2.8.0-607-gabcdef1234+cria.0.1.0-3-gab…  main, after a release
+#   v2.8.0-604-g379529bc30+cria               before the first release
+# Upstream's checks parse this as a version (dump restore, Vikunja-file import
+# needs >= 0.20.1), which a bare Cria version like 0.1.0 would fail.
+image_version() {
+	local up cria
+	up=$(git describe --tags --match 'v[0-9]*' --abbrev=10 HEAD)
+	if cria=$(git describe --tags --match 'cria-v*' --abbrev=10 HEAD 2>/dev/null); then
+		echo "$up+cria.${cria#cria-v}"
 	else
-		echo "::notice::$TAG is older than $highest; latest stays on $highest."
-		echo "latest=false" >>"${GITHUB_OUTPUT:-/dev/stdout}"
+		echo "$up+cria"
 	fi
 }
 
@@ -206,8 +225,9 @@ site-data) site_data ;;
 secrets) secrets ;;
 upstream-sync) upstream_sync ;;
 release-tag) release_tag ;;
+image-version) image_version ;;
 *)
-	echo "usage: $0 site-data|secrets|upstream-sync|release-tag" >&2
+	echo "usage: $0 site-data|secrets|upstream-sync|release-tag|image-version" >&2
 	exit 2
 	;;
 esac

@@ -1,7 +1,7 @@
 # Cria: build the container image and push it to GHCR.
 #   push to main      -> tags main, sha-<commit>
-#   tag cria-vX.Y.Z   -> tags X.Y.Z, X.Y, sha-<commit>, plus a GitHub release;
-#                        latest only when it is the highest release
+#   tag cria-vX.Y.Z   -> tags X.Y.Z, sha-<commit>, plus a GitHub release;
+#                        X.Y and latest only when it is the highest of each
 # A tag must be cria-vX.Y.Z on a commit that is on main, or nothing is published.
 # See "Releases" in docs/cria/contributing.md.
 # Upstream Vikunja's own workflows are kept in this folder for easy merging but
@@ -13,6 +13,12 @@ on:
     branches: [main]
     tags: ['cria-v*']
   workflow_dispatch:
+
+# One build at a time per kind of ref, in push order, so an older tag's build
+# can't finish last and move latest back.
+concurrency:
+  group: cria-image-${{ github.ref_type }}
+  cancel-in-progress: false
 
 env:
   REGISTRY: ghcr.io
@@ -51,8 +57,8 @@ jobs:
 
       - name: Version
         id: version
-        # Cria's own tags only; upstream's v* tags are in the history too.
-        run: echo "version=$(git describe --tags --match 'cria-v*' --always)" >> "$GITHUB_OUTPUT"
+        # Upstream's version plus Cria's as build metadata; see ci.sh image-version.
+        run: echo "version=$(.github/cria/ci.sh image-version)" >> "$GITHUB_OUTPUT"
 
       - name: Log in to GHCR
         uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
@@ -69,7 +75,7 @@ jobs:
           flavor: latest=false
           tags: |
             type=match,pattern=cria-v(\d+\.\d+\.\d+)$,group=1
-            type=match,pattern=cria-v(\d+\.\d+)\.\d+$,group=1
+            type=match,pattern=cria-v(\d+\.\d+)\.\d+$,group=1,enable=${{ steps.tag.outputs.minor == 'true' }}
             type=raw,value=latest,enable=${{ steps.tag.outputs.latest == 'true' }}
             type=raw,value=main,enable={{is_default_branch}}
             type=sha,prefix=sha-

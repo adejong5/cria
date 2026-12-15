@@ -136,12 +136,16 @@ from upstream's `v*` tags, which are in the same history.
 | Merge to `main` | `main`, `sha-<commit>` |
 | Push of tag `cria-vX.Y.Z` | `X.Y.Z`, `X.Y`, `latest`, `sha-<commit>` |
 
-`latest` always means the highest release, never an unreleased `main` build. A
-tag older than the highest release gets its own tags but doesn't move `latest`.
+`latest` always means the highest release, never an unreleased `main` build, and
+`X.Y` the highest patch of that minor version. An older tag gets its own `X.Y.Z` but
+moves neither. Image builds run one at a time in push order, so push one release
+tag at a time.
 
 A tag publishes nothing unless it is exactly `cria-vX.Y.Z` and points to a commit
-that is on `main` (`ci.sh release-tag`). That keeps unreviewed branch commits out of
-releases. GitHub can't limit who creates tags on this plan, so this check is the guard.
+that is on `main` (`ci.sh release-tag`). This catches mistakes, not abuse: a tag push
+runs the workflow from the tagged commit, which could change the check. Only people
+with write access can push tags, and on the current GitHub plan nothing narrower
+(a tag ruleset) is available.
 
 To release, tag `main` and push the tag:
 
@@ -154,8 +158,10 @@ git push origin cria-v0.2.0
 The tag push builds the image and creates the GitHub release. The release notes
 start with the upstream Vikunja version the release is built on, followed by the
 PRs merged since the previous Cria release, grouped by label
-(`.github/release.yml`). The version shown in the app comes from the nearest
-`cria-v*` tag. Deploying a release is a separate, manual step.
+(`.github/release.yml`). The version built into the image is upstream's version with
+Cria's as build metadata, e.g. `v2.8.0-604-g379529bc30+cria.0.1.0`
+(`ci.sh image-version`). Upstream's dump restore and import parse it as a version,
+which a bare `0.1.0` would fail. Deploying a release is a separate, manual step.
 
 Before 1.0, bump the minor version for features and the patch version for
 fixes. An upstream sync on its own is a minor bump.
