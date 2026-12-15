@@ -40,10 +40,12 @@ jobs:
       DIR: ${{ github.workspace }}/review
       TOOLS: ${{ github.workspace }}/trusted/.github/cria/review.sh
     steps:
+      # The base branch as it is now (github.sha), not base.sha: that is the base
+      # when the PR was last updated and can predate the review script.
       - name: Base branch (trusted script and prompts)
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
+          ref: ${{ github.sha }}
           path: trusted
           persist-credentials: false
 
