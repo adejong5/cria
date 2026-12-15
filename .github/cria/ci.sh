@@ -8,6 +8,7 @@
 #   ci.sh release-rank    is the tag the highest release / highest of its X.Y?
 #   ci.sh image-version   print the version built into the image
 #   ci.sh upstream-version <commit> [--abbrev=0]   upstream's describe of a commit
+#   ci.sh fetch-upstream-tags   fetch upstream's v* tags (run before the two above)
 #
 # Env: EVENT (pull_request|push), BASE and HEAD (commit SHAs), and for PRs
 # PR_TITLE, PR_BODY, PR_LABELS (comma-separated). site-data also needs
@@ -213,6 +214,12 @@ release_rank() {
 
 out() { echo "$1=$2" >>"${GITHUB_OUTPUT:-/dev/stdout}"; }
 
+# Upstream's v* tags as local tags, for describe. Syncs don't push them to
+# origin, so CI fetches them from upstream before naming a version.
+fetch_upstream_tags() {
+	git fetch --quiet --no-tags "$UPSTREAM_URL" '+refs/tags/v*:refs/tags/v*'
+}
+
 # Upstream's describe of a commit: upstream_version <commit> [--abbrev=0]
 upstream_version() {
 	git describe --tags --match 'v[0-9]*' --abbrev=10 "$@"
@@ -242,8 +249,9 @@ release-tag) release_tag ;;
 release-rank) release_rank ;;
 image-version) image_version ;;
 upstream-version) shift; upstream_version "$@" ;;
+fetch-upstream-tags) fetch_upstream_tags ;;
 *)
-	echo "usage: $0 site-data|secrets|upstream-sync|release-tag|release-rank|image-version|upstream-version" >&2
+	echo "usage: $0 site-data|secrets|upstream-sync|release-tag|release-rank|image-version|upstream-version|fetch-upstream-tags" >&2
 	exit 2
 	;;
 esac

@@ -84,6 +84,7 @@ jobs:
       - name: Vet and test Cria packages
         run: |
           if [ -d pkg/cria ]; then
+            .github/cria/ci.sh fetch-upstream-tags
             go vet ./pkg/cria/...
             go test ./pkg/cria/...
           else

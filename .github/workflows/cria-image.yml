@@ -63,6 +63,7 @@ jobs:
         id: version
         # Upstream's version plus Cria's as build metadata; see ci.sh image-version.
         run: |
+          .github/cria/ci.sh fetch-upstream-tags
           v=$(.github/cria/ci.sh image-version)
           echo "version=$v" >> "$GITHUB_OUTPUT"
 
@@ -116,7 +117,7 @@ jobs:
           MINOR: ${{ steps.rank.outputs.minor }}
           LATEST: ${{ steps.rank.outputs.latest }}
         run: |
-          image="$REGISTRY/$IMAGE_NAME"
+          image="$REGISTRY/${IMAGE_NAME,,}"
           v=${TAG#cria-v}
           tags=()
           [ "$MINOR" = true ] && tags+=(-t "$image:${v%.*}")
@@ -145,6 +146,7 @@ jobs:
           TAG: ${{ github.ref_name }}
           LATEST: ${{ needs.build.outputs.latest }}
         run: |
+          .github/cria/ci.sh fetch-upstream-tags
           prev=$(git describe --tags --match 'cria-v*' --abbrev=0 "$TAG^" 2>/dev/null || true)
           upstream=$(.github/cria/ci.sh upstream-version "$TAG" --abbrev=0)
           # The first release has no earlier Cria tag; start from the upstream base.
@@ -152,7 +154,7 @@ jobs:
           {
             echo "Built on Vikunja ${upstream} (\`$(.github/cria/ci.sh upstream-version "$TAG")\`)."
             echo
-            echo "Image: \`ghcr.io/${GITHUB_REPOSITORY}:${TAG#cria-v}\`"
+            echo "Image: \`$REGISTRY/${IMAGE_NAME,,}:${TAG#cria-v}\`"
           } > notes.md
           gh release create "$TAG" --verify-tag --title "Cria ${TAG#cria-v}" \
             --latest="$LATEST" --notes-file notes.md --generate-notes --notes-start-tag "$start"
