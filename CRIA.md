@@ -52,7 +52,7 @@ code hooks with `// cria:`. A sync can only conflict here.
 | `.github/ISSUE_TEMPLATE/bug-report.yml`, `config.yml` | Replaced by Cria's (`merge=ours`) |
 | `.gitattributes` | `merge=ours` entries for the files above |
 | `renovate.json` | Removed (dependency updates come through syncs) |
-| `.golangci.yml` | A `# cria:` exclusion so Cria's files keep Cria's license header |
+| `.golangci.yml` | `# cria:` lines: Cria's files keep Cria's license header, and the `Sync` ban covers `pkg/cria/` too |
 | `pkg/migration/migration.go` | `// cria:` lines in `AddPluginMigrations` and `initSchema`, so fresh installs create plugin and Cria tables (`cria_plugins.go`). Upstream bug, carried here because upstream isn't taking PRs. |
 
 ## Rules for Cria code

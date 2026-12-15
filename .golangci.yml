@@ -259,7 +259,7 @@ linters:
       # The Sync ban only makes sense for migrations; everywhere else the receiver isn't a migration engine anyway.
       - linters:
           - forbidigo
-        path-except: pkg/migration/
+        path-except: pkg/(migration|cria)/ # cria: Cria's migrations live in pkg/cria
         text: partialSync
       # pkg/db owns the memo, so it is the one place allowed to set a session context.
       - linters:

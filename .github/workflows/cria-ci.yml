@@ -107,9 +107,9 @@ jobs:
           bad=$(gofmt -l $files)
           [ -z "$bad" ] || { echo "::error::Run gofmt on: $bad"; exit 1; }
 
-      - name: Vet Cria packages
+      - name: Vet the tested packages
         if: matrix.db == 'sqlite'
-        run: go vet ./pkg/cria/...
+        run: go vet ./pkg/cria/... ./pkg/migration ./pkg/models ./pkg/caldav ./pkg/caldavtests ./pkg/routes/api/v2 ./pkg/webtests
 
       - name: Prepare Postgres
         if: matrix.db == 'postgres'

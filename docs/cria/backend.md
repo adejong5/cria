@@ -48,7 +48,10 @@ Follow the `api-v2-routes` skill. On top of it:
   To attach data to a task or user, use a `cria_` table keyed by its ID.
 - A feature registers its migrations from an `init()` with
   `migration.AddPluginMigrations`. Follow the `migration` skill.
-- Create new tables with `tx.Sync2`.
+- Create a new table with `tx.Sync2`, marked
+  `//nolint:forbidigo // brand-new table`. To add columns to one of Cria's own
+  tables later, use `migration.PartialSync`, never plain `Sync`: it would drop
+  the table's other indexes.
 - Migration IDs are timestamps (`date +%Y%m%d%H%M%S`), like upstream's.
 
 ### Fresh installs

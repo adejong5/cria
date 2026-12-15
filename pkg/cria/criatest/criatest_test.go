@@ -40,7 +40,7 @@ func init() {
 	migration.AddPluginMigrations([]*xormigrate.Migration{{
 		ID:          "29990101000002",
 		Description: "Create the cria_harness test table",
-		Migrate:     func(tx *xorm.Engine) error { return tx.Sync2(criaHarness{}) },
+		Migrate:     func(tx *xorm.Engine) error { return tx.Sync2(criaHarness{}) }, //nolint:forbidigo // brand-new table
 	}})
 }
 

@@ -39,11 +39,12 @@ func criaSetupTestEnv() (*echo.Echo, error) {
 		return nil, err
 	}
 	criaMigrateOnce.Do(func() {
-		var x, err = db.CreateTestEngine()
-		if err == nil {
-			err = migration.MigratePlugins(x)
+		x, engineErr := db.CreateTestEngine()
+		if engineErr != nil {
+			errCriaMigrate = engineErr
+			return
 		}
-		errCriaMigrate = err
+		errCriaMigrate = migration.MigratePlugins(x)
 	})
 	if errCriaMigrate != nil {
 		return nil, errCriaMigrate

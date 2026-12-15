@@ -39,6 +39,13 @@ func MigratePlugins(x *xorm.Engine) error {
 	return xormigrate.New(x, sortedPluginMigrations()).Migrate()
 }
 
+// PartialSync adds columns to an existing table without dropping its other
+// indexes, for Cria migrations that change one of their own cria_ tables. See
+// partialSync and the migration skill.
+func PartialSync(tx *xorm.Engine, beans ...interface{}) error {
+	return partialSync(tx, beans...)
+}
+
 // In ID order, as initMigration sorts upstream's.
 func sortedPluginMigrations() []*xormigrate.Migration {
 	ms := slices.Clone(pluginMigrations)
