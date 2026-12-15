@@ -1,0 +1,11 @@
+# Cria: categories for generated GitHub release notes, by PR label.
+changelog:
+  categories:
+    - title: Features
+      labels: [feature]
+    - title: Fixes
+      labels: [bug]
+    - title: Upstream
+      labels: [upstream-sync]
+    - title: Chores
+      labels: ['*']

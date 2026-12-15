@@ -1,4 +1,7 @@
-# Cria: build the container image and push it to GHCR on every push to main.
+# Cria: build the container image and push it to GHCR.
+#   push to main      -> tags main, sha-<commit>
+#   tag cria-vX.Y.Z   -> tags X.Y.Z, X.Y, latest, sha-<commit>, plus a GitHub release
+# See "Releases" in docs/cria/contributing.md.
 # Upstream Vikunja's own workflows are kept in this folder for easy merging but
 # are disabled in the GitHub repo settings (gh workflow disable).
 name: Cria image
@@ -6,6 +9,7 @@ name: Cria image
 on:
   push:
     branches: [main]
+    tags: ['cria-v*']
   workflow_dispatch:
 
 env:
@@ -37,7 +41,8 @@ jobs:
 
       - name: Version
         id: version
-        run: echo "version=$(git describe --tags --always)" >> "$GITHUB_OUTPUT"
+        # Cria's own tags only; upstream's v* tags are in the history too.
+        run: echo "version=$(git describe --tags --match 'cria-v*' --always)" >> "$GITHUB_OUTPUT"
 
       - name: Log in to GHCR
         uses: docker/login-action@v3
@@ -51,8 +56,12 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          flavor: latest=false
           tags: |
-            type=raw,value=latest
+            type=match,pattern=cria-v(\d+\.\d+\.\d+)$,group=1
+            type=match,pattern=cria-v(\d+\.\d+)\.\d+$,group=1
+            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/cria-v') }}
+            type=raw,value=main,enable={{is_default_branch}}
             type=sha,prefix=sha-
 
       - name: Set up Docker Buildx
@@ -70,3 +79,33 @@ jobs:
             RELEASE_VERSION=${{ steps.version.outputs.version }}
           cache-from: type=gha
           cache-to: type=gha,mode=min
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/cria-v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          prev=$(git describe --tags --match 'cria-v*' --abbrev=0 "$TAG^" 2>/dev/null || true)
+          upstream=$(git describe --tags --match 'v*' --abbrev=0 "$TAG")
+          # The first release has no earlier Cria tag; start from the upstream base.
+          start=${prev:-$upstream}
+          {
+            echo "Built on Vikunja ${upstream} (\`$(git describe --tags --match 'v*' "$TAG")\`)."
+            echo
+            echo "Image: \`ghcr.io/${GITHUB_REPOSITORY}:${TAG#cria-v}\`"
+          } > notes.md
+          gh release create "$TAG" --verify-tag --title "Cria ${TAG#cria-v}" \
+            --notes-file notes.md --generate-notes --notes-start-tag "$start"

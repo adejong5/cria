@@ -126,9 +126,31 @@ secret, so the terms themselves never enter the repo.
 Set or update it with `gh secret set CRIA_SITE_DENYLIST -R <owner>/cria < file`
 and delete the file afterwards; never commit it.
 
-## Tags and images
+## Releases
 
-- Each merge to `main` builds the container image to GHCR (`latest` and
-  `sha-<commit>`). Deploying is a separate, manual step.
-- Cria release tags use the prefix `cria-v` (`cria-v0.1.0`) so they never
-  collide with upstream's `v*` tags.
+Cria versions are `cria-v<major>.<minor>.<patch>`. The prefix keeps them apart
+from upstream's `v*` tags, which are in the same history.
+
+| Trigger | Image tags |
+| --- | --- |
+| Merge to `main` | `main`, `sha-<commit>` |
+| Push of tag `cria-vX.Y.Z` | `X.Y.Z`, `X.Y`, `latest`, `sha-<commit>` |
+
+`latest` always means the newest release, never an unreleased `main` build.
+
+To release, tag `main` and push the tag:
+
+```
+git switch main && git pull --ff-only
+git tag -a cria-v0.2.0 -m "Cria 0.2.0"
+git push origin cria-v0.2.0
+```
+
+The tag push builds the image and creates the GitHub release. The release notes
+start with the upstream Vikunja version the release is built on, followed by the
+PRs merged since the previous Cria release, grouped by label
+(`.github/release.yml`). The version shown in the app comes from the nearest
+`cria-v*` tag. Deploying a release is a separate, manual step.
+
+Before 1.0, bump the minor version for features and the patch version for
+fixes. An upstream sync on its own is a minor bump.
