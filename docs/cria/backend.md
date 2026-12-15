@@ -53,6 +53,9 @@ Follow the `api-v2-routes` skill. On top of it:
   existing table: it drops the table's other indexes. The first Cria migration
   that adds columns exports upstream's `partialSync` from
   `pkg/migration/cria_plugins.go`, with a test, and uses that.
+- Write migrations with `Migrate`, as upstream's are, and begin and commit a
+  transaction inside it if the migration needs one. Neither upgrades nor fresh
+  installs wrap a migration in a transaction for you.
 - Migration IDs are timestamps (`date +%Y%m%d%H%M%S`), like upstream's.
 
 ### Fresh installs
