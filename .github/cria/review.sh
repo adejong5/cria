@@ -8,6 +8,7 @@
 # Env: DIR (holds branch/ and context/), KIND (security|standards), REPO, PR,
 # BASE, HEAD, plus GH_TOKEN for context and post, CLAUDE_CODE_OAUTH_TOKEN for run.
 # The reviewer never gets GH_TOKEN, and context and post never get the OAuth token.
+# CI runs this script and the prompts from the base branch, never from the PR.
 set -euo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -59,6 +60,7 @@ context() {
 
 run() {
 	title >/dev/null
+	[ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" ] || { echo "CLAUDE_CODE_OAUTH_TOKEN is not set" >&2; exit 1; }
 	cd "$DIR"
 	# Only Read, Grep and Glob, only inside $DIR: dontAsk denies everything else.
 	# No settings, hooks, CLAUDE.md or MCP servers from the branch are loaded.
@@ -68,17 +70,17 @@ run() {
 		--tools "Read,Grep,Glob" --permission-mode dontAsk \
 		--setting-sources "" --settings '{"disableAllHooks":true}' --strict-mcp-config \
 		--no-session-persistence --max-turns 80 \
-		--output-format json >"$DIR/result.json"
+		--output-format json >"$DIR/result.json" || true
 
-	if [ "$(jq -r '.is_error' "$DIR/result.json")" != "false" ]; then
-		jq -r '.result // .subtype' "$DIR/result.json" >&2
+	if [ "$(jq -r '.is_error' "$DIR/result.json" 2>/dev/null)" != "false" ]; then
+		jq -r '.result // .subtype' "$DIR/result.json" >&2 2>/dev/null || cat "$DIR/result.json" >&2
 		exit 1
 	fi
 	jq -r '.result' "$DIR/result.json" >"$DIR/report.md"
 	rm "$DIR/result.json"
 
 	# The token never belongs in a report.
-	if [ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" ] && grep -qF -- "$CLAUDE_CODE_OAUTH_TOKEN" "$DIR/report.md"; then
+	if grep -qF -- "$CLAUDE_CODE_OAUTH_TOKEN" "$DIR/report.md"; then
 		echo "report contains the OAuth token; not posting" >&2
 		rm "$DIR/report.md"
 		exit 1

@@ -90,7 +90,11 @@ don't block a merge.
 - It has only Read, Grep and Glob, limited to its own folder: no shell, no network, no
   GitHub token. Settings, hooks, MCP servers and CLAUDE.md from the branch aren't
   loaded. Mentions in reports are broken so they notify no one.
-- PRs from forks don't get secrets, so they get no reviews.
+- The workflow uses `pull_request_target`, so the workflow, `review.sh` and the prompts
+  always come from the base branch. A PR can't change its own reviewer, and changes to
+  the reviews take effect only once merged. The PR's branch is checked out as data
+  and nothing from it runs.
+- Actions are pinned to commit SHAs.
 - Prompts are in `.github/cria/review/`: `system.md` (shared), `security.md` and
   `standards.md`.
 
