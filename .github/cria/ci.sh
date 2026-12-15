@@ -123,7 +123,9 @@ upstream_sync() {
 	[[ ",${PR_LABELS:-}," == *",upstream-sync,"* ]] && labeled=1
 
 	if [ -n "$up" ]; then
-		echo "Upstream sync, merging upstream $(git for-each-ref --points-at "$up" --format='%(refname:lstrip=3)' refs/upstream/tags | head -1) ${up:0:9}."
+		local name
+		name=$(git for-each-ref --points-at "$up" --format='%(refname:lstrip=3)' refs/upstream/tags | head -1)
+		echo "Upstream sync, merging upstream ${name:-commit} ${up:0:9}."
 		if [[ "${PR_TITLE:-}" != "chore: merge upstream "*"(merge commit)" ]]; then
 			echo "::error::Sync PR title must be 'chore: merge upstream <tag or main> (merge commit)'."
 			bad=1
