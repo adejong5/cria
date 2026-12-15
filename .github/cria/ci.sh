@@ -76,7 +76,10 @@ site_data() {
 		hits=1
 	fi
 	for c in $(git rev-list "${logrange[@]}"); do
-		if git log -1 --format='%ae%n%ce%n%B' "$c" | grep -q -F -i -f "$list"; then
+		# GitHub no-reply addresses only carry the account name, which the
+		# repo URL already shows.
+		if { git log -1 --format='%ae%n%ce' "$c" | grep -v -i '@users\.noreply\.github\.com$' || true; git log -1 --format=%B "$c"; } |
+			grep -q -F -i -f "$list"; then
 			echo "::error::Site-specific term in commit ${c:0:9} (message or email)"
 			hits=1
 		fi
