@@ -4,9 +4,9 @@ The source for the Cria docs site, built with [VitePress](https://vitepress.dev)
 Every Markdown file in this folder is a page.
 
 ```sh
-cd docs
+cd docs/cria
 pnpm install
-pnpm dev      # live preview at http://localhost:5173/vikunja/
+pnpm dev      # live preview at http://localhost:5173/
 pnpm build    # static site in .vitepress/dist
 ```
 

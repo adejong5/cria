@@ -31,14 +31,19 @@ export {data}
 
 function flatten(node: RawNode, parents: string[], out: ConfigOption[]) {
 	const path = [...parents, node.key ?? '']
-	if (node.children?.length) {
+	// Children without keys are the items of a list setting (like
+	// cors.origins), so the node itself is the setting and they are its default.
+	const isList = node.children?.length && node.children.every(child => child.key === undefined)
+	if (node.children?.length && !isList) {
 		node.children.forEach(child => flatten(child, path, out))
 		return
 	}
 	out.push({
 		path: path.join('.'),
 		env: 'VIKUNJA_' + path.join('_').toUpperCase(),
-		default: node.default_value ?? '',
+		default: isList
+			? node.children!.map(child => child.default_value ?? '').join(', ')
+			: node.default_value ?? '',
 		comment: node.comment ?? '',
 	})
 }
