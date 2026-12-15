@@ -43,6 +43,7 @@ var migrations []*xormigrate.Migration
 // AddPluginMigrations adds migrations provided by plugins to the global list.
 func AddPluginMigrations(ms []*xormigrate.Migration) {
 	migrations = append(migrations, ms...)
+	pluginMigrations = append(pluginMigrations, ms...) // cria: fresh installs run them, see cria_plugins.go
 }
 
 // A helper function because we need a migration in various places which we can't really solve with an init() function.
@@ -275,7 +276,10 @@ func schemaBeans() []interface{} {
 }
 
 func initSchema(tx *xorm.Engine) error {
-	return tx.Sync2(schemaBeans()...) //nolint:forbidigo // fresh install, no existing tables
+	if err := tx.Sync2(schemaBeans()...); err != nil { //nolint:forbidigo // fresh install, no existing tables
+		return err
+	}
+	return runPluginMigrations(tx) // cria: see cria_plugins.go
 }
 
 // partialSync syncs a partial struct into an existing table. Plain tx.Sync would
