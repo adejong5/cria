@@ -1,0 +1,104 @@
+# Contributing to Cria
+
+How issues, pull requests and merges work in Cria, and how upstream Vikunja is
+brought in. Read [CRIA.md](../../CRIA.md) first for the code rules.
+
+## Merges
+
+`main` changes only through pull requests, and only the maintainer merges.
+Agents open PRs; they never merge them.
+
+| PR kind | Merge button | Why |
+| --- | --- | --- |
+| Cria work | **Squash and merge** | One commit per change. The PR title becomes the commit message, so it must be a Conventional Commit. |
+| Upstream sync | **Create a merge commit** | Squashing would flatten upstream's history into one commit. Git would lose track of what's merged, and every later sync would conflict on everything. |
+
+Rebase merging is turned off. The `main` ruleset requires a PR, the `policy`,
+`go` and `web-next` checks to pass, and forbids force pushes and deletion.
+
+If a sync PR is squashed by mistake, CI fails on `main` with instructions:
+revert the squashed commit and merge the sync PR again with a merge commit.
+
+## Upstream syncs
+
+Cria follows upstream **release tags** (`v2.9.0`, `v2.9.1`, ...), roughly one
+sync a month. Merge upstream `main` only when a specific fix can't wait, and
+say why in the PR.
+
+1. `.github/cria/sync-upstream.sh v2.9.0` creates `sync/upstream-v2.9.0` and
+   merges the tag. Resolve conflicts in the merge commit itself.
+2. Regenerate generated files rather than merging them by hand: the v2 OpenAPI
+   spec, `frontend/src/client/generated/`, `pkg/swagger/`.
+3. Open a PR titled `chore: merge upstream v2.9.0 (merge commit)` with the
+   `upstream-sync` label. In the description, list upstream changes that touch
+   Cria: new or changed v2 routes, migrations, and edits near `// cria:` hooks.
+4. Once CI passes, merge with **Create a merge commit**.
+
+The `policy` check enforces the title and label, and rejects upstream commits
+arriving any other way (a rebase, or a feature branch built on a sync branch).
+
+### Keeping syncs small
+
+- Cria code lives in `pkg/cria/` and `web-next/`. Each place an upstream file
+  must change is a short hook marked `// cria:` (or `<!-- cria: -->`), listed
+  in `CRIA.md`. `git grep "cria:"` finds every point where a sync can conflict.
+- Cria never alters upstream tables. It adds its own `cria_`-prefixed tables
+  keyed by upstream ids. Upstream migrations run in id order and can rebuild
+  their own tables; a Cria column on them would collide in ways that are hard
+  to see.
+- Upstream files Cria replaces outright (the issue templates) are marked
+  `merge=ours` in `.gitattributes`, so syncs keep Cria's version. The sync
+  script sets the needed `merge.ours.driver` git config.
+- A bug in upstream code is fixed upstream: send the PR to go-vikunja, carry
+  the patch here as `fix(upstream): ...`, and drop it at the sync that brings
+  in upstream's fix.
+
+## Issues
+
+- Templates: Bug, Feature, Chore.
+- Labels: type (`bug`, `feature`, `chore`), area (`backend`, `web`,
+  `android`, `ai`, `upstream`), `upstream-sync` for sync PRs, plus
+  `duplicate` and `wontfix` for closing.
+- Milestones follow the build plan's steps.
+
+## Pull requests
+
+- One issue per PR, linked with `Closes #n`.
+- The title is a Conventional Commit: `feat(web): ...`, `fix(backend): ...`,
+  `chore: ...`. It becomes the squash commit.
+- Work through the checklist in the PR template.
+
+## No site-specific data
+
+Code, commits, issues and PRs stay generic: no personal names, household
+details, hostnames, IP addresses, domains, hardware, store lists or
+deployment setup. Say "a household member" or "a store". Anything
+site-specific is configuration, supplied at deploy time.
+
+The `policy` check enforces this using the **`CRIA_SITE_DENYLIST`** Actions
+secret, so the terms themselves never enter the repo.
+
+- **Format:** one term per line, matched as plain text (not a regex),
+  ignoring case. Blank lines and lines starting with `#` are skipped.
+  - A plain line matches anywhere, even inside a longer word.
+  - A line starting with `word:` matches whole words only. Use it for short
+    terms that are also parts of ordinary words: `word:cat` matches "cat"
+    and "Cat-server" but not "category". Letters, digits and `_` count as
+    part of a word, so it also won't match "cat_id".
+  - Keep terms specific enough not to match ordinary code.
+- **What it scans:** added lines and file paths in the PR's diff, commit
+  messages and author/committer emails, and the PR title and description. In
+  a sync, only Cria's side is scanned, not upstream's commits.
+- **Output:** a hit reports only where (file and line, commit, title or
+  description), never the term. Every term is also masked in the logs.
+- If the secret is missing or empty, the check fails.
+
+Set or update it with `gh secret set CRIA_SITE_DENYLIST -R <owner>/cria < file`
+and delete the file afterwards; never commit it.
+
+## Tags and images
+
+- Each merge to `main` builds the container image to GHCR (`latest` and
+  `sha-<commit>`). Deploying is a separate, manual step.
+- Cria release tags use the prefix `cria-v` (`cria-v0.1.0`) so they never
+  collide with upstream's `v*` tags.

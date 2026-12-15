@@ -26,17 +26,32 @@ site-specific is configuration, supplied at deploy time.
 | Path | What |
 | --- | --- |
 | `pkg/`, `frontend/` | Upstream Vikunja (Go API, existing Vue UI). Keep changes here small and well-placed so upstream merges stay easy. |
-| `.github/workflows/cria-image.yml` | Builds the container image to GHCR on push to main. Upstream's workflows are kept but disabled in GitHub. |
+| `docs/cria/` | Cria docs, including [contributing.md](docs/cria/contributing.md). |
+| `.github/cria/` | Cria CI checks (`ci.sh`) and the upstream sync helper (`sync-upstream.sh`). |
+| `.github/workflows/cria-*.yml` | Cria CI (`cria-ci.yml`) and the image build to GHCR (`cria-image.yml`). Upstream's workflows are kept but disabled in GitHub. |
 
 Planned: `web-next/` (Cria's frontend), `pkg/cria/` (Cria backend features:
 AI endpoints, push notifications, Google Calendar, RRULE recurrence, store
 departments).
 
-## Upstream
+## Issues, PRs, merges and upstream syncs
 
-`upstream` is github.com/go-vikunja/vikunja. Bring it in with a merge
-(`git fetch upstream && git merge upstream/main`), not a rebase, so pushed
-history is never rewritten.
+See [docs/cria/contributing.md](docs/cria/contributing.md). In short: Cria PRs
+are squash-merged; upstream (github.com/go-vikunja/vikunja) arrives only through
+sync PRs of release tags, merged with a merge commit, never squashed or rebased.
+
+## Hooks in upstream files
+
+Every place Cria changes an upstream-owned file. Keep each one small and mark
+code hooks with `// cria:`. A sync can only conflict here.
+
+| File | Change |
+| --- | --- |
+| `README.md` | Cria header above upstream's README |
+| `AGENTS.md` | One line pointing to this file |
+| `.github/ISSUE_TEMPLATE/bug-report.yml`, `config.yml` | Replaced by Cria's (`merge=ours`) |
+| `.gitattributes` | `merge=ours` entries for the files above |
+| `renovate.json` | Removed (dependency updates come through syncs) |
 
 ## Rules for Cria code
 
