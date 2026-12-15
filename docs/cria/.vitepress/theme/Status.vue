@@ -12,7 +12,12 @@ const label = computed(() => {
 	if (!props.milestone) {
 		return 'Works today'
 	}
-	return `Planned · ${milestones[props.milestone]}`
+	const name = milestones[props.milestone]
+	if (!name) {
+		// Markdown isn't type checked, so catch a typo'd or renamed id at build time.
+		throw new Error(`<Status milestone="${props.milestone}"> is not one of: ${Object.keys(milestones).join(', ')}`)
+	}
+	return `Planned · ${name}`
 })
 </script>
 

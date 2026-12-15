@@ -6,16 +6,18 @@
 
 Cria keeps everything in two places: the **database** and the **files folder** (attachments and backgrounds). Back up both.
 
-The simplest way is Cria's own dump, which bundles the database, files and config into one zip:
+The simplest way is Cria's own dump, which bundles the database, files and config into one zip. Write it into the mounted `files` folder so it survives the container being replaced:
 
 ```sh
-docker compose exec cria /app/vikunja/vikunja dump
+docker compose exec cria /app/vikunja/vikunja dump -p /app/vikunja/files
 ```
 
-To restore into a fresh install:
+The zip lands in `./files` on the host. Move it somewhere safe, off that folder, so it isn't included in the next dump.
+
+To restore into a fresh install, put the zip back in `./files` (the path you give is inside the container) and run:
 
 ```sh
-docker compose exec cria /app/vikunja/vikunja restore /path/to/dump.zip
+docker compose exec cria /app/vikunja/vikunja restore /app/vikunja/files/<dump file>.zip
 ```
 
 If you use SQLite, copying the database file while Cria is stopped works too.
