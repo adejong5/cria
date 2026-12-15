@@ -21,6 +21,8 @@ import (
 	"slices"
 	"strings"
 
+	"code.vikunja.io/api/pkg/models"
+
 	"src.techknowlogick.com/xormigrate"
 	"xorm.io/xorm"
 )
@@ -29,8 +31,11 @@ import (
 // Cria's, and those of any loaded plugin.
 var pluginMigrations []*xormigrate.Migration
 
+// Every test binary that links Cria's migrations gets Cria's tables.
+func init() { models.AddCriaTestSetup(MigratePlugins) }
+
 // MigratePlugins runs the plugin migrations that haven't run on this database
-// yet and records them, as an upgrade does. Cria's test harnesses use it to add
+// yet and records them, as an upgrade does. models.SetupTests uses it to add
 // Cria's tables to upstream's test database.
 func MigratePlugins(x *xorm.Engine) error {
 	if len(pluginMigrations) == 0 {

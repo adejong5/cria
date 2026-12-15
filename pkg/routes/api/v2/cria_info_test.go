@@ -48,7 +48,8 @@ func TestCriaOperationsArePrefixedAndTagged(t *testing.T) {
 			if op == nil {
 				continue
 			}
-			prefixed := strings.HasPrefix(op.OperationID, "cria-")
+			// AutoPatch names a PATCH after its GET: patch-cria-...
+			prefixed := strings.HasPrefix(strings.TrimPrefix(op.OperationID, "patch-"), "cria-")
 			tagged := slices.Contains(op.Tags, "cria")
 			assert.Equal(t, prefixed, tagged, "%s %s: operation ID %q and tags %v disagree", op.Method, path, op.OperationID, op.Tags)
 		}

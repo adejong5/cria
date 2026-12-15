@@ -70,6 +70,19 @@ empty the database and start again. `pkg/migration/cria_plugins_test.go` covers 
 install and an existing one. Upstream isn't taking new pull requests, so the fix
 is carried here.
 
+## Task lifecycle hooks
+
+Some things must happen inside upstream's own transaction, where an event
+listener is too late: repeating a task when it is marked done, copying Cria's
+rows when a task is duplicated, deleting them when it is deleted for good. For
+these, a feature registers functions with `models.AddCriaTaskHooks` from its
+`init()` (`pkg/models/cria_hooks.go`). `pkg/cria/schedule` is the example.
+`pkg/models` never imports Cria's packages; the hooks keep the dependency
+pointing one way.
+
+A new kind of hook needs a `// cria:` line in an upstream file. Add one only
+when an event can't do the job, and list it in CRIA.md.
+
 ## Events
 
 Listen to upstream's events with `events.RegisterListener` from the feature's
@@ -93,8 +106,10 @@ func TestSomething(t *testing.T) {
 }
 ```
 
-Route tests in `pkg/webtests/cria_*_test.go` start with `criaSetupTestEnv()`
-instead of upstream's `setupTestEnv()`, which leaves Cria's tables out.
+Route tests in `pkg/webtests/cria_*_test.go` use upstream's `setupTestEnv()`.
+Upstream's test setup applies every Cria migration linked into the test binary
+(`models.AddCriaTestSetup`), so Cria's tables exist there, and in upstream's own
+tests that reach Cria's hooks.
 
 `LoadAndAssertFixtures` resets upstream's tables only. Until Cria has fixtures
 of its own, a test cleans up the `cria_` rows it writes.

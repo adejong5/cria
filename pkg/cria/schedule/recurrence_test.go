@@ -1,0 +1,130 @@
+// Cria: Built on Vikunja.
+// Copyright 2026-present Cria contributors. All rights reserved.
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU Affero General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+package schedule
+
+import (
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func newYork(t *testing.T) *time.Location {
+	t.Helper()
+	loc, err := time.LoadLocation("America/New_York")
+	require.NoError(t, err)
+	return loc
+}
+
+func TestNext(t *testing.T) {
+	ny := newYork(t)
+	at := func(month time.Month, day, hour, minute int) time.Time {
+		return time.Date(2027, month, day, hour, minute, 0, 0, ny)
+	}
+
+	tests := []struct {
+		name       string
+		rule       string
+		repeatFrom string
+		hasTime    bool
+		due, now   time.Time
+		want       time.Time
+		wantRule   string
+	}{
+		{"weekdays skip the weekend", "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR", RepeatFromDue, true,
+			at(time.January, 8, 9, 0), at(time.January, 8, 10, 0), at(time.January, 11, 9, 0), ""},
+		{"Monday and Thursday", "FREQ=WEEKLY;BYDAY=MO,TH", RepeatFromDue, true,
+			at(time.January, 11, 9, 0), at(time.January, 11, 9, 30), at(time.January, 14, 9, 0), ""},
+		{"second Tuesday", "FREQ=MONTHLY;BYDAY=+2TU", RepeatFromDue, true,
+			at(time.January, 12, 18, 0), at(time.January, 12, 19, 0), at(time.February, 9, 18, 0), ""},
+		{"last day of the month, into February", "FREQ=MONTHLY;BYMONTHDAY=-1", RepeatFromDue, false,
+			at(time.January, 31, 0, 0), at(time.January, 31, 12, 0), at(time.February, 28, 0, 0), ""},
+		{"last day of the month, out of February", "FREQ=MONTHLY;BYMONTHDAY=-1", RepeatFromDue, false,
+			at(time.February, 28, 0, 0), at(time.February, 28, 12, 0), at(time.March, 31, 0, 0), ""},
+		{"9:00 stays 9:00 across the DST change", "FREQ=DAILY", RepeatFromDue, true,
+			at(time.March, 13, 9, 0), at(time.March, 13, 10, 0), at(time.March, 14, 9, 0), ""},
+		{"from completion", "FREQ=DAILY;INTERVAL=3", RepeatFromCompletion, true,
+			at(time.January, 1, 9, 0), at(time.January, 5, 15, 0), at(time.January, 8, 9, 0), ""},
+		{"from completion, weekly, done on the day", "FREQ=WEEKLY;BYDAY=MO", RepeatFromCompletion, true,
+			at(time.January, 4, 9, 0), at(time.January, 11, 8, 0), at(time.January, 18, 9, 0), ""},
+		{"missed occurrences are skipped", "FREQ=DAILY", RepeatFromDue, true,
+			at(time.January, 1, 9, 0), at(time.January, 5, 15, 0), at(time.January, 6, 9, 0), ""},
+		{"an overdue all-day task comes back today", "FREQ=DAILY", RepeatFromDue, false,
+			at(time.January, 1, 0, 0), at(time.January, 5, 15, 0), at(time.January, 5, 0, 0), ""},
+		{"an all-day task done early moves past its due date", "FREQ=DAILY", RepeatFromDue, false,
+			at(time.January, 10, 0, 0), at(time.January, 5, 15, 0), at(time.January, 11, 0, 0), ""},
+		{"a timed task done early moves past its due date", "FREQ=WEEKLY", RepeatFromDue, true,
+			at(time.January, 10, 9, 0), at(time.January, 5, 15, 0), at(time.January, 17, 9, 0), ""},
+		{"no due date counts from now", "FREQ=DAILY", RepeatFromDue, true,
+			time.Time{}, at(time.January, 5, 15, 0), at(time.January, 6, 15, 0), ""},
+		{"COUNT counts down", "FREQ=DAILY;COUNT=3", RepeatFromDue, true,
+			at(time.January, 1, 9, 0), at(time.January, 1, 10, 0), at(time.January, 2, 9, 0), "FREQ=DAILY;COUNT=2"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			occ, err := Next(tt.rule, tt.repeatFrom, tt.hasTime, ny, tt.due, tt.now)
+			require.NoError(t, err)
+			assert.True(t, tt.want.Equal(occ.Next), "next is %s, want %s", occ.Next, tt.want)
+			wantRule := tt.wantRule
+			if wantRule == "" {
+				wantRule = tt.rule
+			}
+			assert.Equal(t, wantRule, occ.Rule)
+		})
+	}
+
+	t.Run("an exhausted UNTIL completes the task", func(t *testing.T) {
+		occ, err := Next("FREQ=WEEKLY;UNTIL=20270115T000000Z", RepeatFromDue, true, ny, at(time.January, 12, 9, 0), at(time.January, 12, 10, 0))
+		require.NoError(t, err)
+		assert.True(t, occ.Next.IsZero(), "next is %s", occ.Next)
+	})
+
+	t.Run("the last COUNT completes the task", func(t *testing.T) {
+		occ, err := Next("FREQ=DAILY;COUNT=1", RepeatFromDue, true, ny, at(time.January, 1, 9, 0), at(time.January, 1, 10, 0))
+		require.NoError(t, err)
+		assert.True(t, occ.Next.IsZero(), "next is %s", occ.Next)
+	})
+}
+
+func TestParseRule(t *testing.T) {
+	for _, tt := range []struct{ in, want string }{
+		{"FREQ=WEEKLY;BYDAY=MO,TH", "FREQ=WEEKLY;BYDAY=MO,TH"},
+		{"RRULE:FREQ=MONTHLY;BYDAY=2TU", "FREQ=MONTHLY;BYDAY=+2TU"},
+		{" FREQ=MONTHLY;BYMONTHDAY=-1 ", "FREQ=MONTHLY;BYMONTHDAY=-1"},
+	} {
+		got, err := ParseRule(tt.in)
+		require.NoError(t, err, tt.in)
+		assert.Equal(t, tt.want, got)
+	}
+
+	for _, in := range []string{
+		"",
+		"FREQ=HOURLY",
+		"FREQ=MINUTELY",
+		"FREQ=DAILY;BYHOUR=9",
+		"DTSTART:20270101T090000Z\nRRULE:FREQ=DAILY",
+		"FREQ=DAILY;DTSTART=20270101T090000Z",
+		"FREQ=FORTNIGHTLY",
+		"FREQ=DAILY;COUNT=-1",
+		"not a rule",
+	} {
+		_, err := ParseRule(in)
+		var invalid *ErrInvalidRule
+		require.ErrorAs(t, err, &invalid, "%q was accepted", in)
+	}
+}

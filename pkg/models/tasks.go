@@ -201,6 +201,8 @@ type Task struct {
 
 	web.CRUDable    `xorm:"-" json:"-"`
 	web.Permissions `xorm:"-" json:"-"`
+
+	cria *criaRepeat // cria: set while a Cria rule repeats this task, see cria_hooks.go
 }
 
 type TaskWithComments struct {
@@ -239,7 +241,8 @@ func (t *Task) GetFrontendURL() string {
 
 func (t *Task) isRepeating() bool {
 	return t.RepeatAfter > 0 ||
-		t.RepeatMode == TaskRepeatModeMonth
+		t.RepeatMode == TaskRepeatModeMonth ||
+		t.cria != nil // cria: repeated by a Cria rule
 }
 
 type taskFilterConcatinator string
@@ -1461,6 +1464,10 @@ func (t *Task) updateSingleTaskInViews(s *xorm.Session, a web.Auth, fields []str
 	// Old task has the stored reminders
 	ot.Reminders = reminders
 
+	if err := criaPrepareRepeat(s, &ot, t); err != nil { // cria: Cria recurrence rules, see cria_hooks.go
+		return err
+	}
+
 	// All columns to update in a separate variable to be able to add to them
 	colsToUpdate := []string{
 		"title",
@@ -2210,6 +2217,9 @@ func updateDone(oldTask *Task, newTask *Task) (updateDoneAt bool) {
 	doneStatusChanged := oldTask.Done != newTask.Done
 
 	if !oldTask.Done && newTask.Done {
+		if oldTask.cria != nil { // cria: a Cria rule repeats the task, see cria_hooks.go
+			oldTask.cria.apply(oldTask, newTask)
+		}
 		switch oldTask.RepeatMode {
 		case TaskRepeatModeMonth:
 			setTaskDatesMonthRepeat(oldTask, newTask)
@@ -2410,6 +2420,9 @@ func (t *Task) Delete(s *xorm.Session, a web.Auth) (err error) {
 // It does not dispatch a TaskDeletedEvent — that already happened when the
 // task was soft-deleted by the user.
 func hardDeleteTask(s *xorm.Session, t *Task) (err error) {
+	if err = criaTaskPurged(s, t.ID); err != nil { // cria: Cria's rows for the task, see cria_hooks.go
+		return err
+	}
 
 	// Delete assignees
 	if _, err = s.Where("task_id = ?", t.ID).Delete(&TaskAssginee{}); err != nil {
