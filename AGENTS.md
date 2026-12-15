@@ -1,5 +1,7 @@
 # AGENT Instructions
 
+> **Cria: Built on Vikunja.** This repo is Cria. New API code goes on /api/v2 only. Read [CRIA.md](CRIA.md) first.
+
 Vikunja: self-hosted to-do app. Go API in `pkg/`, Vue 3 + TypeScript frontend in `frontend/` (pnpm). `veans/` is a separate Go module with its own `AGENTS.md`.
 
 ## Commands

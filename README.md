@@ -1,3 +1,10 @@
+# Cria: Built on Vikunja
+
+Cria is a calm, AI-assisted shared to-do app built on Vikunja. See [CRIA.md](CRIA.md).
+Everything below is upstream Vikunja's README, kept as-is.
+
+---
+
 <img src="https://vikunja.io/images/vikunja-logo.svg" alt="" style="display: block;width: 50%;margin: 0 auto;" width="50%"/>
 
 [![Build Status](https://github.com/go-vikunja/vikunja/actions/workflows/ci.yml/badge.svg)](https://github.com/go-vikunja/vikunja/actions/workflows/ci.yml)
