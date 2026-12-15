@@ -50,6 +50,9 @@ export default defineConfig({
 	cleanUrls: true,
 	lastUpdated: true,
 	srcExclude: ['README.md', 'node_modules/**'],
+	// Without a GitHub URL, links to repo files outside docs/cria can't be
+	// rewritten (see repoFileLink), so let the build through instead of failing.
+	ignoreDeadLinks: repo ? false : [/(^|\/)\.\.\//],
 	rewrites: {
 		// Keep the flat files other docs link to (config.md, google.md,
 		// contributing.md) where they are, but give them tidy URLs.
