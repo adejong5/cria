@@ -541,6 +541,35 @@ func TestSnooze(t *testing.T) {
 	events.AssertDispatched(t, &models.TaskUpdatedEvent{})
 }
 
+// A deleted user's subscriptions and settings go with them.
+func TestUserDeleted(t *testing.T) {
+	db.LoadAndAssertFixtures(t)
+	configure(t)
+	subscribe(t, owner, browser(t, "https://push.example.com/owner"))
+	subscribe(t, stranger, browser(t, "https://push.example.com/stranger"))
+	s := db.NewSession()
+	_, err := s.Insert(&push.Setting{UserID: stranger, Name: "task.comment"}, &push.Setting{UserID: owner, Name: "task.comment"})
+	require.NoError(t, err)
+	require.NoError(t, s.Commit())
+	s.Close()
+
+	s = db.NewSession()
+	require.NoError(t, models.DeleteUser(s, &user.User{ID: stranger}))
+	require.NoError(t, s.Commit())
+	s.Close()
+
+	s = db.NewSession()
+	defer s.Close()
+	for _, table := range []any{&push.Subscription{}, &push.Setting{}} {
+		theirs, err := s.Where("user_id = ?", stranger).Count(table)
+		require.NoError(t, err)
+		assert.Zero(t, theirs, "%T", table)
+		kept, err := s.Where("user_id = ?", owner).Count(table)
+		require.NoError(t, err)
+		assert.EqualValues(t, 1, kept, "%T of someone else", table)
+	}
+}
+
 func TestSweep(t *testing.T) {
 	db.LoadAndAssertFixtures(t)
 	configure(t)

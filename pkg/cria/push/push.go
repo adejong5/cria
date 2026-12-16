@@ -38,6 +38,7 @@ import (
 	"code.vikunja.io/api/pkg/events"
 	"code.vikunja.io/api/pkg/log"
 	"code.vikunja.io/api/pkg/migration"
+	"code.vikunja.io/api/pkg/models"
 	"code.vikunja.io/api/pkg/notifications"
 
 	"src.techknowlogick.com/xormigrate"
@@ -99,6 +100,15 @@ func init() {
 	db.AddCriaTestTable((&Setting{}).TableName())
 
 	events.RegisterListener((&notifications.NotificationCreatedEvent{}).Name(), &Listener{})
+
+	// A deleted user's rows go with them. (Sweep is the backstop.)
+	models.AddCriaUserDeleted(func(s *xorm.Session, userID int64) error {
+		if _, err := s.Where("user_id = ?", userID).Delete(&Subscription{}); err != nil {
+			return err
+		}
+		_, err := s.Where("user_id = ?", userID).Delete(&Setting{})
+		return err
+	})
 }
 
 // Config keys, see docs/cria/config.md.

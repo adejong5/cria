@@ -664,6 +664,86 @@ export type CreateUserBody = {
     username?: string;
 };
 
+export type CriaGoogleAuthUrlBodyBody = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    /**
+     * Google's consent screen for this linking. Open it in the browser that made this request.
+     */
+    url?: string;
+};
+
+export type CriaGoogleCalendar = {
+    /**
+     * What you may do with the calendar at Google.
+     */
+    access_role?: 'freeBusyReader' | 'reader' | 'writer' | 'owner';
+    /**
+     * The calendar's color in Google, as #rrggbb. Empty if Google gave none.
+     */
+    color?: string;
+    /**
+     * Google's id of the calendar. Often an email address.
+     */
+    id?: string;
+    /**
+     * The calendar's name, as you named it in Google if you did.
+     */
+    name?: string;
+    /**
+     * Whether this is the account's own calendar. Events for your timed tasks go there.
+     */
+    primary?: boolean;
+    /**
+     * Whether you chose this calendar for the week view.
+     */
+    shown?: boolean;
+};
+
+export type CriaGoogleCalendarsInputBody = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    /**
+     * The ids of the calendars to show in the week view, in place of the ones chosen before. Each must be one of the account's calendars.
+     */
+    shown: Array<string> | null;
+};
+
+export type CriaGoogleStatus = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    /**
+     * Whether this server has a Google OAuth client set up. Without one nobody can link.
+     */
+    configured?: boolean;
+    /**
+     * The email address of the linked Google account. Empty when none is linked.
+     */
+    email?: string;
+    /**
+     * Whether you have a Google account linked.
+     */
+    linked?: boolean;
+    /**
+     * When the account was linked. Zero value when none is.
+     */
+    linked_at?: string;
+    /**
+     * True once Google stopped accepting the link, for example because you removed Cria's access in your Google account. Link again to fix it.
+     */
+    needs_relink?: boolean;
+    /**
+     * What you allowed Cria to do at Google, as Google's scope names.
+     */
+    scopes?: Array<string> | null;
+};
+
 export type CriaInfoBodyBody = {
     /**
      * A URL to the JSON Schema for this object.
@@ -4726,6 +4806,47 @@ export type CreateUserBodyWritable = {
     username?: string;
 };
 
+export type CriaGoogleAuthUrlBodyBodyWritable = {
+    /**
+     * Google's consent screen for this linking. Open it in the browser that made this request.
+     */
+    url?: string;
+};
+
+export type CriaGoogleCalendarsInputBodyWritable = {
+    /**
+     * The ids of the calendars to show in the week view, in place of the ones chosen before. Each must be one of the account's calendars.
+     */
+    shown: Array<string> | null;
+};
+
+export type CriaGoogleStatusWritable = {
+    /**
+     * Whether this server has a Google OAuth client set up. Without one nobody can link.
+     */
+    configured?: boolean;
+    /**
+     * The email address of the linked Google account. Empty when none is linked.
+     */
+    email?: string;
+    /**
+     * Whether you have a Google account linked.
+     */
+    linked?: boolean;
+    /**
+     * When the account was linked. Zero value when none is.
+     */
+    linked_at?: string;
+    /**
+     * True once Google stopped accepting the link, for example because you removed Cria's access in your Google account. Link again to fix it.
+     */
+    needs_relink?: boolean;
+    /**
+     * What you allowed Cria to do at Google, as Google's scope names.
+     */
+    scopes?: Array<string> | null;
+};
+
 export type CriaInfoBodyBodyWritable = {
     /**
      * Cria's version: a release like "0.1.0", "unreleased" for a build before the first release, or "dev" for a local build.
@@ -7249,6 +7370,169 @@ export type FiltersUpdateResponses = {
 };
 
 export type FiltersUpdateResponse = FiltersUpdateResponses[keyof FiltersUpdateResponses];
+
+export type CriaGoogleUnlinkData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/google';
+};
+
+export type CriaGoogleUnlinkErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type CriaGoogleUnlinkError = CriaGoogleUnlinkErrors[keyof CriaGoogleUnlinkErrors];
+
+export type CriaGoogleUnlinkResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type CriaGoogleUnlinkResponse = CriaGoogleUnlinkResponses[keyof CriaGoogleUnlinkResponses];
+
+export type CriaGoogleStatusData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/google';
+};
+
+export type CriaGoogleStatusErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type CriaGoogleStatusError = CriaGoogleStatusErrors[keyof CriaGoogleStatusErrors];
+
+export type CriaGoogleStatusResponses = {
+    /**
+     * OK
+     */
+    200: CriaGoogleStatus;
+};
+
+export type CriaGoogleStatusResponse = CriaGoogleStatusResponses[keyof CriaGoogleStatusResponses];
+
+export type CriaGoogleAuthUrlData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/google/auth-url';
+};
+
+export type CriaGoogleAuthUrlErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type CriaGoogleAuthUrlError = CriaGoogleAuthUrlErrors[keyof CriaGoogleAuthUrlErrors];
+
+export type CriaGoogleAuthUrlResponses = {
+    /**
+     * OK
+     */
+    200: CriaGoogleAuthUrlBodyBody;
+};
+
+export type CriaGoogleAuthUrlResponse = CriaGoogleAuthUrlResponses[keyof CriaGoogleAuthUrlResponses];
+
+export type CriaGoogleCalendarsListData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/google/calendars';
+};
+
+export type CriaGoogleCalendarsListErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type CriaGoogleCalendarsListError = CriaGoogleCalendarsListErrors[keyof CriaGoogleCalendarsListErrors];
+
+export type CriaGoogleCalendarsListResponses = {
+    /**
+     * OK
+     */
+    200: Array<CriaGoogleCalendar> | null;
+};
+
+export type CriaGoogleCalendarsListResponse = CriaGoogleCalendarsListResponses[keyof CriaGoogleCalendarsListResponses];
+
+export type CriaGoogleCalendarsShowData = {
+    body: CriaGoogleCalendarsInputBodyWritable;
+    path?: never;
+    query?: never;
+    url: '/google/calendars/shown';
+};
+
+export type CriaGoogleCalendarsShowErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type CriaGoogleCalendarsShowError = CriaGoogleCalendarsShowErrors[keyof CriaGoogleCalendarsShowErrors];
+
+export type CriaGoogleCalendarsShowResponses = {
+    /**
+     * OK
+     */
+    200: Array<CriaGoogleCalendar> | null;
+};
+
+export type CriaGoogleCalendarsShowResponse = CriaGoogleCalendarsShowResponses[keyof CriaGoogleCalendarsShowResponses];
+
+export type CriaGoogleCallbackData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * The state this server gave Google.
+         */
+        state?: string;
+        /**
+         * Google's authorization code.
+         */
+        code?: string;
+        /**
+         * Google's error, when the user refused.
+         */
+        error?: string;
+    };
+    url: '/google/callback';
+};
+
+export type CriaGoogleCallbackErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type CriaGoogleCallbackError = CriaGoogleCallbackErrors[keyof CriaGoogleCallbackErrors];
+
+export type CriaGoogleCallbackResponses = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type CriaGoogleCallbackResponse = CriaGoogleCallbackResponses[keyof CriaGoogleCallbackResponses];
 
 export type HealthData = {
     body?: never;

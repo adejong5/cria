@@ -1,0 +1,38 @@
+// Cria: Built on Vikunja.
+// Copyright 2026-present Cria contributors. All rights reserved.
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU Affero General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+package google
+
+import "time"
+
+// Seal and Open are seal and open.
+func Seal(userID int64, plain string) (string, error)  { return seal(userID, plain) }
+func Open(userID int64, sealed string) (string, error) { return open(userID, sealed) }
+
+// StateFor signs a linking state as Begin does, with the given end.
+func StateFor(userID int64, expires time.Time, browserKey string) (string, error) {
+	return signState(&linkState{UserID: userID, Nonce: "nonce", Expires: expires.Unix(), Browser: hashOf(browserKey)})
+}
+
+// ForgetAccessTokens empties the access tokens kept in memory, as a restart.
+func ForgetAccessTokens() { tokens.Clear() }
+
+// Forget is forget: Unlink's last step, for the link with this sealed token.
+func Forget(userID int64, sealed string) error { return forget(userID, sealed) }
+
+// Expire is expire: what a refused refresh does to the link with this sealed
+// token.
+func Expire(userID int64, sealed string) (bool, error) { return expire(userID, sealed) }

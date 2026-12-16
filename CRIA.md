@@ -27,7 +27,7 @@ site-specific is configuration, supplied at deploy time.
 | --- | --- |
 | `pkg/`, `frontend/` | Upstream Vikunja (Go API, existing Vue UI). Keep changes here small and well-placed so upstream merges stay easy. |
 | `pkg/cria/` | Cria backend code, one package per feature, and the test harness (`criatest`). See [docs/cria/backend.md](docs/cria/backend.md). |
-| `cria_*.go` in upstream packages | Files Cria adds where Go requires it: `/api/v2` routes (`pkg/routes/api/v2/cria_*.go`), their tests (`pkg/webtests/cria_*_test.go`), the fresh-install fix (`pkg/migration/cria_plugins.go`), task lifecycle hooks (`pkg/models/cria_hooks.go`), the schedule over CalDAV (`pkg/caldav/cria_schedule.go`, tests in `pkg/caldavtests/cria_*_test.go`), emptying Cria's tables between tests (`pkg/db/cria_fixtures.go`), the `cria` commands of the server binary (`pkg/cmd/cria_*.go`). |
+| `cria_*.go` in upstream packages | Files Cria adds where Go requires it: `/api/v2` routes (`pkg/routes/api/v2/cria_*.go`), the ones that need no login (`pkg/routes/cria_*.go`), their tests (`pkg/webtests/cria_*_test.go`), the fresh-install fix (`pkg/migration/cria_plugins.go`), task lifecycle hooks (`pkg/models/cria_hooks.go`), the schedule over CalDAV (`pkg/caldav/cria_schedule.go`, tests in `pkg/caldavtests/cria_*_test.go`), emptying Cria's tables between tests (`pkg/db/cria_fixtures.go`), the `cria` commands of the server binary (`pkg/cmd/cria_*.go`). |
 | `docs/cria/` | Cria docs, built into a site with VitePress (`pnpm dev` there to preview): [contributing.md](docs/cria/contributing.md), [backend.md](docs/cria/backend.md), [config.md](docs/cria/config.md). |
 | `.github/cria/` | Cria CI checks (`ci.sh`), agentic PR reviews (`review.sh`, prompts in `review/`) and the upstream sync helper (`sync-upstream.sh`). |
 | `.github/workflows/cria-*.yml` | Cria CI (`cria-ci.yml`), PR reviews (`cria-review-trigger.yml` starts `cria-review.yml`) and the image build to GHCR (`cria-image.yml`). Upstream's workflows are kept but disabled in GitHub. |
@@ -55,6 +55,7 @@ code hooks with `// cria:`. A sync can only conflict here.
 | `renovate.json` | Removed (dependency updates come through syncs) |
 | `.golangci.yml` | `# cria:` lines: Cria's files keep Cria's license header, and the `Sync` ban covers `pkg/cria/` too |
 | `pkg/models/tasks.go` | `// cria:` lines for Cria's recurrence rules (a field on `Task`, `isRepeating`, the update path, `updateDone`), for carrying a task's stored schedule (`Task.CriaSchedule`, set by `schedule.Attach` for callers that need it) and for removing Cria's rows when a task is deleted for good (`hardDeleteTask`). The code is in `pkg/models/cria_hooks.go`, with `CriaReadableProjects`, an exported batch form of upstream's project read check. |
+| `pkg/models/user_delete.go` | One `// cria:` call so a deleted user's Cria rows go with them (`AddCriaUserDeleted` in `cria_hooks.go`) |
 | `pkg/models/setup_tests.go` | One `// cria:` loop so the test database gets Cria's tables |
 | `pkg/db/test_fixtures.go` | One `// cria:` call so loading test fixtures empties Cria's tables (`pkg/db/cria_fixtures.go`) |
 | `pkg/models/kanban_task_bucket.go` | One `// cria:` call so a move into a Kanban done bucket repeats a task with a Cria rule |

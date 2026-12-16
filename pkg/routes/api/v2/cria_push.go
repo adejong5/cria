@@ -28,7 +28,6 @@ import (
 	"code.vikunja.io/api/pkg/models"
 	"code.vikunja.io/api/pkg/modules/auth"
 	"code.vikunja.io/api/pkg/modules/humabridge"
-	"code.vikunja.io/api/pkg/user"
 
 	"github.com/danielgtaylor/huma/v2"
 )
@@ -163,21 +162,8 @@ func RegisterCriaPushRoutes(api huma.API) {
 
 func init() { AddRouteRegistrar(RegisterCriaPushRoutes) }
 
-// criaPushUser is the signed-in user. A link share has no notifications.
-func criaPushUser(ctx context.Context) (*user.User, error) {
-	a, err := authFromCtx(ctx)
-	if err != nil {
-		return nil, err
-	}
-	u, err := user.GetFromAuth(a)
-	if err != nil {
-		return nil, translateDomainError(err)
-	}
-	return u, nil
-}
-
 func criaPushKey(ctx context.Context, _ *struct{}) (*criaPushKeyBody, error) {
-	if _, err := criaPushUser(ctx); err != nil {
+	if _, err := criaUser(ctx); err != nil {
 		return nil, err
 	}
 	out := &criaPushKeyBody{}
@@ -186,7 +172,7 @@ func criaPushKey(ctx context.Context, _ *struct{}) (*criaPushKeyBody, error) {
 }
 
 func criaPushSubscriptionsList(ctx context.Context, _ *struct{}) (*criaPushSubscriptionsBody, error) {
-	u, err := criaPushUser(ctx)
+	u, err := criaUser(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -204,7 +190,7 @@ func criaPushSubscriptionsList(ctx context.Context, _ *struct{}) (*criaPushSubsc
 }
 
 func criaPushSubscribe(ctx context.Context, in *criaPushSubscribeInput) (*singleBody[criaPushSubscription], error) {
-	u, err := criaPushUser(ctx)
+	u, err := criaUser(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -221,7 +207,7 @@ func criaPushSubscribe(ctx context.Context, in *criaPushSubscribeInput) (*single
 }
 
 func criaPushUnsubscribe(ctx context.Context, in *criaPushSubscriptionInput) (*emptyBody, error) {
-	u, err := criaPushUser(ctx)
+	u, err := criaUser(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -238,7 +224,7 @@ func criaPushUnsubscribe(ctx context.Context, in *criaPushSubscriptionInput) (*e
 }
 
 func criaPushTest(ctx context.Context, _ *struct{}) (*singleBody[criaPushTestResult], error) {
-	u, err := criaPushUser(ctx)
+	u, err := criaUser(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -250,7 +236,7 @@ func criaPushTest(ctx context.Context, _ *struct{}) (*singleBody[criaPushTestRes
 }
 
 func criaPushSettingsRead(ctx context.Context, _ *struct{}) (*singleBody[criaPushSettings], error) {
-	u, err := criaPushUser(ctx)
+	u, err := criaUser(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -264,7 +250,7 @@ func criaPushSettingsRead(ctx context.Context, _ *struct{}) (*singleBody[criaPus
 }
 
 func criaPushSettingsUpdate(ctx context.Context, in *criaPushSettingsInput) (*singleBody[criaPushSettings], error) {
-	u, err := criaPushUser(ctx)
+	u, err := criaUser(ctx)
 	if err != nil {
 		return nil, err
 	}
