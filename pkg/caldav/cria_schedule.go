@@ -47,7 +47,9 @@ func criaRule(t *Todo) string {
 
 // criaAllDay is true for a task that is due on a day: stored as all-day, and
 // with a due date. "All-day" is about the due date; a task without one keeps
-// the time of its start, which is also what its DURATION counts from.
+// the time of its start, which is also what its DURATION counts from. A task
+// with a due date is never written with a DURATION (TodoDates.Duration), so
+// a date-only DTSTART never stands next to one.
 func criaAllDay(t *Todo) bool {
 	return t.Cria != nil && !t.Cria.HasTime && t.DueDate.Unix() > 0
 }

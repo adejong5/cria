@@ -465,3 +465,35 @@ func TestCriaScheduleStartWithoutADueKeepsItsTime(t *testing.T) {
 	assert.Contains(t, lines, "RRULE:FREQ=WEEKLY")
 	assert.NotContains(t, strings.Join(lines, "\n"), "VALUE=DATE")
 }
+
+// An all-day task always has a due date, and a VTODO with a DUE carries no
+// DURATION. So an all-day task with a start and an end is written without a
+// duration, and its end survives being sent back as written.
+func TestCriaScheduleAllDayTaskWithAStartAndAnEnd(t *testing.T) {
+	e := setupTestEnv(t)
+	criaCleanSchedules(t)
+	const uid, path = "cria-all-day-end", "/dav/projects/36/cria-all-day-end.ics"
+	start := time.Date(2027, time.March, 8, 14, 30, 0, 0, time.UTC)
+	end := time.Date(2027, time.March, 8, 17, 0, 0, 0, time.UTC)
+	due := time.Date(2027, time.March, 10, 9, 0, 0, 0, time.UTC)
+	criaPut(t, e, path, NewVTodo(uid, "Paint the fence").DtStart(start).Due(due).Build())
+
+	s := db.NewSession()
+	defer s.Close()
+	_, err := s.Where("uid = ?", uid).Cols("end_date").Update(&models.Task{EndDate: end})
+	require.NoError(t, err)
+	require.NoError(t, s.Commit())
+	criaSaveSchedule(t, &schedule.Schedule{TaskID: criaTaskByUID(t, uid).ID, HasTime: false, Timezone: "UTC"})
+
+	lines := criaGetLines(t, e, path)
+	assert.Contains(t, lines, "DTSTART;VALUE=DATE:20270308")
+	assert.Contains(t, lines, "DUE;VALUE=DATE:20270310")
+	assert.NotContains(t, strings.Join(lines, "\n"), "DURATION")
+
+	criaPut(t, e, path, NewVTodo(uid, "Paint the fence").
+		ExtraProp("DTSTART;VALUE=DATE:20270308").ExtraProp("DUE;VALUE=DATE:20270310").Build())
+	task := criaTaskByUID(t, uid)
+	assert.True(t, task.StartDate.Equal(start), "start %s", task.StartDate)
+	assert.True(t, task.EndDate.Equal(end), "end %s", task.EndDate)
+	assert.True(t, task.DueDate.Equal(due), "due %s", task.DueDate)
+}
