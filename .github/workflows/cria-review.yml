@@ -1,13 +1,18 @@
 # Agentic security and code standards reviews, posted as PR comments.
 # Advisory only. See docs/cria/contributing.md.
 #
-# pull_request_target runs this file, review.sh and the prompts as they are on the
-# base branch, so a PR can't rewrite its own reviewer. The PR's branch is checked
-# out as data only: nothing from it is ever run.
+# Runs only for PRs from branches in this repository. GitHub gives PRs from forks
+# no secrets, so they can't use the reviewer's token, and the job skips them.
+# (pull_request_target, which would run for forks with secrets, is blocked by
+# GitHub on public repositories by default.)
+#
+# review.sh and the prompts come from the base branch, and the PR's branch is
+# checked out as data only: nothing from it is ever run. This workflow file
+# itself comes from the PR, so only people with write access can change it.
 name: Cria review
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
 
 permissions: {}
@@ -15,7 +20,9 @@ permissions: {}
 jobs:
   review:
     # Upstream syncs bring in code upstream already reviewed. Drafts wait until ready.
+    # Forks have no access to the reviewer's token.
     if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
       !github.event.pull_request.draft &&
       !contains(github.event.pull_request.labels.*.name, 'upstream-sync')
     runs-on: ubuntu-latest
@@ -40,12 +47,12 @@ jobs:
       DIR: ${{ github.workspace }}/review
       TOOLS: ${{ github.workspace }}/trusted/.github/cria/review.sh
     steps:
-      # The base branch as it is now (github.sha), not base.sha: that is the base
-      # when the PR was last updated and can predate the review script.
+      # The base branch as it is now, not base.sha: that is the base when the PR
+      # was last updated and can predate the review script.
       - name: Base branch (trusted script and prompts)
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ github.event.pull_request.base.ref }}
           path: trusted
           persist-credentials: false
 
