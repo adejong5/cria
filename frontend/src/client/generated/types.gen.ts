@@ -2340,6 +2340,10 @@ export type Schedule = {
      */
     rrule?: string;
     /**
+     * True when the rule no longer produces a date from where it now counts: the due date was moved off the rule, or the task repeats from completion and today is off the rule. Completing the task then ends the repeat. Clients should warn and offer to change the rule or the due date. A rule that has merely run out (COUNT or UNTIL) is not stalled.
+     */
+    readonly rule_stalled?: boolean;
+    /**
      * The task this schedule belongs to.
      */
     readonly task_id?: number;

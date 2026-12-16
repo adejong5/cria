@@ -197,3 +197,15 @@ func TestNextEndsTheRepeatWhenTheRuleNoLongerMatches(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, time.Date(2028, time.January, 10, 9, 0, 0, 0, time.UTC), occ.Next)
 }
+
+func TestStalled(t *testing.T) {
+	const everyJanuary = "FREQ=MONTHLY;INTERVAL=12;BYMONTH=1"
+	january := time.Date(2027, time.January, 10, 9, 0, 0, 0, time.UTC)
+	march := time.Date(2027, time.March, 10, 9, 0, 0, 0, time.UTC)
+
+	assert.False(t, Stalled(everyJanuary, RepeatFromDue, time.UTC, january, march))
+	assert.True(t, Stalled(everyJanuary, RepeatFromDue, time.UTC, march, march), "the due date is off the rule")
+	assert.True(t, Stalled(everyJanuary, RepeatFromCompletion, time.UTC, january, march), "today is off the rule")
+	assert.False(t, Stalled("FREQ=DAILY;UNTIL=20200101T000000Z", RepeatFromDue, time.UTC, january, march), "run out, not stalled")
+	assert.False(t, Stalled("FREQ=DAILY;COUNT=1", RepeatFromDue, time.UTC, january, march))
+}

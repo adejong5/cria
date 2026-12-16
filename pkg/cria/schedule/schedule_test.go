@@ -257,10 +257,24 @@ func TestCompletingATaskWhoseRuleNoLongerMatches(t *testing.T) {
 
 	s := db.NewSession()
 	defer s.Close()
+	sch, err := schedule.Get(s, repeatingTask)
+	require.NoError(t, err)
+	assert.False(t, sch.RuleStalled)
+
 	task := readTask(t, s)
 	task.DueDate = task.DueDate.AddDate(0, 1, 0)
 	require.NoError(t, task.Update(s, doer))
 	require.NoError(t, s.Commit())
+
+	// Reads now say so, for the frontend to warn about.
+	sch, err = schedule.Get(s, repeatingTask)
+	require.NoError(t, err)
+	assert.True(t, sch.RuleStalled)
+	many, err := schedule.GetMany(s, []int64{1, repeatingTask})
+	require.NoError(t, err)
+	require.Len(t, many, 2)
+	assert.False(t, many[0].RuleStalled, "no rule")
+	assert.True(t, many[1].RuleStalled)
 
 	markDone(t)
 

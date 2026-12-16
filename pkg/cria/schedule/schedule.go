@@ -36,13 +36,17 @@ import (
 // Schedule is one task's schedule. A task without a row has the zero
 // schedule: an all-day due date and no Cria recurrence.
 type Schedule struct {
-	TaskID     int64     `xorm:"bigint not null pk" json:"task_id" readOnly:"true" doc:"The task this schedule belongs to."`
-	HasTime    bool      `xorm:"bool not null default false" json:"has_time" doc:"Whether the task's due date has a meaningful time of day. False means the task is due on that day, whatever the time stored. Tasks made outside Cria's apps count as all-day until this is set."`
-	Rule       string    `xorm:"varchar(500) not null default '' 'rrule'" json:"rrule" maxLength:"500" doc:"An RFC 5545 recurrence rule without DTSTART, like \"FREQ=WEEKLY;BYDAY=MO,TH\" or \"FREQ=MONTHLY;BYDAY=2TU\". Empty for no Cria recurrence. Daily or less often; the time of day comes from the due date. Setting a rule clears the task's repeat_after and repeat_mode. COUNT counts down by one each time the task is done."`
-	RepeatFrom string    `xorm:"varchar(20) not null default 'due'" json:"repeat_from" enum:"due,completion" default:"due" doc:"\"due\": the next occurrence after the old due date, skipping missed ones. \"completion\": counted from when the task was done."`
-	Timezone   string    `xorm:"varchar(100) not null default ''" json:"timezone" maxLength:"100" doc:"The IANA time zone the rule is evaluated in, so a 9:00 task stays at 9:00 across DST changes. Visible to everyone who can read the task. Defaults to the server's time zone."`
-	Created    time.Time `xorm:"created not null" json:"created" readOnly:"true" doc:"When the schedule was first saved."`
-	Updated    time.Time `xorm:"updated not null" json:"updated" readOnly:"true" doc:"When the schedule last changed."`
+	TaskID     int64  `xorm:"bigint not null pk" json:"task_id" readOnly:"true" doc:"The task this schedule belongs to."`
+	HasTime    bool   `xorm:"bool not null default false" json:"has_time" doc:"Whether the task's due date has a meaningful time of day. False means the task is due on that day, whatever the time stored. Tasks made outside Cria's apps count as all-day until this is set."`
+	Rule       string `xorm:"varchar(500) not null default '' 'rrule'" json:"rrule" maxLength:"500" doc:"An RFC 5545 recurrence rule without DTSTART, like \"FREQ=WEEKLY;BYDAY=MO,TH\" or \"FREQ=MONTHLY;BYDAY=2TU\". Empty for no Cria recurrence. Daily or less often; the time of day comes from the due date. Setting a rule clears the task's repeat_after and repeat_mode. COUNT counts down by one each time the task is done."`
+	RepeatFrom string `xorm:"varchar(20) not null default 'due'" json:"repeat_from" enum:"due,completion" default:"due" doc:"\"due\": the next occurrence after the old due date, skipping missed ones. \"completion\": counted from when the task was done."`
+	Timezone   string `xorm:"varchar(100) not null default ''" json:"timezone" maxLength:"100" doc:"The IANA time zone the rule is evaluated in, so a 9:00 task stays at 9:00 across DST changes. Visible to everyone who can read the task. Defaults to the server's time zone."`
+	// Worked out on every read, never stored: it depends on the task's due
+	// date and, for a task that repeats from completion, on today's date.
+	RuleStalled bool `xorm:"-" json:"rule_stalled" readOnly:"true" doc:"True when the rule no longer produces a date from where it now counts: the due date was moved off the rule, or the task repeats from completion and today is off the rule. Completing the task then ends the repeat. Clients should warn and offer to change the rule or the due date. A rule that has merely run out (COUNT or UNTIL) is not stalled."`
+
+	Created time.Time `xorm:"created not null" json:"created" readOnly:"true" doc:"When the schedule was first saved."`
+	Updated time.Time `xorm:"updated not null" json:"updated" readOnly:"true" doc:"When the schedule last changed."`
 }
 
 // TableName is the table's name.
@@ -75,7 +79,41 @@ func Get(s *xorm.Session, taskID int64) (*Schedule, error) {
 	if !has {
 		return &Schedule{TaskID: taskID, RepeatFrom: RepeatFromDue}, nil
 	}
-	return sch, nil
+	return sch, markStalled(s, []*Schedule{sch})
+}
+
+// markStalled sets RuleStalled on the schedules that have a rule, from their
+// tasks' due dates as they are now.
+func markStalled(s *xorm.Session, schedules []*Schedule) error {
+	ids := make([]int64, 0, len(schedules))
+	for _, sch := range schedules {
+		if sch.Rule != "" {
+			ids = append(ids, sch.TaskID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	var tasks []*models.Task
+	if err := s.In("id", ids).Cols("id", "due_date").Find(&tasks); err != nil {
+		return err
+	}
+	due := make(map[int64]time.Time, len(tasks))
+	for _, task := range tasks {
+		due[task.ID] = task.DueDate
+	}
+	now := time.Now()
+	for _, sch := range schedules {
+		if sch.Rule == "" {
+			continue
+		}
+		loc, err := time.LoadLocation(sch.Timezone)
+		if err != nil {
+			loc = config.GetTimeZone()
+		}
+		sch.RuleStalled = Stalled(sch.Rule, sch.RepeatFrom, loc, due[sch.TaskID], now)
+	}
+	return nil
 }
 
 // GetMany returns the schedules of the given tasks, the zero schedule for
@@ -86,6 +124,9 @@ func GetMany(s *xorm.Session, taskIDs []int64) ([]*Schedule, error) {
 		return found, nil
 	}
 	if err := s.Where(builder.In("task_id", taskIDs)).Find(&found); err != nil {
+		return nil, err
+	}
+	if err := markStalled(s, found); err != nil {
 		return nil, err
 	}
 	byTask := make(map[int64]*Schedule, len(found))
@@ -108,6 +149,8 @@ func GetMany(s *xorm.Session, taskIDs []int64) ([]*Schedule, error) {
 // a normal task update, so events fire as for any other change to the task. An
 // empty time zone becomes the server's. Permissions are the caller's to check.
 func Save(s *xorm.Session, a web.Auth, sch *Schedule) error {
+	// Whatever the client sent: a rule that passes the check below isn't.
+	sch.RuleStalled = false
 	if sch.RepeatFrom == "" {
 		sch.RepeatFrom = RepeatFromDue
 	}

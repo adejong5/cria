@@ -97,6 +97,17 @@ func producesADate(opt rrule.ROption, anchor time.Time) bool {
 	return !r.After(anchor, true).IsZero()
 }
 
+// Stalled reports whether a stored rule no longer produces a date from where
+// it counts for a task completed at now. Completing the task then ends the
+// repeat (see Next). A rule that has run out is not stalled.
+func Stalled(rule, repeatFrom string, loc *time.Location, due, now time.Time) bool {
+	opt, err := rrule.StrToROptionInLocation(rule, loc)
+	if err != nil {
+		return true
+	}
+	return !producesADate(*opt, countsFrom(repeatFrom, due, now.In(loc)).In(loc))
+}
+
 // countsFrom is the date a rule counts from when a task is completed at now:
 // the due date, or now for a task without one or one that repeats from
 // completion. The time of day still comes from the due date.
