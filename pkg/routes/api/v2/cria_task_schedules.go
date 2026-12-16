@@ -19,6 +19,7 @@ package apiv2
 import (
 	"context"
 	"net/http"
+	"slices"
 
 	"code.vikunja.io/api/pkg/cria/schedule"
 	"code.vikunja.io/api/pkg/db"
@@ -164,17 +165,24 @@ func criaTaskSchedulesList(ctx context.Context, in *criaSchedulesInput) (*criaSc
 	s := db.NewSession()
 	defer s.Close()
 
-	// One permission check per project, not per task. Trashed and missing
+	// One permission check for all the tasks' projects together. Trashed and missing
 	// tasks aren't found, so they are left out.
 	var tasks []*models.Task
 	if err := s.In("id", in.TaskIDs).Cols("id", "project_id").Find(&tasks); err != nil {
 		return nil, translateDomainError(err)
 	}
 	projectOf := make(map[int64]int64, len(tasks))
+	var projectIDs []int64
 	for _, task := range tasks {
 		projectOf[task.ID] = task.ProjectID
+		if !slices.Contains(projectIDs, task.ProjectID) {
+			projectIDs = append(projectIDs, task.ProjectID)
+		}
 	}
-	canRead := map[int64]bool{}
+	canRead, err := models.CriaReadableProjects(s, a, projectIDs)
+	if err != nil {
+		return nil, translateDomainError(err)
+	}
 	readable := make([]int64, 0, len(tasks))
 	seen := make(map[int64]bool, len(in.TaskIDs))
 	for _, id := range in.TaskIDs {
@@ -183,15 +191,7 @@ func criaTaskSchedulesList(ctx context.Context, in *criaSchedulesInput) (*criaSc
 			continue
 		}
 		seen[id] = true
-		can, checked := canRead[projectID]
-		if !checked {
-			can, _, err = (&models.Project{ID: projectID}).CanRead(s, a)
-			if err != nil {
-				return nil, translateDomainError(err)
-			}
-			canRead[projectID] = can
-		}
-		if can {
+		if canRead[projectID] {
 			readable = append(readable, id)
 		}
 	}

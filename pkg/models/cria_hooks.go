@@ -19,6 +19,8 @@ package models
 import (
 	"time"
 
+	"code.vikunja.io/api/pkg/web"
+
 	"xorm.io/xorm"
 )
 
@@ -147,4 +149,35 @@ func criaTaskPurged(s *xorm.Session, taskID int64) error {
 		}
 	}
 	return nil
+}
+
+// CriaReadableProjects reports which of the given projects a can read. It is
+// the batch form of Project.CanRead and runs the same check, so the two can't
+// disagree. A project that doesn't exist, or is in the trash, is not readable.
+func CriaReadableProjects(s *xorm.Session, a web.Auth, projectIDs []int64) (map[int64]bool, error) {
+	permissions, err := checkReadPermissionsForProjects(s, a, projectIDs)
+	if IsErrProjectDoesNotExist(err) {
+		// The batch check fails as a whole when one project is gone, so ask
+		// for each on its own. Rare: a task normally goes with its project.
+		readable := make(map[int64]bool, len(projectIDs))
+		for _, id := range projectIDs {
+			one, err := checkReadPermissionsForProjects(s, a, []int64{id})
+			if IsErrProjectDoesNotExist(err) {
+				continue
+			}
+			if err != nil {
+				return nil, err
+			}
+			readable[id] = one[id] != nil && one[id].canRead
+		}
+		return readable, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	readable := make(map[int64]bool, len(permissions))
+	for id, permission := range permissions {
+		readable[id] = permission.canRead
+	}
+	return readable, nil
 }
