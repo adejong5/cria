@@ -36,9 +36,6 @@ const rewrites: Record<string, string> = {
 const docsRoot = fileURLToPath(new URL('..', import.meta.url))
 const repoRoot = resolve(docsRoot, '../..')
 
-// Pages such as contributing.md link to repo files outside docs/cria (CRIA.md,
-// AGENTS.md). Those work on GitHub but don't exist on the site, so point them
-// at the file on GitHub instead.
 // Rewrites relative links on the source side, where they were written:
 // - Links to repo files outside docs/cria (CRIA.md, AGENTS.md) work on GitHub
 //   but don't exist on the site, so they point at the file on GitHub instead.

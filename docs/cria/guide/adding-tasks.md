@@ -31,7 +31,11 @@ There are two sets of shortcuts. Pick the one you like in your settings.
 | Assignee | `@name` | `+name` |
 | Priority | `!1` to `!5` | `!1` to `!5` |
 
-Coming from Todoist? Switch to Todoist style and your fingers already know it.
+Coming from Todoist? Switch to Todoist style for the label, list and assignee shortcuts you already know.
+
+::: warning Priority numbers run the other way
+In quick add, `!1` is the lowest priority and `!5` the highest. That's the opposite of Todoist, where P1 is the most urgent.
+:::
 
 ## Priorities
 
