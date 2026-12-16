@@ -22,14 +22,15 @@ import (
 	"time"
 
 	"code.vikunja.io/api/pkg/config"
+	"code.vikunja.io/api/pkg/db"
 	"code.vikunja.io/api/pkg/migration"
 	"code.vikunja.io/api/pkg/models"
-	"code.vikunja.io/api/pkg/user"
 	"code.vikunja.io/api/pkg/web"
 
 	"src.techknowlogick.com/xormigrate"
 	"xorm.io/builder"
 	"xorm.io/xorm"
+	"xorm.io/xorm/schemas"
 )
 
 // Schedule is one task's schedule. A task without a row has the zero
@@ -39,7 +40,7 @@ type Schedule struct {
 	HasTime    bool      `xorm:"bool not null default false" json:"has_time" doc:"Whether the task's due date has a meaningful time of day. False means the task is due on that day, whatever the time stored. Tasks made outside Cria's apps count as all-day until this is set."`
 	Rule       string    `xorm:"varchar(500) not null default '' 'rrule'" json:"rrule" maxLength:"500" doc:"An RFC 5545 recurrence rule without DTSTART, like \"FREQ=WEEKLY;BYDAY=MO,TH\" or \"FREQ=MONTHLY;BYDAY=2TU\". Empty for no Cria recurrence. Daily or less often; the time of day comes from the due date. Setting a rule clears the task's repeat_after and repeat_mode. COUNT counts down by one each time the task is done."`
 	RepeatFrom string    `xorm:"varchar(20) not null default 'due'" json:"repeat_from" enum:"due,completion" default:"due" doc:"\"due\": the next occurrence after the old due date, skipping missed ones. \"completion\": counted from when the task was done."`
-	Timezone   string    `xorm:"varchar(100) not null default ''" json:"timezone" maxLength:"100" doc:"The IANA time zone the rule is evaluated in, so a 9:00 task stays at 9:00 across DST changes. Defaults to the time zone in the saving user's settings."`
+	Timezone   string    `xorm:"varchar(100) not null default ''" json:"timezone" maxLength:"100" doc:"The IANA time zone the rule is evaluated in, so a 9:00 task stays at 9:00 across DST changes. Visible to everyone who can read the task. Defaults to the server's time zone."`
 	Created    time.Time `xorm:"created not null" json:"created" readOnly:"true" doc:"When the schedule was first saved."`
 	Updated    time.Time `xorm:"updated not null" json:"updated" readOnly:"true" doc:"When the schedule last changed."`
 }
@@ -103,8 +104,9 @@ func GetMany(s *xorm.Session, taskIDs []int64) ([]*Schedule, error) {
 }
 
 // Save validates and stores sch for its task. A rule clears the task's
-// upstream repeat_after and repeat_mode, so the two never both apply. An empty
-// time zone becomes the saving user's. Permissions are the caller's to check.
+// upstream repeat_after and repeat_mode, so the two never both apply, through
+// a normal task update, so events fire as for any other change to the task. An
+// empty time zone becomes the server's. Permissions are the caller's to check.
 func Save(s *xorm.Session, a web.Auth, sch *Schedule) error {
 	if sch.RepeatFrom == "" {
 		sch.RepeatFrom = RepeatFromDue
@@ -120,14 +122,19 @@ func Save(s *xorm.Session, a web.Auth, sch *Schedule) error {
 		sch.Rule = rule
 	}
 	if sch.Timezone == "" {
-		tz, err := authTimezone(s, a)
-		if err != nil {
-			return err
-		}
-		sch.Timezone = tz
+		// Not the saving user's own setting: the schedule is shared with
+		// everyone who can read the task, and a user's time zone is private.
+		sch.Timezone = config.GetTimeZone().String()
 	}
 	if _, err := time.LoadLocation(sch.Timezone); err != nil {
 		return &ErrInvalidTimezone{Name: sch.Timezone}
+	}
+
+	// Locking the task row makes concurrent saves for one task take turns, so
+	// two of them can't both insert.
+	task, err := lockTask(s, sch.TaskID)
+	if err != nil {
+		return err
 	}
 
 	exists, err := s.Where("task_id = ?", sch.TaskID).Exist(&Schedule{})
@@ -144,11 +151,13 @@ func Save(s *xorm.Session, a web.Auth, sch *Schedule) error {
 	if err != nil {
 		return err
 	}
-	if sch.Rule != "" {
-		_, err = s.Where("id = ?", sch.TaskID).
-			Cols("repeat_after", "repeat_mode").
-			Update(&models.Task{RepeatMode: models.TaskRepeatModeDefault})
-		if err != nil {
+	if sch.Rule != "" && (task.RepeatAfter != 0 || task.RepeatMode != models.TaskRepeatModeDefault) {
+		clearRepeat := &models.BulkTask{
+			TaskIDs: []int64{sch.TaskID},
+			Fields:  []string{"repeat_after", "repeat_mode"},
+			Values:  &models.Task{},
+		}
+		if err := clearRepeat.Update(s, a); err != nil {
 			return err
 		}
 	}
@@ -160,24 +169,28 @@ func Save(s *xorm.Session, a web.Auth, sch *Schedule) error {
 	return nil
 }
 
+// As upstream's lockingSession: xorm rejects FOR UPDATE on SQLite, which
+// serializes writers anyway.
+func lockTask(s *xorm.Session, taskID int64) (*models.Task, error) {
+	q := s.Where("id = ?", taskID)
+	if t := db.Type(); t == schemas.MYSQL || t == schemas.POSTGRES {
+		q = q.ForUpdate()
+	}
+	task := &models.Task{}
+	has, err := q.Get(task)
+	if err != nil {
+		return nil, err
+	}
+	if !has {
+		return nil, models.ErrTaskDoesNotExist{ID: taskID}
+	}
+	return task, nil
+}
+
 // Delete removes a task's schedule. Permissions are the caller's to check.
 func Delete(s *xorm.Session, taskID int64) error {
 	_, err := s.Where("task_id = ?", taskID).Delete(&Schedule{})
 	return err
-}
-
-// A user's own time zone setting, or the server's.
-func authTimezone(s *xorm.Session, a web.Auth) (string, error) {
-	if _, isUser := a.(*user.User); isUser {
-		u, err := user.GetUserByID(s, a.GetID())
-		if err != nil {
-			return "", err
-		}
-		if u.Timezone != "" {
-			return u.Timezone, nil
-		}
-	}
-	return config.GetTimeZone().String(), nil
 }
 
 func nextOccurrence(s *xorm.Session, task *models.Task, now time.Time) (bool, *models.CriaOccurrence, error) {

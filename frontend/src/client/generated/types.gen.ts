@@ -2344,7 +2344,7 @@ export type Schedule = {
      */
     readonly task_id?: number;
     /**
-     * The IANA time zone the rule is evaluated in, so a 9:00 task stays at 9:00 across DST changes. Defaults to the time zone in the saving user's settings.
+     * The IANA time zone the rule is evaluated in, so a 9:00 task stays at 9:00 across DST changes. Visible to everyone who can read the task. Defaults to the server's time zone.
      */
     timezone?: string;
     /**
@@ -5366,7 +5366,7 @@ export type ScheduleWritable = {
      */
     rrule?: string;
     /**
-     * The IANA time zone the rule is evaluated in, so a 9:00 task stays at 9:00 across DST changes. Defaults to the time zone in the saving user's settings.
+     * The IANA time zone the rule is evaluated in, so a 9:00 task stays at 9:00 across DST changes. Visible to everyone who can read the task. Defaults to the server's time zone.
      */
     timezone?: string;
 };

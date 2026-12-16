@@ -136,6 +136,16 @@ func criaTaskDuplicated(s *xorm.Session, fromTaskID, toTaskID int64) error {
 	return nil
 }
 
+// criaTasksDuplicated is criaTaskDuplicated for a map of old to new task ids.
+func criaTasksDuplicated(s *xorm.Session, newTaskIDs map[int64]int64) error {
+	for from, to := range newTaskIDs {
+		if err := criaTaskDuplicated(s, from, to); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func criaTaskPurged(s *xorm.Session, taskID int64) error {
 	for _, h := range criaTaskHooks {
 		if h.Purged == nil {

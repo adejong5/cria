@@ -23,6 +23,7 @@ import (
 	"code.vikunja.io/api/pkg/cria/criatest"
 	"code.vikunja.io/api/pkg/cria/schedule"
 	"code.vikunja.io/api/pkg/db"
+	"code.vikunja.io/api/pkg/files"
 	"code.vikunja.io/api/pkg/models"
 	"code.vikunja.io/api/pkg/user"
 
@@ -232,6 +233,29 @@ func TestScheduleFollowsTheTask(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "FREQ=DAILY", sch.Rule)
 		assert.True(t, sch.HasTime)
+	})
+
+	t.Run("duplicating its project copies it", func(t *testing.T) {
+		db.LoadAndAssertFixtures(t)
+		files.InitTestFileFixtures(t) // the project's attachments are copied too
+		cleanup(t)
+		saveSchedule(t, &schedule.Schedule{TaskID: repeatingTask, HasTime: true, Rule: "FREQ=DAILY", Timezone: "UTC"})
+
+		s := db.NewSession()
+		defer s.Close()
+		pd := &models.ProjectDuplicate{ProjectID: 1}
+		can, err := pd.CanCreate(s, doer) // also loads the project Create copies
+		require.NoError(t, err)
+		require.True(t, can)
+		require.NoError(t, pd.Create(s, doer))
+		require.NoError(t, s.Commit())
+
+		var copies []*schedule.Schedule
+		require.NoError(t, s.Where("task_id <> ?", repeatingTask).Find(&copies))
+		require.Len(t, copies, 1)
+		assert.Equal(t, "FREQ=DAILY", copies[0].Rule)
+		assert.True(t, copies[0].HasTime)
+		db.AssertExists(t, "tasks", map[string]interface{}{"id": copies[0].TaskID, "project_id": pd.Project.ID}, false)
 	})
 
 	t.Run("deleting the task for good removes it", func(t *testing.T) {
