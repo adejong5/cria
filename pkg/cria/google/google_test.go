@@ -665,10 +665,16 @@ func TestEvents(t *testing.T) {
 		f.Set(func(f *googletest.Fake) { f.EventsStatus[family] = http.StatusNotFound })
 		got, err = google.EventsBetween(ctx, me, from, to)
 		require.NoError(t, err)
-		assert.Greater(t, f.EventReads, reads, "an answer with a failure is not kept")
+		assert.Greater(t, f.EventReads, reads, "an answer without a calendar Google didn't answer for is not kept")
 		require.Len(t, got.Failed, 1)
 		assert.Equal(t, google.ReasonNotFound, got.Failed[0].Reason)
 
+		reads = f.EventReads
+		_, err = google.EventsBetween(ctx, me, from, to)
+		require.NoError(t, err)
+		assert.Equal(t, reads, f.EventReads, "a calendar that is gone stays gone: that answer is kept")
+
+		google.ForgetEvents()
 		f.Set(func(f *googletest.Fake) { delete(f.EventsStatus, family) })
 		got, err = google.EventsBetween(ctx, me, from, to)
 		require.NoError(t, err)
@@ -817,6 +823,27 @@ func TestEventsLimits(t *testing.T) {
 		reads := f.EventReads
 		_, err = google.EventsBetween(ctx, me, from, to)
 		require.NoError(t, err)
-		assert.Greater(t, f.EventReads, reads, "a cut answer is not kept")
+		assert.Equal(t, reads, f.EventReads, "kept: asking again would cut it the same")
+
+		google.ForgetEvents()
+		f.Set(func(f *googletest.Fake) { f.Events[family] = many[:google.MaxEventsPerCalendar]; f.PageSize = 100 })
+		defer f.Set(func(f *googletest.Fake) { f.PageSize = 250 })
+		got, err = google.EventsBetween(ctx, me, from, to)
+		require.NoError(t, err)
+		assert.Empty(t, got.Failed, "exactly as many as are read, over short pages, is all of them")
+		assert.Len(t, got.Events, google.MaxEventsPerCalendar+1)
+	})
+
+	t.Run("no more calendars shown than can be read each time", func(t *testing.T) {
+		ids := []string{}
+		f.Set(func(f *googletest.Fake) {
+			for i := range google.MaxShownCalendars + 1 {
+				id := "calendar-" + strconv.Itoa(i) + "@example.com"
+				ids = append(ids, id)
+				f.Calendars = append(f.Calendars, googletest.Calendar{ID: id, Summary: id, AccessRole: "reader"})
+			}
+		})
+		require.ErrorAs(t, show(ids...), new(*google.ErrTooManyShown))
+		require.NoError(t, show(ids[:google.MaxShownCalendars]...))
 	})
 }

@@ -49,8 +49,15 @@ const eventsReadTime = 45 * time.Second
 // client.
 const maxReadsPerUser = 4
 
+// How many of a user's calendars are read at Google at once.
+const calendarsAtOnce = 4
+
 // How many ranges are kept in memory for one user.
 const maxCachedRangesPerUser = 24
+
+// MaxEvents is how many events one answer holds, over all calendars. The
+// latest ones beyond it are left out, and their calendars reported.
+const MaxEvents = 10000
 
 // EventsCacheTime is how long a read of events is kept in memory, so that a
 // client moving back and forth between weeks doesn't ask Google each time.
@@ -81,7 +88,7 @@ type Event struct {
 // FailedCalendar is a shown calendar whose events could not be read.
 type FailedCalendar struct {
 	CalendarID string `json:"calendar_id" doc:"The calendar that failed."`
-	Reason     string `json:"reason" enum:"not_found,unavailable,truncated" doc:"\"not_found\": the Google account no longer has the calendar. \"unavailable\": Google didn't answer for it, or with an error; trying again later may work. \"truncated\": the calendar has more events in the range than are read; its earliest ones are in the response, the rest are missing."`
+	Reason     string `json:"reason" enum:"not_found,unavailable,truncated" doc:"\"not_found\": the Google account no longer has the calendar. \"unavailable\": Google didn't answer for it, or with an error; trying again later may work. \"truncated\": the calendar has more events in the range than are read, or the response is full; its earliest ones are in the response, the rest are missing."`
 }
 
 // Failure reasons.
@@ -111,20 +118,21 @@ type cachedEvents struct {
 // eventsState is what is in memory of users' events.
 var eventsState = struct {
 	sync.Mutex
-	cache map[eventsKey]cachedEvents
+	// cache holds each user's answers, by range.
+	cache map[int64]map[eventsKey]cachedEvents
 	// generation counts a user's changes of link or choice. A read that
 	// began before a change neither lands in the cache nor is shared with
 	// a request made after it.
 	generation map[int64]uint64
 	// reading counts a user's reads running at Google.
 	reading map[int64]int
-}{cache: map[eventsKey]cachedEvents{}, generation: map[int64]uint64{}, reading: map[int64]int{}}
+}{cache: map[int64]map[eventsKey]cachedEvents{}, generation: map[int64]uint64{}, reading: map[int64]int{}}
 
 var eventsReads singleflight.Group
 
-// maxCachedRanges bounds the memory of the cache over all users. Reaching
-// it empties the cache: entries last a minute anyway.
-const maxCachedRanges = 5000
+// maxCachedUsers bounds the memory of the cache over all users. Reaching it
+// empties the cache: entries last a minute anyway.
+const maxCachedUsers = 500
 
 // forgetEvents drops what is in memory of the user's events: after their
 // choice of calendars or their link changed.
@@ -132,11 +140,7 @@ func forgetEvents(userID int64) {
 	eventsState.Lock()
 	defer eventsState.Unlock()
 	eventsState.generation[userID]++
-	for key := range eventsState.cache {
-		if key.userID == userID {
-			delete(eventsState.cache, key)
-		}
-	}
+	delete(eventsState.cache, userID)
 }
 
 func clearEvents() {
@@ -155,29 +159,42 @@ func keep(key eventsKey, generation uint64, events *Events) {
 		return
 	}
 	now := time.Now()
+	own := eventsState.cache[key.userID]
+	if own == nil {
+		if len(eventsState.cache) >= maxCachedUsers {
+			clear(eventsState.cache)
+		}
+		own = map[eventsKey]cachedEvents{}
+		eventsState.cache[key.userID] = own
+	}
 	var (
-		own         int
 		oldest      eventsKey
 		oldestUntil time.Time
 	)
-	for k, cached := range eventsState.cache {
+	for k, cached := range own {
 		switch {
 		case !now.Before(cached.until):
-			delete(eventsState.cache, k)
-		case k.userID == key.userID:
-			own++
-			if oldestUntil.IsZero() || cached.until.Before(oldestUntil) {
-				oldest, oldestUntil = k, cached.until
-			}
+			delete(own, k)
+		case oldestUntil.IsZero() || cached.until.Before(oldestUntil):
+			oldest, oldestUntil = k, cached.until
 		}
 	}
-	if own >= maxCachedRangesPerUser {
-		delete(eventsState.cache, oldest)
+	if len(own) >= maxCachedRangesPerUser {
+		delete(own, oldest)
 	}
-	if len(eventsState.cache) >= maxCachedRanges {
-		clear(eventsState.cache)
+	own[key] = cachedEvents{events: events, until: now.Add(EventsCacheTime)}
+}
+
+// worthKeeping is false for an answer that a new try may improve: one with
+// a calendar Google didn't answer for. A calendar that is gone or cut short
+// stays so.
+func worthKeeping(events *Events) bool {
+	for _, failed := range events.Failed {
+		if failed.Reason == ReasonUnavailable {
+			return false
+		}
 	}
-	eventsState.cache[key] = cachedEvents{events: events, until: now.Add(EventsCacheTime)}
+	return true
 }
 
 // EventsBetween reads the events of the user's shown calendars that overlap
@@ -202,7 +219,7 @@ func EventsBetween(ctx context.Context, userID int64, from, to time.Time) (*Even
 	key := eventsKey{userID: userID, from: from.Unix(), to: to.Unix()}
 
 	eventsState.Lock()
-	cached, ok := eventsState.cache[key]
+	cached, ok := eventsState.cache[userID][key]
 	generation := eventsState.generation[userID]
 	eventsState.Unlock()
 	if ok && time.Now().Before(cached.until) {
@@ -235,9 +252,7 @@ func EventsBetween(ctx context.Context, userID int64, from, to time.Time) (*Even
 		if err != nil {
 			return nil, err
 		}
-		// Only a whole answer is kept: a calendar that failed may work at
-		// the next try.
-		if len(events.Failed) == 0 {
+		if worthKeeping(events) {
 			keep(key, generation, events)
 		}
 		return events, nil
@@ -284,7 +299,7 @@ func readEvents(ctx context.Context, userID int64, from, to time.Time) (*Events,
 		mu    sync.Mutex
 		group errgroup.Group
 	)
-	group.SetLimit(4)
+	group.SetLimit(calendarsAtOnce)
 	for _, calendar := range out.Calendars {
 		group.Go(func() error {
 			events, reason := eventsOf(ctx, userID, calendar.ID, from, to)
@@ -311,6 +326,20 @@ func readEvents(ctx context.Context, userID int64, from, to time.Time) (*Events,
 		}
 		return a.ID < b.ID
 	})
+	if len(out.Events) > MaxEvents {
+		// The latest ones go, and their calendars are named, once each.
+		failed := make(map[string]bool, len(out.Failed))
+		for _, f := range out.Failed {
+			failed[f.CalendarID] = true
+		}
+		for _, event := range out.Events[MaxEvents:] {
+			if !failed[event.CalendarID] {
+				failed[event.CalendarID] = true
+				out.Failed = append(out.Failed, &FailedCalendar{CalendarID: event.CalendarID, Reason: ReasonTruncated})
+			}
+		}
+		out.Events = out.Events[:MaxEvents]
+	}
 	sort.Slice(out.Failed, func(i, j int) bool { return out.Failed[i].CalendarID < out.Failed[j].CalendarID })
 	return out, nil
 }
@@ -351,7 +380,9 @@ func eventsOf(ctx context.Context, userID int64, calendarID string, from, to tim
 		"maxResults":   {"250"},
 		"fields":       {"nextPageToken,items(id,status,summary,location,htmlLink,start,end,extendedProperties/private)"},
 	}
-	for pages := 0; pages < MaxEventsPerCalendar/250; pages++ {
+	// Events are counted, not pages: a page can come short. The limit on
+	// pages is for pages that come empty and still name a next one.
+	for pages := 0; pages < 4*MaxEventsPerCalendar/250; pages++ {
 		page := &eventsPage{}
 		if ctx.Err() != nil {
 			return nil, ReasonUnavailable
@@ -384,6 +415,9 @@ func eventsOf(ctx context.Context, userID int64, calendarID string, from, to tim
 			}
 			if id, err := strconv.ParseInt(item.ExtendedProperties.Private[TaskProperty], 10, 64); err == nil && id > 0 {
 				event.TaskID = id
+			}
+			if len(events) == MaxEventsPerCalendar {
+				return events, ReasonTruncated
 			}
 			events = append(events, event)
 		}

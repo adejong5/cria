@@ -34,6 +34,10 @@ import (
 // MaxCalendars is how many of an account's calendars Cria reads.
 const MaxCalendars = 1000
 
+// MaxShownCalendars is how many calendars a user can choose to show. Each is
+// read at Google for every week viewed.
+const MaxShownCalendars = 50
+
 // Calendar is one of the calendars in the user's Google account.
 type Calendar struct {
 	ID         string `json:"id" doc:"Google's id of the calendar. Often an email address."`
@@ -135,6 +139,9 @@ func ShowCalendars(ctx context.Context, userID int64, ids []string) ([]*Calendar
 			return nil, &ErrUnknownCalendar{ID: clip(id)}
 		}
 		chosen[id] = true
+	}
+	if len(chosen) > MaxShownCalendars {
+		return nil, &ErrTooManyShown{}
 	}
 	if err := saveShown(userID, chosen); err != nil {
 		return nil, err

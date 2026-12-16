@@ -68,7 +68,7 @@ type criaGoogleCalendarsBody struct {
 
 type criaGoogleCalendarsInput struct {
 	Body struct {
-		Shown []string `json:"shown" required:"true" maxItems:"1000" doc:"The ids of the calendars to show in the week view, in place of the ones chosen before. Each must be one of the account's calendars."`
+		Shown []string `json:"shown" required:"true" maxItems:"1000" doc:"The ids of the calendars to show in the week view, in place of the ones chosen before. Each must be one of the account's calendars. At most 50 different ones."`
 	}
 }
 
@@ -122,7 +122,7 @@ func RegisterCriaGoogleRoutes(api huma.API) {
 	Register(api, huma.Operation{
 		OperationID: "cria-google-calendars-show",
 		Summary:     "Choose the calendars to show",
-		Description: "Replaces your choice of calendars for the week view, and returns the whole list as `GET /google/calendars` does. Answers 422 for a calendar the account doesn't have.",
+		Description: "Replaces your choice of calendars for the week view, and returns the whole list as `GET /google/calendars` does. Answers 422 for a calendar the account doesn't have, and for more than " + strconv.Itoa(google.MaxShownCalendars) + " calendars.",
 		Method:      http.MethodPut,
 		Path:        "/google/calendars/shown",
 		Tags:        tags,

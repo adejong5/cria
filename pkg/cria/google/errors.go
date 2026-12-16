@@ -18,6 +18,7 @@ package google
 
 import (
 	"net/http"
+	"strconv"
 
 	"code.vikunja.io/api/pkg/web"
 )
@@ -31,6 +32,7 @@ const (
 	ErrCodeUnknownCalendar = 90024
 	ErrCodeInvalidRange    = 90025
 	ErrCodeTooManyReads    = 90026
+	ErrCodeTooManyShown    = 90027
 )
 
 // ErrNotConfigured means the server has no Google OAuth client set up.
@@ -114,4 +116,16 @@ func (*ErrTooManyReads) Error() string {
 // HTTPError holds the http error description
 func (err *ErrTooManyReads) HTTPError() web.HTTPError {
 	return web.HTTPError{HTTPCode: http.StatusTooManyRequests, Code: ErrCodeTooManyReads, Message: err.Error()}
+}
+
+// ErrTooManyShown is a choice of more calendars than can be shown.
+type ErrTooManyShown struct{}
+
+func (*ErrTooManyShown) Error() string {
+	return "at most " + strconv.Itoa(MaxShownCalendars) + " calendars can be shown"
+}
+
+// HTTPError holds the http error description
+func (err *ErrTooManyShown) HTTPError() web.HTTPError {
+	return web.HTTPError{HTTPCode: http.StatusUnprocessableEntity, Code: ErrCodeTooManyShown, Message: err.Error()}
 }

@@ -732,7 +732,7 @@ export type CriaCalendarFailed = {
      */
     calendar_id?: string;
     /**
-     * "not_found": the Google account no longer has the calendar. "unavailable": Google didn't answer for it, or with an error; trying again later may work. "truncated": the calendar has more events in the range than are read; its earliest ones are in the response, the rest are missing.
+     * "not_found": the Google account no longer has the calendar. "unavailable": Google didn't answer for it, or with an error; trying again later may work. "truncated": the calendar has more events in the range than are read, or the response is full; its earliest ones are in the response, the rest are missing.
      */
     reason?: 'not_found' | 'unavailable' | 'truncated';
 };
@@ -781,7 +781,7 @@ export type CriaGoogleCalendarsInputBody = {
      */
     readonly $schema?: string;
     /**
-     * The ids of the calendars to show in the week view, in place of the ones chosen before. Each must be one of the account's calendars.
+     * The ids of the calendars to show in the week view, in place of the ones chosen before. Each must be one of the account's calendars. At most 50 different ones.
      */
     shown: Array<string> | null;
 };
@@ -4903,7 +4903,7 @@ export type CriaGoogleAuthUrlBodyBodyWritable = {
 
 export type CriaGoogleCalendarsInputBodyWritable = {
     /**
-     * The ids of the calendars to show in the week view, in place of the ones chosen before. Each must be one of the account's calendars.
+     * The ids of the calendars to show in the week view, in place of the ones chosen before. Each must be one of the account's calendars. At most 50 different ones.
      */
     shown: Array<string> | null;
 };
