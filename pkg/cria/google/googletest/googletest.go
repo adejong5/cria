@@ -69,8 +69,8 @@ type Fake struct {
 	NoRefreshToken bool
 
 	challenge string
-	refresh   map[string]bool // live refresh tokens
-	access    map[string]bool // live access tokens
+	refresh   map[string]string // live refresh tokens, and whose they are
+	access    map[string]string // live access tokens, and whose they are
 	issued    int
 
 	// What was asked of it.
@@ -95,8 +95,8 @@ func Start(t testing.TB) *Fake {
 			{ID: "someone@example.com", Summary: "someone@example.com", SummaryOverride: "Mine", BackgroundColor: "#9fe1e7", Primary: true, AccessRole: "owner"},
 			{ID: "holidays@group.calendar.example.com", Summary: "Holidays", AccessRole: "reader"},
 		},
-		refresh: map[string]bool{},
-		access:  map[string]bool{},
+		refresh: map[string]string{},
+		access:  map[string]string{},
 	}
 	f.Server = httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(f.Server.Close)
@@ -160,13 +160,13 @@ func (f *Fake) Consent(t testing.TB, authURL string) (state string) {
 
 // EndAccessTokens makes Google refuse every access token handed out so far.
 func (f *Fake) EndAccessTokens() {
-	f.Set(func(f *Fake) { f.access = map[string]bool{} })
+	f.Set(func(f *Fake) { f.access = map[string]string{} })
 }
 
 // EndRefreshTokens makes Google refuse every refresh token handed out so
 // far, as when the user removes the app's access.
 func (f *Fake) EndRefreshTokens() {
-	f.Set(func(f *Fake) { f.refresh = map[string]bool{} })
+	f.Set(func(f *Fake) { f.refresh = map[string]string{} })
 }
 
 func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
@@ -182,13 +182,19 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 	case "/revoke":
 		token := r.PostFormValue("token")
 		f.Revoked = append(f.Revoked, token)
-		if !f.refresh[token] && !f.access[token] {
+		subject := f.refresh[token] + f.access[token]
+		if subject == "" {
 			http.Error(w, `{"error":"invalid_token"}`, http.StatusBadRequest)
 			return
 		}
-		// Revoking one token ends the whole grant.
-		f.refresh = map[string]bool{}
-		f.access = map[string]bool{}
+		// Revoking one token ends all of the account's access.
+		for _, tokens := range []map[string]string{f.refresh, f.access} {
+			for t, whose := range tokens {
+				if whose == subject {
+					delete(tokens, t)
+				}
+			}
+		}
 	case "/userinfo":
 		if !f.authorized(w, r) {
 			return
@@ -222,6 +228,7 @@ func (f *Fake) token(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	answer := map[string]any{"token_type": "Bearer", "expires_in": 3600, "scope": f.Scopes}
+	subject := f.Subject
 	switch r.PostFormValue("grant_type") {
 	case "authorization_code":
 		f.Exchanges++
@@ -236,12 +243,13 @@ func (f *Fake) token(w http.ResponseWriter, r *http.Request) {
 		if !f.NoRefreshToken {
 			f.issued++
 			token := "refresh-" + strconv.Itoa(f.issued)
-			f.refresh[token] = true
+			f.refresh[token] = f.Subject
 			answer["refresh_token"] = token
 		}
 	case "refresh_token":
 		f.Refreshes++
-		if !f.refresh[r.PostFormValue("refresh_token")] {
+		subject = f.refresh[r.PostFormValue("refresh_token")]
+		if subject == "" {
 			refuse("invalid_grant")
 			return
 		}
@@ -251,13 +259,13 @@ func (f *Fake) token(w http.ResponseWriter, r *http.Request) {
 	}
 	f.issued++
 	access := "access-" + strconv.Itoa(f.issued)
-	f.access[access] = true
+	f.access[access] = subject
 	answer["access_token"] = access
 	writeJSON(w, answer)
 }
 
 func (f *Fake) authorized(w http.ResponseWriter, r *http.Request) bool {
-	if f.access[strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")] {
+	if f.access[strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")] != "" {
 		return true
 	}
 	http.Error(w, `{"error":"invalid_token"}`, http.StatusUnauthorized)

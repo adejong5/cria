@@ -275,24 +275,25 @@ func Complete(ctx context.Context, state, browserKey, code, googleError string) 
 	}
 	if token.RefreshToken == "" {
 		log.Errorf("[Cria Google] Linking for user %d: Google sent no refresh token", st.UserID)
-		revokeQuietly(ctx, token.AccessToken)
+		discard(ctx, st.UserID, token.AccessToken, "")
+		return OutcomeFailed
+	}
+	// Whose token it is comes first: giving it back depends on it.
+	who, err := whoIs(ctx, token.AccessToken)
+	if err != nil {
+		log.Errorf("[Cria Google] Linking for user %d: read the account: %s", st.UserID, err)
+		discard(ctx, st.UserID, token.RefreshToken, "")
 		return OutcomeFailed
 	}
 	scopes, _ := token.Extra("scope").(string)
 	if !hasScopes(scopes, ScopeEvents, ScopeCalendarList) {
-		revokeQuietly(ctx, token.RefreshToken)
+		discard(ctx, st.UserID, token.RefreshToken, who.Subject)
 		return OutcomeScopes
-	}
-	who, err := whoIs(ctx, token.AccessToken)
-	if err != nil {
-		log.Errorf("[Cria Google] Linking for user %d: read the account: %s", st.UserID, err)
-		revokeQuietly(ctx, token.RefreshToken)
-		return OutcomeFailed
 	}
 	replaced, err := store(st.UserID, who, token.RefreshToken, scopes)
 	if err != nil {
 		log.Errorf("[Cria Google] Linking for user %d: store the account: %s", st.UserID, err)
-		revokeQuietly(ctx, token.RefreshToken)
+		discard(ctx, st.UserID, token.RefreshToken, who.Subject)
 		return OutcomeFailed
 	}
 	remember(st.UserID, token)
@@ -305,6 +306,25 @@ func Complete(ctx context.Context, state, browserKey, code, googleError string) 
 		log.Errorf("[Cria Google] Linking for user %d: choose the primary calendar: %s", st.UserID, err)
 	}
 	return OutcomeLinked
+}
+
+// discard gives up a token from a linking that failed. It is revoked at
+// Google, unless that could end a link the user has: Google revokes all of
+// an account's access at once, so a token of the linked account, or of an
+// account that isn't known, is only dropped. Nothing holds it then.
+func discard(ctx context.Context, userID int64, token, subject string) {
+	s := db.NewSession()
+	linked := &Account{}
+	has, err := s.Where("user_id = ?", userID).Get(linked)
+	s.Close()
+	if err != nil {
+		log.Errorf("[Cria Google] Linking for user %d: read the link: %s", userID, err)
+		return
+	}
+	if has && !linked.Expired && (subject == "" || subject == linked.Subject) {
+		return
+	}
+	revokeQuietly(ctx, token)
 }
 
 func hasScopes(granted string, needed ...string) bool {

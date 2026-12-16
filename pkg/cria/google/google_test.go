@@ -254,6 +254,26 @@ func TestLinkAgain(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "refresh-3", token)
 	})
+	t.Run("a failed try with the same account leaves the link working", func(t *testing.T) {
+		f.Set(func(f *googletest.Fake) { f.Code = "code-2b"; f.Scopes = "openid " + google.ScopeEvents })
+		assert.Equal(t, google.OutcomeScopes, link(t, f, me))
+		assert.Empty(t, f.Revoked, "revoking the try's token would end the link too")
+		google.ForgetAccessTokens()
+		assert.Equal(t, []string{"family@group.calendar.example.com"}, shown(t), "Google still answers for the link")
+		assert.False(t, status(t, me).NeedsRelink)
+	})
+	t.Run("a failed try with another account is given back", func(t *testing.T) {
+		f.Set(func(f *googletest.Fake) { f.Code = "code-2c"; f.Subject = "2002" })
+		assert.Equal(t, google.OutcomeScopes, link(t, f, me))
+		assert.Len(t, f.Revoked, 1)
+		google.ForgetAccessTokens()
+		assert.Equal(t, []string{"family@group.calendar.example.com"}, shown(t), "the link is another account's, and works")
+		f.Set(func(f *googletest.Fake) {
+			f.Revoked = nil
+			f.Subject = "1001"
+			f.Scopes = google.ScopeEvents + " " + google.ScopeCalendarList
+		})
+	})
 	t.Run("another account starts over, and the old one is revoked", func(t *testing.T) {
 		f.Set(func(f *googletest.Fake) {
 			f.Code = "code-3"
@@ -261,7 +281,8 @@ func TestLinkAgain(t *testing.T) {
 			f.Calendars = []googletest.Calendar{{ID: "else@example.com", Summary: "Else", Primary: true, AccessRole: "owner"}}
 		})
 		require.Equal(t, google.OutcomeLinked, link(t, f, me))
-		assert.Equal(t, []string{"refresh-3"}, f.Revoked)
+		require.Len(t, f.Revoked, 1)
+		assert.Equal(t, "refresh-3", f.Revoked[0], "the token of the account linked before")
 		assert.Equal(t, "else@example.com", status(t, me).Email)
 	})
 }
