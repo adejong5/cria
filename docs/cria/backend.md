@@ -40,6 +40,13 @@ Follow the `api-v2-routes` skill. On top of it:
   upstream's resources. Importing the feature package from the route file is
   what links its migrations and listeners into the binary.
 
+- A route needs a login unless its path is added to upstream's list of public
+  paths, from an `init()` in a `pkg/routes/cria_<feature>.go` file, and the
+  operation has an empty `Security`. `GET /google/callback` is the only one:
+  Google sends the browser there without Cria's login.
+- A feature that calls an outside service keeps its addresses in variables and
+  ships a stand-in for tests, like `pkg/cria/google/googletest`.
+
 `GET /cria/info` (`cria_info.go`) is the smallest example.
 
 ## Tables and migrations

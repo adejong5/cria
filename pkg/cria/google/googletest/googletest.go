@@ -1,0 +1,272 @@
+// Cria: Built on Vikunja.
+// Copyright 2026-present Cria contributors. All rights reserved.
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU Affero General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+// Package googletest stands in for Google in tests: the token, revoke and
+// userinfo endpoints and the Calendar API's calendar list, on a local server.
+package googletest
+
+import (
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+
+	"code.vikunja.io/api/pkg/config"
+	"code.vikunja.io/api/pkg/cria/google"
+)
+
+// PublicURL is the server's public address while a Fake runs.
+const PublicURL = "https://cria.example.com/"
+
+// Calendar is a calendar in the stand-in account.
+type Calendar struct {
+	ID              string `json:"id"`
+	Summary         string `json:"summary"`
+	SummaryOverride string `json:"summaryOverride,omitempty"`
+	BackgroundColor string `json:"backgroundColor,omitempty"`
+	Primary         bool   `json:"primary,omitempty"`
+	AccessRole      string `json:"accessRole"`
+}
+
+// Fake is a stand-in Google with one account. Change its fields through
+// Set, between calls.
+type Fake struct {
+	Server *httptest.Server
+
+	mu sync.Mutex
+	// The account that consents.
+	Subject, Email string
+	// What the account allows.
+	Scopes string
+	// The authorization code the next consent hands out.
+	Code      string
+	Calendars []Calendar
+	// How many calendars one page of the list holds.
+	PageSize int
+	// Answer every call with a 500.
+	Down bool
+	// Hand out no refresh token.
+	NoRefreshToken bool
+
+	challenge string
+	refresh   map[string]bool // live refresh tokens
+	access    map[string]bool // live access tokens
+	issued    int
+
+	// What was asked of it.
+	Revoked   []string
+	Exchanges int
+	Refreshes int
+	Lists     int
+}
+
+// Start runs a stand-in Google for the test and configures the server to
+// use it: an OAuth client, an encryption key and a public URL.
+func Start(t testing.TB) *Fake {
+	t.Helper()
+	f := &Fake{
+		Subject:  "1001",
+		Email:    "someone@example.com",
+		Scopes:   "openid https://www.googleapis.com/auth/userinfo.email " + google.ScopeEvents + " " + google.ScopeCalendarList,
+		Code:     "code-1",
+		PageSize: 250,
+		Calendars: []Calendar{
+			{ID: "family@group.calendar.example.com", Summary: "Family", BackgroundColor: "#16a765", AccessRole: "writer"},
+			{ID: "someone@example.com", Summary: "someone@example.com", SummaryOverride: "Mine", BackgroundColor: "#9fe1e7", Primary: true, AccessRole: "owner"},
+			{ID: "holidays@group.calendar.example.com", Summary: "Holidays", AccessRole: "reader"},
+		},
+		refresh: map[string]bool{},
+		access:  map[string]bool{},
+	}
+	f.Server = httptest.NewServer(http.HandlerFunc(f.serve))
+	t.Cleanup(f.Server.Close)
+
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		t.Fatal(err)
+	}
+	set := map[config.Key]string{
+		"cria.google.clientid":      "client-id",
+		"cria.google.clientsecret":  "client-secret",
+		"cria.google.encryptionkey": base64.StdEncoding.EncodeToString(key),
+		config.ServicePublicURL:     PublicURL,
+	}
+	for k, v := range set {
+		old := k.GetString()
+		k.Set(v)
+		t.Cleanup(func() { k.Set(old) })
+	}
+	t.Cleanup(google.StandIn(f.Server.URL, f.Server.Client()))
+	return f
+}
+
+// Set changes the stand-in under its lock.
+func (f *Fake) Set(change func(f *Fake)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	change(f)
+}
+
+// Consent plays the user at the consent screen the auth URL leads to: it
+// checks the request and returns the state Google would send back with the
+// code.
+func (f *Fake) Consent(t testing.TB, authURL string) (state string) {
+	t.Helper()
+	u, err := url.Parse(authURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := u.Query()
+	for name, want := range map[string]string{
+		"client_id":             "client-id",
+		"redirect_uri":          PublicURL + google.CallbackPath,
+		"response_type":         "code",
+		"access_type":           "offline",
+		"prompt":                "consent",
+		"code_challenge_method": "S256",
+	} {
+		if q.Get(name) != want {
+			t.Fatalf("auth URL has %s=%q, want %q", name, q.Get(name), want)
+		}
+	}
+	for _, scope := range []string{"openid", "email", google.ScopeEvents, google.ScopeCalendarList} {
+		if !strings.Contains(" "+q.Get("scope")+" ", " "+scope+" ") {
+			t.Fatalf("auth URL doesn't ask for %s", scope)
+		}
+	}
+	f.Set(func(f *Fake) { f.challenge = q.Get("code_challenge") })
+	return q.Get("state")
+}
+
+// EndAccessTokens makes Google refuse every access token handed out so far.
+func (f *Fake) EndAccessTokens() {
+	f.Set(func(f *Fake) { f.access = map[string]bool{} })
+}
+
+// EndRefreshTokens makes Google refuse every refresh token handed out so
+// far, as when the user removes the app's access.
+func (f *Fake) EndRefreshTokens() {
+	f.Set(func(f *Fake) { f.refresh = map[string]bool{} })
+}
+
+func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.Down {
+		http.Error(w, "down", http.StatusInternalServerError)
+		return
+	}
+	switch r.URL.Path {
+	case "/token":
+		f.token(w, r)
+	case "/revoke":
+		token := r.PostFormValue("token")
+		f.Revoked = append(f.Revoked, token)
+		if !f.refresh[token] && !f.access[token] {
+			http.Error(w, `{"error":"invalid_token"}`, http.StatusBadRequest)
+			return
+		}
+		// Revoking one token ends the whole grant.
+		f.refresh = map[string]bool{}
+		f.access = map[string]bool{}
+	case "/userinfo":
+		if !f.authorized(w, r) {
+			return
+		}
+		writeJSON(w, map[string]any{"sub": f.Subject, "email": f.Email, "email_verified": true})
+	case "/calendar/users/me/calendarList":
+		if !f.authorized(w, r) {
+			return
+		}
+		f.Lists++
+		from, _ := strconv.Atoi(r.URL.Query().Get("pageToken"))
+		to := min(from+f.PageSize, len(f.Calendars))
+		page := map[string]any{"items": f.Calendars[min(from, to):to]}
+		if to < len(f.Calendars) {
+			page["nextPageToken"] = strconv.Itoa(to)
+		}
+		writeJSON(w, page)
+	default:
+		http.NotFound(w, r)
+	}
+}
+
+func (f *Fake) token(w http.ResponseWriter, r *http.Request) {
+	refuse := func(code string) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":"` + code + `"}`))
+	}
+	if r.PostFormValue("client_id") != "client-id" || r.PostFormValue("client_secret") != "client-secret" {
+		refuse("invalid_client")
+		return
+	}
+	answer := map[string]any{"token_type": "Bearer", "expires_in": 3600, "scope": f.Scopes}
+	switch r.PostFormValue("grant_type") {
+	case "authorization_code":
+		f.Exchanges++
+		challenge := sha256.Sum256([]byte(r.PostFormValue("code_verifier")))
+		if r.PostFormValue("code") != f.Code ||
+			r.PostFormValue("redirect_uri") != PublicURL+google.CallbackPath ||
+			base64.RawURLEncoding.EncodeToString(challenge[:]) != f.challenge {
+			refuse("invalid_grant")
+			return
+		}
+		f.Code = "" // a code works once
+		if !f.NoRefreshToken {
+			f.issued++
+			token := "refresh-" + strconv.Itoa(f.issued)
+			f.refresh[token] = true
+			answer["refresh_token"] = token
+		}
+	case "refresh_token":
+		f.Refreshes++
+		if !f.refresh[r.PostFormValue("refresh_token")] {
+			refuse("invalid_grant")
+			return
+		}
+	default:
+		refuse("unsupported_grant_type")
+		return
+	}
+	f.issued++
+	access := "access-" + strconv.Itoa(f.issued)
+	f.access[access] = true
+	answer["access_token"] = access
+	writeJSON(w, answer)
+}
+
+func (f *Fake) authorized(w http.ResponseWriter, r *http.Request) bool {
+	if f.access[strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")] {
+		return true
+	}
+	http.Error(w, `{"error":"invalid_token"}`, http.StatusUnauthorized)
+	return false
+}
+
+func writeJSON(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(v); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+	}
+}

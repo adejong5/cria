@@ -19,6 +19,9 @@ Each option is added to this table by the change that introduces it.
 
 | Key | Default | What |
 | --- | --- | --- |
+| `cria.google.clientid` | empty | The ID of your Google OAuth client, see [Google Calendar setup](google.md). Linking Google accounts is on once this, the secret, the encryption key and `service.publicurl` are set. |
+| `cria.google.clientsecret` | empty | The OAuth client's secret. Pass it as `VIKUNJA_CRIA_GOOGLE_CLIENTSECRET` from the deployment. |
+| `cria.google.encryptionkey` | empty | The key stored Google tokens are encrypted with: 32 random bytes as base64 (`openssl rand -base64 32`). A secret, and one to keep: tokens stored with it can't be read with another. |
 | `cria.push.vapid.publickey` | empty | The public half of the VAPID key pair for [push notifications](self-hosting/push.md). Push is on once both halves are set and there is a subject. |
 | `cria.push.vapid.privatekey` | empty | The private half. A secret: pass it as `VIKUNJA_CRIA_PUSH_VAPID_PRIVATEKEY` from the deployment. |
 | `cria.push.vapid.subject` | `service.publicurl`, if it is `https` | Who runs this server, for the browsers' push services: a `mailto:` address or an `https:` URL. Push services refuse anything else, so push stays off (with a line in the log) when this is unset and the public URL is not `https`, or when it is set to something else. Set a `mailto:` address if your public URL is not reachable from the internet. |
