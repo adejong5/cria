@@ -27,6 +27,7 @@ import (
 	"code.vikunja.io/api/pkg/cria/google"
 	"code.vikunja.io/api/pkg/cria/google/googletest"
 	"code.vikunja.io/api/pkg/db"
+	"code.vikunja.io/api/pkg/events"
 	"code.vikunja.io/api/pkg/models"
 	"code.vikunja.io/api/pkg/user"
 
@@ -422,9 +423,23 @@ func TestUserDeleted(t *testing.T) {
 	theirs, err := google.Open(other, account(t, other).RefreshToken)
 	require.NoError(t, err)
 
+	t.Run("not when the deletion is undone", func(t *testing.T) {
+		s := db.NewSession()
+		defer s.Close()
+		require.NoError(t, models.DeleteUser(s, &user.User{ID: other}))
+		require.NoError(t, s.Rollback())
+		events.CleanupPending(s)
+		assert.NotNil(t, account(t, other))
+		time.Sleep(50 * time.Millisecond)
+		f.Set(func(f *googletest.Fake) {
+			assert.Empty(t, f.Revoked, "Google hears nothing of a deletion that didn't happen")
+		})
+	})
+
 	s := db.NewSession()
 	require.NoError(t, models.DeleteUser(s, &user.User{ID: other}))
 	require.NoError(t, s.Commit())
+	events.DispatchPending(ctx, s)
 	s.Close()
 
 	assert.Nil(t, account(t, other))

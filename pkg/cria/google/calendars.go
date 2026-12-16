@@ -163,8 +163,12 @@ func saveShown(userID int64, chosen map[string]bool) error {
 	if _, err := s.Where("user_id = ?", userID).Delete(&ShownCalendar{}); err != nil {
 		return err
 	}
-	for id := range chosen {
-		if _, err := s.Insert(&ShownCalendar{UserID: userID, CalendarID: id}); err != nil {
+	if len(chosen) > 0 {
+		rows := make([]*ShownCalendar, 0, len(chosen))
+		for id := range chosen {
+			rows = append(rows, &ShownCalendar{UserID: userID, CalendarID: id})
+		}
+		if _, err := s.Insert(rows); err != nil {
 			return err
 		}
 	}

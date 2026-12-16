@@ -34,6 +34,7 @@ import (
 
 	"code.vikunja.io/api/pkg/cria"
 	"code.vikunja.io/api/pkg/db"
+	"code.vikunja.io/api/pkg/events"
 	"code.vikunja.io/api/pkg/log"
 	"code.vikunja.io/api/pkg/utils"
 
@@ -466,9 +467,10 @@ func forget(userID int64, sealed string) error {
 }
 
 // userDeleted runs in the transaction that deletes a user: their link goes
-// with them. Google is told afterwards, without holding the deletion up; if
-// that fails, the access is still listed in the Google account, but the
-// token that could use it is gone.
+// with them. Google is told once the deletion is committed (by the caller's
+// events.DispatchPending), in the background. If that fails or never runs,
+// the access is still listed in the Google account, but the token that
+// could use it is gone.
 func userDeleted(s *xorm.Session, userID int64) error {
 	account := &Account{}
 	has, err := s.Where("user_id = ?", userID).Get(account)
@@ -484,10 +486,14 @@ func userDeleted(s *xorm.Session, userID int64) error {
 	if _, err := s.Where("user_id = ?", userID).Delete(&Account{}); err != nil {
 		return err
 	}
-	tokens.Delete(userID)
-	if token, err := open(userID, account.RefreshToken); err == nil && !account.Expired {
-		go revokeQuietly(context.Background(), token)
-	}
+	token, err := open(userID, account.RefreshToken)
+	events.OnCommit(s, func() error {
+		tokens.Delete(userID)
+		if err == nil && !account.Expired {
+			go revokeQuietly(context.Background(), token)
+		}
+		return nil
+	})
 	return nil
 }
 
