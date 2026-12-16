@@ -49,6 +49,18 @@ type CriaTaskHooks struct {
 	Purged func(s *xorm.Session, taskID int64) error
 }
 
+// CriaTaskSchedule is what a task's stored Cria schedule says about its
+// dates, for code that writes a task out from the task alone: CalDAV. Set
+// with schedule.Attach, by code that needs it.
+type CriaTaskSchedule struct {
+	// HasTime is false for an all-day due date.
+	HasTime bool
+	// Rule is the RFC 5545 recurrence rule, or empty.
+	Rule string
+	// Location is the time zone the rule and the all-day date are read in.
+	Location *time.Location
+}
+
 var criaTaskHooks []CriaTaskHooks
 
 // AddCriaTaskHooks registers hooks. Call it only from an init() function.

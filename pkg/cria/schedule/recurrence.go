@@ -19,6 +19,7 @@ package schedule
 import (
 	"container/list"
 	"crypto/sha256"
+	"fmt"
 	"strings"
 	"sync"
 	"time"
@@ -49,6 +50,10 @@ const (
 // done. Next checks again for that.
 func ParseRule(rule string, loc *time.Location, anchor time.Time) (string, error) {
 	rule = strings.TrimPrefix(strings.TrimSpace(rule), "RRULE:")
+	// Checked here, not only by the API's schema: rules also arrive over CalDAV.
+	if len(rule) > MaxRuleLength {
+		return "", &ErrInvalidRule{Reason: fmt.Sprintf("the rule is longer than %d characters", MaxRuleLength)}
+	}
 	if strings.ContainsAny(rule, "\r\n") || strings.Contains(rule, "DTSTART") {
 		return "", &ErrInvalidRule{Reason: "only a single RRULE line is allowed, without DTSTART"}
 	}
@@ -71,8 +76,35 @@ func ParseRule(rule string, loc *time.Location, anchor time.Time) (string, error
 	if !producesADate(*opt, anchor.In(loc)) {
 		return "", &ErrInvalidRule{Reason: "the rule never produces a date counting from " + anchor.In(loc).Format(time.DateOnly)}
 	}
-	return opt.RRuleString(), nil
+	normal := opt.RRuleString()
+	if len(normal) > MaxRuleLength {
+		return "", &ErrInvalidRule{Reason: fmt.Sprintf("the rule is longer than %d characters", MaxRuleLength)}
+	}
+	return normal, nil
 }
+
+// NormalRule is rule in the form rules are stored in, without checking that
+// Cria supports it: for telling whether two rules are the same. Like
+// ParseRule it reads a local UNTIL in loc, so two rules that differ only in
+// how they write the same moment come out equal, and two that name different
+// moments don't. A rule that doesn't parse comes back trimmed and upper-cased.
+func NormalRule(rule string, loc *time.Location) string {
+	rule = strings.ToUpper(strings.TrimPrefix(strings.TrimSpace(rule), "RRULE:"))
+	if rule == "" {
+		return ""
+	}
+	opt, err := rrule.StrToROptionInLocation(rule, loc)
+	if err != nil {
+		return rule
+	}
+	if opt.Interval == 1 {
+		opt.Interval = 0 // the default, written or not
+	}
+	return opt.RRuleString()
+}
+
+// MaxRuleLength is the longest rule stored, the size of its column.
+const MaxRuleLength = 500
 
 // The check below searches from this year: early enough that 400 years fit
 // before rrule-go's MAXYEAR (9999), where its search stops.
@@ -238,6 +270,11 @@ func Next(rule, repeatFrom string, hasTime bool, loc *time.Location, due, now ti
 
 	now = now.In(loc)
 	opt.Dtstart = countsFrom(repeatFrom, loc, due, now)
+	// For an all-day task UNTIL names a last day, whatever time is stored on
+	// either side: CalDAV writes and reads it as a date.
+	if !hasTime && !opt.Until.IsZero() {
+		opt.Until = startOfDay(opt.Until.In(loc)).AddDate(0, 0, 1).Add(-time.Second)
+	}
 
 	after := opt.Dtstart
 	if repeatFrom != RepeatFromCompletion {

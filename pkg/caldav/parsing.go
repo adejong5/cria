@@ -245,6 +245,7 @@ func taskTodo(t *models.Task) *Todo {
 		DueDate:     t.DueDate,
 		RepeatAfter: t.RepeatAfter,
 		RepeatMode:  t.RepeatMode,
+		Cria:        t.CriaSchedule, // cria: see cria_schedule.go
 		Alarms:      alarms,
 		Relations:   relations,
 	}
@@ -275,6 +276,7 @@ type ParsedTodo struct {
 	*models.Task
 	// Owned properties whose value the parser cannot read; a PUT keeps them.
 	unreadable unreadableProperties
+	cria       criaParsed // cria: RRULE and all-day DUE, see cria_schedule.go
 }
 
 type unreadableProperties struct {
@@ -514,6 +516,7 @@ func ParseTaskFromVTODO(content string) (todo *ParsedTodo, err error) {
 
 	return &ParsedTodo{
 		Task: vTask,
+		cria: criaParse(task), // cria: see cria_schedule.go
 		unreadable: unreadableProperties{
 			due:   unreadableDate(dueProp, hasDue, dueDate),
 			start: unreadableDate(dtStartProp, hasDTStart, startDate),

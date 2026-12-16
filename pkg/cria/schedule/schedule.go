@@ -61,10 +61,12 @@ func init() {
 		},
 	}})
 
+	db.AddCriaTestTable((&Schedule{}).TableName())
+
 	models.AddCriaTaskHooks(models.CriaTaskHooks{
 		NextOccurrence: nextOccurrence,
 		Duplicated:     duplicate,
-		Purged:         Delete,
+		Purged:         purge,
 	})
 }
 
@@ -72,25 +74,105 @@ func init() {
 // RuleStalled is not set: see MarkStalled.
 // Permissions are the caller's to check.
 func Get(s *xorm.Session, taskID int64) (*Schedule, error) {
-	sch := &Schedule{}
-	has, err := s.Where("task_id = ?", taskID).Get(sch)
+	sch, _, err := Find(s, taskID)
+	return sch, err
+}
+
+// Find is Get that also says whether the task has a stored schedule.
+func Find(s *xorm.Session, taskID int64) (sch *Schedule, stored bool, err error) {
+	sch = &Schedule{}
+	stored, err = s.Where("task_id = ?", taskID).Get(sch)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	if !has {
-		return &Schedule{TaskID: taskID, RepeatFrom: RepeatFromDue}, nil
+	if !stored {
+		return &Schedule{TaskID: taskID, RepeatFrom: RepeatFromDue}, false, nil
 	}
-	return sch, nil
+	return sch, true, nil
+}
+
+// zones loads each time zone once for a batch of schedules.
+type zones map[string]*time.Location
+
+func (z zones) of(name string) *time.Location {
+	loc, known := z[name]
+	if !known {
+		loc = location(name)
+		z[name] = loc
+	}
+	return loc
+}
+
+// Attach sets CriaSchedule on tasks: nil without a stored schedule. Only
+// code that needs the schedule with the task calls it (CalDAV, which writes
+// a task out from the task alone), so other task reads don't pay for the
+// query.
+func Attach(s *xorm.Session, tasks ...*models.Task) error {
+	if len(tasks) == 0 {
+		return nil
+	}
+	byID := make(map[int64]*models.Task, len(tasks))
+	ids := make([]int64, 0, len(tasks))
+	for _, task := range tasks {
+		task.CriaSchedule = nil
+		byID[task.ID] = task
+		ids = append(ids, task.ID)
+	}
+	locations := zones{}
+	// In parts: a project's whole task list can hold more IDs than a database
+	// takes as parameters of one query.
+	for len(ids) > 0 {
+		part := ids[:min(len(ids), attachAtOnce)]
+		ids = ids[len(part):]
+		var found []*Schedule
+		if err := s.Where(builder.In("task_id", part)).Find(&found); err != nil {
+			return err
+		}
+		for _, sch := range found {
+			byID[sch.TaskID].CriaSchedule = onTask(sch, locations.of(sch.Timezone))
+		}
+	}
+	return nil
+}
+
+// attachAtOnce is how many tasks Attach asks for in one query.
+const attachAtOnce = 500
+
+// OnTask is a stored schedule in the form tasks carry it (Task.CriaSchedule),
+// for a caller that has just read or saved it and needn't load it again.
+func OnTask(sch *Schedule) *models.CriaTaskSchedule {
+	return onTask(sch, sch.Location())
+}
+
+func onTask(sch *Schedule, loc *time.Location) *models.CriaTaskSchedule {
+	return &models.CriaTaskSchedule{HasTime: sch.HasTime, Rule: sch.Rule, Location: loc}
+}
+
+// touchTask moves the task's updated time, so clients that sync by it
+// (CalDAV) fetch the task again after its schedule changed.
+func touchTask(s *xorm.Session, taskID int64) (updated time.Time, err error) {
+	updated = time.Now().Truncate(time.Second)
+	_, err = s.ID(taskID).Cols("updated").NoAutoTime().Update(&models.Task{Updated: updated})
+	return updated, err
 }
 
 // location is a stored schedule's time zone, or the server's when the name no
 // longer loads (the zone database can change under a stored name).
 func location(name string) *time.Location {
+	if name == "" {
+		return config.GetTimeZone() // what a save would store for it
+	}
 	loc, err := time.LoadLocation(name)
 	if err != nil {
 		return config.GetTimeZone()
 	}
 	return loc
+}
+
+// Location is the time zone the schedule's rule and all-day date are read
+// in: its own, or the server's for a schedule not stored yet.
+func (sch *Schedule) Location() *time.Location {
+	return location(sch.Timezone)
 }
 
 // maxStalledWork is how long one call of MarkStalled spends working out new
@@ -108,18 +190,13 @@ const maxStalledWork = 40 * time.Millisecond
 // keep a nil flag, and get their answer on a later call.
 func MarkStalled(schedules []*Schedule, due map[int64]time.Time, now time.Time) {
 	deadline := time.Now().Add(maxStalledWork)
-	zones := map[string]*time.Location{}
+	locations := zones{}
 	for _, sch := range schedules {
 		if sch.Rule == "" {
 			sch.RuleStalled = new(bool)
 			continue
 		}
-		loc, loaded := zones[sch.Timezone]
-		if !loaded {
-			loc = location(sch.Timezone)
-			zones[sch.Timezone] = loc
-		}
-		if answer, known := stalled(sch.Rule, sch.RepeatFrom, loc, due[sch.TaskID], now, deadline); known {
+		if answer, known := stalled(sch.Rule, sch.RepeatFrom, locations.of(sch.Timezone), due[sch.TaskID], now, deadline); known {
 			sch.RuleStalled = &answer
 		}
 	}
@@ -156,6 +233,18 @@ func GetMany(s *xorm.Session, taskIDs []int64) ([]*Schedule, error) {
 // empty time zone becomes the server's. sch comes back as stored.
 // Permissions are the caller's to check.
 func Save(s *xorm.Session, a web.Auth, sch *Schedule) error {
+	_, err := SaveTouching(s, a, sch)
+	return err
+}
+
+// SaveTouching is Save that also returns the task's new updated time, or the
+// zero time when the save changed nothing and so left the task alone.
+func SaveTouching(s *xorm.Session, a web.Auth, sch *Schedule) (taskUpdated time.Time, err error) {
+	err = save(s, a, sch, &taskUpdated)
+	return taskUpdated, err
+}
+
+func save(s *xorm.Session, a web.Auth, sch *Schedule, taskUpdated *time.Time) error {
 	if sch.RepeatFrom == "" {
 		sch.RepeatFrom = RepeatFromDue
 	}
@@ -179,24 +268,36 @@ func Save(s *xorm.Session, a web.Auth, sch *Schedule) error {
 		return err
 	}
 
-	if sch.Rule != "" {
+	before, exists, err := Find(s, sch.TaskID)
+	if err != nil {
+		return err
+	}
+
+	// The rule the task already has is not checked again. It may no longer
+	// produce a date from where it now counts (rule_stalled says so), and
+	// that must not stop a change to the rest of the schedule.
+	switch {
+	case sch.Rule == "":
+	case exists && NormalRule(sch.Rule, loc) == NormalRule(before.Rule, loc):
+		sch.Rule = before.Rule // the same rule, however it was written
+	default:
 		rule, err := ParseRule(sch.Rule, loc, countsFrom(sch.RepeatFrom, loc, task.DueDate, time.Now()))
 		if err != nil {
 			return err
 		}
 		sch.Rule = rule
 	}
-
-	exists, err := s.Where("task_id = ?", sch.TaskID).Exist(&Schedule{})
-	if err != nil {
-		return err
-	}
-	if exists {
+	// A save that changes nothing leaves the task alone: moving its updated
+	// time would have every syncing client fetch it again.
+	changed := !exists || before.HasTime != sch.HasTime || before.Rule != sch.Rule ||
+		before.RepeatFrom != sch.RepeatFrom || before.Timezone != sch.Timezone
+	switch {
+	case !exists:
+		_, err = s.Insert(sch)
+	case changed:
 		_, err = s.Where("task_id = ?", sch.TaskID).
 			Cols("has_time", "rrule", "repeat_from", "timezone").
 			Update(sch)
-	} else {
-		_, err = s.Insert(sch)
 	}
 	if err != nil {
 		return err
@@ -211,14 +312,23 @@ func Save(s *xorm.Session, a web.Auth, sch *Schedule) error {
 			return err
 		}
 	}
-	saved, err := Get(s, sch.TaskID)
-	if err != nil {
-		return err
+	if changed {
+		if *taskUpdated, err = touchTask(s, sch.TaskID); err != nil {
+			return err
+		}
 	}
-	// Not stalled, whatever the client sent: the rule was checked above from
-	// the same date a read would check it from.
+	// Read back, not taken from sch: the database rounds the times it stores,
+	// differently per database, and the caller gets the row as stored.
+	saved := before
+	if changed {
+		if saved, err = Get(s, sch.TaskID); err != nil {
+			return err
+		}
+	}
+	// Worked out here, whatever the client sent. A rule accepted just now
+	// isn't stalled; one the task already had may be.
 	*sch = *saved
-	sch.RuleStalled = new(bool)
+	MarkStalled([]*Schedule{sch}, map[int64]time.Time{sch.TaskID: task.DueDate}, time.Now())
 	return nil
 }
 
@@ -242,6 +352,17 @@ func lockTask(s *xorm.Session, taskID int64) (*models.Task, error) {
 
 // Delete removes a task's schedule. Permissions are the caller's to check.
 func Delete(s *xorm.Session, taskID int64) error {
+	removed, err := s.Where("task_id = ?", taskID).Delete(&Schedule{})
+	if err != nil || removed == 0 {
+		return err
+	}
+	_, err = touchTask(s, taskID)
+	return err
+}
+
+// purge removes the schedule of a task that is itself being deleted for
+// good, so there is no task left to touch.
+func purge(s *xorm.Session, taskID int64) error {
 	_, err := s.Where("task_id = ?", taskID).Delete(&Schedule{})
 	return err
 }

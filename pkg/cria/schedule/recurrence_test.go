@@ -17,6 +17,8 @@
 package schedule
 
 import (
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -301,4 +303,48 @@ func TestNextReportsARuleThatNoLongerBuilds(t *testing.T) {
 func isStalled(rule, repeatFrom string, loc *time.Location, due, now time.Time) bool {
 	answer, _ := stalled(rule, repeatFrom, loc, due, now, time.Time{})
 	return answer
+}
+
+func TestParseRuleRefusesARuleThatIsTooLong(t *testing.T) {
+	anchor := time.Date(2027, time.January, 4, 9, 0, 0, 0, time.UTC)
+	var invalid *ErrInvalidRule
+
+	days := make([]string, 0, 366)
+	for day := 1; day <= 366; day++ {
+		days = append(days, strconv.Itoa(day))
+	}
+	_, err := ParseRule("FREQ=YEARLY;BYYEARDAY="+strings.Join(days, ","), time.UTC, anchor)
+	require.ErrorAs(t, err, &invalid)
+	assert.Contains(t, invalid.Reason, "longer than 500")
+}
+
+func TestNormalRule(t *testing.T) {
+	utc := time.UTC
+	assert.Equal(t, NormalRule("FREQ=WEEKLY;BYDAY=MO,TH;INTERVAL=2", utc), NormalRule("RRULE:interval=2;freq=weekly;byday=MO,TH", utc), "order and case")
+	assert.Equal(t, NormalRule("FREQ=WEEKLY", utc), NormalRule("FREQ=WEEKLY;INTERVAL=1", utc), "the default interval")
+	assert.NotEqual(t, NormalRule("FREQ=WEEKLY", utc), NormalRule("FREQ=WEEKLY;INTERVAL=2", utc))
+	assert.Equal(t, "FREQ=HOURLY", NormalRule("FREQ=HOURLY", utc), "not checked for support")
+	assert.Empty(t, NormalRule("  ", utc))
+	assert.Equal(t, "NONSENSE", NormalRule("nonsense", utc))
+
+	// A local UNTIL is a moment in the schedule's time zone.
+	ny := newYork(t)
+	const stored = "FREQ=WEEKLY;UNTIL=20270801T160000Z"
+	assert.Equal(t, NormalRule(stored, ny), NormalRule("FREQ=WEEKLY;UNTIL=20270801T120000", ny), "noon in New York is 16:00 UTC")
+	assert.NotEqual(t, NormalRule(stored, ny), NormalRule("FREQ=WEEKLY;UNTIL=20270801T160000", ny), "16:00 in New York is not")
+}
+
+// For an all-day task UNTIL names a last day: an occurrence on that day
+// counts whatever time of day the due date and UNTIL carry.
+func TestNextCountsTheWholeLastDayForAnAllDayTask(t *testing.T) {
+	const rule = "FREQ=DAILY;UNTIL=20270312T000000Z"
+	due := time.Date(2027, time.March, 11, 9, 0, 0, 0, time.UTC)
+
+	occ, err := Next(rule, RepeatFromDue, false, time.UTC, due, due)
+	require.NoError(t, err)
+	assert.Equal(t, time.Date(2027, time.March, 12, 9, 0, 0, 0, time.UTC), occ.Next, "all-day: the 12th is the last day")
+
+	occ, err = Next(rule, RepeatFromDue, true, time.UTC, due, due)
+	require.NoError(t, err)
+	assert.Zero(t, occ.Next, "timed: 9:00 on the 12th is after UNTIL")
 }

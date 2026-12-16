@@ -107,7 +107,7 @@ func checkRead(s *xorm.Session, cal Calendar, a web.Auth) error {
 }
 
 func findTask(s *xorm.Session, cal Calendar, a web.Auth, uid string) (*models.Task, error) {
-	tasks, err := cal.TasksByUIDs(s, a, []string{uid})
+	tasks, err := criaWithSchedules(s)(cal.TasksByUIDs(s, a, []string{uid})) // cria: with stored schedules
 	if err != nil {
 		return nil, err
 	}
@@ -169,7 +169,7 @@ func GetObjects(cal Calendar, a web.Auth, uids []string) ([]*models.Task, error)
 	if err := checkRead(s, cal, a); err != nil {
 		return nil, err
 	}
-	return cal.TasksByUIDs(s, a, uids)
+	return criaWithSchedules(s)(cal.TasksByUIDs(s, a, uids)) // cria: with stored schedules
 }
 
 func ListObjects(cal Calendar, a web.Auth) ([]*models.Task, error) {
@@ -178,7 +178,7 @@ func ListObjects(cal Calendar, a web.Auth) ([]*models.Task, error) {
 	if err := checkRead(s, cal, a); err != nil {
 		return nil, err
 	}
-	return cal.Tasks(s, a)
+	return criaWithSchedules(s)(cal.Tasks(s, a)) // cria: with stored schedules
 }
 
 type PutResult struct {
@@ -276,6 +276,7 @@ type objectCreate struct {
 	labels           []*models.Label
 	relations        map[models.RelationKind][]string
 	relationsChanged bool
+	parsed           *ParsedTodo // cria: for the schedule, see cria_schedule.go
 }
 
 func newObjectCreate(cal Calendar, parsed *ParsedTodo, cond Preconditions) *objectCreate {
@@ -285,6 +286,7 @@ func newObjectCreate(cal Calendar, parsed *ParsedTodo, cond Preconditions) *obje
 		cond:      cond,
 		labels:    parsed.Labels,
 		relations: ownedRelations(parsed.Task),
+		parsed:    parsed, // cria: see cria_schedule.go
 	}
 	// Synced after Create, against a task without any.
 	created.Labels = nil
@@ -319,6 +321,9 @@ func (o *objectCreate) Create(s *xorm.Session, a web.Auth) (err error) {
 		return err
 	}
 	if err := o.Task.Create(s, a); err != nil {
+		return err
+	}
+	if err := criaStoreSchedule(s, a, o.Task, o.parsed.cria, !o.parsed.unreadable.due, criaBefore{}); err != nil { // cria: RRULE and all-day DUE
 		return err
 	}
 	if err := o.SetLabelsByTitle(s, a, labelTitles(o.labels)); err != nil {
@@ -357,8 +362,13 @@ func (o *objectUpdate) Update(s *xorm.Session, a web.Auth) (err error) {
 	if err != nil {
 		return err
 	}
+	before := criaBeforeReplace(o.Task, o.parsed) // cria: see cria_schedule.go
+	criaSettleDates(o.Task, o.parsed)             // cria: all-day dates, see cria_schedule.go
 	replaceOwnedFields(o.Task, o.parsed)
 	if err := o.Task.Update(s, a); err != nil {
+		return err
+	}
+	if err := criaStoreSchedule(s, a, o.Task, o.parsed.cria, !o.parsed.unreadable.due, before); err != nil { // cria: RRULE and all-day DUE
 		return err
 	}
 	if err := o.SetLabelsByTitle(s, a, labelTitles(o.parsed.Labels)); err != nil {

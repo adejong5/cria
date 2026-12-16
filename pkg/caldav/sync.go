@@ -60,7 +60,7 @@ func GetChanges(cal Calendar, a web.Auth, token string) (*Changes, error) {
 	}
 
 	if token == "" {
-		tasks, err := cal.Tasks(s, a)
+		tasks, err := criaWithSchedules(s)(cal.Tasks(s, a)) // cria: with stored schedules
 		if err != nil {
 			return nil, err
 		}
@@ -97,6 +97,9 @@ func GetChanges(cal Calendar, a web.Auth, token string) (*Changes, error) {
 			changed = append(changed, t)
 		}
 		current[t.UID] = true
+	}
+	if err := criaAttachSchedules(s, changed); err != nil { // cria: only what is reported is written out
+		return nil, err
 	}
 	// A UID deleted and created again names an object that exists.
 	deleted = slices.DeleteFunc(deleted, func(t *models.Task) bool { return current[t.UID] })

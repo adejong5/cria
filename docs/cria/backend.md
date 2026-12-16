@@ -80,6 +80,13 @@ these, a feature registers functions with `models.AddCriaTaskHooks` from its
 `pkg/models` never imports Cria's packages; the hooks keep the dependency
 pointing one way.
 
+Reading needs no hook. A task can carry its stored schedule in
+`Task.CriaSchedule`, set by `schedule.Attach`. Only code that needs the schedule
+with the task calls it, so other task reads don't pay for the query. CalDAV
+calls it where it reads tasks, because it writes a task out (GET and REPORT)
+from the task alone. Storing what a CalDAV PUT says goes through
+`pkg/cria/schedule` like any other write.
+
 A new kind of hook needs a `// cria:` line in an upstream file. Add one only
 when an event can't do the job, and list it in CRIA.md.
 
@@ -111,8 +118,11 @@ Upstream's test setup applies every Cria migration linked into the test binary
 (`models.AddCriaTestSetup`), so Cria's tables exist there, and in upstream's own
 tests that reach Cria's hooks.
 
-`LoadAndAssertFixtures` resets upstream's tables only. Until Cria has fixtures
-of its own, a test cleans up the `cria_` rows it writes.
+Cria's tables have no fixtures. A feature registers its tables with
+`db.AddCriaTestTable` from `init()`, next to the migration, and loading
+upstream's fixtures (`LoadAndAssertFixtures`, `setupTestEnv`) then empties them.
+So every test starts with empty `cria_` tables, upstream's tests included, and
+no test cleans up after itself.
 
 CI (`go (sqlite)` and `go (postgres)` in `cria-ci.yml`) runs Cria's tests, plus
 upstream's for the packages Cria hooks into: `pkg/migration`, `pkg/models`,

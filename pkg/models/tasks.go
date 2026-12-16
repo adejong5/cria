@@ -203,6 +203,8 @@ type Task struct {
 	web.Permissions `xorm:"-" json:"-"`
 
 	cria *criaRepeat // cria: set while a Cria rule repeats this task, see cria_hooks.go
+	// cria: the task's stored Cria schedule, nil without one, see cria_hooks.go
+	CriaSchedule *CriaTaskSchedule `xorm:"-" json:"-"`
 }
 
 type TaskWithComments struct {
