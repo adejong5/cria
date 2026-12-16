@@ -117,7 +117,7 @@ func attach(s *xorm.Session, tasks map[int64]*models.Task) error {
 	}
 	locations := zones{}
 	for _, sch := range found {
-		tasks[sch.TaskID].CriaSchedule = &models.CriaTaskSchedule{HasTime: sch.HasTime, Rule: sch.Rule, Location: locations.of(sch.Timezone)}
+		tasks[sch.TaskID].CriaSchedule = onTask(sch, locations.of(sch.Timezone))
 	}
 	return nil
 }
@@ -125,7 +125,11 @@ func attach(s *xorm.Session, tasks map[int64]*models.Task) error {
 // OnTask is a stored schedule in the form tasks carry it (Task.CriaSchedule),
 // for a caller that has just read or saved it and needn't load it again.
 func OnTask(sch *Schedule) *models.CriaTaskSchedule {
-	return &models.CriaTaskSchedule{HasTime: sch.HasTime, Rule: sch.Rule, Location: location(sch.Timezone)}
+	return onTask(sch, sch.Location())
+}
+
+func onTask(sch *Schedule, loc *time.Location) *models.CriaTaskSchedule {
+	return &models.CriaTaskSchedule{HasTime: sch.HasTime, Rule: sch.Rule, Location: loc}
 }
 
 // touchTask moves the task's updated time, so clients that sync by it
