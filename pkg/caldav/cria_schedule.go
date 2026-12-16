@@ -18,7 +18,9 @@ package caldav
 
 import (
 	"errors"
+	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"code.vikunja.io/api/pkg/config"
@@ -43,14 +45,22 @@ func criaRule(t *Todo) string {
 	return t.Cria.Rule
 }
 
-// criaDue is the DUE line: a date for an all-day task, in the schedule's
-// time zone, and upstream's date-time otherwise.
-func criaDue(t *Todo, due time.Time) string {
-	if t.Cria != nil && !t.Cria.HasTime {
-		return "\nDUE;VALUE=DATE:" + due.In(t.Cria.Location).Format("20060102")
-	}
-	return "\nDUE:" + makeCalDavTimeFromTimeStamp(due)
+// criaAllDay is true for a task stored as all-day.
+func criaAllDay(t *Todo) bool {
+	return t.Cria != nil && !t.Cria.HasTime
 }
+
+// criaDate is a DUE or DTSTART line: a date for an all-day task, in the
+// schedule's time zone, and upstream's date-time otherwise. Both lines follow
+// the task, because RFC 5545 wants DUE and DTSTART to be of one type.
+func criaDate(t *Todo, name string, at time.Time) string {
+	if criaAllDay(t) {
+		return "\n" + name + ";VALUE=DATE:" + at.In(t.Cria.Location).Format(criaDateFormat)
+	}
+	return "\n" + name + ":" + makeCalDavTimeFromTimeStamp(at)
+}
+
+const criaDateFormat = "20060102"
 
 // criaParsed is what a VTODO says about the schedule.
 type criaParsed struct {
@@ -58,14 +68,17 @@ type criaParsed struct {
 	rule string
 	// hasDue is true with a DUE, dueIsDate when it is a date without a time.
 	hasDue, dueIsDate bool
+	// startIsDate is true when DTSTART is a date without a time.
+	startIsDate bool
 }
 
 func criaParse(task map[string]ics.IANAProperty) criaParsed {
 	due, hasDue := task["DUE"]
 	return criaParsed{
-		rule:      task["RRULE"].Value,
-		hasDue:    hasDue && due.Value != "",
-		dueIsDate: len(due.Value) == len("20060102"),
+		rule:        task["RRULE"].Value,
+		hasDue:      hasDue && due.Value != "",
+		dueIsDate:   len(due.Value) == len(criaDateFormat),
+		startIsDate: len(task["DTSTART"].Value) == len(criaDateFormat),
 	}
 }
 
@@ -73,6 +86,9 @@ func criaParse(task map[string]ics.IANAProperty) criaParsed {
 // or else upstream's repeat as upstream has always written it, or empty.
 func criaRenderedRule(t *Todo, dates TodoDates) string {
 	if rule := criaRule(t); rule != "" {
+		if criaAllDay(t) {
+			return criaUntilAsDate(rule, t.Cria.Location)
+		}
 		return rule
 	}
 	if !dates.Repeats {
@@ -85,33 +101,58 @@ func criaRenderedRule(t *Todo, dates TodoDates) string {
 	return "FREQ=" + freq + ";INTERVAL=" + strconv.FormatInt(interval, 10)
 }
 
+var criaUntil = regexp.MustCompile(`UNTIL=(\d{8}T\d{6}Z)`)
+
+// criaUntilAsDate writes a rule's UNTIL as a date in loc, for an all-day
+// task: RFC 5545 wants UNTIL to be of the same type as the task's dates. For
+// such a task UNTIL names a last day, so nothing is lost.
+func criaUntilAsDate(rule string, loc *time.Location) string {
+	return criaUntil.ReplaceAllStringFunc(rule, func(until string) string {
+		at, err := time.Parse("20060102T150405Z", strings.TrimPrefix(until, "UNTIL="))
+		if err != nil {
+			return until
+		}
+		return "UNTIL=" + at.In(loc).Format(criaDateFormat)
+	})
+}
+
 // criaBeforeReplace runs before a PUT's values replace the stored task's. It
 // returns the RRULE the client was last given, to tell a changed rule from
 // one sent back untouched.
 //
-// It also settles an all-day DUE. The parser reads a date as midnight in the
-// server's time zone; an all-day task's day is in its schedule's zone. And
-// an all-day task sent back with the same date keeps its stored time, so a
-// PUT that changes nothing changes nothing.
+// It also settles DUE and DTSTART dates without a time (see criaSettleDate).
 func criaBeforeReplace(stored *models.Task, parsed *ParsedTodo) (renderedRule string) {
 	todo := taskTodo(stored)
 	renderedRule = criaRenderedRule(todo, todoDates(todo))
-	if !parsed.cria.dueIsDate || parsed.unreadable.due || parsed.DueDate.IsZero() {
-		return renderedRule
+	if parsed.cria.dueIsDate && !parsed.unreadable.due {
+		parsed.DueDate = criaSettleDate(stored, parsed.DueDate, stored.DueDate)
+	}
+	if parsed.cria.startIsDate && !parsed.unreadable.start {
+		parsed.StartDate = criaSettleDate(stored, parsed.StartDate, stored.StartDate)
+	}
+	return renderedRule
+}
+
+// criaSettleDate turns a date the parser read into the time to store. The
+// parser reads a date as midnight in the server's time zone; an all-day
+// task's day is in its schedule's zone. And an all-day task sent back with
+// the date it was written with keeps its stored time, so a PUT that changes
+// nothing changes nothing.
+func criaSettleDate(stored *models.Task, parsed, storedAt time.Time) time.Time {
+	if parsed.IsZero() {
+		return parsed
 	}
 	loc := config.GetTimeZone()
 	if stored.CriaSchedule != nil {
 		loc = stored.CriaSchedule.Location
 	}
-	year, month, day := parsed.DueDate.In(config.GetTimeZone()).Date()
-	parsed.DueDate = time.Date(year, month, day, 0, 0, 0, 0, loc)
-	if stored.CriaSchedule != nil && !stored.CriaSchedule.HasTime && !stored.DueDate.IsZero() {
-		y, m, d := stored.DueDate.In(loc).Date()
-		if y == year && m == month && d == day {
-			parsed.DueDate = stored.DueDate
+	year, month, day := parsed.In(config.GetTimeZone()).Date()
+	if stored.CriaSchedule != nil && !stored.CriaSchedule.HasTime && !storedAt.IsZero() {
+		if y, m, d := storedAt.In(loc).Date(); y == year && m == month && d == day {
+			return storedAt
 		}
 	}
-	return renderedRule
+	return time.Date(year, month, day, 0, 0, 0, 0, loc)
 }
 
 // criaStoreSchedule runs after a PUT's task is stored, in the same
@@ -156,6 +197,9 @@ func criaStoreSchedule(s *xorm.Session, a web.Auth, task *models.Task, parsed cr
 		ruleChanged = true
 	}
 
+	// now is the schedule as stored, which may differ from the one the task
+	// was read with: saved below, or counted down by a completion.
+	now := stored
 	var taskUpdated time.Time
 	saved := false
 	if ruleChanged {
@@ -163,7 +207,7 @@ func criaStoreSchedule(s *xorm.Session, a web.Auth, task *models.Task, parsed cr
 		var invalid *schedule.ErrInvalidRule
 		switch {
 		case err == nil:
-			saved = true
+			now, saved = &withRule, true
 		case errors.As(err, &invalid):
 			log.Warningf("[CALDAV] Keeping the stored rule of task %d: the client's RRULE is not supported: %s", task.ID, invalid.Reason)
 		default:
@@ -174,15 +218,18 @@ func criaStoreSchedule(s *xorm.Session, a web.Auth, task *models.Task, parsed cr
 		if taskUpdated, err = schedule.SaveTouching(s, a, &withTime); err != nil {
 			return err
 		}
+		now, saved = &withTime, true
 	}
 	// Saving the schedule moved the task's updated time, which the rendered
 	// object and so its ETag carry.
 	if !taskUpdated.IsZero() {
 		task.Updated = taskUpdated
 	}
-	// The stored schedule may differ from the one the task was read with:
-	// saved just now, or counted down by a completion.
-	return models.CriaLoadSchedules(s, task)
+	task.CriaSchedule = nil
+	if exists || saved {
+		task.CriaSchedule = schedule.OnTask(now)
+	}
+	return nil
 }
 
 // criaWithSchedules attaches stored schedules to tasks CalDAV has just read,

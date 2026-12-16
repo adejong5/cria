@@ -96,6 +96,31 @@ func TestSave(t *testing.T) {
 		assert.True(t, sch.HasTime)
 	})
 
+	t.Run("the saved schedule comes back as stored", func(t *testing.T) {
+		db.LoadAndAssertFixtures(t)
+		cleanup(t)
+		s := db.NewSession()
+		defer s.Close()
+
+		first := &schedule.Schedule{TaskID: 1, HasTime: true, Rule: "FREQ=DAILY", Timezone: "UTC"}
+		require.NoError(t, schedule.Save(s, doer, first))
+		assert.False(t, first.Created.IsZero())
+		assert.False(t, first.Updated.IsZero())
+
+		again := &schedule.Schedule{TaskID: 1, Rule: "FREQ=WEEKLY", Timezone: "UTC"}
+		require.NoError(t, schedule.Save(s, doer, again))
+		stored, err := schedule.Get(s, 1)
+		require.NoError(t, err)
+		assert.True(t, again.Created.Equal(stored.Created), "created %s, stored %s", again.Created, stored.Created)
+		assert.True(t, again.Updated.Equal(stored.Updated), "updated %s, stored %s", again.Updated, stored.Updated)
+		assert.Equal(t, stored.Rule, again.Rule)
+
+		same := &schedule.Schedule{TaskID: 1, Rule: "FREQ=WEEKLY", Timezone: "UTC"}
+		require.NoError(t, schedule.Save(s, doer, same))
+		assert.True(t, same.Created.Equal(stored.Created))
+		assert.True(t, same.Updated.Equal(stored.Updated))
+	})
+
 	t.Run("saving again replaces the schedule", func(t *testing.T) {
 		db.LoadAndAssertFixtures(t)
 		cleanup(t)

@@ -107,7 +107,7 @@ func checkRead(s *xorm.Session, cal Calendar, a web.Auth) error {
 }
 
 func findTask(s *xorm.Session, cal Calendar, a web.Auth, uid string) (*models.Task, error) {
-	tasks, err := cal.TasksByUIDs(s, a, []string{uid})
+	tasks, err := criaWithSchedules(s)(cal.TasksByUIDs(s, a, []string{uid})) // cria: with stored schedules
 	if err != nil {
 		return nil, err
 	}
@@ -169,7 +169,7 @@ func GetObjects(cal Calendar, a web.Auth, uids []string) ([]*models.Task, error)
 	if err := checkRead(s, cal, a); err != nil {
 		return nil, err
 	}
-	return cal.TasksByUIDs(s, a, uids)
+	return criaWithSchedules(s)(cal.TasksByUIDs(s, a, uids)) // cria: with stored schedules
 }
 
 func ListObjects(cal Calendar, a web.Auth) ([]*models.Task, error) {

@@ -264,8 +264,7 @@ SUMMARY:` + escapeICalText(t.Summary) + getCaldavColor(t.Color))
 
 		dates := todoDates(t)
 		if !dates.Start.IsZero() {
-			b.WriteString(`
-DTSTART:` + makeCalDavTimeFromTimeStamp(dates.Start))
+			b.WriteString(criaDate(t, "DTSTART", dates.Start)) // cria: a date for an all-day task, see cria_schedule.go
 		}
 		if duration := dates.Duration(); duration > 0 {
 			b.WriteString(`
@@ -302,7 +301,7 @@ ORGANIZER;CN=:` + escapeICalText(t.Organizer.Username))
 		}
 
 		if !dates.Due.IsZero() {
-			b.WriteString(criaDue(t, dates.Due)) // cria: a date for an all-day task, see cria_schedule.go
+			b.WriteString(criaDate(t, "DUE", dates.Due)) // cria: a date for an all-day task, see cria_schedule.go
 		}
 
 		if !dates.Created.IsZero() {

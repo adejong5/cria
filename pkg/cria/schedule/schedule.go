@@ -122,6 +122,12 @@ func attach(s *xorm.Session, tasks map[int64]*models.Task) error {
 	return nil
 }
 
+// OnTask is a stored schedule in the form tasks carry it (Task.CriaSchedule),
+// for a caller that has just read or saved it and needn't load it again.
+func OnTask(sch *Schedule) *models.CriaTaskSchedule {
+	return &models.CriaTaskSchedule{HasTime: sch.HasTime, Rule: sch.Rule, Location: location(sch.Timezone)}
+}
+
 // touchTask moves the task's updated time, so clients that sync by it
 // (CalDAV) fetch the task again after its schedule changed.
 func touchTask(s *xorm.Session, taskID int64) (updated time.Time, err error) {
@@ -275,9 +281,13 @@ func save(s *xorm.Session, a web.Auth, sch *Schedule, taskUpdated *time.Time) er
 			return err
 		}
 	}
-	saved, err := Get(s, sch.TaskID)
-	if err != nil {
-		return err
+	// Read back, not taken from sch: the database rounds the times it stores,
+	// differently per database, and the caller gets the row as stored.
+	saved := before
+	if changed {
+		if saved, err = Get(s, sch.TaskID); err != nil {
+			return err
+		}
 	}
 	// Not stalled, whatever the client sent: the rule was checked above from
 	// the same date a read would check it from.

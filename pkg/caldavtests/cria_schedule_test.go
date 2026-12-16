@@ -334,3 +334,39 @@ func TestCriaScheduleIsWrittenOnEveryReadPath(t *testing.T) {
 		assert.Contains(t, rec.Body.String(), etag, name)
 	}
 }
+
+// RFC 5545 wants DUE, DTSTART and a rule's UNTIL to be of one type, so an
+// all-day task is written with dates throughout.
+func TestCriaScheduleAllDayTaskIsWrittenWithDatesThroughout(t *testing.T) {
+	e := setupTestEnv(t)
+	criaCleanSchedules(t)
+	const uid, path = "cria-all-day", "/dav/projects/36/cria-all-day.ics"
+	start := time.Date(2027, time.March, 8, 14, 30, 0, 0, time.UTC)
+	due := time.Date(2027, time.March, 10, 9, 0, 0, 0, time.UTC)
+	criaPut(t, e, path, NewVTodo(uid, "Paint the fence").DtStart(start).Due(due).Build())
+	criaSaveSchedule(t, &schedule.Schedule{TaskID: criaTaskByUID(t, uid).ID, HasTime: false, Rule: "FREQ=WEEKLY;UNTIL=20270601T180000Z", Timezone: "UTC"})
+
+	lines := criaGetLines(t, e, path)
+	assert.Contains(t, lines, "DTSTART;VALUE=DATE:20270308")
+	assert.Contains(t, lines, "DUE;VALUE=DATE:20270310")
+	assert.Contains(t, lines, "RRULE:FREQ=WEEKLY;UNTIL=20270601")
+
+	t.Run("sent back as written, nothing changes", func(t *testing.T) {
+		before := criaTaskByUID(t, uid)
+		criaPut(t, e, path, NewVTodo(uid, "Paint the fence").
+			ExtraProp("DTSTART;VALUE=DATE:20270308").ExtraProp("DUE;VALUE=DATE:20270310").
+			Rrule("FREQ=WEEKLY;UNTIL=20270601").Build())
+		after := criaTaskByUID(t, uid)
+		assert.True(t, before.StartDate.Equal(after.StartDate), "the stored start time is kept")
+		assert.True(t, before.DueDate.Equal(after.DueDate))
+		assert.True(t, before.Updated.Equal(after.Updated))
+		assert.Equal(t, "FREQ=WEEKLY;UNTIL=20270601T180000Z", criaScheduleOf(t, uid).Rule)
+	})
+
+	t.Run("a new last day is stored", func(t *testing.T) {
+		criaPut(t, e, path, NewVTodo(uid, "Paint the fence").
+			ExtraProp("DTSTART;VALUE=DATE:20270308").ExtraProp("DUE;VALUE=DATE:20270310").
+			Rrule("FREQ=WEEKLY;UNTIL=20270701").Build())
+		assert.Contains(t, criaGetLines(t, e, path), "RRULE:FREQ=WEEKLY;UNTIL=20270701")
+	})
+}

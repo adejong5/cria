@@ -146,7 +146,7 @@ func (c *projectCalendar) CanUpdate(s *xorm.Session, a web.Auth) (bool, error) {
 }
 
 func (c *projectCalendar) TasksByUIDs(s *xorm.Session, a web.Auth, uids []string) ([]*models.Task, error) {
-	return criaWithSchedules(s)((&models.TaskCollection{ProjectID: c.project.ID}).TasksByUIDs(s, a, uids)) // cria: with stored schedules
+	return (&models.TaskCollection{ProjectID: c.project.ID}).TasksByUIDs(s, a, uids)
 }
 
 func (c *projectCalendar) Tasks(s *xorm.Session, a web.Auth) ([]*models.Task, error) {
@@ -199,7 +199,7 @@ func (c *savedFilterCalendar) CanUpdate(*xorm.Session, web.Auth) (bool, error) {
 }
 
 func (c *savedFilterCalendar) TasksByUIDs(s *xorm.Session, a web.Auth, uids []string) ([]*models.Task, error) {
-	return criaWithSchedules(s)((&models.TaskCollection{ProjectID: c.project.ID}).TasksByUIDs(s, a, uids)) // cria: with stored schedules
+	return (&models.TaskCollection{ProjectID: c.project.ID}).TasksByUIDs(s, a, uids)
 }
 
 func (c *savedFilterCalendar) Tasks(s *xorm.Session, a web.Auth) ([]*models.Task, error) {
@@ -245,7 +245,7 @@ func (c *favoritesCalendar) CanUpdate(*xorm.Session, web.Auth) (bool, error) {
 }
 
 func (c *favoritesCalendar) TasksByUIDs(s *xorm.Session, a web.Auth, uids []string) ([]*models.Task, error) {
-	return criaWithSchedules(s)((&models.TaskCollection{ProjectID: models.FavoritesPseudoProjectID}).TasksByUIDs(s, a, uids)) // cria: with stored schedules
+	return (&models.TaskCollection{ProjectID: models.FavoritesPseudoProjectID}).TasksByUIDs(s, a, uids)
 }
 
 func (c *favoritesCalendar) Tasks(s *xorm.Session, a web.Auth) ([]*models.Task, error) {

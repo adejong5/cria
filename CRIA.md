@@ -57,7 +57,7 @@ code hooks with `// cria:`. A sync can only conflict here.
 | `pkg/models/setup_tests.go` | One `// cria:` loop so the test database gets Cria's tables |
 | `pkg/models/kanban_task_bucket.go` | One `// cria:` call so a move into a Kanban done bucket repeats a task with a Cria rule |
 | `pkg/models/task_duplicate.go`, `project_duplicate.go` | `// cria:` lines so duplicated tasks keep their Cria rows |
-| `pkg/caldav/caldav.go`, `parsing.go`, `objects.go`, `calendar.go`, `sync.go`, `replace.go` | `// cria:` lines so CalDAV writes and reads Cria's schedule: `RRULE` from the rule, `DUE;VALUE=DATE` for an all-day task, both read back from a PUT, and tasks read with their stored schedules. The code is in `pkg/caldav/cria_schedule.go`. |
+| `pkg/caldav/caldav.go`, `parsing.go`, `objects.go`, `sync.go`, `replace.go` | `// cria:` lines so CalDAV writes and reads Cria's schedule: `RRULE` from the rule, dates without a time (`DUE`, `DTSTART`) for an all-day task, both read back from a PUT, and tasks read with their stored schedules. The code is in `pkg/caldav/cria_schedule.go`. |
 | `go.mod`, `go.sum` | Cria's dependencies (`rrule-go`) |
 | `pkg/migration/migration.go` | `// cria:` lines in `AddPluginMigrations` and `initSchema`, so fresh installs create plugin and Cria tables (`cria_plugins.go`). Upstream bug, carried here because upstream isn't taking PRs. |
 

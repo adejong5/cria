@@ -268,6 +268,11 @@ func Next(rule, repeatFrom string, hasTime bool, loc *time.Location, due, now ti
 
 	now = now.In(loc)
 	opt.Dtstart = countsFrom(repeatFrom, loc, due, now)
+	// For an all-day task UNTIL names a last day, whatever time is stored on
+	// either side: CalDAV writes and reads it as a date.
+	if !hasTime && !opt.Until.IsZero() {
+		opt.Until = startOfDay(opt.Until.In(loc)).AddDate(0, 0, 1).Add(-time.Second)
+	}
 
 	after := opt.Dtstart
 	if repeatFrom != RepeatFromCompletion {

@@ -326,3 +326,18 @@ func TestNormalRule(t *testing.T) {
 	assert.Empty(t, NormalRule("  "))
 	assert.Equal(t, "NONSENSE", NormalRule("nonsense"))
 }
+
+// For an all-day task UNTIL names a last day: an occurrence on that day
+// counts whatever time of day the due date and UNTIL carry.
+func TestNextCountsTheWholeLastDayForAnAllDayTask(t *testing.T) {
+	const rule = "FREQ=DAILY;UNTIL=20270312T000000Z"
+	due := time.Date(2027, time.March, 11, 9, 0, 0, 0, time.UTC)
+
+	occ, err := Next(rule, RepeatFromDue, false, time.UTC, due, due)
+	require.NoError(t, err)
+	assert.Equal(t, time.Date(2027, time.March, 12, 9, 0, 0, 0, time.UTC), occ.Next, "all-day: the 12th is the last day")
+
+	occ, err = Next(rule, RepeatFromDue, true, time.UTC, due, due)
+	require.NoError(t, err)
+	assert.Zero(t, occ.Next, "timed: 9:00 on the 12th is after UNTIL")
+}
