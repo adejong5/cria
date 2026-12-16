@@ -34,7 +34,7 @@ type criaScheduleJSON struct {
 	TaskID     int64  `json:"task_id"`
 	HasTime    bool   `json:"has_time"`
 	Rule       string `json:"rrule"`
-	Stalled    bool   `json:"rule_stalled"`
+	Stalled    *bool  `json:"rule_stalled"`
 	RepeatFrom string `json:"repeat_from"`
 	Timezone   string `json:"timezone"`
 }
@@ -145,7 +145,8 @@ func TestCriaTaskScheduleReportsAStalledRule(t *testing.T) {
 
 	code, sch := criaSchedule(t, e, http.MethodPut, path, `{"rrule":"FREQ=MONTHLY;INTERVAL=12;BYMONTH=12","timezone":"UTC","rule_stalled":true}`, owner)
 	require.Equal(t, http.StatusOK, code)
-	assert.False(t, sch.Stalled, "worked out by the server, whatever the client sent")
+	require.NotNil(t, sch.Stalled)
+	assert.False(t, *sch.Stalled, "worked out by the server, whatever the client sent")
 
 	s := db.NewSession()
 	defer s.Close()
@@ -155,15 +156,18 @@ func TestCriaTaskScheduleReportsAStalledRule(t *testing.T) {
 
 	code, sch = criaSchedule(t, e, http.MethodGet, path, "", owner)
 	require.Equal(t, http.StatusOK, code)
-	assert.True(t, sch.Stalled)
+	require.NotNil(t, sch.Stalled)
+	assert.True(t, *sch.Stalled)
 
 	rec := humaRequest(t, e, http.MethodGet, "/api/v2/tasks/schedules?task_ids=1,28", "", owner, "")
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	var got []criaScheduleJSON
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
 	require.Len(t, got, 2)
-	assert.False(t, got[0].Stalled, "no rule")
-	assert.True(t, got[1].Stalled)
+	require.NotNil(t, got[0].Stalled)
+	assert.False(t, *got[0].Stalled, "no rule")
+	require.NotNil(t, got[1].Stalled)
+	assert.True(t, *got[1].Stalled)
 }
 
 func TestCriaTaskSchedulesList(t *testing.T) {

@@ -43,7 +43,7 @@ type Schedule struct {
 	Timezone   string `xorm:"varchar(100) not null default ''" json:"timezone" maxLength:"100" doc:"The IANA time zone the rule is evaluated in, so a 9:00 task stays at 9:00 across DST changes. Visible to everyone who can read the task. Defaults to the server's time zone."`
 	// Worked out on every read, never stored: it depends on the task's due
 	// date and, for a task that repeats from completion, on today's date.
-	RuleStalled bool `xorm:"-" json:"rule_stalled" readOnly:"true" doc:"True when the rule no longer produces a date from where it now counts: the due date was moved off the rule, or the task repeats from completion and today is off the rule. Completing the task then ends the repeat. Clients should warn and offer to change the rule or the due date. A rule that has merely run out (COUNT or UNTIL) is not stalled. The bulk read works out at most 20 new answers per request, so with many stalled rules some read false until a later request; the single read always answers."`
+	RuleStalled *bool `xorm:"-" json:"rule_stalled,omitempty" readOnly:"true" doc:"True when the rule no longer produces a date from where it now counts: the due date was moved off the rule, or the task repeats from completion and today is off the rule. Completing the task then ends the repeat. Clients should warn and offer to change the rule or the due date. A rule that has merely run out (COUNT or UNTIL) is not stalled. False without a rule. Left out when the server hasn't worked it out yet: one request spends a limited time on new answers, so ask again for those."`
 
 	Created time.Time `xorm:"created not null" json:"created" readOnly:"true" doc:"When the schedule was first saved."`
 	Updated time.Time `xorm:"updated not null" json:"updated" readOnly:"true" doc:"When the schedule last changed."`
@@ -93,23 +93,25 @@ func location(name string) *time.Location {
 	return loc
 }
 
-// maxStalledSearches is how many rules one call of MarkStalled works out from
-// scratch. Each takes up to about 2 ms, and a read must not be a way to make
-// the server do unbounded work.
-const maxStalledSearches = 20
+// maxStalledWork is how long one call of MarkStalled spends working out new
+// answers. A stalled rule takes up to about 2 ms and one that works far less,
+// so this covers any ordinary list; a read must not be a way to make the
+// server do unbounded work.
+const maxStalledWork = 40 * time.Millisecond
 
-// MarkStalled sets RuleStalled on the schedules that have a rule. due holds
-// their tasks' due dates by task id. Get and GetMany leave the flag unset:
-// only what is sent to a client needs it.
+// MarkStalled sets RuleStalled on schedules. due holds their tasks' due dates
+// by task id. Get and GetMany leave the flag unset: only what is sent to a
+// client needs it.
 //
-// Answers are remembered, so this is normally free. At most
-// maxStalledSearches new ones are worked out per call; schedules past that
-// are left false and get their answer on a later call.
+// Answers are remembered, so this is normally free. Once maxStalledWork has
+// gone into new ones, the remaining schedules without a remembered answer
+// keep a nil flag, and get their answer on a later call.
 func MarkStalled(schedules []*Schedule, due map[int64]time.Time, now time.Time) {
-	searches := maxStalledSearches
+	deadline := time.Now().Add(maxStalledWork)
 	zones := map[string]*time.Location{}
 	for _, sch := range schedules {
 		if sch.Rule == "" {
+			sch.RuleStalled = new(bool)
 			continue
 		}
 		loc, loaded := zones[sch.Timezone]
@@ -117,7 +119,9 @@ func MarkStalled(schedules []*Schedule, due map[int64]time.Time, now time.Time) 
 			loc = location(sch.Timezone)
 			zones[sch.Timezone] = loc
 		}
-		sch.RuleStalled, _ = stalledWithin(sch.Rule, sch.RepeatFrom, loc, due[sch.TaskID], now, &searches)
+		if answer, known := stalled(sch.Rule, sch.RepeatFrom, loc, due[sch.TaskID], now, deadline); known {
+			sch.RuleStalled = &answer
+		}
 	}
 }
 
@@ -211,9 +215,10 @@ func Save(s *xorm.Session, a web.Auth, sch *Schedule) error {
 	if err != nil {
 		return err
 	}
-	// RuleStalled stays false, whatever the client sent: the rule was checked
-	// above from the same date a read would check it from.
+	// Not stalled, whatever the client sent: the rule was checked above from
+	// the same date a read would check it from.
 	*sch = *saved
+	sch.RuleStalled = new(bool)
 	return nil
 }
 

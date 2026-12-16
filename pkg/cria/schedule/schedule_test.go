@@ -261,7 +261,8 @@ func TestCompletingATaskWhoseRuleNoLongerMatches(t *testing.T) {
 		sch, err := schedule.Get(s, repeatingTask)
 		require.NoError(t, err)
 		schedule.MarkStalled([]*schedule.Schedule{sch}, map[int64]time.Time{repeatingTask: readTask(t, s).DueDate}, time.Now())
-		return sch.RuleStalled
+		require.NotNil(t, sch.RuleStalled)
+		return *sch.RuleStalled
 	}
 	assert.False(t, stalled())
 

@@ -2340,7 +2340,7 @@ export type Schedule = {
      */
     rrule?: string;
     /**
-     * True when the rule no longer produces a date from where it now counts: the due date was moved off the rule, or the task repeats from completion and today is off the rule. Completing the task then ends the repeat. Clients should warn and offer to change the rule or the due date. A rule that has merely run out (COUNT or UNTIL) is not stalled. The bulk read works out at most 20 new answers per request, so with many stalled rules some read false until a later request; the single read always answers.
+     * True when the rule no longer produces a date from where it now counts: the due date was moved off the rule, or the task repeats from completion and today is off the rule. Completing the task then ends the repeat. Clients should warn and offer to change the rule or the due date. A rule that has merely run out (COUNT or UNTIL) is not stalled. False without a rule. Left out when the server hasn't worked it out yet: one request spends a limited time on new answers, so ask again for those.
      */
     readonly rule_stalled?: boolean;
     /**

@@ -100,7 +100,7 @@ func producesADate(opt rrule.ROption, anchor time.Time) bool {
 	return !r.After(anchor, true).IsZero()
 }
 
-// Stalled reports whether a stored rule no longer produces a date from where
+// stalled reports whether a stored rule no longer produces a date from where
 // it counts for a task completed at now. Completing the task then ends the
 // repeat (see Next). A rule that has run out is not stalled. A stored rule
 // that no longer parses is flagged too, though completing its task fails.
@@ -109,15 +109,10 @@ func producesADate(opt rrule.ROption, anchor time.Time) bool {
 // rule costs a search of a whole 400-year cycle, so answers are remembered.
 // One only changes when the rule, the due date or (repeating from completion)
 // the day does, and each of those gives a new key.
-func Stalled(rule, repeatFrom string, loc *time.Location, due, now time.Time) bool {
-	stalled, _ := stalledWithin(rule, repeatFrom, loc, due, now, nil)
-	return stalled
-}
-
-// stalledWithin is Stalled with a budget of searches. A remembered answer is
-// free. A new one takes one search from the budget; with none left the answer
-// is false and known is false. A nil budget means no limit.
-func stalledWithin(rule, repeatFrom string, loc *time.Location, due, now time.Time, searches *int) (stalled, known bool) {
+//
+// A remembered answer is always given. A new one is only worked out before
+// deadline; after it known is false. A zero deadline means no limit.
+func stalled(rule, repeatFrom string, loc *time.Location, due, now, deadline time.Time) (answer, known bool) {
 	from := countsFrom(repeatFrom, loc, due, now)
 	// Rules repeat daily at most and take their time of day from the due
 	// date, so only the day they count from decides the answer.
@@ -126,14 +121,11 @@ func stalledWithin(rule, repeatFrom string, loc *time.Location, due, now time.Ti
 	if answer, remembered := stalledAnswers.get(key); remembered {
 		return answer, true
 	}
-	if searches != nil {
-		if *searches <= 0 {
-			return false, false
-		}
-		*searches--
+	if !deadline.IsZero() && !time.Now().Before(deadline) {
+		return false, false
 	}
 	opt, err := rrule.StrToROptionInLocation(rule, loc)
-	answer := err != nil || !producesADate(*opt, from)
+	answer = err != nil || !producesADate(*opt, from)
 	stalledAnswers.put(key, answer)
 	return answer, true
 }
