@@ -35,6 +35,7 @@ import (
 	"code.vikunja.io/api/pkg/db"
 	"code.vikunja.io/api/pkg/log"
 	"code.vikunja.io/api/pkg/models"
+	"code.vikunja.io/api/pkg/user"
 
 	"xorm.io/builder"
 	"xorm.io/xorm"
@@ -100,6 +101,9 @@ type state struct {
 	task     *models.Task
 	schedule *schedule.Schedule
 	rows     []*Event
+	// Whether the task's creator may still read it: its event is in
+	// their calendar.
+	readable bool
 	// The task's assignees, and the links of them and of its creator.
 	assignees []int64
 	links     map[int64]*google.Link
@@ -125,6 +129,9 @@ func load(taskID int64) (*state, error) {
 	if st.schedule, _, err = schedule.Find(s, taskID); err != nil {
 		return nil, err
 	}
+	if st.readable, err = creatorReads(s, task); err != nil {
+		return nil, err
+	}
 	if err := s.Table(&models.TaskAssginee{}).Where("task_id = ?", taskID).Cols("user_id").Find(&st.assignees); err != nil {
 		return nil, err
 	}
@@ -132,10 +139,18 @@ func load(taskID int64) (*state, error) {
 	return st, err
 }
 
+// creatorReads is whether the task's creator may read it now. They may not
+// after leaving its project, or after the task moved to one they can't see.
+func creatorReads(s *xorm.Session, task *models.Task) (bool, error) {
+	readable, err := models.CriaReadableProjects(s, &user.User{ID: task.CreatedByID}, []int64{task.ProjectID})
+	return readable[task.ProjectID], err
+}
+
 // wanted is whether the task is one that has an event: it has a due date
-// with a time.
-func wanted(task *models.Task, sch *schedule.Schedule) bool {
-	return task != nil && sch.HasTime && !task.DueDate.IsZero()
+// with a time, and its creator, whose calendar the event is in, may read
+// it.
+func wanted(task *models.Task, sch *schedule.Schedule, creatorReads bool) bool {
+	return task != nil && sch.HasTime && !task.DueDate.IsZero() && creatorReads
 }
 
 // Sync makes Google match the task: it makes, changes or removes the
@@ -159,7 +174,7 @@ func Sync(ctx context.Context, taskID int64) error {
 	for _, row := range st.rows {
 		switch {
 		case row.Past:
-			err = finish(ctx, row, task)
+			err = finish(ctx, row, st)
 		case current == nil:
 			current = row
 		default: // never more than one follows the task; a second goes
@@ -175,13 +190,13 @@ func Sync(ctx context.Context, taskID int64) error {
 	// gets its own.
 	if current != nil && task != nil && !task.Done && !task.DoneAt.IsZero() && task.DoneAt.Unix() > current.Occurrence.Unix() {
 		current.Past = true
-		if err := finish(ctx, current, task); err != nil {
+		if err := finish(ctx, current, st); err != nil {
 			return err
 		}
 		current = nil
 	}
 
-	if !wanted(task, st.schedule) {
+	if !wanted(task, st.schedule, st.readable) {
 		if current != nil {
 			return remove(ctx, current)
 		}
@@ -308,11 +323,14 @@ func invitees(st *state) []string {
 	return out
 }
 
+// sumOf is a hash of what an event says, whatever its id.
 func sumOf(e *google.OwnEvent, invite []string) (string, error) {
+	said := *e
+	said.ID = ""
 	plain, err := json.Marshal(struct {
-		Event  *google.OwnEvent
+		Event  google.OwnEvent
 		Invite []string
-	}{e, invite})
+	}{said, invite})
 	if err != nil {
 		return "", err
 	}
@@ -394,12 +412,13 @@ func write(ctx context.Context, row *Event, st *state) error {
 }
 
 // finish marks the event of a finished occurrence as done at Google. After
-// that Cria forgets the event: it stays in the calendar as a record.
-func finish(ctx context.Context, row *Event, task *models.Task) error {
-	if !row.Made || task == nil {
+// that Cria forgets the event: it stays in the calendar as a record. The
+// title is written only for a task its creator may still read.
+func finish(ctx context.Context, row *Event, st *state) error {
+	if !row.Made || st.task == nil || !st.readable {
 		return drop(row)
 	}
-	err := google.RetitleEvent(ctx, row.UserID, row.EventID, DoneMark+task.Title)
+	err := google.RetitleEvent(ctx, row.UserID, row.EventID, DoneMark+st.task.Title)
 	if err == nil || errors.Is(err, google.ErrEventGone) || unlinked(err) {
 		return drop(row)
 	}
@@ -527,61 +546,81 @@ func Work() {
 // enqueue marks what a user's new link changes, for Work: their own events
 // are written again (the link may be to another account), the events of
 // tasks they are assigned to invite them, and their open timed tasks from
-// now on get events. It returns how many events now wait.
-func enqueue(userID int64, now time.Time) (queued int64, err error) {
+// now on get events, the soonest first.
+func enqueue(userID int64, now time.Time) error {
 	s, err := db.NewWriteSession()
 	if err != nil {
-		return 0, err
+		return err
 	}
 	defer s.Close()
 
-	own, err := s.Where("user_id = ? AND past = ?", userID, false).
+	if _, err := s.Where("user_id = ? AND past = ?", userID, false).
 		Cols("pending", "next_try", "tries", "last_error", "sum").
-		Update(&Event{Pending: true, NextTry: now})
-	if err != nil {
-		return 0, err
+		Update(&Event{Pending: true, NextTry: now}); err != nil {
+		return err
 	}
 	assigned := builder.Select("task_id").From("task_assignees").Where(builder.Eq{"user_id": userID})
-	invited, err := s.Where("past = ?", false).And(builder.In("task_id", assigned)).
+	if _, err := s.Where("past = ?", false).And(builder.In("task_id", assigned)).
 		Cols("pending", "next_try").
-		Update(&Event{Pending: true, NextTry: now})
-	if err != nil {
-		return 0, err
+		Update(&Event{Pending: true, NextTry: now}); err != nil {
+		return err
 	}
-	queued = own + invited
 
-	var tasks []*models.Task
+	// By due date, in pages: dates are compared here, not by the database
+	// (see Work), so what is over is read and skipped.
 	has := builder.Select("task_id").From((&Event{}).TableName()).Where(builder.Eq{"past": false})
-	err = s.Table("tasks").
-		Join("INNER", "cria_task_schedules", "cria_task_schedules.task_id = tasks.id").
-		Where("tasks.created_by_id = ? AND tasks.done = ? AND cria_task_schedules.has_time = ?", userID, false, true).
-		And(builder.NotIn("tasks.id", has)).
-		Desc("tasks.due_date").Limit(enqueueAtOnce).
-		Cols("tasks.id", "tasks.due_date", "tasks.done_at").Find(&tasks)
-	if err != nil {
-		return 0, err
-	}
-	for _, task := range tasks {
-		// Compared here, not by the database, as in Work.
-		if task.DueDate.Before(now) {
+	var coming []*models.Task
+	for page := 0; len(coming) < enqueueAtOnce; page++ {
+		var tasks []*models.Task
+		err = s.Table("tasks").
+			Join("INNER", "cria_task_schedules", "cria_task_schedules.task_id = tasks.id").
+			Where("tasks.created_by_id = ? AND tasks.done = ? AND cria_task_schedules.has_time = ?", userID, false, true).
+			And(builder.NotNull{"tasks.due_date"}).
+			And(builder.NotIn("tasks.id", has)).
+			Asc("tasks.due_date", "tasks.id").Limit(enqueueAtOnce, page*enqueueAtOnce).
+			Cols("tasks.id", "tasks.project_id", "tasks.due_date", "tasks.done_at").Find(&tasks)
+		if err != nil {
+			return err
+		}
+		for _, task := range tasks {
+			if !task.DueDate.Before(now) && len(coming) < enqueueAtOnce {
+				coming = append(coming, task)
+			}
+		}
+		if len(tasks) < enqueueAtOnce {
 			break
+		}
+	}
+	// Only tasks the user may still read.
+	var projects []int64
+	for _, task := range coming {
+		if !slices.Contains(projects, task.ProjectID) {
+			projects = append(projects, task.ProjectID)
+		}
+	}
+	readable, err := models.CriaReadableProjects(s, &user.User{ID: userID}, projects)
+	if err != nil {
+		return err
+	}
+	for _, task := range coming {
+		if !readable[task.ProjectID] {
+			continue
 		}
 		id, err := google.NewEventID()
 		if err != nil {
-			return 0, err
+			return err
 		}
 		row := &Event{TaskID: task.ID, UserID: userID, CalendarID: PrimaryCalendar, EventID: id, Occurrence: task.DoneAt, Pending: true, NextTry: now}
 		if _, err := s.Insert(row); err != nil {
-			return 0, err
+			return err
 		}
-		queued++
 	}
-	return queued, s.Commit()
+	return s.Commit()
 }
 
 // Status is what a task's readers see of its event.
 type Status struct {
-	State  string    `json:"state" enum:"none,unlinked,pending,failed,synced" doc:"\"none\": the task has no event, and needs none: it has no due date with a time, or was done before it got one. \"unlinked\": the task has a time, but its creator has no working Google link, so nothing is written; an event made before stays as it was. \"pending\": the event is about to be written. \"failed\": the last write didn't work; it is tried again for about a day, and at the task's next change. \"synced\": the event is as the task says."`
+	State  string    `json:"state" enum:"none,unlinked,pending,failed,synced" doc:"\"none\": the task has no event: it has no due date with a time, it was done or due before it could get one, or its creator can no longer read it. \"unlinked\": the task has a time, but its creator has no working Google link, so nothing is written; an event made before stays as it was. \"pending\": the event is about to be written. \"failed\": the last write didn't work; it is tried again for about a day, and at the task's next change. \"synced\": the event is as the task says. Only the task's creator is told \"unlinked\" and \"failed\": everyone else gets \"none\" and \"pending\" for them."`
 	UserID int64     `json:"user_id" doc:"The task's creator: the event is in their Google calendar."`
 	Link   string    `json:"link" doc:"The event in Google Calendar's web UI. Only for the task's creator; empty for everyone else and without an event."`
 	Synced time.Time `json:"synced" doc:"When the event was last written. Zero value before the first time."`
@@ -617,19 +656,37 @@ func StatusOf(s *xorm.Session, task *models.Task, readerID int64) (*Status, erro
 		return nil, err
 	}
 	link := links[task.CreatedByID]
-	wants := wanted(task, sch)
+	readable, err := creatorReads(s, task)
+	if err != nil {
+		return nil, err
+	}
+	wants := wanted(task, sch, readable)
 	switch {
 	case !has && (!wants || task.Done):
 	case link == nil || link.NeedsRelink:
 		status.State = StateUnlinked
 	case !has:
-		status.State = StatePending
+		// One is on its way only for what a link queues (due from then
+		// on) and for what changed since.
+		if !task.DueDate.Before(link.LinkedAt) || task.Updated.After(link.LinkedAt) {
+			status.State = StatePending
+		}
 	case row.LastError != "":
 		status.State = StateFailed
 	case row.Pending || !row.Made:
 		status.State = StatePending
 	default:
 		status.State = StateSynced
+	}
+	// How the creator's link stands, and whether Google takes their
+	// writes, is theirs to know.
+	if readerID != task.CreatedByID {
+		switch status.State {
+		case StateUnlinked:
+			status.State = StateNone
+		case StateFailed:
+			status.State = StatePending
+		}
 	}
 	if has && row.Made {
 		status.Synced = row.Synced

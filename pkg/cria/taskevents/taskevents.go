@@ -168,14 +168,10 @@ func (l *Listener) Handle(msg *message.Message) error {
 }
 
 // linked runs after a user linked a Google account: their timed tasks get
-// events, and events of tasks they are assigned to invite them.
+// events, and events of tasks they are assigned to invite them. Work writes
+// them, within a minute.
 func linked(userID int64) {
-	queued, err := enqueue(userID, time.Now())
-	if err != nil {
+	if err := enqueue(userID, time.Now()); err != nil {
 		log.Errorf("[Cria task events] Queueing the tasks of user %d after linking: %s", userID, err)
-		return
-	}
-	if queued > 0 {
-		go Work() // not only at the next minute
 	}
 }

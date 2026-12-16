@@ -307,6 +307,7 @@ type Link struct {
 	Email string
 	// Google stopped accepting the link.
 	NeedsRelink bool
+	LinkedAt    time.Time
 }
 
 // Links reads which of the users have a Google account linked.
@@ -316,11 +317,11 @@ func Links(s *xorm.Session, userIDs []int64) (map[int64]*Link, error) {
 		return out, nil
 	}
 	var accounts []*Account
-	if err := s.In("user_id", userIDs).Cols("user_id", "email", "expired").Find(&accounts); err != nil {
+	if err := s.In("user_id", userIDs).Cols("user_id", "email", "expired", "created").Find(&accounts); err != nil {
 		return nil, err
 	}
 	for _, account := range accounts {
-		out[account.UserID] = &Link{Email: account.Email, NeedsRelink: account.Expired}
+		out[account.UserID] = &Link{Email: account.Email, NeedsRelink: account.Expired, LinkedAt: account.Created}
 	}
 	return out, nil
 }

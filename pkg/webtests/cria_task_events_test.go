@@ -21,10 +21,12 @@ import (
 	"encoding/json"
 	"net/http"
 	"testing"
+	"time"
 
 	"code.vikunja.io/api/pkg/cria/google"
 	"code.vikunja.io/api/pkg/cria/google/googletest"
 	"code.vikunja.io/api/pkg/cria/taskevents"
+	"code.vikunja.io/api/pkg/db"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -54,14 +56,19 @@ func TestCriaTaskCalendarEvent(t *testing.T) {
 
 	f := googletest.Start(t)
 	assert.Equal(t, taskevents.StateNone, state(t, me).State, "an all-day task")
+	require.Equal(t, google.OutcomeLinked, f.Link(t, testuser1.ID))
+	// Linked a while ago: times are stored to the second, and what follows
+	// is a change after the link.
+	s := db.NewSession()
+	_, err = s.Where("user_id = ?", testuser1.ID).Cols("created").NoAutoTime().Update(&google.Account{Created: time.Now().Add(-time.Minute)})
+	require.NoError(t, err)
+	require.NoError(t, s.Commit())
+	s.Close()
 
 	rec = humaRequest(t, e, http.MethodPut, "/api/v2/tasks/5/schedule", `{"has_time":true}`, me, "")
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	assert.Equal(t, taskevents.StateUnlinked, state(t, me).State, "a time, but no calendar to put it in")
-
-	require.Equal(t, google.OutcomeLinked, f.Link(t, testuser1.ID))
 	got := state(t, me)
-	assert.Equal(t, taskevents.StatePending, got.State)
+	assert.Equal(t, taskevents.StatePending, got.State, "it has a time now")
 	assert.Equal(t, testuser1.ID, got.UserID)
 	assert.Empty(t, got.Link)
 

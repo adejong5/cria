@@ -263,6 +263,35 @@ func TestATimedTaskHasAnEvent(t *testing.T) {
 	})
 }
 
+func TestACreatorWhoCanNoLongerReadTheTask(t *testing.T) {
+	f := start(t)
+	id := newTask(t, "Dentist", in(48*time.Hour))
+	sync(t, id)
+	require.Len(t, own(f, id), 1)
+
+	// Project 2 (fixtures) is another user's, and not shared with the
+	// creator.
+	s := db.NewSession()
+	_, err := s.ID(id).Cols("project_id", "title").Update(&models.Task{ProjectID: 2, Title: "Not for the creator"})
+	require.NoError(t, err)
+	require.NoError(t, s.Commit())
+	s.Close()
+	sync(t, id)
+	assert.Empty(t, own(f, id), "the event goes, and the new title was never written")
+	f.Set(func(f *googletest.Fake) { assert.Contains(t, f.Writes[len(f.Writes)-1], "DELETE ") })
+	assert.Equal(t, taskevents.StateNone, status(t, id, creator).State)
+
+	t.Run("nor does a new link bring it back", func(t *testing.T) {
+		f.Set(func(f *googletest.Fake) { f.Code = "code-again" })
+		require.Equal(t, google.OutcomeLinked, f.Link(t, creator.ID))
+		taskevents.Work()
+		assert.Empty(t, own(f, id))
+		rows, err := taskevents.EventsOf(id)
+		require.NoError(t, err)
+		assert.Empty(t, rows)
+	})
+}
+
 func TestARepeatingTaskHasAnEventForEachOccurrence(t *testing.T) {
 	f := start(t)
 	due := in(24 * time.Hour)
@@ -296,6 +325,7 @@ func TestAGoogleOutageLeavesTheTaskAndTriesAgain(t *testing.T) {
 	require.NoError(t, taskevents.Sync(ctx, id), "not an error: the task is saved, the event waits")
 	assert.Empty(t, own(f, id))
 	assert.Equal(t, taskevents.StateFailed, status(t, id, creator).State)
+	assert.Equal(t, taskevents.StatePending, status(t, id, assignee).State, "how Google takes the creator's writes is theirs to know")
 	rows, err := taskevents.EventsOf(id)
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
@@ -357,6 +387,10 @@ func TestAGoogleOutageLeavesTheTaskAndTriesAgain(t *testing.T) {
 		made := own(f, id)
 		require.Len(t, made, 1)
 		assert.Equal(t, "Dentist!", made[0]["summary"])
+
+		before := writes(f)
+		sync(t, id)
+		assert.Equal(t, before, writes(f), "and then left alone")
 	})
 }
 
@@ -368,15 +402,17 @@ func TestEventsFollowTheLink(t *testing.T) {
 	sync(t, soon)
 	assert.Zero(t, writes(f))
 	assert.Equal(t, taskevents.StateUnlinked, status(t, soon, creator).State, "the task says why it has no event")
+	assert.Equal(t, taskevents.StateNone, status(t, soon, assignee).State, "to its creator alone")
 	rows, err := taskevents.EventsOf(soon)
 	require.NoError(t, err)
 	assert.Empty(t, rows)
 
 	t.Run("linking makes the events of the tasks to come", func(t *testing.T) {
 		require.Equal(t, google.OutcomeLinked, f.Link(t, creator.ID))
-		taskevents.Work() // as the link starts it, and the cron
-		require.Eventually(t, func() bool { return len(own(f, soon)) == 1 }, 5*time.Second, 10*time.Millisecond)
+		taskevents.Work() // the cron
+		require.Len(t, own(f, soon), 1)
 		assert.Empty(t, own(f, past), "not what is over")
+		assert.Equal(t, taskevents.StateNone, status(t, past, creator).State, "and nothing is on its way for it")
 	})
 
 	t.Run("after unlinking nothing is written, and the event stays", func(t *testing.T) {
@@ -393,8 +429,8 @@ func TestEventsFollowTheLink(t *testing.T) {
 		f.Set(func(f *googletest.Fake) { f.Code = "code-again" })
 		require.Equal(t, google.OutcomeLinked, f.Link(t, creator.ID))
 		taskevents.Work()
-		require.Eventually(t, func() bool { return own(f, soon)[0]["summary"] == "Dentist, moved" }, 5*time.Second, 10*time.Millisecond)
-		assert.Len(t, own(f, soon), 1)
+		require.Len(t, own(f, soon), 1)
+		assert.Equal(t, "Dentist, moved", own(f, soon)[0]["summary"])
 	})
 
 	t.Run("an assignee who links is invited to the events there are", func(t *testing.T) {
@@ -408,7 +444,7 @@ func TestEventsFollowTheLink(t *testing.T) {
 		assert.Empty(t, guests(own(f, soon)[0]))
 		linkAssignee(t, f)
 		taskevents.Work()
-		require.Eventually(t, func() bool { return len(guests(own(f, soon)[0])) == 1 }, 5*time.Second, 10*time.Millisecond)
+		assert.Equal(t, []string{assigneeEmail}, guests(own(f, soon)[0]))
 	})
 
 	t.Run("a deleted user's events are forgotten", func(t *testing.T) {

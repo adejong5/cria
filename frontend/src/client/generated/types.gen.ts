@@ -972,7 +972,7 @@ export type CriaTaskCalendarEvent = {
      */
     link?: string;
     /**
-     * "none": the task has no event, and needs none: it has no due date with a time, or was done before it got one. "unlinked": the task has a time, but its creator has no working Google link, so nothing is written; an event made before stays as it was. "pending": the event is about to be written. "failed": the last write didn't work; it is tried again for about a day, and at the task's next change. "synced": the event is as the task says.
+     * "none": the task has no event: it has no due date with a time, it was done or due before it could get one, or its creator can no longer read it. "unlinked": the task has a time, but its creator has no working Google link, so nothing is written; an event made before stays as it was. "pending": the event is about to be written. "failed": the last write didn't work; it is tried again for about a day, and at the task's next change. "synced": the event is as the task says. Only the task's creator is told "unlinked" and "failed": everyone else gets "none" and "pending" for them.
      */
     state?: 'none' | 'unlinked' | 'pending' | 'failed' | 'synced';
     /**
@@ -5046,7 +5046,7 @@ export type CriaTaskCalendarEventWritable = {
      */
     link?: string;
     /**
-     * "none": the task has no event, and needs none: it has no due date with a time, or was done before it got one. "unlinked": the task has a time, but its creator has no working Google link, so nothing is written; an event made before stays as it was. "pending": the event is about to be written. "failed": the last write didn't work; it is tried again for about a day, and at the task's next change. "synced": the event is as the task says.
+     * "none": the task has no event: it has no due date with a time, it was done or due before it could get one, or its creator can no longer read it. "unlinked": the task has a time, but its creator has no working Google link, so nothing is written; an event made before stays as it was. "pending": the event is about to be written. "failed": the last write didn't work; it is tried again for about a day, and at the task's next change. "synced": the event is as the task says. Only the task's creator is told "unlinked" and "failed": everyone else gets "none" and "pending" for them.
      */
     state?: 'none' | 'unlinked' | 'pending' | 'failed' | 'synced';
     /**

@@ -56,6 +56,8 @@ Each person links their own Google account. Google shows its consent screen; bot
 
 Linking has to finish within 10 minutes, in the browser it was started in.
 
+Linking also means being invited to events: when a task with a time is assigned to someone with a linked account, they are invited to its event by that account's address. The address is then visible to the task's creator, to the event's other guests and to whoever can see the creator's calendar. There is no setting for it; someone who doesn't want that doesn't link.
+
 To begin with, the account's own calendar is the one shown. Calendars others shared with the account are in the list to choose from.
 
 ## Events for tasks with a time
@@ -70,11 +72,11 @@ A task whose due date has a time gets an event in the Google calendar of the per
 
 It goes one way. Moving or editing the event in Google changes nothing in Cria, and the task's next change writes over it.
 
-Anyone who may edit the task changes the event with it, in the creator's calendar. Whoever can see that calendar at Google sees the task's title and description there.
+Anyone who may edit the task changes the event with it, in the creator's calendar. Whoever can see that calendar at Google sees the task's title and description there. A creator who can no longer read the task (they left its project, or it moved to one they can't see) gets nothing more of it: at the task's next change the event is deleted.
 
 The server writes to Google after the task is saved, so Google being slow or down never holds up a save. A write that fails is tried again, at growing intervals, for about a day, and at the task's next change. `GET /tasks/{task}/calendar-event` says how a task's event stands.
 
-When the creator links later, their open tasks that are due from then on get events. When they unlink, events already made stay in Google as they are, and nothing more is written until they link again.
+When the creator links later, their open tasks that are due from then on get events, within a minute. When they unlink, events already made stay in Google as they are, and nothing more is written until they link again.
 
 ## What is stored
 
