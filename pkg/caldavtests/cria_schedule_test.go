@@ -161,6 +161,7 @@ func TestCriaScheduleImport(t *testing.T) {
 		criaPut(t, e, path, NewVTodo(uid, "Take out the bins").ExtraProp("DUE;VALUE=DATE:20270312").Rrule("FREQ=MONTHLY;BYDAY=+2FR").Build())
 		after := criaTaskByUID(t, uid)
 		assert.True(t, before.DueDate.Equal(after.DueDate), "the stored time of an all-day task is kept")
+		assert.True(t, before.Updated.Equal(after.Updated), "and the task's updated time doesn't move")
 		sch := criaScheduleOf(t, uid)
 		assert.Equal(t, "FREQ=MONTHLY;BYDAY=+2FR", sch.Rule)
 		assert.False(t, sch.HasTime)
@@ -218,6 +219,12 @@ func TestCriaScheduleLeavesUpstreamRepeatAlone(t *testing.T) {
 	criaPut(t, e, path, NewVTodo(uid, "Stretch more").Due(due).Rrule("FREQ=WEEKLY;INTERVAL=1").Build())
 	assert.Equal(t, int64(7*24*3600), criaTaskByUID(t, uid).RepeatAfter)
 	assert.Empty(t, criaScheduleOf(t, uid).Rule)
+
+	t.Run("nor when its parts come back in another order", func(t *testing.T) {
+		criaPut(t, e, path, NewVTodo(uid, "Stretch most").Due(due).Rrule("INTERVAL=1;FREQ=WEEKLY").Build())
+		assert.Equal(t, int64(7*24*3600), criaTaskByUID(t, uid).RepeatAfter)
+		assert.Empty(t, criaScheduleOf(t, uid).Rule)
+	})
 
 	t.Run("a changed rule becomes a Cria rule and clears upstream's repeat", func(t *testing.T) {
 		criaPut(t, e, path, NewVTodo(uid, "Stretch more").Due(due).Rrule("FREQ=WEEKLY;BYDAY=MO,WE,FR").Build())

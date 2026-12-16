@@ -83,6 +83,24 @@ func ParseRule(rule string, loc *time.Location, anchor time.Time) (string, error
 	return normal, nil
 }
 
+// NormalRule is rule in the form rules are stored in, without checking that
+// Cria supports it: for telling whether two rules are the same. A rule that
+// doesn't parse comes back trimmed and upper-cased.
+func NormalRule(rule string) string {
+	rule = strings.ToUpper(strings.TrimPrefix(strings.TrimSpace(rule), "RRULE:"))
+	if rule == "" {
+		return ""
+	}
+	opt, err := rrule.StrToROptionInLocation(rule, time.UTC)
+	if err != nil {
+		return rule
+	}
+	if opt.Interval == 1 {
+		opt.Interval = 0 // the default, written or not
+	}
+	return opt.RRuleString()
+}
+
 // MaxRuleLength is the longest rule stored, the size of its column.
 const MaxRuleLength = 500
 

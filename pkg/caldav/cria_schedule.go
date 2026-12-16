@@ -19,7 +19,6 @@ package caldav
 import (
 	"errors"
 	"strconv"
-	"strings"
 	"time"
 
 	"code.vikunja.io/api/pkg/config"
@@ -68,10 +67,6 @@ func criaParse(task map[string]ics.IANAProperty) criaParsed {
 		hasDue:    hasDue && due.Value != "",
 		dueIsDate: len(due.Value) == len("20060102"),
 	}
-}
-
-func criaNormalRule(rule string) string {
-	return strings.ToUpper(strings.TrimPrefix(strings.TrimSpace(rule), "RRULE:"))
 }
 
 // criaRenderedRule is the RRULE value a task is written with: Cria's rule,
@@ -136,43 +131,45 @@ func criaStoreSchedule(s *xorm.Session, a web.Auth, task *models.Task, parsed cr
 	if err != nil {
 		return err
 	}
-	want := *stored
-	changed := false
 
+	// What the VTODO asks for: the time and the rule, each only when it says
+	// something new.
+	withTime := *stored
 	timeChanged := false
 	if parsed.hasDue && dueReadable {
 		if hasTime := !parsed.dueIsDate; task.CriaSchedule == nil || stored.HasTime != hasTime {
-			want.HasTime = hasTime
-			changed, timeChanged = true, true
+			withTime.HasTime = hasTime
+			timeChanged = true
 		}
 	}
-
+	withRule := withTime
 	ruleChanged := false
-	if rule := criaNormalRule(parsed.rule); rule != criaNormalRule(renderedRule) {
-		switch {
-		case rule != "":
-			want.Rule = rule
-			changed, ruleChanged = true, true
-		case stored.Rule != "":
-			want.Rule = ""
-			changed = true
-		}
+	// Compared in one normal form: a client may reorder a rule's parts.
+	if rule := schedule.NormalRule(parsed.rule); rule != schedule.NormalRule(renderedRule) && rule != schedule.NormalRule(stored.Rule) {
+		withRule.Rule = rule
+		ruleChanged = true
 	}
 
-	if changed {
-		err = schedule.Save(s, a, &want)
+	saved := false
+	if ruleChanged {
+		err = schedule.Save(s, a, &withRule)
 		var invalid *schedule.ErrInvalidRule
-		if ruleChanged && errors.As(err, &invalid) {
+		switch {
+		case err == nil:
+			saved = true
+		case errors.As(err, &invalid):
 			log.Warningf("[CALDAV] Keeping the stored rule of task %d: the client's RRULE is not supported: %s", task.ID, invalid.Reason)
-			want.Rule = stored.Rule
-			err = nil
-			if timeChanged {
-				err = schedule.Save(s, a, &want)
-			}
-		}
-		if err != nil {
+		default:
 			return err
 		}
+	}
+	if !saved && timeChanged {
+		if err := schedule.Save(s, a, &withTime); err != nil {
+			return err
+		}
+		saved = true
+	}
+	if saved {
 		// Saving the schedule moved the task's updated time, which the
 		// rendered object and so its ETag carry.
 		touched := &models.Task{}

@@ -317,3 +317,12 @@ func TestParseRuleRefusesARuleThatIsTooLong(t *testing.T) {
 	require.ErrorAs(t, err, &invalid)
 	assert.Contains(t, invalid.Reason, "longer than 500")
 }
+
+func TestNormalRule(t *testing.T) {
+	assert.Equal(t, NormalRule("FREQ=WEEKLY;BYDAY=MO,TH;INTERVAL=2"), NormalRule("RRULE:interval=2;freq=weekly;byday=MO,TH"), "order and case")
+	assert.Equal(t, NormalRule("FREQ=WEEKLY"), NormalRule("FREQ=WEEKLY;INTERVAL=1"), "the default interval")
+	assert.NotEqual(t, NormalRule("FREQ=WEEKLY"), NormalRule("FREQ=WEEKLY;INTERVAL=2"))
+	assert.Equal(t, "FREQ=HOURLY", NormalRule("FREQ=HOURLY"), "not checked for support")
+	assert.Empty(t, NormalRule("  "))
+	assert.Equal(t, "NONSENSE", NormalRule("nonsense"))
+}
