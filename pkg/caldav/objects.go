@@ -323,7 +323,7 @@ func (o *objectCreate) Create(s *xorm.Session, a web.Auth) (err error) {
 	if err := o.Task.Create(s, a); err != nil {
 		return err
 	}
-	if err := criaStoreSchedule(s, a, o.Task, o.parsed.cria, !o.parsed.unreadable.due, ""); err != nil { // cria: RRULE and all-day DUE
+	if err := criaStoreSchedule(s, a, o.Task, o.parsed.cria, !o.parsed.unreadable.due, criaBefore{}); err != nil { // cria: RRULE and all-day DUE
 		return err
 	}
 	if err := o.SetLabelsByTitle(s, a, labelTitles(o.labels)); err != nil {
@@ -362,12 +362,12 @@ func (o *objectUpdate) Update(s *xorm.Session, a web.Auth) (err error) {
 	if err != nil {
 		return err
 	}
-	renderedRule := criaBeforeReplace(o.Task, o.parsed) // cria: see cria_schedule.go
+	before := criaBeforeReplace(o.Task, o.parsed) // cria: see cria_schedule.go
 	replaceOwnedFields(o.Task, o.parsed)
 	if err := o.Task.Update(s, a); err != nil {
 		return err
 	}
-	if err := criaStoreSchedule(s, a, o.Task, o.parsed.cria, !o.parsed.unreadable.due, renderedRule); err != nil { // cria: RRULE and all-day DUE
+	if err := criaStoreSchedule(s, a, o.Task, o.parsed.cria, !o.parsed.unreadable.due, before); err != nil { // cria: RRULE and all-day DUE
 		return err
 	}
 	if err := o.SetLabelsByTitle(s, a, labelTitles(o.parsed.Labels)); err != nil {

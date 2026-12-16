@@ -82,10 +82,18 @@ func criaGetLines(t *testing.T, e *echo.Echo, path string) []string {
 	return strings.Split(strings.ReplaceAll(rec.Body.String(), "\r\n", "\n"), "\n")
 }
 
+// Every PUT in these tests must answer with the ETag the server then serves
+// for the object, or with none: a client that stores another one fails its
+// next conditional write.
 func criaPut(t *testing.T, e *echo.Echo, path, body string) {
 	t.Helper()
 	rec := caldavPUT(t, e, path, body)
 	require.Contains(t, []int{http.StatusCreated, http.StatusNoContent}, rec.Code, rec.Body.String())
+	if answered := rec.Header().Get("ETag"); answered != "" {
+		served := caldavGET(t, e, path)
+		require.Equal(t, http.StatusOK, served.Code, served.Body.String())
+		assert.Equal(t, served.Header().Get("ETag"), answered, "the PUT's ETag is the one GET serves")
+	}
 }
 
 func TestCriaScheduleExport(t *testing.T) {
@@ -380,7 +388,10 @@ func TestCriaScheduleCompletingWithOnlyAStatus(t *testing.T) {
 	due := time.Date(2090, time.March, 6, 9, 0, 0, 0, time.UTC)
 	criaPut(t, e, path, NewVTodo(uid, "Pay rent").Due(due).Rrule("FREQ=MONTHLY").Build())
 
-	criaPut(t, e, path, NewVTodo(uid, "Pay rent").Status("COMPLETED").Build())
+	rec := caldavPUT(t, e, path, NewVTodo(uid, "Pay rent").Status("COMPLETED").Build())
+	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
+	require.NotEmpty(t, rec.Header().Get("ETag"))
+	assert.Equal(t, caldavGET(t, e, path).Header().Get("ETag"), rec.Header().Get("ETag"), "the PUT's ETag is the one GET serves")
 
 	task := criaTaskByUID(t, uid)
 	assert.False(t, task.Done, "reopened")

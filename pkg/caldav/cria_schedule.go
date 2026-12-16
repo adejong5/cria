@@ -119,20 +119,32 @@ func criaUntilAsDate(rule string, loc *time.Location) string {
 }
 
 // criaBeforeReplace runs before a PUT's values replace the stored task's. It
-// returns the RRULE the client was last given, to tell a changed rule from
-// one sent back untouched.
+// returns what criaStoreSchedule needs of the task as it was: above all the
+// RRULE the client was last given, to tell a changed rule from one sent back
+// untouched.
 //
 // It also settles DUE and DTSTART dates without a time (see criaSettleDate).
-func criaBeforeReplace(stored *models.Task, parsed *ParsedTodo) (renderedRule string) {
+func criaBeforeReplace(stored *models.Task, parsed *ParsedTodo) criaBefore {
 	todo := taskTodo(stored)
-	renderedRule = criaRenderedRule(todo, todoDates(todo))
+	before := criaBefore{renderedRule: criaRenderedRule(todo, todoDates(todo)), hadSchedule: stored.CriaSchedule != nil}
 	if parsed.cria.dueIsDate && !parsed.unreadable.due {
 		parsed.DueDate = criaSettleDate(stored, parsed.DueDate, stored.DueDate)
 	}
 	if parsed.cria.startIsDate && !parsed.unreadable.start {
 		parsed.StartDate = criaSettleDate(stored, parsed.StartDate, stored.StartDate)
 	}
-	return renderedRule
+	return before
+}
+
+// criaBefore is what criaBeforeReplace keeps of the stored task for
+// criaStoreSchedule. The task's update replaces the whole task with a fresh
+// copy from the database, which carries no schedule.
+type criaBefore struct {
+	// renderedRule is the RRULE the client was last given, Cria's or
+	// upstream's, or empty.
+	renderedRule string
+	// hadSchedule is true when the task had a stored schedule.
+	hadSchedule bool
 }
 
 // criaSettleDate turns a date the parser read into the time to store. The
@@ -161,7 +173,7 @@ func criaSettleDate(stored *models.Task, parsed, storedAt time.Time) time.Time {
 // transaction. It saves what the VTODO says about the schedule:
 //
 //   - A DUE with a time makes the task timed; a DUE date makes it all-day.
-//   - An RRULE that differs from renderedRule, the one the client was last
+//   - An RRULE that differs from before.renderedRule, the one the client was last
 //     given, becomes the task's rule. Sent back untouched it changes nothing,
 //     which also leaves upstream's own repeat alone.
 //   - No RRULE changes nothing. Many clients complete a task by sending
@@ -173,11 +185,14 @@ func criaSettleDate(stored *models.Task, parsed, storedAt time.Time) time.Time {
 // A rule Cria doesn't support (hourly, BYHOUR) is not stored. The PUT still
 // succeeds and the old rule stays: refusing would leave the client retrying
 // the same object forever, and its next read shows what the server kept.
-func criaStoreSchedule(s *xorm.Session, a web.Auth, task *models.Task, parsed criaParsed, dueReadable bool, renderedRule string) error {
-	// Nothing about the schedule in the VTODO, and no Cria rule a completion
-	// could have counted down: the common case.
+func criaStoreSchedule(s *xorm.Session, a web.Auth, task *models.Task, parsed criaParsed, dueReadable bool, before criaBefore) error {
+	// Nothing about the schedule in the VTODO and none stored: the common
+	// case. With one stored it is read below even when the VTODO says nothing,
+	// because the task no longer carries it, and a completion may have counted
+	// its rule down.
 	saysTime := parsed.hasDue && dueReadable
-	if !saysTime && parsed.rule == "" && (task.CriaSchedule == nil || task.CriaSchedule.Rule == "") {
+	if !saysTime && parsed.rule == "" && !before.hadSchedule {
+		task.CriaSchedule = nil
 		return nil
 	}
 	stored, exists, err := schedule.Find(s, task.ID)
@@ -200,7 +215,7 @@ func criaStoreSchedule(s *xorm.Session, a web.Auth, task *models.Task, parsed cr
 	// Compared in one normal form, read in the schedule's time zone: a client
 	// may reorder a rule's parts, and a local UNTIL means a moment there.
 	loc := stored.Location()
-	if rule := schedule.NormalRule(parsed.rule, loc); rule != "" && rule != schedule.NormalRule(renderedRule, loc) && rule != schedule.NormalRule(stored.Rule, loc) {
+	if rule := schedule.NormalRule(parsed.rule, loc); rule != "" && rule != schedule.NormalRule(before.renderedRule, loc) && rule != schedule.NormalRule(stored.Rule, loc) {
 		// As the client wrote it: the save reads and checks it.
 		withRule.Rule = parsed.rule
 		ruleChanged = true
