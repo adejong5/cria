@@ -24,7 +24,7 @@ features:
     details: Group lists into Planning, Work, Groceries and Christmas. Sort the tasks in each list by hand, A to Z, by due date or by priority.
     link: /guide/lists-and-sorting
   - title: Groceries in aisle order
-    details: Each store keeps its own department order, so your list walks the store with you.
+    details: Save the order of a store's departments or aisles, and sort that store's list by it.
     link: /guide/grocery-lists
   - title: Fits your calendar
     details: See your shared Google calendars for the week, and let Cria suggest a good time for a task.

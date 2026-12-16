@@ -25,6 +25,6 @@ Every list has a sort picker, and each list remembers its own choice:
 - **A to Z**
 - **Due date**
 - **Priority**
-- **Department**: for grocery lists, in the store's walking order (see [Grocery lists](/guide/grocery-lists))
+- **Department**: for grocery lists, in the department order you saved for that store (see [Grocery lists](/guide/grocery-lists))
 
 Checked-off tasks drop to the bottom whichever order you pick.
