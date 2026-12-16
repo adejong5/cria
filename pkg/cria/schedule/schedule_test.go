@@ -1,0 +1,333 @@
+// Cria: Built on Vikunja.
+// Copyright 2026-present Cria contributors. All rights reserved.
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU Affero General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+package schedule_test
+
+import (
+	"testing"
+	"time"
+
+	"code.vikunja.io/api/pkg/cria/criatest"
+	"code.vikunja.io/api/pkg/cria/schedule"
+	"code.vikunja.io/api/pkg/db"
+	"code.vikunja.io/api/pkg/files"
+	"code.vikunja.io/api/pkg/models"
+	"code.vikunja.io/api/pkg/user"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"xorm.io/xorm"
+)
+
+func TestMain(m *testing.M) { criatest.Main(m) }
+
+var doer = &user.User{ID: 1}
+
+// Task 28 (fixtures) repeats every hour by upstream's repeat_after, is due
+// 2018-12-02 22:25:24 and starts two days earlier.
+const repeatingTask = 28
+
+func saveSchedule(t *testing.T, sch *schedule.Schedule) {
+	t.Helper()
+	s := db.NewSession()
+	defer s.Close()
+	require.NoError(t, schedule.Save(s, doer, sch))
+	require.NoError(t, s.Commit())
+}
+
+func readTask(t *testing.T, s *xorm.Session) *models.Task {
+	t.Helper()
+	task := &models.Task{ID: repeatingTask}
+	require.NoError(t, task.ReadOne(s, doer))
+	return task
+}
+
+// Marks the task done the way a client does: read it, flip done, save it all.
+func markDone(t *testing.T) *models.Task {
+	t.Helper()
+	s := db.NewSession()
+	defer s.Close()
+	task := readTask(t, s)
+	task.Done = true
+	require.NoError(t, task.Update(s, doer))
+	require.NoError(t, s.Commit())
+	return task
+}
+
+func cleanup(t *testing.T) {
+	t.Cleanup(func() {
+		s := db.NewSession()
+		defer s.Close()
+		_, err := s.Where("1 = 1").Delete(&schedule.Schedule{})
+		require.NoError(t, err)
+		require.NoError(t, s.Commit())
+	})
+}
+
+func TestSave(t *testing.T) {
+	t.Run("a rule clears upstream's repeat", func(t *testing.T) {
+		db.LoadAndAssertFixtures(t)
+		cleanup(t)
+		saveSchedule(t, &schedule.Schedule{TaskID: repeatingTask, HasTime: true, Rule: "RRULE:FREQ=WEEKLY", Timezone: "UTC"})
+
+		s := db.NewSession()
+		defer s.Close()
+		task := readTask(t, s)
+		assert.Zero(t, task.RepeatAfter)
+		assert.Equal(t, models.TaskRepeatModeDefault, task.RepeatMode)
+
+		sch, err := schedule.Get(s, repeatingTask)
+		require.NoError(t, err)
+		assert.Equal(t, "FREQ=WEEKLY", sch.Rule)
+		assert.True(t, sch.HasTime)
+	})
+
+	t.Run("saving again replaces the schedule", func(t *testing.T) {
+		db.LoadAndAssertFixtures(t)
+		cleanup(t)
+		saveSchedule(t, &schedule.Schedule{TaskID: 1, HasTime: true, Rule: "FREQ=DAILY", Timezone: "UTC"})
+		saveSchedule(t, &schedule.Schedule{TaskID: 1, Timezone: "UTC"})
+
+		s := db.NewSession()
+		defer s.Close()
+		sch, err := schedule.Get(s, 1)
+		require.NoError(t, err)
+		assert.False(t, sch.HasTime)
+		assert.Empty(t, sch.Rule)
+		assert.Equal(t, schedule.RepeatFromDue, sch.RepeatFrom)
+	})
+
+	t.Run("the time zone defaults to the server's for a user without one", func(t *testing.T) {
+		db.LoadAndAssertFixtures(t)
+		cleanup(t)
+		saveSchedule(t, &schedule.Schedule{TaskID: 1})
+
+		s := db.NewSession()
+		defer s.Close()
+		sch, err := schedule.Get(s, 1)
+		require.NoError(t, err)
+		assert.NotEmpty(t, sch.Timezone)
+	})
+
+	t.Run("invalid input is refused", func(t *testing.T) {
+		db.LoadAndAssertFixtures(t)
+		s := db.NewSession()
+		defer s.Close()
+		var rule *schedule.ErrInvalidRule
+		require.ErrorAs(t, schedule.Save(s, doer, &schedule.Schedule{TaskID: 1, Rule: "FREQ=HOURLY"}), &rule)
+		var from *schedule.ErrInvalidRepeatFrom
+		require.ErrorAs(t, schedule.Save(s, doer, &schedule.Schedule{TaskID: 1, RepeatFrom: "whenever"}), &from)
+		var tz *schedule.ErrInvalidTimezone
+		require.ErrorAs(t, schedule.Save(s, doer, &schedule.Schedule{TaskID: 1, Timezone: "Mars/Olympus"}), &tz)
+	})
+
+	t.Run("tasks without a schedule are all-day with no rule", func(t *testing.T) {
+		db.LoadAndAssertFixtures(t)
+		s := db.NewSession()
+		defer s.Close()
+		got, err := schedule.GetMany(s, []int64{1, 2})
+		require.NoError(t, err)
+		require.Len(t, got, 2)
+		for _, sch := range got {
+			assert.False(t, sch.HasTime)
+			assert.Empty(t, sch.Rule)
+		}
+	})
+}
+
+func TestCompletingARepeatingTask(t *testing.T) {
+	t.Run("moves it to the next occurrence and reopens it", func(t *testing.T) {
+		db.LoadAndAssertFixtures(t)
+		cleanup(t)
+		saveSchedule(t, &schedule.Schedule{TaskID: repeatingTask, HasTime: true, Rule: "FREQ=WEEKLY", Timezone: "UTC"})
+
+		s := db.NewSession()
+		before := readTask(t, s)
+		s.Close()
+
+		task := markDone(t)
+		assert.False(t, task.Done)
+		assert.False(t, task.DoneAt.IsZero())
+
+		s = db.NewSession()
+		defer s.Close()
+		after := readTask(t, s)
+		assert.False(t, after.Done)
+		assert.True(t, after.DueDate.After(time.Now()), "due %s is not in the future", after.DueDate)
+		assert.Equal(t, before.DueDate.Weekday(), after.DueDate.Weekday(), "weekly keeps the weekday")
+		assert.Equal(t, before.DueDate.Format("15:04:05"), after.DueDate.Format("15:04:05"), "the time of day is kept")
+		assert.Equal(t, before.DueDate.Sub(before.StartDate), after.DueDate.Sub(after.StartDate), "the start moves with the due date")
+		assert.Zero(t, after.RepeatAfter, "upstream's repeat stays cleared")
+
+		db.AssertExists(t, "task_buckets", map[string]interface{}{"task_id": repeatingTask, "bucket_id": 1}, false)
+	})
+
+	t.Run("completes it when the rule has run out", func(t *testing.T) {
+		db.LoadAndAssertFixtures(t)
+		cleanup(t)
+		saveSchedule(t, &schedule.Schedule{TaskID: repeatingTask, HasTime: true, Rule: "FREQ=WEEKLY;COUNT=1", Timezone: "UTC"})
+
+		task := markDone(t)
+		assert.True(t, task.Done)
+
+		s := db.NewSession()
+		defer s.Close()
+		assert.True(t, readTask(t, s).Done)
+	})
+
+	t.Run("counts COUNT down", func(t *testing.T) {
+		db.LoadAndAssertFixtures(t)
+		cleanup(t)
+		saveSchedule(t, &schedule.Schedule{TaskID: repeatingTask, HasTime: true, Rule: "FREQ=WEEKLY;COUNT=3", Timezone: "UTC"})
+
+		markDone(t)
+
+		s := db.NewSession()
+		defer s.Close()
+		sch, err := schedule.Get(s, repeatingTask)
+		require.NoError(t, err)
+		assert.Equal(t, "FREQ=WEEKLY;COUNT=2", sch.Rule)
+	})
+
+	t.Run("without a Cria rule upstream's repeat still works", func(t *testing.T) {
+		db.LoadAndAssertFixtures(t)
+		cleanup(t)
+
+		s := db.NewSession()
+		before := readTask(t, s)
+		s.Close()
+
+		task := markDone(t)
+		assert.False(t, task.Done)
+		assert.True(t, task.DueDate.After(before.DueDate))
+		assert.Equal(t, int64(3600), task.RepeatAfter)
+	})
+}
+
+func TestScheduleFollowsTheTask(t *testing.T) {
+	t.Run("duplicating copies it", func(t *testing.T) {
+		db.LoadAndAssertFixtures(t)
+		cleanup(t)
+		saveSchedule(t, &schedule.Schedule{TaskID: repeatingTask, HasTime: true, Rule: "FREQ=DAILY", Timezone: "UTC"})
+
+		s := db.NewSession()
+		defer s.Close()
+		td := &models.TaskDuplicate{TaskID: repeatingTask}
+		require.NoError(t, td.Create(s, doer))
+		require.NoError(t, s.Commit())
+
+		sch, err := schedule.Get(s, td.Task.ID)
+		require.NoError(t, err)
+		assert.Equal(t, "FREQ=DAILY", sch.Rule)
+		assert.True(t, sch.HasTime)
+	})
+
+	t.Run("duplicating its project copies it", func(t *testing.T) {
+		db.LoadAndAssertFixtures(t)
+		files.InitTestFileFixtures(t) // the project's attachments are copied too
+		cleanup(t)
+		saveSchedule(t, &schedule.Schedule{TaskID: repeatingTask, HasTime: true, Rule: "FREQ=DAILY", Timezone: "UTC"})
+
+		s := db.NewSession()
+		defer s.Close()
+		pd := &models.ProjectDuplicate{ProjectID: 1}
+		can, err := pd.CanCreate(s, doer) // also loads the project Create copies
+		require.NoError(t, err)
+		require.True(t, can)
+		require.NoError(t, pd.Create(s, doer))
+		require.NoError(t, s.Commit())
+
+		var copies []*schedule.Schedule
+		require.NoError(t, s.Where("task_id <> ?", repeatingTask).Find(&copies))
+		require.Len(t, copies, 1)
+		assert.Equal(t, "FREQ=DAILY", copies[0].Rule)
+		assert.True(t, copies[0].HasTime)
+		db.AssertExists(t, "tasks", map[string]interface{}{"id": copies[0].TaskID, "project_id": pd.Project.ID}, false)
+	})
+
+	t.Run("deleting the task for good removes it", func(t *testing.T) {
+		db.LoadAndAssertFixtures(t)
+		cleanup(t)
+		saveSchedule(t, &schedule.Schedule{TaskID: 1, HasTime: true, Timezone: "UTC"})
+
+		s := db.NewSession()
+		require.NoError(t, (&models.Task{ID: 1}).Delete(s, doer))
+		require.NoError(t, s.Commit())
+		s.Close()
+
+		s = db.NewSession()
+		defer s.Close()
+		trashed := &models.Task{}
+		has, err := s.Unscoped().ID(1).Get(trashed)
+		require.NoError(t, err)
+		require.True(t, has)
+		require.NoError(t, trashed.DeletePermanently(s, doer))
+		require.NoError(t, s.Commit())
+
+		db.AssertMissing(t, "cria_task_schedules", map[string]interface{}{"task_id": 1})
+	})
+}
+
+// View 4 is project 1's Kanban view: bucket 3 is its done bucket, bucket 1 its
+// default, where task 28 starts.
+func TestMovingARepeatingTaskToTheDoneBucket(t *testing.T) {
+	db.LoadAndAssertFixtures(t)
+	cleanup(t)
+	saveSchedule(t, &schedule.Schedule{TaskID: repeatingTask, HasTime: true, Rule: "FREQ=WEEKLY;COUNT=3", Timezone: "UTC"})
+
+	s := db.NewSession()
+	defer s.Close()
+	move := &models.TaskBucket{TaskID: repeatingTask, BucketID: 3, ProjectViewID: 4, ProjectID: 1}
+	require.NoError(t, move.Update(s, doer))
+	require.NoError(t, s.Commit())
+
+	after := readTask(t, s)
+	assert.False(t, after.Done, "the task reopens for its next occurrence")
+	assert.True(t, after.DueDate.After(time.Now()), "due %s is not in the future", after.DueDate)
+	db.AssertExists(t, "task_buckets", map[string]interface{}{"task_id": repeatingTask, "project_view_id": 4, "bucket_id": 1}, false)
+
+	sch, err := schedule.Get(s, repeatingTask)
+	require.NoError(t, err)
+	assert.Equal(t, "FREQ=WEEKLY;COUNT=2", sch.Rule)
+}
+
+// An update that carries done=true without naming the field doesn't complete
+// the task, so it mustn't use up an occurrence either.
+func TestUpdateThatDoesNotNameDoneLeavesTheRuleAlone(t *testing.T) {
+	db.LoadAndAssertFixtures(t)
+	cleanup(t)
+	saveSchedule(t, &schedule.Schedule{TaskID: repeatingTask, HasTime: true, Rule: "FREQ=WEEKLY;COUNT=3", Timezone: "UTC"})
+
+	s := db.NewSession()
+	defer s.Close()
+	before := readTask(t, s)
+	bulk := &models.BulkTask{
+		TaskIDs: []int64{repeatingTask},
+		Fields:  []string{"title"},
+		Values:  &models.Task{Title: "renamed", Done: true},
+	}
+	require.NoError(t, bulk.Update(s, doer))
+	require.NoError(t, s.Commit())
+
+	after := readTask(t, s)
+	assert.Equal(t, "renamed", after.Title)
+	assert.False(t, after.Done)
+	assert.True(t, before.DueDate.Equal(after.DueDate), "the due date moved")
+
+	sch, err := schedule.Get(s, repeatingTask)
+	require.NoError(t, err)
+	assert.Equal(t, "FREQ=WEEKLY;COUNT=3", sch.Rule)
+}

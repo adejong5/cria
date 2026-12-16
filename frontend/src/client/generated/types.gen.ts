@@ -2318,6 +2318,41 @@ export type SavedFilterReadBody = {
     readonly updated?: string;
 };
 
+export type Schedule = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    /**
+     * When the schedule was first saved.
+     */
+    readonly created?: string;
+    /**
+     * Whether the task's due date has a meaningful time of day. False means the task is due on that day, whatever the time stored. Tasks made outside Cria's apps count as all-day until this is set.
+     */
+    has_time?: boolean;
+    /**
+     * "due": the next occurrence after the old due date, skipping missed ones. "completion": counted from when the task was done.
+     */
+    repeat_from?: 'due' | 'completion';
+    /**
+     * An RFC 5545 recurrence rule without DTSTART, like "FREQ=WEEKLY;BYDAY=MO,TH" or "FREQ=MONTHLY;BYDAY=2TU". Empty for no Cria recurrence. Daily or less often; the time of day comes from the due date. Setting a rule clears the task's repeat_after and repeat_mode. COUNT counts down by one each time the task is done.
+     */
+    rrule?: string;
+    /**
+     * The task this schedule belongs to.
+     */
+    readonly task_id?: number;
+    /**
+     * The IANA time zone the rule is evaluated in, so a 9:00 task stays at 9:00 across DST changes. Visible to everyone who can read the task. Defaults to the server's time zone.
+     */
+    timezone?: string;
+    /**
+     * When the schedule last changed.
+     */
+    readonly updated?: string;
+};
+
 export type Session = {
     /**
      * When this session was created (login time).
@@ -5315,6 +5350,25 @@ export type SavedFilterReadBodyWritable = {
      * The title of the filter.
      */
     title?: string;
+};
+
+export type ScheduleWritable = {
+    /**
+     * Whether the task's due date has a meaningful time of day. False means the task is due on that day, whatever the time stored. Tasks made outside Cria's apps count as all-day until this is set.
+     */
+    has_time?: boolean;
+    /**
+     * "due": the next occurrence after the old due date, skipping missed ones. "completion": counted from when the task was done.
+     */
+    repeat_from?: 'due' | 'completion';
+    /**
+     * An RFC 5545 recurrence rule without DTSTART, like "FREQ=WEEKLY;BYDAY=MO,TH" or "FREQ=MONTHLY;BYDAY=2TU". Empty for no Cria recurrence. Daily or less often; the time of day comes from the due date. Setting a rule clears the task's repeat_after and repeat_mode. COUNT counts down by one each time the task is done.
+     */
+    rrule?: string;
+    /**
+     * The IANA time zone the rule is evaluated in, so a 9:00 task stays at 9:00 across DST changes. Visible to everyone who can read the task. Defaults to the server's time zone.
+     */
+    timezone?: string;
 };
 
 export type TaskWritable = {
@@ -10345,6 +10399,36 @@ export type TasksTrashCountResponses = {
 
 export type TasksTrashCountResponse = TasksTrashCountResponses[keyof TasksTrashCountResponses];
 
+export type CriaTaskSchedulesListData = {
+    body?: never;
+    path?: never;
+    query: {
+        /**
+         * Comma-separated ids of the tasks, at most 250.
+         */
+        task_ids: Array<number> | null;
+    };
+    url: '/tasks/schedules';
+};
+
+export type CriaTaskSchedulesListErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type CriaTaskSchedulesListError = CriaTaskSchedulesListErrors[keyof CriaTaskSchedulesListErrors];
+
+export type CriaTaskSchedulesListResponses = {
+    /**
+     * OK
+     */
+    200: Array<Schedule> | null;
+};
+
+export type CriaTaskSchedulesListResponse = CriaTaskSchedulesListResponses[keyof CriaTaskSchedulesListResponses];
+
 export type TaskTimeEntriesListData = {
     body?: never;
     path: {
@@ -11413,6 +11497,126 @@ export type TasksRestoreResponses = {
 };
 
 export type TasksRestoreResponse = TasksRestoreResponses[keyof TasksRestoreResponses];
+
+export type CriaTaskScheduleDeleteData = {
+    body?: never;
+    path: {
+        /**
+         * The numeric id of the task.
+         */
+        task: number;
+    };
+    query?: never;
+    url: '/tasks/{task}/schedule';
+};
+
+export type CriaTaskScheduleDeleteErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type CriaTaskScheduleDeleteError = CriaTaskScheduleDeleteErrors[keyof CriaTaskScheduleDeleteErrors];
+
+export type CriaTaskScheduleDeleteResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type CriaTaskScheduleDeleteResponse = CriaTaskScheduleDeleteResponses[keyof CriaTaskScheduleDeleteResponses];
+
+export type CriaTaskScheduleReadData = {
+    body?: never;
+    path: {
+        /**
+         * The numeric id of the task.
+         */
+        task: number;
+    };
+    query?: never;
+    url: '/tasks/{task}/schedule';
+};
+
+export type CriaTaskScheduleReadErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type CriaTaskScheduleReadError = CriaTaskScheduleReadErrors[keyof CriaTaskScheduleReadErrors];
+
+export type CriaTaskScheduleReadResponses = {
+    /**
+     * OK
+     */
+    200: Schedule;
+};
+
+export type CriaTaskScheduleReadResponse = CriaTaskScheduleReadResponses[keyof CriaTaskScheduleReadResponses];
+
+export type PatchCriaTaskScheduleReadData = {
+    body: Array<JsonPatchOp> | null;
+    path: {
+        /**
+         * The numeric id of the task.
+         */
+        task: number;
+    };
+    query?: never;
+    url: '/tasks/{task}/schedule';
+};
+
+export type PatchCriaTaskScheduleReadErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type PatchCriaTaskScheduleReadError = PatchCriaTaskScheduleReadErrors[keyof PatchCriaTaskScheduleReadErrors];
+
+export type PatchCriaTaskScheduleReadResponses = {
+    /**
+     * OK
+     */
+    200: Schedule;
+};
+
+export type PatchCriaTaskScheduleReadResponse = PatchCriaTaskScheduleReadResponses[keyof PatchCriaTaskScheduleReadResponses];
+
+export type CriaTaskScheduleUpdateData = {
+    body: ScheduleWritable;
+    path: {
+        /**
+         * The numeric id of the task.
+         */
+        task: number;
+    };
+    query?: never;
+    url: '/tasks/{task}/schedule';
+};
+
+export type CriaTaskScheduleUpdateErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type CriaTaskScheduleUpdateError = CriaTaskScheduleUpdateErrors[keyof CriaTaskScheduleUpdateErrors];
+
+export type CriaTaskScheduleUpdateResponses = {
+    /**
+     * OK
+     */
+    200: Schedule;
+};
+
+export type CriaTaskScheduleUpdateResponse = CriaTaskScheduleUpdateResponses[keyof CriaTaskScheduleUpdateResponses];
 
 export type TeamsListData = {
     body?: never;

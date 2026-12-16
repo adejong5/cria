@@ -1,0 +1,251 @@
+// Cria: Built on Vikunja.
+// Copyright 2026-present Cria contributors. All rights reserved.
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU Affero General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+// Package schedule holds a task's Cria schedule: whether its due date has a
+// time, and an RFC 5545 recurrence rule that replaces upstream's repeat_after.
+package schedule
+
+import (
+	"time"
+
+	"code.vikunja.io/api/pkg/config"
+	"code.vikunja.io/api/pkg/db"
+	"code.vikunja.io/api/pkg/migration"
+	"code.vikunja.io/api/pkg/models"
+	"code.vikunja.io/api/pkg/web"
+
+	"src.techknowlogick.com/xormigrate"
+	"xorm.io/builder"
+	"xorm.io/xorm"
+	"xorm.io/xorm/schemas"
+)
+
+// Schedule is one task's schedule. A task without a row has the zero
+// schedule: an all-day due date and no Cria recurrence.
+type Schedule struct {
+	TaskID     int64     `xorm:"bigint not null pk" json:"task_id" readOnly:"true" doc:"The task this schedule belongs to."`
+	HasTime    bool      `xorm:"bool not null default false" json:"has_time" doc:"Whether the task's due date has a meaningful time of day. False means the task is due on that day, whatever the time stored. Tasks made outside Cria's apps count as all-day until this is set."`
+	Rule       string    `xorm:"varchar(500) not null default '' 'rrule'" json:"rrule" maxLength:"500" doc:"An RFC 5545 recurrence rule without DTSTART, like \"FREQ=WEEKLY;BYDAY=MO,TH\" or \"FREQ=MONTHLY;BYDAY=2TU\". Empty for no Cria recurrence. Daily or less often; the time of day comes from the due date. Setting a rule clears the task's repeat_after and repeat_mode. COUNT counts down by one each time the task is done."`
+	RepeatFrom string    `xorm:"varchar(20) not null default 'due'" json:"repeat_from" enum:"due,completion" default:"due" doc:"\"due\": the next occurrence after the old due date, skipping missed ones. \"completion\": counted from when the task was done."`
+	Timezone   string    `xorm:"varchar(100) not null default ''" json:"timezone" maxLength:"100" doc:"The IANA time zone the rule is evaluated in, so a 9:00 task stays at 9:00 across DST changes. Visible to everyone who can read the task. Defaults to the server's time zone."`
+	Created    time.Time `xorm:"created not null" json:"created" readOnly:"true" doc:"When the schedule was first saved."`
+	Updated    time.Time `xorm:"updated not null" json:"updated" readOnly:"true" doc:"When the schedule last changed."`
+}
+
+// TableName is the table's name.
+func (*Schedule) TableName() string { return "cria_task_schedules" }
+
+func init() {
+	migration.AddPluginMigrations([]*xormigrate.Migration{{
+		ID:          "20261215232133",
+		Description: "Create cria_task_schedules",
+		Migrate: func(tx *xorm.Engine) error {
+			return tx.Sync2(&Schedule{}) //nolint:forbidigo // brand-new table
+		},
+	}})
+
+	models.AddCriaTaskHooks(models.CriaTaskHooks{
+		NextOccurrence: nextOccurrence,
+		Duplicated:     duplicate,
+		Purged:         Delete,
+	})
+}
+
+// Get returns a task's schedule, or the zero schedule when it has none.
+// Permissions are the caller's to check.
+func Get(s *xorm.Session, taskID int64) (*Schedule, error) {
+	sch := &Schedule{}
+	has, err := s.Where("task_id = ?", taskID).Get(sch)
+	if err != nil {
+		return nil, err
+	}
+	if !has {
+		return &Schedule{TaskID: taskID, RepeatFrom: RepeatFromDue}, nil
+	}
+	return sch, nil
+}
+
+// GetMany returns the schedules of the given tasks, the zero schedule for
+// those without one. Permissions are the caller's to check.
+func GetMany(s *xorm.Session, taskIDs []int64) ([]*Schedule, error) {
+	found := make([]*Schedule, 0, len(taskIDs))
+	if len(taskIDs) == 0 {
+		return found, nil
+	}
+	if err := s.Where(builder.In("task_id", taskIDs)).Find(&found); err != nil {
+		return nil, err
+	}
+	byTask := make(map[int64]*Schedule, len(found))
+	for _, sch := range found {
+		byTask[sch.TaskID] = sch
+	}
+	out := make([]*Schedule, 0, len(taskIDs))
+	for _, id := range taskIDs {
+		if sch, ok := byTask[id]; ok {
+			out = append(out, sch)
+			continue
+		}
+		out = append(out, &Schedule{TaskID: id, RepeatFrom: RepeatFromDue})
+	}
+	return out, nil
+}
+
+// Save validates and stores sch for its task. A rule clears the task's
+// upstream repeat_after and repeat_mode, so the two never both apply, through
+// a normal task update, so events fire as for any other change to the task. An
+// empty time zone becomes the server's. Permissions are the caller's to check.
+func Save(s *xorm.Session, a web.Auth, sch *Schedule) error {
+	if sch.RepeatFrom == "" {
+		sch.RepeatFrom = RepeatFromDue
+	}
+	if sch.RepeatFrom != RepeatFromDue && sch.RepeatFrom != RepeatFromCompletion {
+		return &ErrInvalidRepeatFrom{Value: sch.RepeatFrom}
+	}
+	if sch.Timezone == "" {
+		// Not the saving user's own setting: the schedule is shared with
+		// everyone who can read the task, and a user's time zone is private.
+		sch.Timezone = config.GetTimeZone().String()
+	}
+	loc, err := time.LoadLocation(sch.Timezone)
+	if err != nil {
+		return &ErrInvalidTimezone{Name: sch.Timezone}
+	}
+
+	// Locking the task row makes concurrent saves for one task take turns, so
+	// two of them can't both insert.
+	task, err := lockTask(s, sch.TaskID)
+	if err != nil {
+		return err
+	}
+
+	if sch.Rule != "" {
+		// The rule counts from the due date, or from the completion time for
+		// a task without one; now stands in for that.
+		anchor := task.DueDate
+		if anchor.IsZero() {
+			anchor = time.Now()
+		}
+		rule, err := ParseRule(sch.Rule, loc, anchor)
+		if err != nil {
+			return err
+		}
+		sch.Rule = rule
+	}
+
+	exists, err := s.Where("task_id = ?", sch.TaskID).Exist(&Schedule{})
+	if err != nil {
+		return err
+	}
+	if exists {
+		_, err = s.Where("task_id = ?", sch.TaskID).
+			Cols("has_time", "rrule", "repeat_from", "timezone").
+			Update(sch)
+	} else {
+		_, err = s.Insert(sch)
+	}
+	if err != nil {
+		return err
+	}
+	if sch.Rule != "" && (task.RepeatAfter != 0 || task.RepeatMode != models.TaskRepeatModeDefault) {
+		clearRepeat := &models.BulkTask{
+			TaskIDs: []int64{sch.TaskID},
+			Fields:  []string{"repeat_after", "repeat_mode"},
+			Values:  &models.Task{},
+		}
+		if err := clearRepeat.Update(s, a); err != nil {
+			return err
+		}
+	}
+	saved, err := Get(s, sch.TaskID)
+	if err != nil {
+		return err
+	}
+	*sch = *saved
+	return nil
+}
+
+// As upstream's lockingSession: xorm rejects FOR UPDATE on SQLite, which
+// serializes writers anyway.
+func lockTask(s *xorm.Session, taskID int64) (*models.Task, error) {
+	q := s.Where("id = ?", taskID)
+	if t := db.Type(); t == schemas.MYSQL || t == schemas.POSTGRES {
+		q = q.ForUpdate()
+	}
+	task := &models.Task{}
+	has, err := q.Get(task)
+	if err != nil {
+		return nil, err
+	}
+	if !has {
+		return nil, models.ErrTaskDoesNotExist{ID: taskID}
+	}
+	return task, nil
+}
+
+// Delete removes a task's schedule. Permissions are the caller's to check.
+func Delete(s *xorm.Session, taskID int64) error {
+	_, err := s.Where("task_id = ?", taskID).Delete(&Schedule{})
+	return err
+}
+
+func nextOccurrence(s *xorm.Session, task *models.Task, now time.Time) (bool, *models.CriaOccurrence, error) {
+	sch, err := Get(s, task.ID)
+	if err != nil || sch.Rule == "" {
+		return false, nil, err
+	}
+	loc, err := time.LoadLocation(sch.Timezone)
+	if err != nil {
+		loc = config.GetTimeZone()
+	}
+	occ, err := Next(sch.Rule, sch.RepeatFrom, sch.HasTime, loc, task.DueDate, now)
+	if err != nil {
+		return false, nil, err
+	}
+	if occ.Next.IsZero() {
+		return true, nil, nil
+	}
+	if occ.Rule != sch.Rule {
+		sch.Rule = occ.Rule
+		if _, err := s.Where("task_id = ?", task.ID).Cols("rrule").Update(sch); err != nil {
+			return false, nil, err
+		}
+	}
+	from := task.DueDate
+	if from.IsZero() {
+		from = now
+	}
+	return true, &models.CriaOccurrence{Next: occ.Next, From: from}, nil
+}
+
+// Copies the schedules of duplicated tasks: old task id to new task id.
+func duplicate(s *xorm.Session, newTaskIDs map[int64]int64) error {
+	oldIDs := make([]int64, 0, len(newTaskIDs))
+	for oldID := range newTaskIDs {
+		oldIDs = append(oldIDs, oldID)
+	}
+	var schedules []*Schedule
+	if err := s.Where(builder.In("task_id", oldIDs)).Find(&schedules); err != nil {
+		return err
+	}
+	if len(schedules) == 0 {
+		return nil
+	}
+	for _, sch := range schedules {
+		sch.TaskID = newTaskIDs[sch.TaskID]
+	}
+	_, err := s.Insert(&schedules)
+	return err
+}

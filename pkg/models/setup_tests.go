@@ -49,6 +49,12 @@ func SetupTests() {
 		if err := db.CreateParadeDBIndexes(); err != nil {
 			log.Fatal(err)
 		}
+
+		for _, setup := range criaTestSetups { // cria: Cria's tables, see cria_hooks.go
+			if err := setup(x); err != nil {
+				log.Fatal(err)
+			}
+		}
 	})
 
 	err = db.InitTestFixtures(

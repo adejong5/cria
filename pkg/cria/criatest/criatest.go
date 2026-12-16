@@ -23,20 +23,18 @@ import (
 	"testing"
 
 	"code.vikunja.io/api/pkg/config"
-	"code.vikunja.io/api/pkg/db"
 	"code.vikunja.io/api/pkg/events"
 	"code.vikunja.io/api/pkg/files"
 	"code.vikunja.io/api/pkg/i18n"
 	"code.vikunja.io/api/pkg/log"
-	"code.vikunja.io/api/pkg/migration"
 	"code.vikunja.io/api/pkg/models"
 	"code.vikunja.io/api/pkg/user"
 )
 
 // Main sets up a test package the way upstream's model tests are set up (test
-// config, the test database with upstream's fixtures, fake events), runs the
-// Cria migrations that haven't run on it yet (migration.MigratePlugins) so
-// Cria's tables exist, then runs the tests. Call it from TestMain:
+// config, the test database with upstream's fixtures, fake events), then runs
+// the tests. models.SetupTests applies the Cria migrations linked into the
+// test binary, so Cria's tables exist. Call it from TestMain:
 //
 //	func TestMain(m *testing.M) { criatest.Main(m) }
 //
@@ -53,14 +51,6 @@ func Main(m *testing.M) {
 	user.InitTests()
 	models.SetupTests()
 	events.Fake()
-
-	x, err := db.CreateTestEngine()
-	if err != nil {
-		log.Fatal(err)
-	}
-	if err := migration.MigratePlugins(x); err != nil {
-		log.Fatal(err)
-	}
 
 	os.Exit(m.Run())
 }

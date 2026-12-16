@@ -385,6 +385,10 @@ func duplicateTasks(s *xorm.Session, doer web.Auth, ld *ProjectDuplicate) (newTa
 		newTaskIDs[oldTaskIDs[i]] = t.ID
 	}
 
+	if err = criaTasksDuplicated(s, newTaskIDs); err != nil { // cria: Cria's rows for each task, see cria_hooks.go
+		return nil, err
+	}
+
 	log.Debugf("Duplicated all tasks from project %d into %d", ld.ProjectID, ld.Project.ID)
 
 	// Save all attachments
