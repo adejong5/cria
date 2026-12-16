@@ -34,6 +34,7 @@ type criaScheduleJSON struct {
 	TaskID     int64  `json:"task_id"`
 	HasTime    bool   `json:"has_time"`
 	Rule       string `json:"rrule"`
+	Stalled    bool   `json:"rule_stalled"`
 	RepeatFrom string `json:"repeat_from"`
 	Timezone   string `json:"timezone"`
 }
@@ -131,6 +132,38 @@ func TestCriaTaskSchedule(t *testing.T) {
 		code, _ := criaSchedule(t, e, http.MethodGet, path, "", "")
 		assert.Equal(t, http.StatusUnauthorized, code)
 	})
+}
+
+// Task 28 is due in December. Once its due date moves to January, "every 12th
+// month, in December" has nothing left to produce, and reads say so.
+func TestCriaTaskScheduleReportsAStalledRule(t *testing.T) {
+	e, err := setupTestEnv()
+	require.NoError(t, err)
+	criaCleanSchedules(t)
+	owner := humaTokenFor(t, &testuser1)
+	const path = "/api/v2/tasks/28/schedule"
+
+	code, sch := criaSchedule(t, e, http.MethodPut, path, `{"rrule":"FREQ=MONTHLY;INTERVAL=12;BYMONTH=12","timezone":"UTC","rule_stalled":true}`, owner)
+	require.Equal(t, http.StatusOK, code)
+	assert.False(t, sch.Stalled, "worked out by the server, whatever the client sent")
+
+	s := db.NewSession()
+	defer s.Close()
+	_, err = s.Exec("UPDATE tasks SET due_date = ? WHERE id = 28", time.Date(2019, time.January, 2, 22, 25, 24, 0, time.UTC))
+	require.NoError(t, err)
+	require.NoError(t, s.Commit())
+
+	code, sch = criaSchedule(t, e, http.MethodGet, path, "", owner)
+	require.Equal(t, http.StatusOK, code)
+	assert.True(t, sch.Stalled)
+
+	rec := humaRequest(t, e, http.MethodGet, "/api/v2/tasks/schedules?task_ids=1,28", "", owner, "")
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var got []criaScheduleJSON
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
+	require.Len(t, got, 2)
+	assert.False(t, got[0].Stalled, "no rule")
+	assert.True(t, got[1].Stalled)
 }
 
 func TestCriaTaskSchedulesList(t *testing.T) {

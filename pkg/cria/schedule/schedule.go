@@ -69,6 +69,7 @@ func init() {
 }
 
 // Get returns a task's schedule, or the zero schedule when it has none.
+// RuleStalled is not set: see MarkStalled.
 // Permissions are the caller's to check.
 func Get(s *xorm.Session, taskID int64) (*Schedule, error) {
 	sch := &Schedule{}
@@ -79,30 +80,13 @@ func Get(s *xorm.Session, taskID int64) (*Schedule, error) {
 	if !has {
 		return &Schedule{TaskID: taskID, RepeatFrom: RepeatFromDue}, nil
 	}
-	return sch, markStalled(s, []*Schedule{sch})
+	return sch, nil
 }
 
-// markStalled sets RuleStalled on the schedules that have a rule, from their
-// tasks' due dates as they are now.
-func markStalled(s *xorm.Session, schedules []*Schedule) error {
-	ids := make([]int64, 0, len(schedules))
-	for _, sch := range schedules {
-		if sch.Rule != "" {
-			ids = append(ids, sch.TaskID)
-		}
-	}
-	if len(ids) == 0 {
-		return nil
-	}
-	var tasks []*models.Task
-	if err := s.In("id", ids).Cols("id", "due_date").Find(&tasks); err != nil {
-		return err
-	}
-	due := make(map[int64]time.Time, len(tasks))
-	for _, task := range tasks {
-		due[task.ID] = task.DueDate
-	}
-	now := time.Now()
+// MarkStalled sets RuleStalled on the schedules that have a rule. due holds
+// their tasks' due dates by task id. Get and GetMany leave the flag unset:
+// only what is sent to a client needs it.
+func MarkStalled(schedules []*Schedule, due map[int64]time.Time, now time.Time) {
 	for _, sch := range schedules {
 		if sch.Rule == "" {
 			continue
@@ -113,7 +97,6 @@ func markStalled(s *xorm.Session, schedules []*Schedule) error {
 		}
 		sch.RuleStalled = Stalled(sch.Rule, sch.RepeatFrom, loc, due[sch.TaskID], now)
 	}
-	return nil
 }
 
 // GetMany returns the schedules of the given tasks, the zero schedule for
@@ -124,9 +107,6 @@ func GetMany(s *xorm.Session, taskIDs []int64) ([]*Schedule, error) {
 		return found, nil
 	}
 	if err := s.Where(builder.In("task_id", taskIDs)).Find(&found); err != nil {
-		return nil, err
-	}
-	if err := markStalled(s, found); err != nil {
 		return nil, err
 	}
 	byTask := make(map[int64]*Schedule, len(found))
@@ -147,10 +127,9 @@ func GetMany(s *xorm.Session, taskIDs []int64) ([]*Schedule, error) {
 // Save validates and stores sch for its task. A rule clears the task's
 // upstream repeat_after and repeat_mode, so the two never both apply, through
 // a normal task update, so events fire as for any other change to the task. An
-// empty time zone becomes the server's. Permissions are the caller's to check.
+// empty time zone becomes the server's. sch comes back as stored, with
+// RuleStalled set. Permissions are the caller's to check.
 func Save(s *xorm.Session, a web.Auth, sch *Schedule) error {
-	// Whatever the client sent: a rule that passes the check below isn't.
-	sch.RuleStalled = false
 	if sch.RepeatFrom == "" {
 		sch.RepeatFrom = RepeatFromDue
 	}
@@ -211,6 +190,7 @@ func Save(s *xorm.Session, a web.Auth, sch *Schedule) error {
 		return err
 	}
 	*sch = *saved
+	MarkStalled([]*Schedule{sch}, map[int64]time.Time{sch.TaskID: task.DueDate}, time.Now())
 	return nil
 }
 
