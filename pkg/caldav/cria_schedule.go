@@ -126,8 +126,18 @@ func criaUntilAsDate(rule string, loc *time.Location) string {
 // untouched. It changes nothing.
 func criaBeforeReplace(stored *models.Task) criaBefore {
 	todo := taskTodo(stored)
-	before := criaBefore{renderedRule: criaRenderedRule(todo, todoDates(todo)), hadSchedule: stored.CriaSchedule != nil}
-	return before
+	return criaBefore{renderedRule: criaRenderedRule(todo, todoDates(todo)), hadSchedule: stored.CriaSchedule != nil}
+}
+
+// criaBefore is what criaBeforeReplace keeps of the stored task for
+// criaStoreSchedule. The task's update replaces the whole task with a fresh
+// copy from the database, which carries no schedule.
+type criaBefore struct {
+	// renderedRule is the RRULE the client was last given, Cria's or
+	// upstream's, or empty.
+	renderedRule string
+	// hadSchedule is true when the task had a stored schedule.
+	hadSchedule bool
 }
 
 // criaSettleDates runs before a PUT's values replace the stored task's. It
@@ -140,17 +150,6 @@ func criaSettleDates(stored *models.Task, parsed *ParsedTodo) {
 	if parsed.cria.startIsDate && !parsed.unreadable.start {
 		parsed.StartDate = criaSettleDate(stored, parsed.StartDate, stored.StartDate)
 	}
-}
-
-// criaBefore is what criaBeforeReplace keeps of the stored task for
-// criaStoreSchedule. The task's update replaces the whole task with a fresh
-// copy from the database, which carries no schedule.
-type criaBefore struct {
-	// renderedRule is the RRULE the client was last given, Cria's or
-	// upstream's, or empty.
-	renderedRule string
-	// hadSchedule is true when the task had a stored schedule.
-	hadSchedule bool
 }
 
 // criaSettleDate turns a date the parser read into the time to store. The
@@ -267,7 +266,8 @@ func criaStoreSchedule(s *xorm.Session, a web.Auth, task *models.Task, parsed cr
 }
 
 // criaWithSchedules attaches stored schedules to tasks CalDAV has just read,
-// for writing them out. It wraps a call that returns tasks and an error.
+// for writing them out. It wraps a call that returns tasks and an error, so
+// each place upstream reads tasks changes by one line and keeps its shape.
 func criaWithSchedules(s *xorm.Session) func([]*models.Task, error) ([]*models.Task, error) {
 	return func(tasks []*models.Task, err error) ([]*models.Task, error) {
 		if err != nil {
