@@ -114,20 +114,21 @@ func Save(s *xorm.Session, a web.Auth, sch *Schedule) error {
 	if sch.RepeatFrom != RepeatFromDue && sch.RepeatFrom != RepeatFromCompletion {
 		return &ErrInvalidRepeatFrom{Value: sch.RepeatFrom}
 	}
-	if sch.Rule != "" {
-		rule, err := ParseRule(sch.Rule)
-		if err != nil {
-			return err
-		}
-		sch.Rule = rule
-	}
 	if sch.Timezone == "" {
 		// Not the saving user's own setting: the schedule is shared with
 		// everyone who can read the task, and a user's time zone is private.
 		sch.Timezone = config.GetTimeZone().String()
 	}
-	if _, err := time.LoadLocation(sch.Timezone); err != nil {
+	loc, err := time.LoadLocation(sch.Timezone)
+	if err != nil {
 		return &ErrInvalidTimezone{Name: sch.Timezone}
+	}
+	if sch.Rule != "" {
+		rule, err := ParseRule(sch.Rule, loc)
+		if err != nil {
+			return err
+		}
+		sch.Rule = rule
 	}
 
 	// Locking the task row makes concurrent saves for one task take turns, so
@@ -222,13 +223,22 @@ func nextOccurrence(s *xorm.Session, task *models.Task, now time.Time) (bool, *m
 	return true, &models.CriaOccurrence{Next: occ.Next, From: from}, nil
 }
 
-func duplicate(s *xorm.Session, fromTaskID, toTaskID int64) error {
-	sch := &Schedule{}
-	has, err := s.Where("task_id = ?", fromTaskID).Get(sch)
-	if err != nil || !has {
+// Copies the schedules of duplicated tasks: old task id to new task id.
+func duplicate(s *xorm.Session, newTaskIDs map[int64]int64) error {
+	oldIDs := make([]int64, 0, len(newTaskIDs))
+	for oldID := range newTaskIDs {
+		oldIDs = append(oldIDs, oldID)
+	}
+	var schedules []*Schedule
+	if err := s.Where(builder.In("task_id", oldIDs)).Find(&schedules); err != nil {
 		return err
 	}
-	sch.TaskID = toTaskID
-	_, err = s.Insert(sch)
+	if len(schedules) == 0 {
+		return nil
+	}
+	for _, sch := range schedules {
+		sch.TaskID = newTaskIDs[sch.TaskID]
+	}
+	_, err := s.Insert(&schedules)
 	return err
 }

@@ -41,8 +41,8 @@ type CriaTaskHooks struct {
 	// marked done. hasRule is false when the task has no Cria recurrence.
 	// With a rule, a nil next means the rule has run out: the task completes.
 	NextOccurrence func(s *xorm.Session, task *Task, now time.Time) (hasRule bool, next *CriaOccurrence, err error)
-	// Duplicated runs after a task is duplicated.
-	Duplicated func(s *xorm.Session, fromTaskID, toTaskID int64) error
+	// Duplicated runs after tasks are duplicated: old task id to new task id.
+	Duplicated func(s *xorm.Session, newTaskIDs map[int64]int64) error
 	// Purged runs when a task is deleted for good, before its row goes.
 	Purged func(s *xorm.Session, taskID int64) error
 }
@@ -124,22 +124,13 @@ func (r *criaRepeat) apply(old, t *Task) {
 	t.Done = false
 }
 
-func criaTaskDuplicated(s *xorm.Session, fromTaskID, toTaskID int64) error {
+// criaTasksDuplicated runs the Duplicated hooks: old task id to new task id.
+func criaTasksDuplicated(s *xorm.Session, newTaskIDs map[int64]int64) error {
 	for _, h := range criaTaskHooks {
 		if h.Duplicated == nil {
 			continue
 		}
-		if err := h.Duplicated(s, fromTaskID, toTaskID); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// criaTasksDuplicated is criaTaskDuplicated for a map of old to new task ids.
-func criaTasksDuplicated(s *xorm.Session, newTaskIDs map[int64]int64) error {
-	for from, to := range newTaskIDs {
-		if err := criaTaskDuplicated(s, from, to); err != nil {
+		if err := h.Duplicated(s, newTaskIDs); err != nil {
 			return err
 		}
 	}

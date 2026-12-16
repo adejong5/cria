@@ -166,8 +166,8 @@ func criaTaskSchedulesList(ctx context.Context, in *criaSchedulesInput) (*criaSc
 
 	// One permission check per project, not per task. Trashed and missing
 	// tasks aren't found, so they are left out.
-	tasks, err := models.GetTasksSimpleByIDs(s, in.TaskIDs)
-	if err != nil {
+	var tasks []*models.Task
+	if err := s.In("id", in.TaskIDs).Cols("id", "project_id").Find(&tasks); err != nil {
 		return nil, translateDomainError(err)
 	}
 	projectOf := make(map[int64]int64, len(tasks))

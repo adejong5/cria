@@ -109,7 +109,7 @@ func TestParseRule(t *testing.T) {
 		{"FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=29", "FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=29"},
 		{"FREQ=WEEKLY;UNTIL=20010101T000000Z", "FREQ=WEEKLY;UNTIL=20010101T000000Z"},
 	} {
-		got, err := ParseRule(tt.in)
+		got, err := ParseRule(tt.in, time.UTC)
 		require.NoError(t, err, tt.in)
 		assert.Equal(t, tt.want, got)
 	}
@@ -127,8 +127,15 @@ func TestParseRule(t *testing.T) {
 		"FREQ=YEARLY;BYMONTH=4;BYMONTHDAY=31",
 		"not a rule",
 	} {
-		_, err := ParseRule(in)
+		_, err := ParseRule(in, time.UTC)
 		var invalid *ErrInvalidRule
 		require.ErrorAs(t, err, &invalid, "%q was accepted", in)
 	}
+}
+
+// An UNTIL without a zone is in the schedule's time zone.
+func TestParseRuleReadsLocalUntilInTheTimezone(t *testing.T) {
+	got, err := ParseRule("FREQ=DAILY;UNTIL=20270115T090000", newYork(t))
+	require.NoError(t, err)
+	assert.Equal(t, "FREQ=DAILY;UNTIL=20270115T140000Z", got)
 }

@@ -36,13 +36,14 @@ const (
 // ParseRule validates an RFC 5545 RRULE ("FREQ=WEEKLY;BYDAY=MO,TH", with or
 // without "RRULE:") and returns it normalised. The time of day always comes
 // from the task's due date, so sub-daily frequencies and BYHOUR, BYMINUTE and
-// BYSECOND are refused, and so is DTSTART.
-func ParseRule(rule string) (string, error) {
+// BYSECOND are refused, and so is DTSTART. An UNTIL without a zone is read in
+// loc and stored in UTC.
+func ParseRule(rule string, loc *time.Location) (string, error) {
 	rule = strings.TrimPrefix(strings.TrimSpace(rule), "RRULE:")
 	if strings.ContainsAny(rule, "\r\n") || strings.Contains(rule, "DTSTART") {
 		return "", &ErrInvalidRule{Reason: "only a single RRULE line is allowed, without DTSTART"}
 	}
-	opt, err := rrule.StrToROption(rule)
+	opt, err := rrule.StrToROptionInLocation(rule, loc)
 	if err != nil {
 		return "", &ErrInvalidRule{Reason: err.Error()}
 	}
@@ -56,11 +57,13 @@ func ParseRule(rule string) (string, error) {
 		return "", &ErrInvalidRule{Reason: "COUNT and INTERVAL must be positive"}
 	}
 	// A rule that can never produce a date (February 30th) would make every
-	// completion search the whole calendar, so it's refused here, once. UNTIL
-	// and COUNT are left out: a rule that has run out is fine, it just
-	// completes the task.
+	// completion search the calendar up to the library's last year, so it's
+	// refused here. The check searches only the last 400 years before that
+	// limit: the calendar repeats every 400 years, so a rule that produces
+	// nothing there never does. The rule's own UNTIL and COUNT are left out: a
+	// rule that has run out is fine, it just completes the task.
 	pattern := *opt
-	pattern.Until, pattern.Count, pattern.Dtstart = time.Time{}, 0, patternCheckStart
+	pattern.Count, pattern.Dtstart, pattern.Until = 0, patternCheckStart, patternCheckStart.AddDate(400, 0, 0)
 	r, err := rrule.NewRRule(pattern)
 	if err != nil {
 		return "", &ErrInvalidRule{Reason: err.Error()}
@@ -71,7 +74,8 @@ func ParseRule(rule string) (string, error) {
 	return opt.RRuleString(), nil
 }
 
-var patternCheckStart = time.Date(2000, time.January, 1, 0, 0, 0, 0, time.UTC)
+// 400 years before rrule-go's MAXYEAR (9999), where its search stops.
+var patternCheckStart = time.Date(9599, time.January, 1, 0, 0, 0, 0, time.UTC)
 
 // Occurrence is the result of completing a repeating task.
 type Occurrence struct {

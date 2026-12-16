@@ -99,7 +99,7 @@ func (td *TaskDuplicate) Create(s *xorm.Session, doer web.Auth) (err error) {
 	if err != nil {
 		return err
 	}
-	if err = criaTaskDuplicated(s, td.TaskID, newTask.ID); err != nil { // cria: Cria's rows for the task, see cria_hooks.go
+	if err = criaTasksDuplicated(s, map[int64]int64{td.TaskID: newTask.ID}); err != nil { // cria: Cria's rows for the task, see cria_hooks.go
 		return err
 	}
 
