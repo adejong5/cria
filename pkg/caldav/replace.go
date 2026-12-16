@@ -25,7 +25,7 @@ import (
 )
 
 // A PUT replaces what the renderer writes, absent fields included; RRULE is never parsed, so recurrence stays server-owned.
-// cria: true of upstream's own repeat only. A PUT's RRULE sets or removes the Cria rule, see cria_schedule.go.
+// cria: no longer true. A PUT's RRULE sets a Cria rule, and a PUT without one removes the repeat, see cria_schedule.go.
 // A task needs a title, so an absent SUMMARY keeps the stored one, as on main.
 // An end the renderer couldn't express as DURATION is kept unless the client sends one.
 func replaceOwnedFields(stored *models.Task, parsed *ParsedTodo) {

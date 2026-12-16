@@ -370,3 +370,45 @@ func TestCriaScheduleAllDayTaskIsWrittenWithDatesThroughout(t *testing.T) {
 		assert.Contains(t, criaGetLines(t, e, path), "RRULE:FREQ=WEEKLY;UNTIL=20270701")
 	})
 }
+
+// Dropping the RRULE removes the repeat, whichever kind the task had.
+func TestCriaScheduleDroppingTheRuleRemovesUpstreamRepeat(t *testing.T) {
+	e := setupTestEnv(t)
+	criaCleanSchedules(t)
+	const uid, path = "cria-drop-repeat", "/dav/projects/36/cria-drop-repeat.ics"
+	due := time.Date(2027, time.March, 10, 9, 0, 0, 0, time.UTC)
+	criaPut(t, e, path, NewVTodo(uid, "Stretch").Due(due).Build())
+
+	s := db.NewSession()
+	defer s.Close()
+	_, err := s.Where("uid = ?", uid).Cols("repeat_after").Update(&models.Task{RepeatAfter: 7 * 24 * 3600})
+	require.NoError(t, err)
+	require.NoError(t, s.Commit())
+	require.Contains(t, criaGetLines(t, e, path), "RRULE:FREQ=WEEKLY;INTERVAL=1")
+
+	rec := caldavPUT(t, e, path, NewVTodo(uid, "Stretch").Due(due).Build())
+	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
+	assert.Zero(t, criaTaskByUID(t, uid).RepeatAfter)
+
+	served := caldavGET(t, e, path)
+	assert.NotContains(t, served.Body.String(), "RRULE")
+	assert.Equal(t, served.Header().Get("ETag"), rec.Header().Get("ETag"))
+}
+
+// The stored rule can stop fitting the due date. A PUT that then changes only
+// the time of day must still succeed: it leaves the rule as it is.
+func TestCriaSchedulePutWithAStalledRule(t *testing.T) {
+	e := setupTestEnv(t)
+	criaCleanSchedules(t)
+	const uid, path = "cria-stalled", "/dav/projects/36/cria-stalled.ics"
+	const everyMarch = "FREQ=MONTHLY;INTERVAL=12;BYMONTH=3"
+	criaPut(t, e, path, NewVTodo(uid, "Service the boiler").Due(time.Date(2027, time.March, 10, 9, 0, 0, 0, time.UTC)).Rrule(everyMarch).Build())
+	require.Equal(t, everyMarch, criaScheduleOf(t, uid).Rule)
+
+	// The due date moves to May, and the task becomes all-day, in one PUT.
+	criaPut(t, e, path, NewVTodo(uid, "Service the boiler").ExtraProp("DUE;VALUE=DATE:20270510").Rrule(everyMarch).Build())
+	sch := criaScheduleOf(t, uid)
+	assert.Equal(t, everyMarch, sch.Rule)
+	assert.False(t, sch.HasTime)
+	assert.Contains(t, criaGetLines(t, e, path), "DUE;VALUE=DATE:20270510")
+}

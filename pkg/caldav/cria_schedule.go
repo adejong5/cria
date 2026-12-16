@@ -124,6 +124,13 @@ func criaUntilAsDate(rule string, loc *time.Location) string {
 func criaBeforeReplace(stored *models.Task, parsed *ParsedTodo) (renderedRule string) {
 	todo := taskTodo(stored)
 	renderedRule = criaRenderedRule(todo, todoDates(todo))
+	// A PUT that drops the RRULE it was given removes the repeat. A Cria rule
+	// goes in criaStoreSchedule; upstream's own repeat goes here, with the
+	// task's other fields.
+	if parsed.cria.rule == "" && renderedRule != "" && criaRule(todo) == "" {
+		stored.RepeatAfter = 0
+		stored.RepeatMode = models.TaskRepeatModeDefault
+	}
 	if parsed.cria.dueIsDate && !parsed.unreadable.due {
 		parsed.DueDate = criaSettleDate(stored, parsed.DueDate, stored.DueDate)
 	}
@@ -163,6 +170,7 @@ func criaSettleDate(stored *models.Task, parsed, storedAt time.Time) time.Time {
 //     given, becomes the task's rule. Sent back untouched it changes nothing,
 //     which also leaves upstream's own repeat alone.
 //   - No RRULE removes a Cria rule: a PUT replaces what was written.
+//     (criaBeforeReplace does the same for upstream's own repeat.)
 //
 // A rule Cria doesn't support (hourly, BYHOUR) is not stored. The PUT still
 // succeeds and the old rule stays: refusing would leave the client retrying
@@ -228,6 +236,10 @@ func criaStoreSchedule(s *xorm.Session, a web.Auth, task *models.Task, parsed cr
 	task.CriaSchedule = nil
 	if exists || saved {
 		task.CriaSchedule = schedule.OnTask(now)
+	}
+	if now.Rule != "" {
+		// Saving a rule cleared upstream's repeat in the database.
+		task.RepeatAfter, task.RepeatMode = 0, models.TaskRepeatModeDefault
 	}
 	return nil
 }

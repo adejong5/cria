@@ -476,3 +476,28 @@ func TestUnchangedScheduleLeavesTheTaskAlone(t *testing.T) {
 	require.NoError(t, schedule.Delete(s, repeatingTask))
 	assert.True(t, readTask(t, s).Updated.Equal(old), "removing a schedule the task no longer has")
 }
+
+// A rule the task already has isn't checked again when the rest of the
+// schedule changes, even when it no longer fits the due date.
+func TestSaveKeepsARuleThatNoLongerFits(t *testing.T) {
+	db.LoadAndAssertFixtures(t)
+	cleanup(t)
+	const everyDecember = "FREQ=MONTHLY;INTERVAL=12;BYMONTH=12"
+	saveSchedule(t, &schedule.Schedule{TaskID: repeatingTask, HasTime: true, Rule: everyDecember, Timezone: "UTC"})
+
+	s := db.NewSession()
+	defer s.Close()
+	task := readTask(t, s)
+	task.DueDate = task.DueDate.AddDate(0, 1, 0)
+	require.NoError(t, task.Update(s, doer))
+
+	sch := &schedule.Schedule{TaskID: repeatingTask, HasTime: false, Rule: everyDecember, Timezone: "UTC"}
+	require.NoError(t, schedule.Save(s, doer, sch))
+	assert.False(t, sch.HasTime)
+	require.NotNil(t, sch.RuleStalled)
+	assert.True(t, *sch.RuleStalled, "and the answer says the rule is stalled")
+
+	var invalid *schedule.ErrInvalidRule
+	err := schedule.Save(s, doer, &schedule.Schedule{TaskID: repeatingTask, Rule: "FREQ=MONTHLY;INTERVAL=12;BYMONTH=11", Timezone: "UTC"})
+	require.ErrorAs(t, err, &invalid, "a new rule is still checked")
+}

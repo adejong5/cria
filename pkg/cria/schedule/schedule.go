@@ -239,17 +239,20 @@ func save(s *xorm.Session, a web.Auth, sch *Schedule, taskUpdated *time.Time) er
 		return err
 	}
 
-	if sch.Rule != "" {
+	before, exists, err := Find(s, sch.TaskID)
+	if err != nil {
+		return err
+	}
+
+	// The rule the task already has is not checked again. It may no longer
+	// produce a date from where it now counts (rule_stalled says so), and
+	// that must not stop a change to the rest of the schedule.
+	if sch.Rule != "" && (!exists || sch.Rule != before.Rule) {
 		rule, err := ParseRule(sch.Rule, loc, countsFrom(sch.RepeatFrom, loc, task.DueDate, time.Now()))
 		if err != nil {
 			return err
 		}
 		sch.Rule = rule
-	}
-
-	before, exists, err := Find(s, sch.TaskID)
-	if err != nil {
-		return err
 	}
 	// A save that changes nothing leaves the task alone: moving its updated
 	// time would have every syncing client fetch it again.
@@ -289,10 +292,10 @@ func save(s *xorm.Session, a web.Auth, sch *Schedule, taskUpdated *time.Time) er
 			return err
 		}
 	}
-	// Not stalled, whatever the client sent: the rule was checked above from
-	// the same date a read would check it from.
+	// Worked out here, whatever the client sent. A rule accepted just now
+	// isn't stalled; one the task already had may be.
 	*sch = *saved
-	sch.RuleStalled = new(bool)
+	MarkStalled([]*Schedule{sch}, map[int64]time.Time{sch.TaskID: task.DueDate}, time.Now())
 	return nil
 }
 
