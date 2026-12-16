@@ -18,6 +18,7 @@ package google
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -25,6 +26,7 @@ import (
 	"strconv"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"code.vikunja.io/api/pkg/db"
 	"code.vikunja.io/api/pkg/log"
@@ -59,6 +61,16 @@ const maxCachedRangesPerUser = 24
 // latest ones beyond it are left out, and their calendars reported.
 const MaxEvents = 10000
 
+// maxEvents is MaxEvents; a variable for tests.
+var maxEvents = MaxEvents
+
+// How much of an event's texts is kept, in bytes. Google allows far more;
+// a week view shows less, and answers stay in memory.
+const (
+	maxEventText = 1000
+	maxEventLink = 2000
+)
+
 // EventsCacheTime is how long a read of events is kept in memory, so that a
 // client moving back and forth between weeks doesn't ask Google each time.
 const EventsCacheTime = time.Minute
@@ -75,12 +87,12 @@ const TaskProperty = "criaTask"
 type Event struct {
 	ID         string    `json:"id" doc:"Google's id of the event. Unique within its calendar; an instance of a repeating event has its own."`
 	CalendarID string    `json:"calendar_id" doc:"The calendar the event is on, one of the response's calendars."`
-	Title      string    `json:"title" doc:"The event's title. Empty when it has none, or when you may only see that the time is taken."`
+	Title      string    `json:"title" doc:"The event's title. Empty when it has none, or when you may only see that the time is taken. A very long one is cut, ending in \"…\"."`
 	Start      time.Time `json:"start" doc:"When the event starts. For an all-day event, midnight UTC of its first day: read the date only."`
 	End        time.Time `json:"end" doc:"When the event ends. For an all-day event, midnight UTC of the day after its last day, as Google has it: read the date only."`
 	AllDay     bool      `json:"all_day" doc:"Whether the event is for whole days, without times."`
 	TimeZone   string    `json:"time_zone" doc:"The time zone the event was made in, as an IANA name, if Google names one. The start and end are right without it; it tells where the event's wall clock is."`
-	Location   string    `json:"location" doc:"Where the event is, as free text. Empty if not given."`
+	Location   string    `json:"location" doc:"Where the event is, as free text. Empty if not given. A very long one is cut, ending in \"…\"."`
 	Link       string    `json:"link" doc:"The event in Google Calendar's web UI."`
 	TaskID     int64     `json:"task_id" doc:"The id of the Cria task this event was made for; 0 for any other event. Whoever may edit the calendar can set this, so it says where to look, not that you may see the task."`
 }
@@ -120,13 +132,14 @@ var eventsState = struct {
 	sync.Mutex
 	// cache holds each user's answers, by range.
 	cache map[int64]map[eventsKey]cachedEvents
-	// generation counts a user's changes of link or choice. A read that
+	// generation counts changes of anyone's link or choice. A read that
 	// began before a change neither lands in the cache nor is shared with
-	// a request made after it.
-	generation map[int64]uint64
+	// a request made after it. One counter for all users: a change is
+	// rare, and a read not kept is only read again.
+	generation uint64
 	// reading counts a user's reads running at Google.
 	reading map[int64]int
-}{cache: map[int64]map[eventsKey]cachedEvents{}, generation: map[int64]uint64{}, reading: map[int64]int{}}
+}{cache: map[int64]map[eventsKey]cachedEvents{}, reading: map[int64]int{}}
 
 var eventsReads singleflight.Group
 
@@ -139,7 +152,7 @@ const maxCachedUsers = 500
 func forgetEvents(userID int64) {
 	eventsState.Lock()
 	defer eventsState.Unlock()
-	eventsState.generation[userID]++
+	eventsState.generation++
 	delete(eventsState.cache, userID)
 }
 
@@ -155,7 +168,7 @@ func clearEvents() {
 func keep(key eventsKey, generation uint64, events *Events) {
 	eventsState.Lock()
 	defer eventsState.Unlock()
-	if eventsState.generation[key.userID] != generation {
+	if eventsState.generation != generation {
 		return
 	}
 	now := time.Now()
@@ -220,7 +233,7 @@ func EventsBetween(ctx context.Context, userID int64, from, to time.Time) (*Even
 
 	eventsState.Lock()
 	cached, ok := eventsState.cache[userID][key]
-	generation := eventsState.generation[userID]
+	generation := eventsState.generation
 	eventsState.Unlock()
 	if ok && time.Now().Before(cached.until) {
 		return cached.events, nil
@@ -302,7 +315,10 @@ func readEvents(ctx context.Context, userID int64, from, to time.Time) (*Events,
 	group.SetLimit(calendarsAtOnce)
 	for _, calendar := range out.Calendars {
 		group.Go(func() error {
-			events, reason := eventsOf(ctx, userID, calendar.ID, from, to)
+			events, reason, err := eventsOf(ctx, userID, calendar.ID, from, to)
+			if err != nil {
+				return err
+			}
 			mu.Lock()
 			defer mu.Unlock()
 			if reason != "" {
@@ -312,7 +328,11 @@ func readEvents(ctx context.Context, userID int64, from, to time.Time) (*Events,
 			return nil
 		})
 	}
-	_ = group.Wait() // no function returns an error
+	// An error is about the link, not about one calendar: the whole read
+	// fails with it.
+	if err := group.Wait(); err != nil {
+		return nil, err
+	}
 
 	sort.SliceStable(out.Events, func(i, j int) bool {
 		a, b := out.Events[i], out.Events[j]
@@ -326,19 +346,19 @@ func readEvents(ctx context.Context, userID int64, from, to time.Time) (*Events,
 		}
 		return a.ID < b.ID
 	})
-	if len(out.Events) > MaxEvents {
+	if len(out.Events) > maxEvents {
 		// The latest ones go, and their calendars are named, once each.
 		failed := make(map[string]bool, len(out.Failed))
 		for _, f := range out.Failed {
 			failed[f.CalendarID] = true
 		}
-		for _, event := range out.Events[MaxEvents:] {
+		for _, event := range out.Events[maxEvents:] {
 			if !failed[event.CalendarID] {
 				failed[event.CalendarID] = true
 				out.Failed = append(out.Failed, &FailedCalendar{CalendarID: event.CalendarID, Reason: ReasonTruncated})
 			}
 		}
-		out.Events = out.Events[:MaxEvents]
+		out.Events = out.Events[:maxEvents]
 	}
 	sort.Slice(out.Failed, func(i, j int) bool { return out.Failed[i].CalendarID < out.Failed[j].CalendarID })
 	return out, nil
@@ -366,10 +386,11 @@ type eventsPage struct {
 	} `json:"items"`
 }
 
-// eventsOf reads one calendar's events in the range. On failure it returns
-// the reason, for FailedCalendar; with ReasonTruncated, also the events that
-// were read.
-func eventsOf(ctx context.Context, userID int64, calendarID string, from, to time.Time) (events []*Event, failed string) {
+// eventsOf reads one calendar's events in the range. When the calendar
+// can't be read it returns the reason, for FailedCalendar; with
+// ReasonTruncated, also the events that were read. It returns an error when
+// the user's link is what fails: that is not about this calendar.
+func eventsOf(ctx context.Context, userID int64, calendarID string, from, to time.Time) (events []*Event, failed string, err error) {
 	path := "/calendars/" + url.PathEscape(calendarID) + "/events"
 	query := url.Values{
 		"timeMin": {from.UTC().Format(time.RFC3339)},
@@ -385,28 +406,36 @@ func eventsOf(ctx context.Context, userID int64, calendarID string, from, to tim
 	for pages := 0; pages < 4*MaxEventsPerCalendar/250; pages++ {
 		page := &eventsPage{}
 		if ctx.Err() != nil {
-			return nil, ReasonUnavailable
+			return nil, ReasonUnavailable, nil
 		}
 		status, err := getStatus(ctx, userID, "events", path, query, page)
+		var unreachable *ErrUnreachable
 		switch {
+		case errors.As(err, &unreachable):
+			return nil, ReasonUnavailable, nil //nolint:nilerr // Google didn't answer for this calendar: reported as a reason, the read goes on.
 		case err != nil:
-			return nil, ReasonUnavailable
+			// No token to ask with: not linked any more, or to be linked
+			// again.
+			return nil, "", err
 		case status == http.StatusNotFound || status == http.StatusGone:
-			return nil, ReasonNotFound
+			return nil, ReasonNotFound, nil
 		case status != http.StatusOK:
 			log.Errorf("[Cria Google] Reading events for user %d: status %d", userID, status)
-			return nil, ReasonUnavailable
+			return nil, ReasonUnavailable, nil
 		}
 		for _, item := range page.Items {
 			if item.Status == "cancelled" {
 				continue
 			}
+			if len(item.ID) > maxEventText || len(item.HTMLLink) > maxEventLink {
+				continue // not an event of Google's making
+			}
 			event := &Event{
 				ID:         item.ID,
 				CalendarID: calendarID,
-				Title:      item.Summary,
-				TimeZone:   item.Start.TimeZone,
-				Location:   item.Location,
+				Title:      short(item.Summary),
+				TimeZone:   short(item.Start.TimeZone),
+				Location:   short(item.Location),
 				Link:       item.HTMLLink,
 			}
 			var ok bool
@@ -417,16 +446,29 @@ func eventsOf(ctx context.Context, userID int64, calendarID string, from, to tim
 				event.TaskID = id
 			}
 			if len(events) == MaxEventsPerCalendar {
-				return events, ReasonTruncated
+				return events, ReasonTruncated, nil
 			}
 			events = append(events, event)
 		}
 		if page.NextPageToken == "" {
-			return events, ""
+			return events, "", nil
 		}
 		query.Set("pageToken", page.NextPageToken)
 	}
-	return events, ReasonTruncated
+	return events, ReasonTruncated, nil
+}
+
+// short cuts a text to maxEventText bytes, at a whole character, and marks
+// the cut.
+func short(text string) string {
+	if len(text) <= maxEventText {
+		return text
+	}
+	cut := maxEventText
+	for cut > 0 && !utf8.RuneStart(text[cut]) {
+		cut--
+	}
+	return text[:cut] + "…"
 }
 
 // eventTimes reads an event's start and end. An all-day event has dates

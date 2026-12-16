@@ -686,7 +686,7 @@ export type CriaCalendarEvent = {
      */
     link?: string;
     /**
-     * Where the event is, as free text. Empty if not given.
+     * Where the event is, as free text. Empty if not given. A very long one is cut, ending in "…".
      */
     location?: string;
     /**
@@ -702,7 +702,7 @@ export type CriaCalendarEvent = {
      */
     time_zone?: string;
     /**
-     * The event's title. Empty when it has none, or when you may only see that the time is taken.
+     * The event's title. Empty when it has none, or when you may only see that the time is taken. A very long one is cut, ending in "…".
      */
     title?: string;
 };

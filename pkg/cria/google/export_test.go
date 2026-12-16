@@ -49,3 +49,14 @@ func ReadsRunning(userID int64) int {
 
 // MaxReadsPerUser is maxReadsPerUser.
 const MaxReadsPerUser = maxReadsPerUser
+
+// SetMaxEvents changes how many events one answer holds, and returns the
+// way back.
+func SetMaxEvents(n int) (restore func()) {
+	old := maxEvents
+	maxEvents = n
+	return func() { maxEvents = old }
+}
+
+// MaxEventText is maxEventText.
+const MaxEventText = maxEventText
