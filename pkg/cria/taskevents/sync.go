@@ -22,6 +22,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"html"
 	"slices"
 	"strconv"
 	"strings"
@@ -328,7 +329,8 @@ func eventOf(row *Event, st *state) *google.OwnEvent {
 		if runes := []rune(text); len(runes) > maxDescription {
 			text = string(runes[:maxDescription-1]) + "…"
 		}
-		parts = append(parts, text)
+		// Google reads a description as HTML: the text is to stay text.
+		parts = append(parts, html.EscapeString(text))
 	}
 	if base := google.PublicURL(); base != "" {
 		parts = append(parts, base+"tasks/"+strconv.FormatInt(task.ID, 10))
@@ -743,9 +745,9 @@ func StatusOf(s *xorm.Session, task *models.Task, readerID int64) (*Status, erro
 	case link == nil || link.NeedsRelink:
 		status.State = StateUnlinked
 	case !has:
-		// One is on its way only for what a link queues (due from then
-		// on) and for what changed since.
-		if !task.DueDate.Before(link.LinkedAt) || task.Updated.After(link.LinkedAt) {
+		// One is on its way only for a task that changed since the
+		// link: what a new link queues has a row.
+		if task.Updated.After(link.LinkedAt) {
 			status.State = StatePending
 		}
 	case row.LastError != "":

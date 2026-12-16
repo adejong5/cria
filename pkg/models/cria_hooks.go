@@ -49,6 +49,9 @@ type CriaTaskHooks struct {
 	Duplicated func(s *xorm.Session, newTaskIDs map[int64]int64) error
 	// Purged runs when a task is deleted for good, before its row goes.
 	Purged func(s *xorm.Session, taskID int64) error
+	// AssigneesSet runs when a task's assignees were replaced as a whole.
+	// Upstream sends no event when that only removes assignees.
+	AssigneesSet func(s *xorm.Session, taskID int64) error
 }
 
 // CriaTaskSchedule is what a task's stored Cria schedule says about its
@@ -147,6 +150,18 @@ func criaTasksDuplicated(s *xorm.Session, newTaskIDs map[int64]int64) error {
 			continue
 		}
 		if err := h.Duplicated(s, newTaskIDs); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func criaTaskAssigneesSet(s *xorm.Session, taskID int64) error {
+	for _, h := range criaTaskHooks {
+		if h.AssigneesSet == nil {
+			continue
+		}
+		if err := h.AssigneesSet(s, taskID); err != nil {
 			return err
 		}
 	}

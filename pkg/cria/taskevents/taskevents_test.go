@@ -60,6 +60,10 @@ func start(t *testing.T) *googletest.Fake {
 	defer s.Close()
 	_, err := s.Insert(&models.ProjectUser{UserID: assignee.ID, ProjectID: 1, Permission: models.PermissionWrite})
 	require.NoError(t, err)
+	// Linked a while ago: times are stored to the second, and the tests'
+	// tasks change after the link.
+	_, err = s.Where("user_id = ?", creator.ID).Cols("created").NoAutoTime().Update(&google.Account{Created: time.Now().Add(-time.Minute)})
+	require.NoError(t, err)
 	require.NoError(t, s.Commit())
 	return f
 }
@@ -190,7 +194,7 @@ func TestATimedTaskHasAnEvent(t *testing.T) {
 	t.Run("a new time, title and description move the event", func(t *testing.T) {
 		later := due.Add(3 * time.Hour)
 		change(t, id, func(task *models.Task) {
-			task.Title, task.Description = "Dentist, again", "<p>Bring the <b>card</b></p>"
+			task.Title, task.Description = "Dentist, again", "<p>Bring the <b>card</b> &lt;a href=x&gt;</p>"
 			task.DueDate, task.EndDate = later, later.Add(2*time.Hour)
 		})
 		sync(t, id)
@@ -199,7 +203,7 @@ func TestATimedTaskHasAnEvent(t *testing.T) {
 		assert.Equal(t, "Dentist, again", made[0]["summary"])
 		assert.True(t, later.Equal(startOf(t, made[0], "start")))
 		assert.True(t, later.Add(2*time.Hour).Equal(startOf(t, made[0], "end")), "the task's end date")
-		assert.Contains(t, made[0]["description"], "Bring the card\n\n")
+		assert.Contains(t, made[0]["description"], "Bring the card &lt;a href=x&gt;\n\n", "text, also to Google, which reads HTML")
 	})
 
 	t.Run("assignees with a Google account are invited", func(t *testing.T) {
@@ -232,6 +236,23 @@ func TestATimedTaskHasAnEvent(t *testing.T) {
 		s.Close()
 		sync(t, id)
 		assert.Equal(t, []string{"guest@example.com"}, guests(own(f, id)[0]), "only who Cria invited leaves")
+
+		// Setting all assignees at once, which may only remove some.
+		s = db.NewSession()
+		require.NoError(t, (&models.TaskAssginee{TaskID: id, UserID: assignee.ID}).Create(s, creator))
+		require.NoError(t, s.Commit())
+		s.Close()
+		sync(t, id)
+		require.Contains(t, guests(own(f, id)[0]), assigneeEmail)
+		events.ClearDispatchedEvents()
+		s = db.NewSession()
+		require.NoError(t, (&models.BulkAssignees{TaskID: id, Assignees: []*user.User{}}).Create(s, creator))
+		require.NoError(t, s.Commit())
+		events.DispatchPending(ctx, s)
+		s.Close()
+		events.AssertDispatched(t, &taskevents.AssigneesSetEvent{})
+		events.TestListener(t, &taskevents.AssigneesSetEvent{TaskID: id}, &taskevents.Listener{On: (&taskevents.AssigneesSetEvent{}).Name()})
+		assert.Equal(t, []string{"guest@example.com"}, guests(own(f, id)[0]))
 
 		// An assignee who can't read the task is not told of it.
 		s = db.NewSession()

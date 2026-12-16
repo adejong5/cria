@@ -56,6 +56,7 @@ code hooks with `// cria:`. A sync can only conflict here.
 | `.golangci.yml` | `# cria:` lines: Cria's files keep Cria's license header, and the `Sync` ban covers `pkg/cria/` too |
 | `pkg/models/tasks.go` | `// cria:` lines for Cria's recurrence rules (a field on `Task`, `isRepeating`, the update path, `updateDone`), for carrying a task's stored schedule (`Task.CriaSchedule`, set by `schedule.Attach` for callers that need it) and for removing Cria's rows when a task is deleted for good (`hardDeleteTask`). The code is in `pkg/models/cria_hooks.go`, with `CriaReadableProjects`, an exported batch form of upstream's project read check. |
 | `pkg/initialize/init.go` | One `// cria:` call that schedules the cron jobs of Cria's packages (`AddCriaCron` in `pkg/models/cria_hooks.go`) |
+| `pkg/models/task_assignees.go` | One `// cria:` call in `BulkAssignees.Create`, which can remove assignees without an event (`AssigneesSet` in `cria_hooks.go`) |
 | `pkg/models/user_delete.go` | One `// cria:` call so a deleted user's Cria rows go with them (`AddCriaUserDeleted` in `cria_hooks.go`) |
 | `pkg/models/setup_tests.go` | One `// cria:` loop so the test database gets Cria's tables |
 | `pkg/db/test_fixtures.go` | One `// cria:` call so loading test fixtures empties Cria's tables (`pkg/db/cria_fixtures.go`) |

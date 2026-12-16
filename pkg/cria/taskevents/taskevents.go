@@ -108,7 +108,9 @@ func init() {
 		(&models.TaskDeletedEvent{}).Name(),
 		(&models.TaskRestoredEvent{}).Name(),
 		(&models.TaskPurgedEvent{}).Name(),
-		// A change of assignees comes as a task update too.
+		// A change of assignees comes as a task update too, but for
+		// the one below.
+		(&AssigneesSetEvent{}).Name(),
 		(&schedule.ChangedEvent{}).Name(),
 		(&google.LinkedEvent{}).Name(),
 	} {
@@ -120,6 +122,10 @@ func init() {
 		// event is to be removed.
 		Purged: func(s *xorm.Session, taskID int64) error {
 			return queue(s.Where("task_id = ?", taskID))
+		},
+		AssigneesSet: func(s *xorm.Session, taskID int64) error {
+			events.DispatchOnCommit(s, &AssigneesSetEvent{TaskID: taskID})
+			return nil
 		},
 	})
 	// A deleted user's link is revoked: their events stay at Google, and
@@ -141,6 +147,15 @@ func init() {
 	})
 	models.AddCriaCron("* * * * *", Work)
 }
+
+// AssigneesSetEvent tells that a task's assignees were replaced as a
+// whole: upstream sends no event when that only removes some.
+type AssigneesSetEvent struct {
+	TaskID int64 `json:"task_id"`
+}
+
+// Name defines the name for AssigneesSetEvent
+func (*AssigneesSetEvent) Name() string { return "cria.task.assignees.set" }
 
 // Listener syncs a task's event when the task, its assignees or its
 // schedule changed. It runs on upstream's event queue, so Google never

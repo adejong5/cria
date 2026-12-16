@@ -395,5 +395,8 @@ func (ba *BulkAssignees) Create(s *xorm.Session, a web.Auth) (err error) {
 	}
 
 	err = task.updateTaskAssignees(s, ba.Assignees, a)
+	if err == nil {
+		err = criaTaskAssigneesSet(s, task.ID) // cria: removing assignees here sends no event, see cria_hooks.go
+	}
 	return
 }
