@@ -68,7 +68,16 @@ var maxEvents = MaxEvents
 // a week view shows less, and answers stay in memory.
 const (
 	maxEventText = 1000
-	maxEventLink = 2000
+	maxEventID   = 255
+	maxEventLink = 512
+)
+
+// How much memory answers may take, by their rough size (see sizeOf): one
+// answer to be kept at all, one user's answers, and everyone's.
+const (
+	maxCachedAnswerBytes = 1 << 20
+	maxCachedUserBytes   = 4 << 20
+	maxCachedBytes       = 128 << 20
 )
 
 // EventsCacheTime is how long a read of events is kept in memory, so that a
@@ -110,11 +119,15 @@ const (
 	ReasonTruncated   = "truncated"
 )
 
-// Events is what the shown calendars hold in a range of time.
+// Events is what the shown calendars hold in a range of time. The API's
+// form of it, with its descriptions, is the route's (cria_calendar.go).
 type Events struct {
-	Events    []*Event          `json:"events" doc:"The events that overlap the range, by start, then end. Cancelled ones are left out; a repeating event comes as its single instances."`
-	Calendars []*Calendar       `json:"calendars" doc:"The calendars you chose to show, with their names and colors, including ones that have no event in the range."`
-	Failed    []*FailedCalendar `json:"failed" doc:"Shown calendars whose events are missing from this response, all or in part. Empty when all were read."`
+	// The events that overlap the range, by start, then end.
+	Events []*Event
+	// The shown calendars, also ones without an event in the range.
+	Calendars []*Calendar
+	// Shown calendars whose events are missing, all or in part.
+	Failed []*FailedCalendar
 }
 
 type eventsKey struct {
@@ -125,34 +138,49 @@ type eventsKey struct {
 type cachedEvents struct {
 	events *Events
 	until  time.Time
+	bytes  int
 }
+
+// epoch stands for a stretch of time in which a user's link and choice of
+// calendars didn't change. A read belongs to the one it began in.
+type epoch struct{ n uint64 }
 
 // eventsState is what is in memory of users' events.
 var eventsState = struct {
 	sync.Mutex
 	// cache holds each user's answers, by range.
 	cache map[int64]map[eventsKey]cachedEvents
-	// generation counts changes of anyone's link or choice. A read that
-	// began before a change neither lands in the cache nor is shared with
-	// a request made after it. One counter for all users: a change is
-	// rare, and a read not kept is only read again.
-	generation uint64
-	// reading counts a user's reads running at Google.
-	reading map[int64]int
-}{cache: map[int64]map[eventsKey]cachedEvents{}, reading: map[int64]int{}}
+	// bytes is the rough size of all of cache.
+	bytes int
+	// epochs holds the current epoch of each user who has a read running.
+	// A change of the user's link or choice removes it, so that a read
+	// that began before neither lands in the cache nor is shared with a
+	// request made after. Only users with a read running are in it.
+	epochs map[int64]*epoch
+	epochN uint64
+	// reading counts a user's requests waiting for a read; atGoogle the
+	// reads of the user that are running at Google, which several
+	// requests can share.
+	reading  map[int64]int
+	atGoogle map[int64]int
+}{cache: map[int64]map[eventsKey]cachedEvents{}, epochs: map[int64]*epoch{}, reading: map[int64]int{}, atGoogle: map[int64]int{}}
 
 var eventsReads singleflight.Group
-
-// maxCachedUsers bounds the memory of the cache over all users. Reaching it
-// empties the cache: entries last a minute anyway.
-const maxCachedUsers = 500
 
 // forgetEvents drops what is in memory of the user's events: after their
 // choice of calendars or their link changed.
 func forgetEvents(userID int64) {
 	eventsState.Lock()
 	defer eventsState.Unlock()
-	eventsState.generation++
+	delete(eventsState.epochs, userID)
+	dropCached(userID)
+}
+
+// dropCached removes a user's answers. With eventsState locked.
+func dropCached(userID int64) {
+	for _, cached := range eventsState.cache[userID] {
+		eventsState.bytes -= cached.bytes
+	}
 	delete(eventsState.cache, userID)
 }
 
@@ -160,42 +188,84 @@ func clearEvents() {
 	eventsState.Lock()
 	defer eventsState.Unlock()
 	clear(eventsState.cache)
+	clear(eventsState.epochs)
 	clear(eventsState.reading)
+	clear(eventsState.atGoogle)
+	eventsState.bytes = 0
+}
+
+// sizeOf is roughly how much memory an answer takes.
+func sizeOf(events *Events) int {
+	size := 0
+	for _, e := range events.Events {
+		size += 160 + len(e.ID) + len(e.CalendarID) + len(e.Title) + len(e.TimeZone) + len(e.Location) + len(e.Link)
+	}
+	for _, c := range events.Calendars {
+		size += 96 + len(c.ID) + len(c.Name) + len(c.Color) + len(c.AccessRole)
+	}
+	for _, f := range events.Failed {
+		size += 48 + len(f.CalendarID)
+	}
+	return size
 }
 
 // keep puts an answer in memory, unless the user's link or choice changed
-// since the read began.
-func keep(key eventsKey, generation uint64, events *Events) {
+// since the read began, or the answer is too big to be worth the memory.
+func keep(key eventsKey, began *epoch, events *Events) {
+	size := sizeOf(events)
+	if size > maxCachedAnswerBytes {
+		return
+	}
 	eventsState.Lock()
 	defer eventsState.Unlock()
-	if eventsState.generation != generation {
+	if eventsState.epochs[key.userID] != began {
 		return
 	}
 	now := time.Now()
 	own := eventsState.cache[key.userID]
 	if own == nil {
-		if len(eventsState.cache) >= maxCachedUsers {
-			clear(eventsState.cache)
-		}
 		own = map[eventsKey]cachedEvents{}
 		eventsState.cache[key.userID] = own
 	}
-	var (
-		oldest      eventsKey
-		oldestUntil time.Time
-	)
+	remove := func(k eventsKey) {
+		eventsState.bytes -= own[k].bytes
+		delete(own, k)
+	}
+	if _, again := own[key]; again {
+		remove(key)
+	}
+	ownBytes := size
 	for k, cached := range own {
-		switch {
-		case !now.Before(cached.until):
-			delete(own, k)
-		case oldestUntil.IsZero() || cached.until.Before(oldestUntil):
-			oldest, oldestUntil = k, cached.until
+		if !now.Before(cached.until) {
+			remove(k)
+			continue
 		}
+		ownBytes += cached.bytes
 	}
-	if len(own) >= maxCachedRangesPerUser {
-		delete(own, oldest)
+	// Room for the new one, the oldest going first.
+	for len(own) > 0 && (len(own) >= maxCachedRangesPerUser || ownBytes > maxCachedUserBytes) {
+		var (
+			oldest      eventsKey
+			oldestUntil time.Time
+		)
+		for k, cached := range own {
+			if oldestUntil.IsZero() || cached.until.Before(oldestUntil) {
+				oldest, oldestUntil = k, cached.until
+			}
+		}
+		ownBytes -= own[oldest].bytes
+		remove(oldest)
 	}
-	own[key] = cachedEvents{events: events, until: now.Add(EventsCacheTime)}
+	// Everyone's together: reaching the limit empties the cache. Entries
+	// last a minute anyway.
+	if eventsState.bytes+size > maxCachedBytes {
+		clear(eventsState.cache)
+		eventsState.bytes = 0
+		own = map[eventsKey]cachedEvents{}
+		eventsState.cache[key.userID] = own
+	}
+	own[key] = cachedEvents{events: events, until: now.Add(EventsCacheTime), bytes: size}
+	eventsState.bytes += size
 }
 
 // worthKeeping is false for an answer that a new try may improve: one with
@@ -233,26 +303,43 @@ func EventsBetween(ctx context.Context, userID int64, from, to time.Time) (*Even
 
 	eventsState.Lock()
 	cached, ok := eventsState.cache[userID][key]
-	generation := eventsState.generation
-	eventsState.Unlock()
 	if ok && time.Now().Before(cached.until) {
+		eventsState.Unlock()
 		return cached.events, nil
 	}
+	began := eventsState.epochs[userID]
+	if began == nil {
+		eventsState.epochN++
+		began = &epoch{n: eventsState.epochN}
+		eventsState.epochs[userID] = began
+	}
+	// Counted as reading from here, so that the epoch stays until this
+	// request is done with it.
+	eventsState.reading[userID]++
+	eventsState.Unlock()
+	defer func() {
+		eventsState.Lock()
+		if eventsState.reading[userID]--; eventsState.reading[userID] <= 0 {
+			delete(eventsState.reading, userID)
+			delete(eventsState.epochs, userID)
+		}
+		eventsState.Unlock()
+	}()
 	// One read of a range for a user at a time; the others take its answer.
 	// Not one that began before the user's link or choice changed.
-	flight := fmt.Sprintf("%d %d %d %d", key.userID, generation, key.from, key.to)
+	flight := fmt.Sprintf("%d %d %d %d", key.userID, began.n, key.from, key.to)
 	read, err, _ := eventsReads.Do(flight, func() (any, error) {
 		eventsState.Lock()
-		if eventsState.reading[userID] >= maxReadsPerUser {
+		if eventsState.atGoogle[userID] >= maxReadsPerUser {
 			eventsState.Unlock()
 			return nil, &ErrTooManyReads{}
 		}
-		eventsState.reading[userID]++
+		eventsState.atGoogle[userID]++
 		eventsState.Unlock()
 		defer func() {
 			eventsState.Lock()
-			if eventsState.reading[userID]--; eventsState.reading[userID] <= 0 {
-				delete(eventsState.reading, userID)
+			if eventsState.atGoogle[userID]--; eventsState.atGoogle[userID] <= 0 {
+				delete(eventsState.atGoogle, userID)
 			}
 			eventsState.Unlock()
 		}()
@@ -266,7 +353,7 @@ func EventsBetween(ctx context.Context, userID int64, from, to time.Time) (*Even
 			return nil, err
 		}
 		if worthKeeping(events) {
-			keep(key, generation, events)
+			keep(key, began, events)
 		}
 		return events, nil
 	})
@@ -308,10 +395,10 @@ func readEvents(ctx context.Context, userID int64, from, to time.Time) (*Events,
 		out.Failed = append(out.Failed, &FailedCalendar{CalendarID: id, Reason: ReasonNotFound})
 	}
 
-	var (
-		mu    sync.Mutex
-		group errgroup.Group
-	)
+	// The first error ends the other calendars' reads: it is about the
+	// link, and the whole read fails with it.
+	var mu sync.Mutex
+	group, ctx := errgroup.WithContext(ctx)
 	group.SetLimit(calendarsAtOnce)
 	for _, calendar := range out.Calendars {
 		group.Go(func() error {
@@ -328,8 +415,6 @@ func readEvents(ctx context.Context, userID int64, from, to time.Time) (*Events,
 			return nil
 		})
 	}
-	// An error is about the link, not about one calendar: the whole read
-	// fails with it.
 	if err := group.Wait(); err != nil {
 		return nil, err
 	}
@@ -405,8 +490,10 @@ func eventsOf(ctx context.Context, userID int64, calendarID string, from, to tim
 	// pages is for pages that come empty and still name a next one.
 	for pages := 0; pages < 4*MaxEventsPerCalendar/250; pages++ {
 		page := &eventsPage{}
-		if ctx.Err() != nil {
+		select {
+		case <-ctx.Done(): // out of time, or the read has failed elsewhere
 			return nil, ReasonUnavailable, nil
+		default:
 		}
 		status, err := getStatus(ctx, userID, "events", path, query, page)
 		var unreachable *ErrUnreachable
@@ -427,8 +514,11 @@ func eventsOf(ctx context.Context, userID int64, calendarID string, from, to tim
 			if item.Status == "cancelled" {
 				continue
 			}
-			if len(item.ID) > maxEventText || len(item.HTMLLink) > maxEventLink {
-				continue // not an event of Google's making
+			if len(item.ID) > maxEventID {
+				continue // not an id of Google's making
+			}
+			if len(item.HTMLLink) > maxEventLink {
+				item.HTMLLink = "" // nor a link of Google's
 			}
 			event := &Event{
 				ID:         item.ID,

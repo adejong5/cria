@@ -863,7 +863,7 @@ func TestEventsLimits(t *testing.T) {
 		long := event("long")
 		long["summary"] = strings.Repeat("é", google.MaxEventText)
 		long["location"] = strings.Repeat("x", google.MaxEventText+1)
-		huge := event(strings.Repeat("i", google.MaxEventText+1))
+		huge := event(strings.Repeat("i", google.MaxEventID+1))
 		f.Set(func(f *googletest.Fake) {
 			f.Events[mine] = []map[string]any{long, huge}
 			f.Events[family] = nil
@@ -873,6 +873,68 @@ func TestEventsLimits(t *testing.T) {
 		require.Len(t, got.Events, 1, "an event with an id no event of Google's has is left out")
 		assert.Equal(t, strings.Repeat("é", google.MaxEventText/2)+"…", got.Events[0].Title, "at a whole character")
 		assert.Equal(t, strings.Repeat("x", google.MaxEventText)+"…", got.Events[0].Location)
+	})
+
+	t.Run("answers in memory are counted by size", func(t *testing.T) {
+		google.ForgetEvents()
+		padded := func(n int) []map[string]any {
+			events := make([]map[string]any, 0, n)
+			for i := range n {
+				e := event("padded-" + strconv.Itoa(i))
+				e["summary"] = strings.Repeat("t", google.MaxEventText)
+				e["location"] = strings.Repeat("l", google.MaxEventText)
+				events = append(events, e)
+			}
+			return events
+		}
+		// About 2 KB an event: 300 of them is an answer that may be kept.
+		f.Set(func(f *googletest.Fake) { f.Events[mine] = padded(300); f.Events[family] = nil })
+		for i := range 10 {
+			_, err := google.EventsBetween(ctx, me, from.Add(time.Duration(i)*time.Hour), to)
+			require.NoError(t, err)
+		}
+		bytes, epochs := google.EventsMemory()
+		assert.Positive(t, bytes)
+		assert.LessOrEqual(t, bytes, google.MaxCachedUserBytes, "one user's answers together stay under their limit")
+		assert.Zero(t, epochs, "nothing is kept of a user's reads once they are done")
+
+		reads := f.EventReads
+		_, err := google.EventsBetween(ctx, me, from.Add(9*time.Hour), to)
+		require.NoError(t, err)
+		assert.Equal(t, reads, f.EventReads, "the latest is still there")
+		_, err = google.EventsBetween(ctx, me, from, to)
+		require.NoError(t, err)
+		assert.Greater(t, f.EventReads, reads, "the oldest went to make room")
+
+		// An answer that is too big on its own is not kept at all.
+		google.ForgetEvents()
+		f.Set(func(f *googletest.Fake) { f.Events[mine] = padded(600) })
+		_, err = google.EventsBetween(ctx, me, from, to)
+		require.NoError(t, err)
+		bytes, _ = google.EventsMemory()
+		assert.Zero(t, bytes)
+		require.NoError(t, show(mine, family), "and a change of choice leaves nothing counted")
+		bytes, _ = google.EventsMemory()
+		assert.Zero(t, bytes)
+	})
+
+	t.Run("one user's change doesn't touch another's answers", func(t *testing.T) {
+		google.ForgetEvents()
+		f.Set(func(f *googletest.Fake) { f.Events[mine] = []map[string]any{event("mine")}; f.Code = "code-other" })
+		require.Equal(t, google.OutcomeLinked, link(t, f, other), "another Cria user, with the same Google account")
+		_, err := google.EventsBetween(ctx, me, from, to)
+		require.NoError(t, err)
+		reads := f.EventReads
+
+		_, err = google.ShowCalendars(ctx, other, []string{family})
+		require.NoError(t, err)
+		_, err = google.EventsBetween(ctx, me, from, to)
+		require.NoError(t, err)
+		assert.Equal(t, reads, f.EventReads, "still from memory")
+
+		theirs, err := google.EventsBetween(ctx, other, from, to)
+		require.NoError(t, err)
+		assert.Empty(t, theirs.Events, "and each user gets their own choice's events")
 	})
 
 	t.Run("a link that ends during a read fails the read", func(t *testing.T) {

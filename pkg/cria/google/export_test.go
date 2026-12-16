@@ -44,8 +44,23 @@ func ForgetEvents() { clearEvents() }
 func ReadsRunning(userID int64) int {
 	eventsState.Lock()
 	defer eventsState.Unlock()
-	return eventsState.reading[userID]
+	return eventsState.atGoogle[userID]
 }
+
+// EventsMemory is the rough size of the answers in memory, and how many
+// users have a current epoch.
+func EventsMemory() (bytes, epochs int) {
+	eventsState.Lock()
+	defer eventsState.Unlock()
+	return eventsState.bytes, len(eventsState.epochs)
+}
+
+// Limits of the cache.
+const (
+	MaxEventID           = maxEventID
+	MaxCachedAnswerBytes = maxCachedAnswerBytes
+	MaxCachedUserBytes   = maxCachedUserBytes
+)
 
 // MaxReadsPerUser is maxReadsPerUser.
 const MaxReadsPerUser = maxReadsPerUser
