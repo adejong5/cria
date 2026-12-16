@@ -42,3 +42,9 @@ func MakeDue() error {
 	}
 	return s.Commit()
 }
+
+// Store is store: it saves a row as it was changed since it was read.
+func Store(row *Event) error { return store(row) }
+
+// ErrChanged is errChanged.
+var ErrChanged = errChanged

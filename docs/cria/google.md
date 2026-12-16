@@ -89,7 +89,7 @@ Calendar contents are not stored. Events are read from Google when the week view
 
 ## Unlinking, and links that end
 
-Unlinking removes all of the above and revokes Cria's access at Google. If Google can't be reached at that moment, unlinking fails and can be tried again, so that no access is left behind.
+Unlinking removes all of the above and revokes Cria's access at Google. Events that invited the account's address drop it as a guest. If Google can't be reached at that moment, unlinking fails and can be tried again, so that no access is left behind.
 
 A link also ends when the person removes Cria under *Third-party apps* in their Google account. Cria notices at its next call to Google and asks for the account to be linked again.
 

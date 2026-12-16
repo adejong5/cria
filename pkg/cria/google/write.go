@@ -326,8 +326,30 @@ func Links(s *xorm.Session, userIDs []int64) (map[int64]*Link, error) {
 	return out, nil
 }
 
-var linked []func(userID int64)
+// LinkedEvent is dispatched after a user linked a Google account, also
+// when it replaces another.
+type LinkedEvent struct {
+	UserID int64 `json:"user_id"`
+}
 
-// OnLinked registers a function that runs after a user linked a Google
-// account. Call it only from an init() function.
-func OnLinked(f func(userID int64)) { linked = append(linked, f) }
+// Name defines the name for LinkedEvent
+func (*LinkedEvent) Name() string { return "cria.google.linked" }
+
+var unlinking []func(s *xorm.Session, userID int64, email string) error
+
+// OnUnlinking registers a function that runs in the transaction that
+// removes a user's link, when they unlink and when they are deleted, with
+// the address of the account that was linked. Call it only from an init()
+// function.
+func OnUnlinking(f func(s *xorm.Session, userID int64, email string) error) {
+	unlinking = append(unlinking, f)
+}
+
+func isUnlinking(s *xorm.Session, userID int64, email string) error {
+	for _, f := range unlinking {
+		if err := f(s, userID, email); err != nil {
+			return err
+		}
+	}
+	return nil
+}

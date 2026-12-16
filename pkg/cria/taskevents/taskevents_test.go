@@ -69,6 +69,15 @@ func linkAssignee(t *testing.T, f *googletest.Fake) {
 	t.Helper()
 	f.Set(func(f *googletest.Fake) { f.Subject, f.Email, f.Code = "1002", assigneeEmail, "code-assignee" })
 	require.Equal(t, google.OutcomeLinked, f.Link(t, assignee.ID))
+	hearOfLink(t, assignee)
+}
+
+// hearOfLink runs the listener for a new link, which the queue runs
+// outside tests.
+func hearOfLink(t *testing.T, u *user.User) {
+	t.Helper()
+	event := &google.LinkedEvent{UserID: u.ID}
+	events.TestListener(t, event, &taskevents.Listener{On: event.Name()})
 }
 
 func in(d time.Duration) time.Time { return time.Now().Add(d).Truncate(time.Second) }
@@ -223,6 +232,16 @@ func TestATimedTaskHasAnEvent(t *testing.T) {
 		s.Close()
 		sync(t, id)
 		assert.Equal(t, []string{"guest@example.com"}, guests(own(f, id)[0]), "only who Cria invited leaves")
+
+		// An assignee who can't read the task is not told of it.
+		s = db.NewSession()
+		require.NoError(t, (&models.TaskAssginee{TaskID: id, UserID: assignee.ID}).Create(s, creator))
+		_, err := s.Where("user_id = ? AND project_id = ?", assignee.ID, 1).Delete(&models.ProjectUser{})
+		require.NoError(t, err)
+		require.NoError(t, s.Commit())
+		s.Close()
+		sync(t, id)
+		assert.Equal(t, []string{"guest@example.com"}, guests(own(f, id)[0]))
 	})
 
 	t.Run("a done task's event is marked, and unmarked when it is open again", func(t *testing.T) {
@@ -284,6 +303,7 @@ func TestACreatorWhoCanNoLongerReadTheTask(t *testing.T) {
 	t.Run("nor does a new link bring it back", func(t *testing.T) {
 		f.Set(func(f *googletest.Fake) { f.Code = "code-again" })
 		require.Equal(t, google.OutcomeLinked, f.Link(t, creator.ID))
+		hearOfLink(t, creator)
 		taskevents.Work()
 		assert.Empty(t, own(f, id))
 		rows, err := taskevents.EventsOf(id)
@@ -409,6 +429,7 @@ func TestEventsFollowTheLink(t *testing.T) {
 
 	t.Run("linking makes the events of the tasks to come", func(t *testing.T) {
 		require.Equal(t, google.OutcomeLinked, f.Link(t, creator.ID))
+		hearOfLink(t, creator)
 		taskevents.Work() // the cron
 		require.Len(t, own(f, soon), 1)
 		assert.Empty(t, own(f, past), "not what is over")
@@ -428,6 +449,7 @@ func TestEventsFollowTheLink(t *testing.T) {
 	t.Run("linking again catches the event up", func(t *testing.T) {
 		f.Set(func(f *googletest.Fake) { f.Code = "code-again" })
 		require.Equal(t, google.OutcomeLinked, f.Link(t, creator.ID))
+		hearOfLink(t, creator)
 		taskevents.Work()
 		require.Len(t, own(f, soon), 1)
 		assert.Equal(t, "Dentist, moved", own(f, soon)[0]["summary"])
@@ -445,6 +467,15 @@ func TestEventsFollowTheLink(t *testing.T) {
 		linkAssignee(t, f)
 		taskevents.Work()
 		assert.Equal(t, []string{assigneeEmail}, guests(own(f, soon)[0]))
+	})
+
+	t.Run("and no longer once they unlink", func(t *testing.T) {
+		require.NoError(t, google.Unlink(ctx, assignee.ID))
+		taskevents.Work()
+		assert.Empty(t, guests(own(f, soon)[0]))
+		rows, err := taskevents.EventsOf(soon)
+		require.NoError(t, err)
+		assert.Empty(t, rows[0].Invited, "their address is not kept")
 	})
 
 	t.Run("a deleted user's events are forgotten", func(t *testing.T) {
@@ -476,4 +507,26 @@ func TestListener(t *testing.T) {
 	change(t, id, func(task *models.Task) { task.Title = "Dentist, moved" })
 	events.TestListener(t, &models.TaskUpdatedEvent{Task: &models.Task{ID: id}}, &taskevents.Listener{On: "task.updated"})
 	assert.Equal(t, taskevents.StateFailed, status(t, id, creator).State)
+}
+
+func TestARowChangedMeanwhileIsNotOverwritten(t *testing.T) {
+	f := start(t)
+	id := newTask(t, "Dentist", in(48*time.Hour))
+	sync(t, id)
+	rows, err := taskevents.EventsOf(id)
+	require.NoError(t, err)
+	read := rows[0]
+
+	// A new link marks the row while a Sync holds an older reading of it.
+	hearOfLink(t, creator)
+	read.Sum = "from the older reading"
+	require.ErrorIs(t, taskevents.Store(read), taskevents.ErrChanged)
+	rows, err = taskevents.EventsOf(id)
+	require.NoError(t, err)
+	assert.Empty(t, rows[0].Sum, "what the link set stays")
+	assert.True(t, rows[0].Pending, "and the row is looked at again")
+
+	taskevents.Work()
+	assert.Len(t, own(f, id), 1)
+	assert.Equal(t, taskevents.StateSynced, status(t, id, creator).State)
 }

@@ -59,6 +59,9 @@ const (
 	// link queues.
 	workAtOnce    = 200
 	enqueueAtOnce = 500
+	// How many pages of that size a new link reads at most, to get past
+	// the tasks of its last day or so.
+	enqueuePages = 4
 	// The longest wait between two tries.
 	maxWait = 6 * time.Hour
 )
@@ -104,7 +107,8 @@ type state struct {
 	// Whether the task's creator may still read it: its event is in
 	// their calendar.
 	readable bool
-	// The task's assignees, and the links of them and of its creator.
+	// The task's assignees who may read it, and the links of them and of
+	// its creator.
 	assignees []int64
 	links     map[int64]*google.Link
 }
@@ -129,20 +133,33 @@ func load(taskID int64) (*state, error) {
 	if st.schedule, _, err = schedule.Find(s, taskID); err != nil {
 		return nil, err
 	}
-	if st.readable, err = creatorReads(s, task); err != nil {
+	if st.readable, err = mayRead(s, task.CreatedByID, task); err != nil {
 		return nil, err
 	}
-	if err := s.Table(&models.TaskAssginee{}).Where("task_id = ?", taskID).Cols("user_id").Find(&st.assignees); err != nil {
+	var assigned []int64
+	if err := s.Table(&models.TaskAssginee{}).Where("task_id = ?", taskID).Cols("user_id").Find(&assigned); err != nil {
 		return nil, err
+	}
+	// Only those who may read the task: a task that moves to another
+	// project keeps its assignees.
+	for _, userID := range assigned {
+		reads, err := mayRead(s, userID, task)
+		if err != nil {
+			return nil, err
+		}
+		if reads {
+			st.assignees = append(st.assignees, userID)
+		}
 	}
 	st.links, err = google.Links(s, append([]int64{task.CreatedByID}, st.assignees...))
 	return st, err
 }
 
-// creatorReads is whether the task's creator may read it now. They may not
-// after leaving its project, or after the task moved to one they can't see.
-func creatorReads(s *xorm.Session, task *models.Task) (bool, error) {
-	readable, err := models.CriaReadableProjects(s, &user.User{ID: task.CreatedByID}, []int64{task.ProjectID})
+// mayRead is whether the user may read the task now. Its creator or an
+// assignee may not after leaving its project, or after the task moved to
+// one they can't see.
+func mayRead(s *xorm.Session, userID int64, task *models.Task) (bool, error) {
+	readable, err := models.CriaReadableProjects(s, &user.User{ID: userID}, []int64{task.ProjectID})
 	return readable[task.ProjectID], err
 }
 
@@ -164,6 +181,15 @@ func Sync(ctx context.Context, taskID int64) error {
 		return nil
 	}
 	defer lock(taskID)()
+	err := syncTask(ctx, taskID)
+	if errors.Is(err, errChanged) {
+		// The row is marked for Work, which starts over from how it is.
+		return nil
+	}
+	return err
+}
+
+func syncTask(ctx context.Context, taskID int64) error {
 
 	st, err := load(taskID)
 	if err != nil {
@@ -461,9 +487,10 @@ func failed(row *Event, err error) error {
 		row.LastError = FailureInternal
 	}
 	row.Tries++
+	// A minute, then twice as long each time, up to maxWait.
 	wait := maxWait
-	if row.Tries < 9 {
-		wait = time.Minute << (row.Tries - 1)
+	if doublings := row.Tries - 1; doublings < 16 {
+		wait = min(time.Minute<<doublings, maxWait)
 	}
 	row.Pending = again && row.Tries < MaxTries
 	row.NextTry = time.Now().Add(wait)
@@ -479,14 +506,34 @@ func settle(row *Event, failure string) error {
 	return store(row)
 }
 
+// errChanged is store's error for a row that changed since it was read.
+var errChanged = errors.New("the event's row changed since it was read")
+
+// store saves the row as Sync made it, unless it changed since Sync read
+// it: a new link or the task's deletion marked it meanwhile. Then nothing
+// is stored over that, the row is marked for Work, and errChanged ends the
+// Sync. What Sync wrote to Google by then is written again, to the same
+// event.
 func store(row *Event) error {
 	s, err := db.NewWriteSession()
 	if err != nil {
 		return err
 	}
 	defer s.Close()
-	if _, err := s.ID(row.ID).AllCols().Update(row); err != nil {
+	read := row.Rev
+	row.Rev++
+	stored, err := s.Where("id = ? AND rev = ?", row.ID, read).AllCols().Update(row)
+	if err != nil {
 		return err
+	}
+	if stored == 0 {
+		if err := queue(s.Where("id = ?", row.ID)); err != nil {
+			return err
+		}
+		if err := s.Commit(); err != nil {
+			return err
+		}
+		return errChanged
 	}
 	return s.Commit()
 }
@@ -554,28 +601,29 @@ func enqueue(userID int64, now time.Time) error {
 	}
 	defer s.Close()
 
-	if _, err := s.Where("user_id = ? AND past = ?", userID, false).
+	if _, err := s.Where("user_id = ? AND past = ?", userID, false).Incr("rev").
 		Cols("pending", "next_try", "tries", "last_error", "sum").
 		Update(&Event{Pending: true, NextTry: now}); err != nil {
 		return err
 	}
 	assigned := builder.Select("task_id").From("task_assignees").Where(builder.Eq{"user_id": userID})
-	if _, err := s.Where("past = ?", false).And(builder.In("task_id", assigned)).
-		Cols("pending", "next_try").
-		Update(&Event{Pending: true, NextTry: now}); err != nil {
+	if err := queue(s.Where("past = ?", false).And(builder.In("task_id", assigned))); err != nil {
 		return err
 	}
 
-	// By due date, in pages: dates are compared here, not by the database
-	// (see Work), so what is over is read and skipped.
+	// By due date, the soonest first. The database leaves out what is
+	// clearly over: a day's margin, because how it stores a time depends
+	// on the database and its time zone (see Work). The exact line is
+	// drawn here.
 	has := builder.Select("task_id").From((&Event{}).TableName()).Where(builder.Eq{"past": false})
+	over := now.UTC().Add(-24 * time.Hour).Format("2006-01-02 15:04:05")
 	var coming []*models.Task
-	for page := 0; len(coming) < enqueueAtOnce; page++ {
+	for page := 0; page < enqueuePages && len(coming) < enqueueAtOnce; page++ {
 		var tasks []*models.Task
 		err = s.Table("tasks").
 			Join("INNER", "cria_task_schedules", "cria_task_schedules.task_id = tasks.id").
 			Where("tasks.created_by_id = ? AND tasks.done = ? AND cria_task_schedules.has_time = ?", userID, false, true).
-			And(builder.NotNull{"tasks.due_date"}).
+			And("tasks.due_date >= ?", over).
 			And(builder.NotIn("tasks.id", has)).
 			Asc("tasks.due_date", "tasks.id").Limit(enqueueAtOnce, page*enqueueAtOnce).
 			Cols("tasks.id", "tasks.project_id", "tasks.due_date", "tasks.done_at").Find(&tasks)
@@ -656,7 +704,7 @@ func StatusOf(s *xorm.Session, task *models.Task, readerID int64) (*Status, erro
 		return nil, err
 	}
 	link := links[task.CreatedByID]
-	readable, err := creatorReads(s, task)
+	readable, err := mayRead(s, task.CreatedByID, task)
 	if err != nil {
 		return nil, err
 	}

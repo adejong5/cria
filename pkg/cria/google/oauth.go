@@ -307,8 +307,8 @@ func Complete(ctx context.Context, state, browserKey, code, googleError string) 
 	if err := showPrimary(ctx, st.UserID); err != nil {
 		log.Errorf("[Cria Google] Linking for user %d: choose the primary calendar: %s", st.UserID, err)
 	}
-	for _, f := range linked {
-		f(st.UserID)
+	if err := events.DispatchWithContext(ctx, &LinkedEvent{UserID: st.UserID}); err != nil {
+		log.Errorf("[Cria Google] Linking for user %d: tell of the link: %s", st.UserID, err)
 	}
 	return OutcomeLinked
 }
@@ -477,8 +477,15 @@ func forget(userID int64, sealed string) error {
 	if err := cria.LockUser(s, userID); err != nil {
 		return err
 	}
-	gone, err := s.Where("user_id = ? AND refresh_token = ?", userID, sealed).Delete(&Account{})
-	if err != nil || gone == 0 {
+	account := &Account{}
+	has, err := s.Where("user_id = ? AND refresh_token = ?", userID, sealed).Get(account)
+	if err != nil || !has {
+		return err
+	}
+	if _, err := s.Where("user_id = ? AND refresh_token = ?", userID, sealed).Delete(&Account{}); err != nil {
+		return err
+	}
+	if err := isUnlinking(s, userID, account.Email); err != nil {
 		return err
 	}
 	if _, err := s.Where("user_id = ?", userID).Delete(&ShownCalendar{}); err != nil {
@@ -510,6 +517,9 @@ func userDeleted(s *xorm.Session, userID int64) error {
 		return nil
 	}
 	if _, err := s.Where("user_id = ?", userID).Delete(&Account{}); err != nil {
+		return err
+	}
+	if err := isUnlinking(s, userID, account.Email); err != nil {
 		return err
 	}
 	token, unreadable := open(userID, account.RefreshToken)

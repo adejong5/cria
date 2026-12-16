@@ -22,18 +22,19 @@ package taskevents
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"time"
 
 	"code.vikunja.io/api/pkg/cria/google"
 	"code.vikunja.io/api/pkg/cria/schedule"
 	"code.vikunja.io/api/pkg/db"
 	"code.vikunja.io/api/pkg/events"
-	"code.vikunja.io/api/pkg/log"
 	"code.vikunja.io/api/pkg/migration"
 	"code.vikunja.io/api/pkg/models"
 
 	"github.com/ThreeDotsLabs/watermill/message"
 	"src.techknowlogick.com/xormigrate"
+	"xorm.io/builder"
 	"xorm.io/xorm"
 )
 
@@ -68,6 +69,9 @@ type Event struct {
 	Tries     int       `xorm:"int not null default 0"`
 	LastError string    `xorm:"varchar(50) not null default ''"`
 	Synced    time.Time `xorm:"datetime null"`
+	// Counts the row's changes, so that one made from an older reading
+	// of the row is not stored over a newer one.
+	Rev int `xorm:"int not null default 0"`
 
 	Created time.Time `xorm:"created not null"`
 	Updated time.Time `xorm:"updated not null"`
@@ -106,6 +110,7 @@ func init() {
 		(&models.TaskAssigneeCreatedEvent{}).Name(),
 		(&models.TaskAssigneeDeletedEvent{}).Name(),
 		(&schedule.ChangedEvent{}).Name(),
+		(&google.LinkedEvent{}).Name(),
 	} {
 		events.RegisterListener(name, &Listener{On: name})
 	}
@@ -114,9 +119,7 @@ func init() {
 		// However a task goes for good, with an event or without: its
 		// event is to be removed.
 		Purged: func(s *xorm.Session, taskID int64) error {
-			_, err := s.Where("task_id = ?", taskID).Cols("pending", "next_try").
-				Update(&Event{Pending: true, NextTry: time.Now()})
-			return err
+			return queue(s.Where("task_id = ?", taskID))
 		},
 	})
 	// A deleted user's link is revoked: their events stay at Google, and
@@ -125,7 +128,14 @@ func init() {
 		_, err := s.Where("user_id = ?", userID).Delete(&Event{})
 		return err
 	})
-	google.OnLinked(linked)
+	// Someone whose link goes is no longer invited: the events that
+	// invited their address are written again.
+	google.OnUnlinking(func(s *xorm.Session, _ int64, email string) error {
+		if email == "" {
+			return nil
+		}
+		return queue(s.Where("past = ?", false).And(builder.Like{"invited", strings.ToLower(email)}))
+	})
 	models.AddCriaCron("* * * * *", Work)
 }
 
@@ -140,8 +150,9 @@ type Listener struct {
 // Name defines the name for the listener
 func (l *Listener) Name() string { return "cria.taskevents." + l.On }
 
-// Handle is executed when a task changed. A write that Google didn't take
-// is not an error here: it is noted on the event, and Work tries again.
+// Handle is executed when a task changed, or a user linked a Google
+// account. A write that Google didn't take is not an error here: it is
+// noted on the event, and Work tries again.
 func (l *Listener) Handle(msg *message.Message) error {
 	if !google.Enabled() {
 		return nil
@@ -151,9 +162,15 @@ func (l *Listener) Handle(msg *message.Message) error {
 			ID int64 `json:"id"`
 		} `json:"task"`
 		TaskID int64 `json:"task_id"`
+		UserID int64 `json:"user_id"`
 	}
 	if err := json.Unmarshal(msg.Payload, &event); err != nil {
 		return err
+	}
+	if l.On == (&google.LinkedEvent{}).Name() {
+		// Their timed tasks get events, and events of tasks they are
+		// assigned to invite them. Work writes them, within a minute.
+		return enqueue(event.UserID, time.Now())
 	}
 	taskID := event.TaskID
 	if event.Task != nil {
@@ -167,11 +184,8 @@ func (l *Listener) Handle(msg *message.Message) error {
 	return Sync(ctx, taskID)
 }
 
-// linked runs after a user linked a Google account: their timed tasks get
-// events, and events of tasks they are assigned to invite them. Work writes
-// them, within a minute.
-func linked(userID int64) {
-	if err := enqueue(userID, time.Now()); err != nil {
-		log.Errorf("[Cria task events] Queueing the tasks of user %d after linking: %s", userID, err)
-	}
+// queue marks the events of a query for Work, to be written again now.
+func queue(events *xorm.Session) error {
+	_, err := events.Incr("rev").Cols("pending", "next_try").Update(&Event{Pending: true, NextTry: time.Now()})
+	return err
 }
