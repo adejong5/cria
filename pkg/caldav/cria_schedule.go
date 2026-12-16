@@ -125,15 +125,24 @@ func criaUntilAsDate(rule string, loc *time.Location) string {
 // RRULE the client was last given, to tell a changed rule from one sent back
 // untouched. It changes nothing.
 func criaBeforeReplace(stored *models.Task, parsed criaParsed) criaBefore {
-	before := criaBefore{due: stored.DueDate, hadSchedule: stored.CriaSchedule != nil}
+	before := criaBefore{
+		due:         stored.DueDate,
+		dueWasADate: criaAllDay(taskTodo(stored)),
+		hadSchedule: stored.CriaSchedule != nil,
+	}
 	if parsed.rule == "" {
 		return before // nothing to compare a rule with
 	}
 	// The rule is read back from the task as it is written, so that upstream's
 	// way of writing its own repeat is not repeated here.
-	if written, err := ParseTaskFromVTODO(RenderTask(stored)); err == nil {
-		before.renderedRule = written.cria.rule
+	written, err := ParseTaskFromVTODO(RenderTask(stored))
+	if err != nil {
+		// Without it, a rule sent back untouched can't be told from a new one.
+		log.Errorf("[CALDAV] Not reading the RRULE of a PUT for task %d: could not read back the stored task: %s", stored.ID, err)
+		before.ruleUnknown = true
+		return before
 	}
+	before.renderedRule = written.cria.rule
 	return before
 }
 
@@ -144,8 +153,12 @@ type criaBefore struct {
 	// renderedRule is the RRULE the client was last given, Cria's or
 	// upstream's, or empty.
 	renderedRule string
-	// due is the stored due date.
-	due time.Time
+	// ruleUnknown is true when renderedRule could not be worked out.
+	ruleUnknown bool
+	// due is the stored due date, dueWasADate whether it was written as a
+	// date without a time.
+	due         time.Time
+	dueWasADate bool
 	// hadSchedule is true when the task had a stored schedule.
 	hadSchedule bool
 }
@@ -188,9 +201,10 @@ func criaSettleDate(stored *models.Task, parsed, storedAt time.Time) time.Time {
 // transaction. It saves what the VTODO says about the schedule:
 //
 //   - A DUE with a time makes the task timed; a DUE date makes it all-day.
-//     A task without a stored schedule is all-day in Cria but written with
-//     its time, as upstream writes it. Its DUE sent back as written says
-//     nothing new and stores nothing: only a date, or another time, does.
+//     Some all-day tasks are written with their time: one without a stored
+//     schedule, as upstream writes it, and one with an hourly upstream repeat
+//     (criaAllDay). Such a DUE sent back as written says nothing new and
+//     stores nothing: only a date, or another time, does.
 //   - An RRULE that differs from before.renderedRule, the one the client was last
 //     given, becomes the task's rule. Sent back untouched it changes nothing,
 //     which also leaves upstream's own repeat alone.
@@ -225,12 +239,12 @@ func criaStoreSchedule(s *xorm.Session, a web.Auth, task *models.Task, parsed cr
 	if saysTime {
 		withTime.HasTime = !parsed.dueIsDate
 		switch {
-		case exists:
-			timeChanged = stored.HasTime != withTime.HasTime
-		case parsed.dueIsDate:
-			timeChanged = true
-		default:
+		case exists && stored.HasTime == withTime.HasTime:
+		case withTime.HasTime && !before.dueWasADate:
+			// An all-day task that was written with its time.
 			timeChanged = !task.DueDate.Equal(before.due)
+		default:
+			timeChanged = true
 		}
 	}
 	withRule := withTime
@@ -238,7 +252,7 @@ func criaStoreSchedule(s *xorm.Session, a web.Auth, task *models.Task, parsed cr
 	// Compared in one normal form, read in the schedule's time zone: a client
 	// may reorder a rule's parts, and a local UNTIL means a moment there.
 	loc := stored.Location()
-	if rule := schedule.NormalRule(parsed.rule, loc); rule != "" && rule != schedule.NormalRule(before.renderedRule, loc) && rule != schedule.NormalRule(stored.Rule, loc) {
+	if rule := schedule.NormalRule(parsed.rule, loc); rule != "" && !before.ruleUnknown && rule != schedule.NormalRule(before.renderedRule, loc) && rule != schedule.NormalRule(stored.Rule, loc) {
 		// As the client wrote it: the save reads and checks it.
 		withRule.Rule = parsed.rule
 		ruleChanged = true

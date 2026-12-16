@@ -527,6 +527,15 @@ func TestCriaScheduleAllDayWithAnHourlyUpstreamRepeatIsWrittenTimed(t *testing.T
 	assert.Contains(t, lines, "DUE:20270310T090000Z")
 	assert.Contains(t, lines, "RRULE:FREQ=HOURLY;INTERVAL=6")
 
+	// Sent back as written, it stays all-day; with another time it is timed.
+	due := time.Date(2027, time.March, 10, 9, 0, 0, 0, time.UTC)
+	criaPut(t, e, path, NewVTodo(uid, "Check the oven").Due(due).Rrule("FREQ=HOURLY;INTERVAL=6").Build())
+	assert.False(t, criaScheduleOf(t, uid).HasTime)
+	assert.EqualValues(t, 6*3600, criaTaskByUID(t, uid).RepeatAfter)
+	criaPut(t, e, path, NewVTodo(uid, "Check the oven").Due(due.Add(time.Hour)).Rrule("FREQ=HOURLY;INTERVAL=6").Build())
+	assert.True(t, criaScheduleOf(t, uid).HasTime)
+	criaSaveSchedule(t, &schedule.Schedule{TaskID: criaTaskByUID(t, uid).ID, HasTime: false, Timezone: "UTC"})
+
 	// In whole days, it is written as the all-day task it is.
 	_, err = s.Where("uid = ?", uid).Cols("repeat_after").Update(&models.Task{RepeatAfter: 2 * 24 * 3600})
 	require.NoError(t, err)
