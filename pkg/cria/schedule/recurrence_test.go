@@ -102,8 +102,6 @@ func TestNext(t *testing.T) {
 }
 
 func TestParseRule(t *testing.T) {
-	anchor := time.Date(2027, time.January, 4, 9, 0, 0, 0, time.UTC)
-
 	for _, tt := range []struct{ in, want string }{
 		{"FREQ=WEEKLY;BYDAY=MO,TH", "FREQ=WEEKLY;BYDAY=MO,TH"},
 		{"RRULE:FREQ=MONTHLY;BYDAY=2TU", "FREQ=MONTHLY;BYDAY=+2TU"},
@@ -111,7 +109,7 @@ func TestParseRule(t *testing.T) {
 		{"FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=29", "FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=29"},
 		{"FREQ=WEEKLY;UNTIL=20010101T000000Z", "FREQ=WEEKLY;UNTIL=20010101T000000Z"},
 	} {
-		got, err := ParseRule(tt.in, time.UTC, anchor)
+		got, err := ParseRule(tt.in, time.UTC)
 		require.NoError(t, err, tt.in)
 		assert.Equal(t, tt.want, got)
 	}
@@ -129,7 +127,7 @@ func TestParseRule(t *testing.T) {
 		"FREQ=YEARLY;BYMONTH=4;BYMONTHDAY=31",
 		"not a rule",
 	} {
-		_, err := ParseRule(in, time.UTC, anchor)
+		_, err := ParseRule(in, time.UTC)
 		var invalid *ErrInvalidRule
 		require.ErrorAs(t, err, &invalid, "%q was accepted", in)
 	}
@@ -137,28 +135,7 @@ func TestParseRule(t *testing.T) {
 
 // An UNTIL without a zone is in the schedule's time zone.
 func TestParseRuleReadsLocalUntilInTheTimezone(t *testing.T) {
-	got, err := ParseRule("FREQ=DAILY;UNTIL=20270115T090000", newYork(t), time.Date(2027, time.January, 1, 9, 0, 0, 0, newYork(t)))
+	got, err := ParseRule("FREQ=DAILY;UNTIL=20270115T090000", newYork(t))
 	require.NoError(t, err)
 	assert.Equal(t, "FREQ=DAILY;UNTIL=20270115T140000Z", got)
-}
-
-// With INTERVAL above 1, whether a rule ever produces a date depends on where
-// it counts from.
-func TestParseRuleChecksFromTheDueDate(t *testing.T) {
-	leapDay := time.Date(2028, time.February, 29, 9, 0, 0, 0, time.UTC)
-	oddYear := time.Date(2027, time.February, 28, 9, 0, 0, 0, time.UTC)
-	january := time.Date(2027, time.January, 10, 9, 0, 0, 0, time.UTC)
-	march := time.Date(2027, time.March, 10, 9, 0, 0, 0, time.UTC)
-
-	_, err := ParseRule("FREQ=YEARLY;INTERVAL=4;BYMONTH=2;BYMONTHDAY=29", time.UTC, leapDay)
-	require.NoError(t, err, "every 4 years on 29 February, counted from a leap day")
-
-	var invalid *ErrInvalidRule
-	_, err = ParseRule("FREQ=YEARLY;INTERVAL=4;BYMONTH=2;BYMONTHDAY=29", time.UTC, oddYear)
-	require.ErrorAs(t, err, &invalid, "counted from 2027 it only reaches odd years")
-
-	_, err = ParseRule("FREQ=MONTHLY;INTERVAL=12;BYMONTH=1", time.UTC, january)
-	require.NoError(t, err)
-	_, err = ParseRule("FREQ=MONTHLY;INTERVAL=12;BYMONTH=1", time.UTC, march)
-	require.ErrorAs(t, err, &invalid, "every 12th month counted from March is never January")
 }
