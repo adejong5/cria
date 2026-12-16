@@ -55,11 +55,23 @@ func ParseRule(rule string) (string, error) {
 	if opt.Count < 0 || opt.Interval < 0 {
 		return "", &ErrInvalidRule{Reason: "COUNT and INTERVAL must be positive"}
 	}
-	if _, err := rrule.NewRRule(*opt); err != nil {
+	// A rule that can never produce a date (February 30th) would make every
+	// completion search the whole calendar, so it's refused here, once. UNTIL
+	// and COUNT are left out: a rule that has run out is fine, it just
+	// completes the task.
+	pattern := *opt
+	pattern.Until, pattern.Count, pattern.Dtstart = time.Time{}, 0, patternCheckStart
+	r, err := rrule.NewRRule(pattern)
+	if err != nil {
 		return "", &ErrInvalidRule{Reason: err.Error()}
+	}
+	if r.After(patternCheckStart, true).IsZero() {
+		return "", &ErrInvalidRule{Reason: "the rule never produces a date"}
 	}
 	return opt.RRuleString(), nil
 }
+
+var patternCheckStart = time.Date(2000, time.January, 1, 0, 0, 0, 0, time.UTC)
 
 // Occurrence is the result of completing a repeating task.
 type Occurrence struct {

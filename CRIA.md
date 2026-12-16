@@ -53,7 +53,7 @@ code hooks with `// cria:`. A sync can only conflict here.
 | `.gitattributes` | `merge=ours` entries for the files above |
 | `renovate.json` | Removed (dependency updates come through syncs) |
 | `.golangci.yml` | `# cria:` lines: Cria's files keep Cria's license header, and the `Sync` ban covers `pkg/cria/` too |
-| `pkg/models/tasks.go` | `// cria:` lines for Cria's recurrence rules (a field on `Task`, `isRepeating`, the update path, `updateDone`) and for removing Cria's rows when a task is deleted for good (`hardDeleteTask`). The code is in `pkg/models/cria_hooks.go`. |
+| `pkg/models/tasks.go` | `// cria:` lines for Cria's recurrence rules (a field on `Task`, `isRepeating`, the update path, `updateDone`, and the Kanban done-bucket move in `kanban_task_bucket.go`) and for removing Cria's rows when a task is deleted for good (`hardDeleteTask`). The code is in `pkg/models/cria_hooks.go`. |
 | `pkg/models/setup_tests.go` | One `// cria:` loop so the test database gets Cria's tables |
 | `pkg/models/task_duplicate.go` | One `// cria:` line so a duplicated task keeps its Cria rows |
 | `go.mod`, `go.sum` | Cria's dependencies (`rrule-go`) |

@@ -256,3 +256,54 @@ func TestScheduleFollowsTheTask(t *testing.T) {
 		db.AssertMissing(t, "cria_task_schedules", map[string]interface{}{"task_id": 1})
 	})
 }
+
+// View 4 is project 1's Kanban view: bucket 3 is its done bucket, bucket 1 its
+// default, where task 28 starts.
+func TestMovingARepeatingTaskToTheDoneBucket(t *testing.T) {
+	db.LoadAndAssertFixtures(t)
+	cleanup(t)
+	saveSchedule(t, &schedule.Schedule{TaskID: repeatingTask, HasTime: true, Rule: "FREQ=WEEKLY;COUNT=3", Timezone: "UTC"})
+
+	s := db.NewSession()
+	defer s.Close()
+	move := &models.TaskBucket{TaskID: repeatingTask, BucketID: 3, ProjectViewID: 4, ProjectID: 1}
+	require.NoError(t, move.Update(s, doer))
+	require.NoError(t, s.Commit())
+
+	after := readTask(t, s)
+	assert.False(t, after.Done, "the task reopens for its next occurrence")
+	assert.True(t, after.DueDate.After(time.Now()), "due %s is not in the future", after.DueDate)
+	db.AssertExists(t, "task_buckets", map[string]interface{}{"task_id": repeatingTask, "project_view_id": 4, "bucket_id": 1}, false)
+
+	sch, err := schedule.Get(s, repeatingTask)
+	require.NoError(t, err)
+	assert.Equal(t, "FREQ=WEEKLY;COUNT=2", sch.Rule)
+}
+
+// An update that carries done=true without naming the field doesn't complete
+// the task, so it mustn't use up an occurrence either.
+func TestUpdateThatDoesNotNameDoneLeavesTheRuleAlone(t *testing.T) {
+	db.LoadAndAssertFixtures(t)
+	cleanup(t)
+	saveSchedule(t, &schedule.Schedule{TaskID: repeatingTask, HasTime: true, Rule: "FREQ=WEEKLY;COUNT=3", Timezone: "UTC"})
+
+	s := db.NewSession()
+	defer s.Close()
+	before := readTask(t, s)
+	bulk := &models.BulkTask{
+		TaskIDs: []int64{repeatingTask},
+		Fields:  []string{"title"},
+		Values:  &models.Task{Title: "renamed", Done: true},
+	}
+	require.NoError(t, bulk.Update(s, doer))
+	require.NoError(t, s.Commit())
+
+	after := readTask(t, s)
+	assert.Equal(t, "renamed", after.Title)
+	assert.False(t, after.Done)
+	assert.True(t, before.DueDate.Equal(after.DueDate), "the due date moved")
+
+	sch, err := schedule.Get(s, repeatingTask)
+	require.NoError(t, err)
+	assert.Equal(t, "FREQ=WEEKLY;COUNT=3", sch.Rule)
+}

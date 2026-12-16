@@ -1464,10 +1464,6 @@ func (t *Task) updateSingleTaskInViews(s *xorm.Session, a web.Auth, fields []str
 	// Old task has the stored reminders
 	ot.Reminders = reminders
 
-	if err := criaPrepareRepeat(s, &ot, t); err != nil { // cria: Cria recurrence rules, see cria_hooks.go
-		return err
-	}
-
 	// All columns to update in a separate variable to be able to add to them
 	colsToUpdate := []string{
 		"title",
@@ -1557,6 +1553,10 @@ func (t *Task) updateSingleTaskInViews(s *xorm.Session, a web.Auth, fields []str
 		if !fieldSet["reminders"] {
 			t.Reminders = ot.Reminders
 		}
+	}
+
+	if err := criaPrepareRepeat(s, &ot, t); err != nil { // cria: Cria recurrence rules, see cria_hooks.go
+		return err
 	}
 
 	if err := validateTaskLimits(t, &ot); err != nil {

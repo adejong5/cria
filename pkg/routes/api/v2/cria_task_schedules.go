@@ -18,8 +18,6 @@ package apiv2
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"net/http"
 
 	"code.vikunja.io/api/pkg/cria/schedule"
@@ -166,21 +164,32 @@ func criaTaskSchedulesList(ctx context.Context, in *criaSchedulesInput) (*criaSc
 	s := db.NewSession()
 	defer s.Close()
 
-	readable := make([]int64, 0, len(in.TaskIDs))
+	// One permission check per project, not per task. Trashed and missing
+	// tasks aren't found, so they are left out.
+	tasks, err := models.GetTasksSimpleByIDs(s, in.TaskIDs)
+	if err != nil {
+		return nil, translateDomainError(err)
+	}
+	projectOf := make(map[int64]int64, len(tasks))
+	for _, task := range tasks {
+		projectOf[task.ID] = task.ProjectID
+	}
+	canRead := map[int64]bool{}
+	readable := make([]int64, 0, len(tasks))
 	seen := make(map[int64]bool, len(in.TaskIDs))
 	for _, id := range in.TaskIDs {
-		if seen[id] {
+		projectID, found := projectOf[id]
+		if !found || seen[id] {
 			continue
 		}
 		seen[id] = true
-		can, _, err := (&models.Task{ID: id}).CanRead(s, a)
-		var missing models.ErrTaskDoesNotExist
-		var trashed models.ErrTaskIsInTrash
-		if errors.As(err, &missing) || errors.As(err, &trashed) {
-			continue
-		}
-		if err != nil {
-			return nil, translateDomainError(fmt.Errorf("task %d: %w", id, err))
+		can, checked := canRead[projectID]
+		if !checked {
+			can, _, err = (&models.Project{ID: projectID}).CanRead(s, a)
+			if err != nil {
+				return nil, translateDomainError(err)
+			}
+			canRead[projectID] = can
 		}
 		if can {
 			readable = append(readable, id)

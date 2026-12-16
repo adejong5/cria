@@ -151,6 +151,9 @@ func updateTaskBucket(s *xorm.Session, a web.Auth, b *TaskBucket) (err error) {
 		if view.DoneBucketID == b.BucketID && !task.Done {
 			doneChanged = true
 			task.Done = true
+			if err = criaPrepareRepeatOnDone(s, task); err != nil { // cria: Cria recurrence rules, see cria_hooks.go
+				return err
+			}
 			if task.isRepeating() {
 				oldTask := *task
 				oldTask.Done = false

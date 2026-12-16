@@ -97,6 +97,14 @@ func criaPrepareRepeat(s *xorm.Session, old, t *Task) error {
 	return nil
 }
 
+// criaPrepareRepeatOnDone is criaPrepareRepeat for callers that hold only the
+// task itself, already marked done, like a move into a Kanban done bucket.
+func criaPrepareRepeatOnDone(s *xorm.Session, t *Task) error {
+	old := *t
+	old.Done = false
+	return criaPrepareRepeat(s, &old, t)
+}
+
 // apply moves t to the next occurrence and reopens it, as upstream's
 // setTaskDates* do for its own repeat modes.
 func (r *criaRepeat) apply(old, t *Task) {
