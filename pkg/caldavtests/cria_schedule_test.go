@@ -430,4 +430,11 @@ func TestCriaScheduleUntilInTheScheduleTimeZone(t *testing.T) {
 		criaPut(t, e, path, NewVTodo(uid, "Mow the lawn").Due(time.Date(2027, time.June, 1, 16, 0, 0, 0, time.UTC)).Rrule("FREQ=WEEKLY;UNTIL=20270801T120000").Build())
 		assert.Equal(t, "FREQ=WEEKLY;UNTIL=20270801T160000Z", criaScheduleOf(t, uid).Rule, "noon in New York")
 	})
+
+	// The same digits as the stored UTC time, but local: a different moment,
+	// so a real change.
+	t.Run("a local UNTIL that differs from the stored one only by the zone", func(t *testing.T) {
+		criaPut(t, e, path, NewVTodo(uid, "Mow the lawn").Due(time.Date(2027, time.June, 1, 16, 0, 0, 0, time.UTC)).Rrule("FREQ=WEEKLY;UNTIL=20270801T160000").Build())
+		assert.Equal(t, "FREQ=WEEKLY;UNTIL=20270801T200000Z", criaScheduleOf(t, uid).Rule, "16:00 in New York")
+	})
 }

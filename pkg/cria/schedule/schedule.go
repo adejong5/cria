@@ -139,11 +139,20 @@ func touchTask(s *xorm.Session, taskID int64) (updated time.Time, err error) {
 // location is a stored schedule's time zone, or the server's when the name no
 // longer loads (the zone database can change under a stored name).
 func location(name string) *time.Location {
+	if name == "" {
+		return config.GetTimeZone() // what a save would store for it
+	}
 	loc, err := time.LoadLocation(name)
 	if err != nil {
 		return config.GetTimeZone()
 	}
 	return loc
+}
+
+// Location is the time zone the schedule's rule and all-day date are read
+// in: its own, or the server's for a schedule not stored yet.
+func (sch *Schedule) Location() *time.Location {
+	return location(sch.Timezone)
 }
 
 // maxStalledWork is how long one call of MarkStalled spends working out new
@@ -249,7 +258,7 @@ func save(s *xorm.Session, a web.Auth, sch *Schedule, taskUpdated *time.Time) er
 	// that must not stop a change to the rest of the schedule.
 	switch {
 	case sch.Rule == "":
-	case exists && NormalRule(sch.Rule) == NormalRule(before.Rule):
+	case exists && NormalRule(sch.Rule, loc) == NormalRule(before.Rule, loc):
 		sch.Rule = before.Rule // the same rule, however it was written
 	default:
 		rule, err := ParseRule(sch.Rule, loc, countsFrom(sch.RepeatFrom, loc, task.DueDate, time.Now()))

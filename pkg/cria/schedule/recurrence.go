@@ -84,14 +84,16 @@ func ParseRule(rule string, loc *time.Location, anchor time.Time) (string, error
 }
 
 // NormalRule is rule in the form rules are stored in, without checking that
-// Cria supports it: for telling whether two rules are the same. A rule that
-// doesn't parse comes back trimmed and upper-cased.
-func NormalRule(rule string) string {
+// Cria supports it: for telling whether two rules are the same. Like
+// ParseRule it reads a local UNTIL in loc, so two rules that differ only in
+// how they write the same moment come out equal, and two that name different
+// moments don't. A rule that doesn't parse comes back trimmed and upper-cased.
+func NormalRule(rule string, loc *time.Location) string {
 	rule = strings.ToUpper(strings.TrimPrefix(strings.TrimSpace(rule), "RRULE:"))
 	if rule == "" {
 		return ""
 	}
-	opt, err := rrule.StrToROptionInLocation(rule, time.UTC)
+	opt, err := rrule.StrToROptionInLocation(rule, loc)
 	if err != nil {
 		return rule
 	}

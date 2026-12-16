@@ -319,12 +319,19 @@ func TestParseRuleRefusesARuleThatIsTooLong(t *testing.T) {
 }
 
 func TestNormalRule(t *testing.T) {
-	assert.Equal(t, NormalRule("FREQ=WEEKLY;BYDAY=MO,TH;INTERVAL=2"), NormalRule("RRULE:interval=2;freq=weekly;byday=MO,TH"), "order and case")
-	assert.Equal(t, NormalRule("FREQ=WEEKLY"), NormalRule("FREQ=WEEKLY;INTERVAL=1"), "the default interval")
-	assert.NotEqual(t, NormalRule("FREQ=WEEKLY"), NormalRule("FREQ=WEEKLY;INTERVAL=2"))
-	assert.Equal(t, "FREQ=HOURLY", NormalRule("FREQ=HOURLY"), "not checked for support")
-	assert.Empty(t, NormalRule("  "))
-	assert.Equal(t, "NONSENSE", NormalRule("nonsense"))
+	utc := time.UTC
+	assert.Equal(t, NormalRule("FREQ=WEEKLY;BYDAY=MO,TH;INTERVAL=2", utc), NormalRule("RRULE:interval=2;freq=weekly;byday=MO,TH", utc), "order and case")
+	assert.Equal(t, NormalRule("FREQ=WEEKLY", utc), NormalRule("FREQ=WEEKLY;INTERVAL=1", utc), "the default interval")
+	assert.NotEqual(t, NormalRule("FREQ=WEEKLY", utc), NormalRule("FREQ=WEEKLY;INTERVAL=2", utc))
+	assert.Equal(t, "FREQ=HOURLY", NormalRule("FREQ=HOURLY", utc), "not checked for support")
+	assert.Empty(t, NormalRule("  ", utc))
+	assert.Equal(t, "NONSENSE", NormalRule("nonsense", utc))
+
+	// A local UNTIL is a moment in the schedule's time zone.
+	ny := newYork(t)
+	const stored = "FREQ=WEEKLY;UNTIL=20270801T160000Z"
+	assert.Equal(t, NormalRule(stored, ny), NormalRule("FREQ=WEEKLY;UNTIL=20270801T120000", ny), "noon in New York is 16:00 UTC")
+	assert.NotEqual(t, NormalRule(stored, ny), NormalRule("FREQ=WEEKLY;UNTIL=20270801T160000", ny), "16:00 in New York is not")
 }
 
 // For an all-day task UNTIL names a last day: an occurrence on that day
