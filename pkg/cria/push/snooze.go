@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"code.vikunja.io/api/pkg/models"
+	"code.vikunja.io/api/pkg/web"
 
 	"xorm.io/xorm"
 )
@@ -37,16 +38,18 @@ func stripURL(err error) error {
 }
 
 // Snooze reminds about the task again in a while: it adds a reminder at a
-// fixed time, as the Snooze button of a pushed reminder asks. The caller
-// checks that the user may change the task.
-func Snooze(s *xorm.Session, taskID int64, in time.Duration) (*models.TaskReminder, error) {
-	// To the second, as the database keeps it.
-	reminder := &models.TaskReminder{TaskID: taskID, Reminder: time.Now().Add(in).Truncate(time.Second)}
-	if _, err := s.Insert(reminder); err != nil {
-		return nil, err
+// fixed time, as the Snooze button of a pushed reminder asks. It goes
+// through upstream's task update, like a client that reads the task, adds a
+// reminder and saves it, so webhooks and the rest hear of it. The caller
+// checks that the user may change the task, and dispatches the pending
+// events after the commit.
+func Snooze(s *xorm.Session, a web.Auth, taskID int64, in time.Duration) (time.Time, error) {
+	task := &models.Task{ID: taskID}
+	if err := task.ReadOne(s, a); err != nil {
+		return time.Time{}, err
 	}
-	// The task changed: clients that sync by its updated time see the
-	// reminder.
-	_, err := s.ID(taskID).Cols("updated").Update(&models.Task{})
-	return reminder, err
+	// To the second, as the database keeps it.
+	at := time.Now().Add(in).Truncate(time.Second)
+	task.Reminders = append(task.Reminders, &models.TaskReminder{Reminder: at})
+	return at, task.Update(s, a)
 }

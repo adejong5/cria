@@ -40,6 +40,7 @@ import (
 	"github.com/SherClockHolmes/webpush-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"xorm.io/xorm/schemas"
 )
 
 func TestMain(m *testing.M) { criatest.Main(m) }
@@ -77,13 +78,15 @@ func browser(t *testing.T, endpoint string) *push.NewSubscription {
 	return in
 }
 
+// The login session each user has in the fixtures.
+func sessionOf(userID int64) string {
+	return fmt.Sprintf("test-session-%d", userID)
+}
+
 func subscribe(t *testing.T, userID int64, in *push.NewSubscription) *push.Subscription {
 	t.Helper()
-	s := db.NewSession()
-	defer s.Close()
-	sub, err := push.Subscribe(s, userID, in)
+	sub, err := push.Subscribe(userID, sessionOf(userID), in)
 	require.NoError(t, err)
-	require.NoError(t, s.Commit())
 	return sub
 }
 
@@ -152,9 +155,7 @@ func TestSubscribe(t *testing.T) {
 	db.LoadAndAssertFixtures(t)
 
 	t.Run("refused while the server has no keys", func(t *testing.T) {
-		s := db.NewSession()
-		defer s.Close()
-		_, err := push.Subscribe(s, owner, browser(t, "https://push.example.com/a"))
+		_, err := push.Subscribe(owner, sessionOf(owner), browser(t, "https://push.example.com/a"))
 		var notConfigured *push.ErrNotConfigured
 		require.ErrorAs(t, err, &notConfigured)
 		assert.False(t, push.Enabled())
@@ -179,31 +180,33 @@ func TestSubscribe(t *testing.T) {
 		assert.Equal(t, "Renamed", subs[0].Label)
 	})
 
+	t.Run("it needs a login session", func(t *testing.T) {
+		_, err := push.Subscribe(owner, "", browser(t, "https://push.example.com/token"))
+		var needsSession *push.ErrNeedsSession
+		require.ErrorAs(t, err, &needsSession)
+	})
+
 	t.Run("an endpoint or keys the server can't push to", func(t *testing.T) {
-		s := db.NewSession()
-		defer s.Close()
 		var invalid *push.ErrInvalidSubscription
 
 		for _, endpoint := range []string{"http://push.example.com/a", "push.example.com", "https://user@push.example.com/a", ""} {
-			_, err := push.Subscribe(s, owner, browser(t, endpoint))
+			_, err := push.Subscribe(owner, sessionOf(owner), browser(t, endpoint))
 			require.ErrorAs(t, err, &invalid, endpoint)
 		}
 
 		badKey := browser(t, "https://push.example.com/b")
 		badKey.Keys.P256dh = base64.RawURLEncoding.EncodeToString([]byte("not a key"))
-		_, err := push.Subscribe(s, owner, badKey)
+		_, err := push.Subscribe(owner, sessionOf(owner), badKey)
 		require.ErrorAs(t, err, &invalid)
 
 		badSecret := browser(t, "https://push.example.com/b")
 		badSecret.Keys.Auth = "AAAA"
-		_, err = push.Subscribe(s, owner, badSecret)
+		_, err = push.Subscribe(owner, sessionOf(owner), badSecret)
 		require.ErrorAs(t, err, &invalid)
 	})
 
 	t.Run("someone else's endpoint moves only with its keys", func(t *testing.T) {
-		s := db.NewSession()
-		_, err := push.Subscribe(s, stranger, browser(t, in.Endpoint))
-		s.Close()
+		_, err := push.Subscribe(stranger, sessionOf(stranger), browser(t, in.Endpoint))
 		var taken *push.ErrEndpointTaken
 		require.ErrorAs(t, err, &taken)
 		require.Len(t, subscriptions(t, owner), 1)
@@ -477,27 +480,33 @@ func TestMessageFitsInAPush(t *testing.T) {
 
 func TestSnooze(t *testing.T) {
 	db.LoadAndAssertFixtures(t)
+	events.ClearDispatchedEvents()
 	s := db.NewSession()
 	defer s.Close()
-	_, err := s.Exec("UPDATE tasks SET updated = ? WHERE id = 1", time.Now().Add(-time.Hour))
-	require.NoError(t, err)
-	var before []*models.TaskReminder
-	require.NoError(t, s.Where("task_id = 1").Find(&before))
+	doer := &user.User{ID: owner}
+	before := &models.Task{ID: 1}
+	require.NoError(t, before.ReadOne(s, doer))
 
-	reminder, err := push.Snooze(s, 1, 15*time.Minute)
+	at, err := push.Snooze(s, doer, 1, 15*time.Minute)
 	require.NoError(t, err)
 	require.NoError(t, s.Commit())
-	assert.WithinDuration(t, time.Now().Add(15*time.Minute), reminder.Reminder, 5*time.Second)
+	events.DispatchPending(t.Context(), s)
+	assert.WithinDuration(t, time.Now().Add(15*time.Minute), at, 5*time.Second)
 
-	var after []*models.TaskReminder
-	require.NoError(t, s.Where("task_id = 1").Find(&after))
-	require.Len(t, after, len(before)+1, "the task's other reminders stay")
-
-	task := &models.Task{}
-	_, err = s.ID(1).Get(task)
-	require.NoError(t, err)
-	assert.WithinDuration(t, time.Now(), task.Updated, time.Minute, "the task counts as changed")
-	assert.NotEmpty(t, task.Title, "and nothing else about it changed")
+	after := &models.Task{ID: 1}
+	require.NoError(t, after.ReadOne(s, doer))
+	require.Len(t, after.Reminders, len(before.Reminders)+1, "the task's other reminders stay")
+	found := false
+	for _, reminder := range after.Reminders {
+		found = found || reminder.Reminder.Equal(at)
+	}
+	assert.True(t, found, "the new reminder is at the time returned")
+	assert.Equal(t, before.Title, after.Title)
+	assert.Equal(t, before.Done, after.Done)
+	assert.Equal(t, before.DueDate.Unix(), after.DueDate.Unix())
+	assert.Equal(t, before.BucketID, after.BucketID)
+	// As any task update: webhooks and the rest hear of it.
+	events.AssertDispatched(t, &models.TaskUpdatedEvent{})
 }
 
 func TestSweep(t *testing.T) {
@@ -509,6 +518,9 @@ func TestSweep(t *testing.T) {
 	subscribe(t, deleted, browser(t, "https://push.example.com/deleted-user"))
 	s := db.NewSession()
 	_, err := s.Insert(&push.Setting{UserID: deleted, Name: "task.comment"}, &push.Setting{UserID: owner, Name: "task.comment"})
+	require.NoError(t, err)
+	// A session of the deleted user, which upstream's own cleanup would get to.
+	_, err = s.Insert(&models.Session{ID: sessionOf(deleted), UserID: deleted, TokenHash: "deleted-user", LastActive: time.Now()})
 	require.NoError(t, err)
 	require.NoError(t, s.Commit())
 	s.Close()
@@ -524,4 +536,97 @@ func TestSweep(t *testing.T) {
 	left, err := s.Count(&push.Setting{})
 	require.NoError(t, err)
 	assert.EqualValues(t, 1, left)
+	left, err = s.Count(&push.Subscription{})
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, left)
+	assert.WithinDuration(t, time.Now(), push.LastSwept(), time.Minute)
+}
+
+// A subscription lasts as long as the login session it was made in.
+func TestSubscriptionEndsWithItsSession(t *testing.T) {
+	db.LoadAndAssertFixtures(t)
+	configure(t)
+	service := newPushService(t)
+	subscribe(t, owner, browser(t, service.URL+"/201/signed-out"))
+
+	// A second session of the same user, on another device.
+	s := db.NewSession()
+	other, err := models.CreateSession(s, owner, "another device", "", false, nil)
+	require.NoError(t, err)
+	require.NoError(t, s.Commit())
+	s.Close()
+	_, err = push.Subscribe(owner, other.ID, browser(t, service.URL+"/201/still-in"))
+	require.NoError(t, err)
+	require.Len(t, subscriptions(t, owner), 2)
+
+	// Signing out of the first.
+	s = db.NewSession()
+	_, err = models.DeleteSessionByID(s, sessionOf(owner))
+	require.NoError(t, err)
+	require.NoError(t, s.Commit())
+	s.Close()
+
+	subs := subscriptions(t, owner)
+	require.Len(t, subs, 1, "no longer listed")
+	assert.Equal(t, service.URL+"/201/still-in", subs[0].Endpoint)
+
+	push.SweepIsDue()
+	notifyAbout(t, 1)
+	requests := service.received()
+	require.Len(t, requests, 1, "and no longer pushed to")
+	assert.Equal(t, "/201/still-in", requests[0].URL.Path)
+
+	s = db.NewSession()
+	defer s.Close()
+	left, err := s.Count(&push.Subscription{})
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, left, "the sweep deletes it")
+}
+
+// The limit holds for a subscription that moves in from another user too.
+func TestMovedSubscriptionCountsToTheLimit(t *testing.T) {
+	db.LoadAndAssertFixtures(t)
+	configure(t)
+	for i := range push.MaxSubscriptions {
+		subscribe(t, owner, browser(t, fmt.Sprintf("https://push.example.com/%d", i)))
+	}
+	theirs := browser(t, "https://push.example.com/shared-browser")
+	subscribe(t, stranger, theirs)
+
+	subscribe(t, owner, theirs)
+
+	assert.Len(t, subscriptions(t, owner), push.MaxSubscriptions)
+	assert.Empty(t, subscriptions(t, stranger))
+}
+
+// Two requests with the same new endpoint both end with the one subscription.
+func TestSubscribeTwiceAtOnce(t *testing.T) {
+	if db.Type() == schemas.SQLITE {
+		// The tests' in-memory SQLite database refuses a second connection
+		// while one writes, where a real one waits. The Postgres run covers this.
+		t.Skip("needs a database that takes two writers")
+	}
+	db.LoadAndAssertFixtures(t)
+	configure(t)
+	in := browser(t, "https://push.example.com/twice")
+
+	ids := make([]int64, 2)
+	errs := make([]error, 2)
+	var wg sync.WaitGroup
+	for i := range ids {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			var sub *push.Subscription
+			if sub, errs[i] = push.Subscribe(owner, sessionOf(owner), in); errs[i] == nil {
+				ids[i] = sub.ID
+			}
+		}()
+	}
+	wg.Wait()
+
+	require.NoError(t, errs[0])
+	require.NoError(t, errs[1])
+	assert.Equal(t, ids[0], ids[1])
+	assert.Len(t, subscriptions(t, owner), 1)
 }

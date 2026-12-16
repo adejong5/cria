@@ -39,6 +39,13 @@ func SweepIsDue() {
 	sweepMu.Unlock()
 }
 
+// LastSwept is when a sweep last worked.
+func LastSwept() time.Time {
+	sweepMu.Lock()
+	defer sweepMu.Unlock()
+	return lastSwept
+}
+
 func MessageFor(dbn *notifications.DatabaseNotification, lang string) *Message {
 	return messageFor(dbn, lang)
 }

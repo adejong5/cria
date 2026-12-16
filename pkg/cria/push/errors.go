@@ -30,6 +30,7 @@ const (
 	ErrCodeEndpointTaken        = 90013
 	ErrCodeUnknownType          = 90014
 	ErrCodeTestTooSoon          = 90015
+	ErrCodeNeedsSession         = 90016
 )
 
 // ErrNotConfigured means the server has no VAPID keys, so it can't push.
@@ -99,4 +100,18 @@ func (*ErrTestTooSoon) Error() string { return "a test push was just sent: wait 
 // HTTPError holds the http error description
 func (err *ErrTestTooSoon) HTTPError() web.HTTPError {
 	return web.HTTPError{HTTPCode: http.StatusTooManyRequests, Code: ErrCodeTestTooSoon, Message: err.Error()}
+}
+
+// ErrNeedsSession is a subscription asked for without a login session, with
+// an API token for example. A subscription lasts as long as the session it
+// was made in, so it needs one.
+type ErrNeedsSession struct{}
+
+func (*ErrNeedsSession) Error() string {
+	return "subscribing to push notifications needs a login session, not an API token"
+}
+
+// HTTPError holds the http error description
+func (err *ErrNeedsSession) HTTPError() web.HTTPError {
+	return web.HTTPError{HTTPCode: http.StatusForbidden, Code: ErrCodeNeedsSession, Message: err.Error()}
 }

@@ -108,9 +108,10 @@ func (*Listener) Handle(msg *message.Message) error {
 		log.Errorf("[Cria push] Notification %d: %s", event.NotificationID, err)
 		return nil
 	}
-	if _, err := record(deliver(subs, m), true); err != nil {
+	if _, err := record(deliver(subs, m)); err != nil {
 		log.Errorf("[Cria push] Notification %d: %s", event.NotificationID, err)
 	}
+	sweepIfDue()
 	return nil
 }
 
@@ -127,10 +128,11 @@ func prepare(event *notifications.NotificationCreatedEvent) ([]*Subscription, *M
 	}
 	// The event names the user; the stored row decides.
 	u, err := user.GetUserByID(s, dbn.NotifiableID)
+	if user.IsErrUserDoesNotExist(err) || user.IsErrAccountDisabled(err) || user.IsErrAccountLocked(err) {
+		return nil, nil, nil // no push, and nothing to fix
+	}
 	if err != nil {
-		// Deleted or disabled since: no push, and nothing to fix.
-		log.Debugf("[Cria push] Notification %d: not pushing to user %d: %s", dbn.ID, dbn.NotifiableID, err)
-		return nil, nil, nil
+		return nil, nil, err
 	}
 	// As the notification list does: no push about a project the user can no
 	// longer read.
@@ -205,7 +207,8 @@ func titleOf(name string, raw []byte, lang string) (title string) {
 	// A title is built from the stored payload's parts (its task, its
 	// project). A row stored without one of them must not stop the push.
 	defer func() {
-		if recover() != nil {
+		if failed := recover(); failed != nil {
+			log.Errorf("[Cria push] The title of a %s notification could not be written: %v", name, failed)
 			title = ""
 		}
 	}()
@@ -259,7 +262,7 @@ func Test(userID int64) (*Result, error) {
 		Title: "Cria",
 		Body:  "Push notifications are working.",
 		URL:   config.ServicePublicURL.GetString(),
-	}), false)
+	}))
 }
 
 // encode writes the message as JSON that fits in a push. Text that would
@@ -357,9 +360,8 @@ func deliver(subs []*Subscription, m *Message) []outcome {
 
 // record counts the outcomes and stores what they mean: a subscription the
 // push service reports gone (404, 410) is deleted, and one that was reached
-// is marked used. With sweeping, deleted users' rows are removed along the
-// way.
-func record(outcomes []outcome, sweeping bool) (*Result, error) {
+// is marked used.
+func record(outcomes []outcome) (*Result, error) {
 	result := &Result{}
 	var gone, used []int64
 	now := time.Now()
@@ -383,8 +385,7 @@ func record(outcomes []outcome, sweeping bool) (*Result, error) {
 			}
 		}
 	}
-	sweeping = sweeping && sweepIsDue()
-	if len(gone) == 0 && len(used) == 0 && !sweeping {
+	if len(gone) == 0 && len(used) == 0 {
 		return result, nil
 	}
 
@@ -398,12 +399,6 @@ func record(outcomes []outcome, sweeping bool) (*Result, error) {
 	}
 	if len(used) > 0 {
 		if _, err := s.In("id", used).Cols("last_used").Update(&Subscription{LastUsed: now}); err != nil {
-			_ = s.Rollback()
-			return nil, err
-		}
-	}
-	if sweeping {
-		if err := Sweep(s); err != nil {
 			_ = s.Rollback()
 			return nil, err
 		}
@@ -435,24 +430,50 @@ func sortByUse(subs []*Subscription) {
 
 var (
 	sweepMu   sync.Mutex
+	sweeping  bool
 	lastSwept time.Time
 )
 
-// sweepIsDue is true at most once a day: then the caller removes the rows
-// of users who no longer exist. Upstream has no event for a deleted user,
-// and Cria's tables are not in upstream's user deletion.
-func sweepIsDue() bool {
+// sweepIfDue runs Sweep at most once a day, in its own transaction, after a
+// notification was handled. A day counts from the last sweep that worked: a
+// failed one is logged and tried again with the next notification.
+func sweepIfDue() {
 	sweepMu.Lock()
-	defer sweepMu.Unlock()
-	if time.Since(lastSwept) <= 24*time.Hour {
-		return false
+	due := !sweeping && time.Since(lastSwept) > 24*time.Hour
+	sweeping = sweeping || due
+	sweepMu.Unlock()
+	if !due {
+		return
 	}
-	lastSwept = time.Now()
-	return true
+
+	s := db.NewSession()
+	defer s.Close()
+	err := Sweep(s)
+	if err == nil {
+		err = s.Commit()
+	} else {
+		_ = s.Rollback()
+	}
+
+	sweepMu.Lock()
+	sweeping = false
+	if err == nil {
+		lastSwept = time.Now()
+	}
+	sweepMu.Unlock()
+	if err != nil {
+		log.Errorf("[Cria push] Could not remove ended subscriptions: %s", err)
+	}
 }
 
-// Sweep deletes the subscriptions and settings of users who no longer exist.
+// Sweep deletes what nothing uses any more: subscriptions whose login
+// session has ended, and the subscriptions and settings of users who no
+// longer exist. Upstream has no event for a deleted user or a session that
+// ran out, and Cria's tables are not in upstream's user deletion.
 func Sweep(s *xorm.Session) error {
+	if _, err := s.Where(builder.Not{inLiveSession}).Delete(&Subscription{}); err != nil {
+		return err
+	}
 	gone := builder.NotIn("user_id", builder.Select("id").From("users"))
 	if _, err := s.Where(gone).Delete(&Subscription{}); err != nil {
 		return err

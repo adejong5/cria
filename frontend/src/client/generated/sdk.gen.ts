@@ -2571,7 +2571,7 @@ export const criaPushSettingsUpdate = <ThrowOnError extends boolean = true>(opti
 /**
  * List your push subscriptions
  *
- * The browsers that get your push notifications, the most recently used first. Never anyone else's. The subscriptions' keys are not returned.
+ * The browsers that get your push notifications, the most recently used first. Never anyone else's, and not one whose login session has ended. The subscriptions' keys are not returned.
  */
 export const criaPushSubscriptionsList = <ThrowOnError extends boolean = true>(options?: Options<CriaPushSubscriptionsListData, ThrowOnError>): RequestResult<CriaPushSubscriptionsListResponses, CriaPushSubscriptionsListErrors, ThrowOnError> => (options?.client ?? client).get<CriaPushSubscriptionsListResponses, CriaPushSubscriptionsListErrors, ThrowOnError>({
     security: [{
@@ -2590,7 +2590,7 @@ export const criaPushSubscriptionsList = <ThrowOnError extends boolean = true>(o
 /**
  * Subscribe a browser
  *
- * Saves a browser's PushSubscription so it gets your notifications. Subscribing again with the same endpoint updates the stored subscription and returns it. You keep at most 20: one more replaces the one unused the longest. Answers 503 while the server has no VAPID keys, and 409 for an endpoint someone else subscribed with other keys.
+ * Saves a browser's PushSubscription so it gets your notifications. The subscription belongs to the login session of this request and ends with it: signing out, or ending that session from another device, stops its pushes. So it needs a login session; an API token answers 403. Subscribing again with the same endpoint updates the stored subscription and returns it. You keep at most 20: one more replaces the one unused the longest. Answers 503 while the server has no VAPID keys, and 409 for an endpoint someone else subscribed with other keys.
  */
 export const criaPushSubscriptionsCreate = <ThrowOnError extends boolean = true>(options: Options<CriaPushSubscriptionsCreateData, ThrowOnError>): RequestResult<CriaPushSubscriptionsCreateResponses, CriaPushSubscriptionsCreateErrors, ThrowOnError> => (options.client ?? client).post<CriaPushSubscriptionsCreateResponses, CriaPushSubscriptionsCreateErrors, ThrowOnError>({
     security: [{

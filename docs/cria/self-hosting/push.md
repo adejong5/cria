@@ -29,6 +29,8 @@ Keep the private key secret. If you change the keys, every browser has to subscr
 
 Every notification that shows up in the app's notification list: reminders, assignments, comments, mentions and the rest, including kinds added later. Each person can turn kinds off for themselves, and each keeps up to 20 subscribed browsers.
 
+A browser's subscription lasts as long as the login it was made in. Signing out there, ending that session from the session list on another device, or changing the password stops its notifications.
+
 Overdue summaries are sent by email only for now.
 
 ### Check it

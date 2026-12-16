@@ -23,7 +23,10 @@ import (
 
 	"code.vikunja.io/api/pkg/cria/push"
 	"code.vikunja.io/api/pkg/db"
+	"code.vikunja.io/api/pkg/events"
 	"code.vikunja.io/api/pkg/models"
+	"code.vikunja.io/api/pkg/modules/auth"
+	"code.vikunja.io/api/pkg/modules/humabridge"
 	"code.vikunja.io/api/pkg/user"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -101,7 +104,7 @@ func RegisterCriaPushRoutes(api huma.API) {
 	Register(api, huma.Operation{
 		OperationID: "cria-push-subscriptions-list",
 		Summary:     "List your push subscriptions",
-		Description: "The browsers that get your push notifications, the most recently used first. Never anyone else's. The subscriptions' keys are not returned.",
+		Description: "The browsers that get your push notifications, the most recently used first. Never anyone else's, and not one whose login session has ended. The subscriptions' keys are not returned.",
 		Method:      http.MethodGet,
 		Path:        "/push/subscriptions",
 		Tags:        tags,
@@ -109,7 +112,7 @@ func RegisterCriaPushRoutes(api huma.API) {
 	Register(api, huma.Operation{
 		OperationID: "cria-push-subscriptions-create",
 		Summary:     "Subscribe a browser",
-		Description: "Saves a browser's PushSubscription so it gets your notifications. Subscribing again with the same endpoint updates the stored subscription and returns it. You keep at most 20: one more replaces the one unused the longest. Answers 503 while the server has no VAPID keys, and 409 for an endpoint someone else subscribed with other keys.",
+		Description: "Saves a browser's PushSubscription so it gets your notifications. The subscription belongs to the login session of this request and ends with it: signing out, or ending that session from another device, stops its pushes. So it needs a login session; an API token answers 403. Subscribing again with the same endpoint updates the stored subscription and returns it. You keep at most 20: one more replaces the one unused the longest. Answers 503 while the server has no VAPID keys, and 409 for an endpoint someone else subscribed with other keys.",
 		Method:      http.MethodPost,
 		Path:        "/push/subscriptions",
 		Tags:        tags,
@@ -204,14 +207,13 @@ func criaPushSubscribe(ctx context.Context, in *criaPushSubscribeInput) (*single
 	if err != nil {
 		return nil, err
 	}
-	s := db.NewSession()
-	defer s.Close()
-	sub, err := push.Subscribe(s, u.ID, &in.Body.NewSubscription)
-	if err != nil {
-		_ = s.Rollback()
-		return nil, translateDomainError(err)
+	// The login session of the request: empty for an API token.
+	var session string
+	if ec := humabridge.EchoContextFrom(ctx); ec != nil {
+		session = auth.SessionIDFromContext(ec)
 	}
-	if err := s.Commit(); err != nil {
+	sub, err := push.Subscribe(u.ID, session, &in.Body.NewSubscription)
+	if err != nil {
 		return nil, translateDomainError(err)
 	}
 	return &singleBody[criaPushSubscription]{Body: &criaPushSubscription{Subscription: *sub}}, nil
@@ -289,6 +291,7 @@ func criaTaskSnooze(ctx context.Context, in *criaSnoozeInput) (*criaSnoozeBody, 
 	}
 	s := db.NewSession()
 	defer s.Close()
+	defer events.CleanupPending(s)
 
 	can, err := (&models.Task{ID: in.TaskID}).CanUpdate(s, a)
 	if err != nil {
@@ -297,7 +300,7 @@ func criaTaskSnooze(ctx context.Context, in *criaSnoozeInput) (*criaSnoozeBody, 
 	if !can {
 		return nil, huma.Error403Forbidden("forbidden")
 	}
-	reminder, err := push.Snooze(s, in.TaskID, time.Duration(in.Body.Minutes)*time.Minute)
+	reminder, err := push.Snooze(s, a, in.TaskID, time.Duration(in.Body.Minutes)*time.Minute)
 	if err != nil {
 		_ = s.Rollback()
 		return nil, translateDomainError(err)
@@ -305,7 +308,8 @@ func criaTaskSnooze(ctx context.Context, in *criaSnoozeInput) (*criaSnoozeBody, 
 	if err := s.Commit(); err != nil {
 		return nil, translateDomainError(err)
 	}
+	events.DispatchPending(ctx, s)
 	out := &criaSnoozeBody{}
-	out.Body.Reminder = reminder.Reminder
+	out.Body.Reminder = reminder
 	return out, nil
 }

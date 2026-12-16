@@ -36,6 +36,7 @@ import (
 	"code.vikunja.io/api/pkg/events"
 	"code.vikunja.io/api/pkg/migration"
 	"code.vikunja.io/api/pkg/notifications"
+	"code.vikunja.io/api/pkg/web"
 
 	"src.techknowlogick.com/xormigrate"
 	"xorm.io/builder"
@@ -48,9 +49,13 @@ const KindWeb = "web"
 
 // Subscription is one place a user gets pushes: a browser on a device.
 type Subscription struct {
-	ID     int64  `xorm:"bigint autoincr not null unique pk" json:"id" readOnly:"true" doc:"The unique, numeric id of this subscription."`
-	UserID int64  `xorm:"bigint not null index" json:"-"`
-	Kind   string `xorm:"varchar(20) not null default 'web'" json:"kind" readOnly:"true" enum:"web" doc:"How pushes are delivered. \"web\" is a browser (Web Push)."`
+	ID     int64 `xorm:"bigint autoincr not null unique pk" json:"id" readOnly:"true" doc:"The unique, numeric id of this subscription."`
+	UserID int64 `xorm:"bigint not null index" json:"-"`
+	// The login session the browser subscribed in. The subscription ends
+	// with it: signing out, or ending the session from somewhere else, stops
+	// the pushes to that browser.
+	SessionID string `xorm:"varchar(36) not null index" json:"-"`
+	Kind      string `xorm:"varchar(20) not null default 'web'" json:"kind" readOnly:"true" enum:"web" doc:"How pushes are delivered. \"web\" is a browser (Web Push)."`
 	// The push service's URL for this browser. Long, so the unique index is
 	// on its hash.
 	Endpoint     string `xorm:"text not null" json:"endpoint" readOnly:"true" doc:"The push service URL of the browser, as in its PushSubscription. A browser finds its own subscription in the list by this."`
@@ -65,13 +70,12 @@ type Subscription struct {
 
 func (*Subscription) TableName() string { return "cria_push_subscriptions" }
 
-// Setting is a user's choice for one notification type. Without a row the
-// type is on.
+// Setting is a notification type a user turned off. Without a row the type
+// is on, so a type added later starts on.
 type Setting struct {
 	UserID  int64     `xorm:"bigint not null pk"`
 	Name    string    `xorm:"varchar(250) not null pk"`
-	Enabled bool      `xorm:"bool not null"`
-	Updated time.Time `xorm:"updated not null"`
+	Created time.Time `xorm:"created not null"`
 }
 
 func (*Setting) TableName() string { return "cria_push_settings" }
@@ -174,15 +178,43 @@ func (in *NewSubscription) check() error {
 	return nil
 }
 
-// Subscribe saves a browser's subscription for the user. Subscribing again
-// with the same endpoint updates the stored one.
-func Subscribe(s *xorm.Session, userID int64, in *NewSubscription) (*Subscription, error) {
+// Subscribe saves a browser's subscription for the user, tied to the login
+// session it was made in. Subscribing again with the same endpoint updates
+// the stored one. It runs in its own transaction.
+func Subscribe(userID int64, sessionID string, in *NewSubscription) (*Subscription, error) {
 	if !Enabled() {
 		return nil, &ErrNotConfigured{}
+	}
+	if sessionID == "" {
+		return nil, &ErrNeedsSession{}
 	}
 	if err := in.check(); err != nil {
 		return nil, err
 	}
+	sub, err := subscribe(userID, sessionID, in)
+	if err != nil && !isOurs(err) {
+		// Two requests with one new endpoint: both saw none, and the second
+		// to insert met the unique index. By now the first is stored, so
+		// this try updates it.
+		sub, err = subscribe(userID, sessionID, in)
+	}
+	return sub, err
+}
+
+// isOurs is true for the errors this package returns on purpose.
+func isOurs(err error) bool {
+	_, is := err.(web.HTTPErrorProcessor)
+	return is
+}
+
+func subscribe(userID int64, sessionID string, in *NewSubscription) (*Subscription, error) {
+	// A write session: on SQLite it waits for its turn to write before it
+	// reads, so two subscribes run one after the other.
+	s, err := db.NewWriteSession()
+	if err != nil {
+		return nil, err
+	}
+	defer s.Close()
 
 	sub := &Subscription{}
 	exists, err := s.Where("endpoint_hash = ?", endpointHash(in.Endpoint)).Get(sub)
@@ -195,26 +227,29 @@ func Subscribe(s *xorm.Session, userID int64, in *NewSubscription) (*Subscriptio
 		if sub.UserID != userID && (sub.P256dh != in.Keys.P256dh || sub.Auth != in.Keys.Auth) {
 			return nil, &ErrEndpointTaken{}
 		}
-		sub.UserID, sub.P256dh, sub.Auth, sub.Label = userID, in.Keys.P256dh, in.Keys.Auth, in.Label
-		if _, err := s.ID(sub.ID).Cols("user_id", "p256dh", "auth", "label").Update(sub); err != nil {
-			return nil, err
+		sub.UserID, sub.SessionID, sub.P256dh, sub.Auth, sub.Label = userID, sessionID, in.Keys.P256dh, in.Keys.Auth, in.Label
+		_, err = s.ID(sub.ID).Cols("user_id", "session_id", "p256dh", "auth", "label").Update(sub)
+	} else {
+		sub = &Subscription{
+			UserID:       userID,
+			SessionID:    sessionID,
+			Kind:         KindWeb,
+			Endpoint:     in.Endpoint,
+			EndpointHash: endpointHash(in.Endpoint),
+			P256dh:       in.Keys.P256dh,
+			Auth:         in.Keys.Auth,
+			Label:        in.Label,
 		}
-		return sub, nil
+		_, err = s.Insert(sub)
 	}
-
-	sub = &Subscription{
-		UserID:       userID,
-		Kind:         KindWeb,
-		Endpoint:     in.Endpoint,
-		EndpointHash: endpointHash(in.Endpoint),
-		P256dh:       in.Keys.P256dh,
-		Auth:         in.Keys.Auth,
-		Label:        in.Label,
+	if err == nil {
+		err = dropOldest(s, userID) // a moved one counts too
 	}
-	if _, err := s.Insert(sub); err != nil {
+	if err != nil {
+		_ = s.Rollback()
 		return nil, err
 	}
-	return sub, dropOldest(s, userID)
+	return sub, s.Commit()
 }
 
 // dropOldest keeps a user to MaxSubscriptions, dropping the ones unused the
@@ -240,10 +275,16 @@ func (sub *Subscription) usedAt() time.Time {
 	return sub.Created
 }
 
-// List returns the user's subscriptions, the most recently used first.
+// inLiveSession limits a query to subscriptions whose login session still
+// exists. A session ends when the user signs out or ends it from elsewhere,
+// when all are ended (a password change), or when it runs out.
+var inLiveSession = builder.In("session_id", builder.Select("id").From("sessions"))
+
+// List returns the user's subscriptions, the most recently used first. One
+// whose login session has ended is not among them: Sweep deletes those.
 func List(s *xorm.Session, userID int64) ([]*Subscription, error) {
 	subs := []*Subscription{}
-	if err := s.Where("user_id = ?", userID).Find(&subs); err != nil {
+	if err := s.Where("user_id = ?", userID).And(inLiveSession).Find(&subs); err != nil {
 		return nil, err
 	}
 	// Sorted here: "last used, or else created" is awkward to say the same
@@ -284,7 +325,7 @@ func Settings(s *xorm.Session, userID int64) (map[string]bool, error) {
 	}
 	for _, setting := range stored {
 		if _, known := settings[setting.Name]; known {
-			settings[setting.Name] = setting.Enabled
+			settings[setting.Name] = false
 		}
 	}
 	return settings, nil
@@ -303,13 +344,12 @@ func SaveSettings(s *xorm.Session, userID int64, settings map[string]bool) error
 			return &ErrUnknownType{Name: name}
 		}
 	}
-	// Only "off" needs a row.
 	if _, err := s.Where("user_id = ?", userID).Delete(&Setting{}); err != nil {
 		return err
 	}
 	for _, name := range types {
 		if enabled, chosen := settings[name]; chosen && !enabled {
-			if _, err := s.Insert(&Setting{UserID: userID, Name: name, Enabled: false}); err != nil {
+			if _, err := s.Insert(&Setting{UserID: userID, Name: name}); err != nil {
 				return err
 			}
 		}
@@ -319,6 +359,6 @@ func SaveSettings(s *xorm.Session, userID int64, settings map[string]bool) error
 
 // wants is true when the user gets pushes of this type.
 func wants(s *xorm.Session, userID int64, name string) (bool, error) {
-	off, err := s.Where(builder.Eq{"user_id": userID, "name": name, "enabled": false}).Exist(&Setting{})
+	off, err := s.Where(builder.Eq{"user_id": userID, "name": name}).Exist(&Setting{})
 	return !off, err
 }
