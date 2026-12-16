@@ -5,3 +5,4 @@ frontend/src/assets/emoji-search/index.bin binary
 .github/ISSUE_TEMPLATE/bug-report.yml merge=ours
 .github/ISSUE_TEMPLATE/config.yml merge=ours
 README.md merge=ours
+CONTRIBUTING.md merge=ours

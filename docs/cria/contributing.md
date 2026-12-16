@@ -1,7 +1,8 @@
 # Contributing to Cria
 
-How issues, pull requests and merges work in Cria, and how upstream Vikunja is
-brought in. Read [CRIA.md](../../CRIA.md) first for the code rules.
+How merges, upstream syncs, automated reviews and releases work in Cria.
+[CONTRIBUTING.md](../../CONTRIBUTING.md) covers issues, commits, pull requests
+and the policy on using AI, and [CRIA.md](../../CRIA.md) the code rules.
 
 ## Merges
 
@@ -48,29 +49,14 @@ arriving any other way (a rebase, or a feature branch built on a sync branch).
   keyed by upstream ids. Upstream migrations run in id order and can rebuild
   their own tables; a Cria column on them would collide in ways that are hard
   to see.
-- Upstream files Cria replaces outright (the README and issue templates) are marked
+- Upstream files Cria replaces outright (the README, CONTRIBUTING.md and the issue templates) are marked
   `merge=ours` in `.gitattributes`, so syncs keep Cria's version. The sync
   script sets the needed `merge.ours.driver` git config.
 - A bug in upstream code is fixed upstream: send the PR to go-vikunja, carry
   the patch here as `fix(upstream): ...`, and drop it at the sync that brings
   in upstream's fix.
 
-## Issues
-
-- Templates: Bug, Feature, Chore.
-- Labels: type (`bug`, `feature`, `chore`), area (`backend`, `web`,
-  `android`, `ai`, `upstream`), `upstream-sync` for sync PRs, plus
-  `duplicate` and `wontfix` for closing.
-- Milestones follow the build plan's steps.
-
-## Pull requests
-
-- One issue per PR, linked with `Closes #n`.
-- The title is a Conventional Commit: `feat(web): ...`, `fix(backend): ...`,
-  `chore: ...`. It becomes the squash commit.
-- Work through the checklist in the PR template.
-
-### Agentic reviews
+## Agentic reviews
 
 `cria-review.yml` runs two reviews on every PR that is ready for review, and again
 on each push. Drafts and `upstream-sync` PRs are skipped.
