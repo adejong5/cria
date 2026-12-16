@@ -14,7 +14,7 @@ Browser notifications use the standard Web Push protocol with your own VAPID key
 
    With Docker, run it in the container, for example `docker compose exec cria /app/vikunja/vikunja cria push-keys`. It prints the two keys as environment variables and saves nothing.
 
-2. Give both to the server, as the environment variables printed or as `cria.push.vapid.publickey` and `cria.push.vapid.privatekey` in [Cria settings](/self-hosting/cria-settings). Optionally set `cria.push.vapid.subject` to a `mailto:` address where a push service could reach you.
+2. Give both to the server, as the environment variables printed or as `cria.push.vapid.publickey` and `cria.push.vapid.privatekey` in [Cria settings](/self-hosting/cria-settings). Also set `cria.push.vapid.subject` to a `mailto:` address where a push service could reach you. It is required unless `service.publicurl` is an `https` URL, which is used in its place.
 3. Restart Cria.
 4. Make sure Cria is served over HTTPS: browsers only allow push there. See [Remote access](/self-hosting/remote-access).
 

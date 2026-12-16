@@ -25,12 +25,6 @@ import (
 
 func init() {
 	criaCmd.AddCommand(criaPushKeysCmd)
-	rootCmd.AddCommand(criaCmd)
-}
-
-var criaCmd = &cobra.Command{
-	Use:   "cria",
-	Short: "Cria's own commands",
 }
 
 var criaPushKeysCmd = &cobra.Command{

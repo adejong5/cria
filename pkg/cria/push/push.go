@@ -29,12 +29,14 @@ import (
 	"encoding/hex"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"code.vikunja.io/api/pkg/config"
 	"code.vikunja.io/api/pkg/cria"
 	"code.vikunja.io/api/pkg/db"
 	"code.vikunja.io/api/pkg/events"
+	"code.vikunja.io/api/pkg/log"
 	"code.vikunja.io/api/pkg/migration"
 	"code.vikunja.io/api/pkg/notifications"
 
@@ -115,10 +117,22 @@ func PublicKey() string {
 	return strings.TrimSpace(keyVAPIDPublic.GetString())
 }
 
-// Enabled is true when the server has both VAPID keys.
+// Enabled is true when the server has both VAPID keys and a subject to send
+// with them.
 func Enabled() bool {
-	return strings.TrimSpace(keyVAPIDPublic.GetString()) != "" && strings.TrimSpace(keyVAPIDPrivate.GetString()) != ""
+	if strings.TrimSpace(keyVAPIDPublic.GetString()) == "" || strings.TrimSpace(keyVAPIDPrivate.GetString()) == "" {
+		return false
+	}
+	if subject() == "" {
+		warnNoSubject.Do(func() {
+			log.Errorf("[Cria push] Push notifications stay off: the VAPID keys are set, but %s is not a mailto: or https: address and %s is not an https: URL to use in its place", keyVAPIDSubject, config.ServicePublicURL)
+		})
+		return false
+	}
+	return true
 }
+
+var warnNoSubject sync.Once
 
 // keyID names the server's VAPID key pair in a subscription's row: the hash
 // of the public key.
@@ -128,12 +142,23 @@ func keyID() string {
 }
 
 // subject tells a push service who runs this server: a mailto: or https:
-// address. It falls back to the server's public URL.
+// address. Without one configured it is the server's public URL, if that is
+// https. Empty when there is neither: push services refuse anything else,
+// and without saying why.
 func subject() string {
-	if s := strings.TrimSpace(keyVAPIDSubject.GetString()); s != "" {
-		return strings.TrimPrefix(s, "mailto:") // the library adds it back
+	configured := strings.TrimSpace(keyVAPIDSubject.GetString())
+	switch {
+	case strings.HasPrefix(configured, "mailto:") && len(configured) > len("mailto:"):
+		return strings.TrimPrefix(configured, "mailto:") // the library adds it back
+	case strings.HasPrefix(configured, "https://"):
+		return configured
+	case configured != "":
+		return ""
 	}
-	return config.ServicePublicURL.GetString()
+	if public := config.ServicePublicURL.GetString(); strings.HasPrefix(public, "https://") {
+		return public
+	}
+	return ""
 }
 
 // NewSubscription is what a browser sends to subscribe: its

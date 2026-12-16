@@ -19,9 +19,9 @@ Each option is added to this table by the change that introduces it.
 
 | Key | Default | What |
 | --- | --- | --- |
-| `cria.push.vapid.publickey` | empty | The public half of the VAPID key pair for [push notifications](self-hosting/push.md). Push is on once both halves are set. |
+| `cria.push.vapid.publickey` | empty | The public half of the VAPID key pair for [push notifications](self-hosting/push.md). Push is on once both halves are set and there is a subject. |
 | `cria.push.vapid.privatekey` | empty | The private half. A secret: pass it as `VIKUNJA_CRIA_PUSH_VAPID_PRIVATEKEY` from the deployment. |
-| `cria.push.vapid.subject` | `service.publicurl` | Who runs this server, for the browsers' push services: a `mailto:` address or an `https:` URL. Some push services refuse a subject that isn't a real, public address, so set a `mailto:` address if your public URL is not reachable from the internet. |
+| `cria.push.vapid.subject` | `service.publicurl`, if it is `https` | Who runs this server, for the browsers' push services: a `mailto:` address or an `https:` URL. Push services refuse anything else, so push stays off (with a line in the log) when this is unset and the public URL is not `https`, or when it is set to something else. Set a `mailto:` address if your public URL is not reachable from the internet. |
 
 ## For contributors
 

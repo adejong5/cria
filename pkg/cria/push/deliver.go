@@ -141,7 +141,16 @@ func prepare(event *notifications.NotificationCreatedEvent) ([]*Subscription, *M
 	if err != nil || dbn == nil {
 		return nil, nil, err
 	}
-	// The event names the user; the stored row decides.
+	// The event names the user; the stored row decides. The cheap questions
+	// come first: most notifications are for someone with no subscription.
+	subs, err := List(s, dbn.NotifiableID)
+	if err != nil || len(subs) == 0 {
+		return nil, nil, err
+	}
+	wanted, err := wants(s, dbn.NotifiableID, dbn.Name)
+	if err != nil || !wanted {
+		return nil, nil, err
+	}
 	u, err := user.GetUserByID(s, dbn.NotifiableID)
 	if user.IsErrUserDoesNotExist(err) || user.IsErrAccountDisabled(err) || user.IsErrAccountLocked(err) {
 		return nil, nil, nil // no push, and nothing to fix
@@ -153,14 +162,6 @@ func prepare(event *notifications.NotificationCreatedEvent) ([]*Subscription, *M
 	// longer read.
 	canRead, err := models.CanReadNotification(s, u, dbn)
 	if err != nil || !canRead {
-		return nil, nil, err
-	}
-	wanted, err := wants(s, u.ID, dbn.Name)
-	if err != nil || !wanted {
-		return nil, nil, err
-	}
-	subs, err := List(s, u.ID)
-	if err != nil || len(subs) == 0 {
 		return nil, nil, err
 	}
 	return subs, messageFor(dbn, u.Lang()), nil

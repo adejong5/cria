@@ -55,9 +55,11 @@ func criaPushConfigure(t *testing.T) (public string) {
 	require.NoError(t, err)
 	config.Key("cria.push.vapid.publickey").Set(public)
 	config.Key("cria.push.vapid.privatekey").Set(private)
+	config.Key("cria.push.vapid.subject").Set("mailto:admin@example.com")
 	t.Cleanup(func() {
 		config.Key("cria.push.vapid.publickey").Set("")
 		config.Key("cria.push.vapid.privatekey").Set("")
+		config.Key("cria.push.vapid.subject").Set("")
 	})
 	return public
 }

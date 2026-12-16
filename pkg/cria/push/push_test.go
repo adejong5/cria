@@ -58,9 +58,11 @@ func configure(t *testing.T) {
 	require.NoError(t, err)
 	config.Key("cria.push.vapid.publickey").Set(public)
 	config.Key("cria.push.vapid.privatekey").Set(private)
+	config.Key("cria.push.vapid.subject").Set("mailto:admin@example.com")
 	t.Cleanup(func() {
 		config.Key("cria.push.vapid.publickey").Set("")
 		config.Key("cria.push.vapid.privatekey").Set("")
+		config.Key("cria.push.vapid.subject").Set("")
 	})
 }
 
@@ -760,4 +762,29 @@ func TestSnoozeTwiceAtOnce(t *testing.T) {
 		require.NoError(t, err)
 	}
 	assert.Equal(t, before+len(errs), count())
+}
+
+// Push services refuse a sender that doesn't say who it is with a mailto: or
+// https: address, so without one push stays off.
+func TestEnabledNeedsASubject(t *testing.T) {
+	configure(t)
+	subject := config.Key("cria.push.vapid.subject")
+	t.Cleanup(func() { config.ServicePublicURL.Set("") })
+
+	for _, c := range []struct {
+		subject, publicURL string
+		enabled            bool
+	}{
+		{"mailto:admin@example.com", "", true},
+		{"https://cria.example.com/contact", "", true},
+		{"", "https://cria.example.com/", true},
+		{"", "http://cria.example.com/", false},
+		{"", "", false},
+		{"admin@example.com", "https://cria.example.com/", false},
+		{"mailto:", "https://cria.example.com/", false},
+	} {
+		subject.Set(c.subject)
+		config.ServicePublicURL.Set(c.publicURL)
+		assert.Equal(t, c.enabled, push.Enabled(), "subject %q, public URL %q", c.subject, c.publicURL)
+	}
 }
