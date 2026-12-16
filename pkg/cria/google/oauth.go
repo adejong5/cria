@@ -313,7 +313,7 @@ func Complete(ctx context.Context, state, browserKey, code, googleError string) 
 // an account's access at once, so a token of the linked account, or of an
 // account that isn't known, is only dropped. Nothing holds it then.
 func discard(ctx context.Context, userID int64, token, subject string) {
-	s := db.NewSession()
+	s := db.NewReadSession()
 	linked := &Account{}
 	has, err := s.Where("user_id = ?", userID).Get(linked)
 	s.Close()
@@ -441,7 +441,7 @@ func StatusOf(s *xorm.Session, userID int64) (*Status, error) {
 // link Google has already dropped is just removed. Without a link it does
 // nothing.
 func Unlink(ctx context.Context, userID int64) error {
-	s := db.NewSession()
+	s := db.NewReadSession()
 	account := &Account{}
 	has, err := s.Where("user_id = ?", userID).Get(account)
 	s.Close()
@@ -569,7 +569,7 @@ func accessToken(ctx context.Context, userID int64) (string, error) {
 	}
 	// One refresh for a user at a time; the others wait for its answer.
 	token, err, _ := refreshes.Do(fmt.Sprint(userID), func() (any, error) {
-		return refresh(context.WithoutCancel(ctx), userID)
+		return refresh(context.WithoutCancel(ctx), userID, true)
 	})
 	if err != nil {
 		return "", err
@@ -577,11 +577,13 @@ func accessToken(ctx context.Context, userID int64) (string, error) {
 	return token.(string), nil
 }
 
-func refresh(ctx context.Context, userID int64) (string, error) {
+// refresh gets a new access token with the stored refresh token. again
+// allows one more try, with a link made while Google refused the old one.
+func refresh(ctx context.Context, userID int64, again bool) (string, error) {
 	if !Enabled() {
 		return "", &ErrNotConfigured{}
 	}
-	s := db.NewSession()
+	s := db.NewReadSession()
 	account := &Account{}
 	has, err := s.Where("user_id = ?", userID).Get(account)
 	s.Close()
@@ -606,7 +608,15 @@ func refresh(ctx context.Context, userID int64) (string, error) {
 	if err != nil {
 		var refused *oauth2.RetrieveError
 		if errors.As(err, &refused) && refused.ErrorCode == "invalid_grant" {
-			return "", expire(userID, account.RefreshToken)
+			expired, err := expire(userID, account.RefreshToken)
+			if err != nil {
+				return "", err
+			}
+			if !expired && again {
+				// Linked again while Google was asked: the new link's turn.
+				return refresh(ctx, userID, false)
+			}
+			return "", &ErrNeedsRelink{}
 		}
 		log.Errorf("[Cria Google] A new access token for user %d: %s", userID, describe(err))
 		return "", &ErrUnreachable{}
@@ -615,19 +625,20 @@ func refresh(ctx context.Context, userID int64) (string, error) {
 	return token.AccessToken, nil
 }
 
-// expire marks the link as one Google no longer takes, unless the user has
-// linked again in the meantime.
-func expire(userID int64, sealed string) error {
+// expire marks the link as one Google no longer takes. It reports false,
+// and changes nothing, when the user has linked again in the meantime.
+func expire(userID int64, sealed string) (bool, error) {
 	s := db.NewSession()
 	defer s.Close()
-	if _, err := s.Where("user_id = ? AND refresh_token = ?", userID, sealed).Cols("expired").Update(&Account{Expired: true}); err != nil {
-		return err
+	changed, err := s.Where("user_id = ? AND refresh_token = ?", userID, sealed).Cols("expired").Update(&Account{Expired: true})
+	if err != nil || changed == 0 {
+		return false, err
 	}
 	if err := s.Commit(); err != nil {
-		return err
+		return false, err
 	}
 	tokens.Delete(userID)
-	return &ErrNeedsRelink{}
+	return true, nil
 }
 
 // describe says what failed without the answer's body, which can hold what

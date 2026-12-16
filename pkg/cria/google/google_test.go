@@ -370,6 +370,16 @@ func TestCalendars(t *testing.T) {
 		assert.False(t, status(t, me).NeedsRelink)
 		assert.Equal(t, []string{"someone@example.com"}, shown(t), "linking the same account again keeps the choice")
 	})
+	t.Run("a refusal of an earlier link doesn't end the one made since", func(t *testing.T) {
+		expired, err := google.Expire(me, "v1:the-token-of-the-link-before")
+		require.NoError(t, err)
+		assert.False(t, expired)
+		assert.False(t, status(t, me).NeedsRelink)
+		refreshes := f.Refreshes
+		_, err = google.Calendars(ctx, me)
+		require.NoError(t, err)
+		assert.Equal(t, refreshes, f.Refreshes, "the access token in memory was kept")
+	})
 	t.Run("the server's key changed", func(t *testing.T) {
 		google.ForgetAccessTokens()
 		key := config.Key("cria.google.encryptionkey")

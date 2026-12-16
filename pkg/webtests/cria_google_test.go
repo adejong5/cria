@@ -87,7 +87,7 @@ func TestCriaGoogle(t *testing.T) {
 			{http.MethodPost, "/api/v2/google/auth-url"},
 			{http.MethodDelete, "/api/v2/google"},
 			{http.MethodGet, "/api/v2/google/calendars"},
-			{http.MethodPut, "/api/v2/google/calendars"},
+			{http.MethodPut, "/api/v2/google/calendars/shown"},
 		} {
 			rec := humaRequest(t, e, route[0], route[1], `{"shown":[]}`, "", "")
 			assert.Equal(t, http.StatusUnauthorized, rec.Code, route)
@@ -160,15 +160,22 @@ func TestCriaGoogle(t *testing.T) {
 	})
 
 	t.Run("choosing calendars", func(t *testing.T) {
-		rec := humaRequest(t, e, http.MethodPut, "/api/v2/google/calendars", `{"shown":["family@group.calendar.example.com"]}`, me, "")
+		rec := humaRequest(t, e, http.MethodPut, "/api/v2/google/calendars/shown", `{"shown":["family@group.calendar.example.com"]}`, me, "")
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 		assert.Contains(t, rec.Body.String(), `"id":"family@group.calendar.example.com","name":"Family","color":"#16a765","primary":false,"access_role":"writer","shown":true`)
 		assert.Contains(t, rec.Body.String(), `"primary":true,"access_role":"owner","shown":false`)
 
-		rec = humaRequest(t, e, http.MethodPut, "/api/v2/google/calendars", `{"shown":["nobody@example.com"]}`, me, "")
+		rec = humaRequest(t, e, http.MethodPut, "/api/v2/google/calendars/shown", `{"shown":["nobody@example.com"]}`, me, "")
 		assert.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
-		rec = humaRequest(t, e, http.MethodPut, "/api/v2/google/calendars", `{}`, me, "")
+		rec = humaRequest(t, e, http.MethodPut, "/api/v2/google/calendars/shown", `{}`, me, "")
 		assert.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
+
+		// The choice has a path of its own: next to the list's GET, a PUT
+		// would get a PATCH made for it that sends the list back as the choice.
+		for _, path := range []string{"/api/v2/google/calendars", "/api/v2/google/calendars/shown"} {
+			rec = humaRequest(t, e, http.MethodPatch, path, `{"shown":[]}`, me, "application/merge-patch+json")
+			assert.Contains(t, []int{http.StatusNotFound, http.StatusMethodNotAllowed}, rec.Code, path)
+		}
 	})
 
 	t.Run("Google's troubles", func(t *testing.T) {

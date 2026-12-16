@@ -7471,36 +7471,11 @@ export type CriaGoogleCalendarsListResponses = {
 
 export type CriaGoogleCalendarsListResponse = CriaGoogleCalendarsListResponses[keyof CriaGoogleCalendarsListResponses];
 
-export type PatchCriaGoogleCalendarsListData = {
-    body: Array<JsonPatchOp> | null;
-    path?: never;
-    query?: never;
-    url: '/google/calendars';
-};
-
-export type PatchCriaGoogleCalendarsListErrors = {
-    /**
-     * Error
-     */
-    default: VikunjaErrorModel;
-};
-
-export type PatchCriaGoogleCalendarsListError = PatchCriaGoogleCalendarsListErrors[keyof PatchCriaGoogleCalendarsListErrors];
-
-export type PatchCriaGoogleCalendarsListResponses = {
-    /**
-     * OK
-     */
-    200: Array<CriaGoogleCalendar> | null;
-};
-
-export type PatchCriaGoogleCalendarsListResponse = PatchCriaGoogleCalendarsListResponses[keyof PatchCriaGoogleCalendarsListResponses];
-
 export type CriaGoogleCalendarsShowData = {
     body: CriaGoogleCalendarsInputBodyWritable;
     path?: never;
     query?: never;
-    url: '/google/calendars';
+    url: '/google/calendars/shown';
 };
 
 export type CriaGoogleCalendarsShowErrors = {

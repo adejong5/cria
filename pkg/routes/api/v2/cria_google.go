@@ -120,9 +120,9 @@ func RegisterCriaGoogleRoutes(api huma.API) {
 	Register(api, huma.Operation{
 		OperationID: "cria-google-calendars-show",
 		Summary:     "Choose the calendars to show",
-		Description: "Replaces your choice of calendars for the week view, and returns the list. Answers 422 for a calendar the account doesn't have.",
+		Description: "Replaces your choice of calendars for the week view, and returns the whole list as `GET /google/calendars` does. Answers 422 for a calendar the account doesn't have.",
 		Method:      http.MethodPut,
-		Path:        "/google/calendars",
+		Path:        "/google/calendars/shown",
 		Tags:        tags,
 	}, criaGoogleCalendarsShow)
 }
@@ -134,7 +134,7 @@ func criaGoogleStatusRead(ctx context.Context, _ *struct{}) (*singleBody[criaGoo
 	if err != nil {
 		return nil, err
 	}
-	s := db.NewSession()
+	s := db.NewReadSession()
 	defer s.Close()
 	status, err := google.StatusOf(s, u.ID)
 	if err != nil {

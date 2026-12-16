@@ -63,7 +63,7 @@ func Calendars(ctx context.Context, userID int64) ([]*Calendar, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := db.NewSession()
+	s := db.NewReadSession()
 	defer s.Close()
 	var shown []string
 	if err := s.Table(&ShownCalendar{}).Where("user_id = ?", userID).Cols("calendar_id").Find(&shown); err != nil {
@@ -179,7 +179,7 @@ func saveShown(userID int64, chosen map[string]bool) error {
 // showPrimary gives a newly linked account its first choice: its own
 // calendar. A user who has chosen before keeps their choice.
 func showPrimary(ctx context.Context, userID int64) error {
-	s := db.NewSession()
+	s := db.NewReadSession()
 	chose, err := s.Where("user_id = ?", userID).Exist(&ShownCalendar{})
 	s.Close()
 	if err != nil || chose {
