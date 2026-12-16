@@ -2,7 +2,7 @@
 
 <Status milestone="frontend" />
 
-Cria has four calm colour themes, each with a light and a dark mode. Everyone picks their own, so you can have Heather while someone else keeps the default.
+Cria has four colour themes, each with a light and a dark mode. Everyone picks their own, so you can have Heather while someone else keeps the default.
 
 | Theme | Feel |
 | --- | --- |

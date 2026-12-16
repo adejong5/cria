@@ -40,7 +40,8 @@ Milestone ids are in `.vitepress/milestones.ts`, named after the GitHub mileston
 
 ## How to write
 
-- **Calm and casual.** Write like you're explaining it to someone at the kitchen table. "Check it off", not "mark the task entity as completed".
+- **Casual and plain.** Write like you're explaining it to someone at the kitchen table. "Check it off", not "mark the task entity as completed".
+- **Show it, don't claim it.** Don't call Cria calm, simple, easy or intuitive. Let the page and the product make that obvious.
 - **Lead with what the reader can do.** The why comes after, if it's needed.
 - **Short sentences, plain words.** One idea per paragraph.
 - **Keep it generic.** No names, hostnames, hardware or store lists. Use "a household member", "a store", `cria.example.com`.

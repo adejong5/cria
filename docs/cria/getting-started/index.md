@@ -10,13 +10,13 @@ It runs on your own server, and its AI features use a model on your own network,
 - **Ask it things.** "What did we finish last week?" or "What's overdue in House?"
 - **Let it find a time.** Cria looks at your shared Google calendars and your other tasks, then suggests a couple of good slots.
 - **Groceries in store order.** Each store has its own department order, and Cria remembers which department each item belongs to.
-- **Calm by design.** One soft palette, plain friendly wording, and one obvious thing to do on each screen.
+- **One thing at a time.** Each screen has one obvious thing to do, and extra fields stay tucked away until you open a task.
 
 ## Cria and Vikunja
 
 Cria is built on [Vikunja](https://vikunja.io), an open source task app with a Go backend. Cria keeps Vikunja's backend, data and API, and adds:
 
-- a new, simpler web app in the style of Todoist
+- a new web app in the style of Todoist
 - AI endpoints that talk to [Ollama](https://ollama.com)
 - voice input through [Whisper](https://github.com/SYSTRAN/faster-whisper)
 - repeating rules, push notifications and Google Calendar events

@@ -3,7 +3,7 @@ layout: home
 
 hero:
   name: Cria
-  text: Your household's to-do list, calmer.
+  text: One to-do list for the whole household.
   tagline: Tasks, groceries and plans for everyone at home, with a little AI help, all running on your own server.
   image:
     src: /logo.svg
@@ -20,7 +20,7 @@ features:
   - title: Just say it
     details: Tap the mic and say "Call the dentist every first Monday, remind me the day before". Cria fills in the date, repeat, reminder and who it's for.
     link: /guide/voice-and-ai
-  - title: Lists that make sense
+  - title: Lists in groups
     details: Group lists into Planning, Work, Groceries and Christmas. Sort A to Z, by due date, or by priority.
     link: /guide/lists-and-sorting
   - title: Groceries in aisle order

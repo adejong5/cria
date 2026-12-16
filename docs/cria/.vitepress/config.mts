@@ -65,7 +65,7 @@ function rewriteLink(href: string, sourceFile: string): string | undefined {
 export default defineConfig({
 	title: 'Cria',
 	titleTemplate: ':title · Cria docs',
-	description: 'A calm, AI-assisted to-do list for your household, running on your own hardware.',
+	description: 'An AI-assisted to-do list for your household, running on your own hardware.',
 	lang: 'en-US',
 	base,
 	cleanUrls: true,

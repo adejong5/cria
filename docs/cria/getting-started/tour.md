@@ -2,7 +2,7 @@
 
 <Status milestone="frontend" />
 
-The new Cria app is built around a few simple screens. Here's what each one is for.
+The new Cria app has a handful of screens. Here's what each one is for.
 
 ## Inbox
 
