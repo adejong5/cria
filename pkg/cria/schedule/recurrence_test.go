@@ -215,3 +215,23 @@ func TestStalled(t *testing.T) {
 	assert.False(t, Stalled("FREQ=DAILY;UNTIL=20200101T000000Z", RepeatFromDue, time.UTC, january, march), "run out, not stalled")
 	assert.False(t, Stalled("FREQ=DAILY;COUNT=1", RepeatFromDue, time.UTC, january, march))
 }
+
+// A task without a due date counts from now. The answer is remembered for the
+// day, not the second, so reading it again doesn't search again.
+func TestStalledIsRememberedForTheDay(t *testing.T) {
+	const neverFromATuesday = "FREQ=DAILY;INTERVAL=7;BYDAY=MO"
+	tuesday := time.Date(2027, time.March, 9, 8, 0, 0, 0, time.UTC)
+	remembered := func() int {
+		stalledAnswers.Lock()
+		defer stalledAnswers.Unlock()
+		return len(stalledAnswers.byKey)
+	}
+
+	assert.True(t, Stalled(neverFromATuesday, RepeatFromDue, time.UTC, time.Time{}, tuesday))
+	before := remembered()
+	assert.True(t, Stalled(neverFromATuesday, RepeatFromDue, time.UTC, time.Time{}, tuesday.Add(7*time.Hour)))
+	assert.Equal(t, before, remembered(), "later the same day")
+
+	assert.False(t, Stalled(neverFromATuesday, RepeatFromDue, time.UTC, time.Time{}, tuesday.AddDate(0, 0, 6)), "from a Monday it works")
+	assert.Equal(t, before+1, remembered())
+}

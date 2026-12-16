@@ -194,8 +194,9 @@ func Save(s *xorm.Session, a web.Auth, sch *Schedule) error {
 	if err != nil {
 		return err
 	}
+	// RuleStalled stays false, whatever the client sent: the rule was checked
+	// above from the same date a read would check it from.
 	*sch = *saved
-	MarkStalled([]*Schedule{sch}, map[int64]time.Time{sch.TaskID: task.DueDate}, time.Now())
 	return nil
 }
 

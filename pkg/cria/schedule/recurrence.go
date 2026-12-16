@@ -108,7 +108,9 @@ func producesADate(opt rrule.ROption, anchor time.Time) bool {
 // the day does, and each of those gives a new key.
 func Stalled(rule, repeatFrom string, loc *time.Location, due, now time.Time) bool {
 	from := countsFrom(repeatFrom, loc, due, now)
-	key := stalledKey{rule: rule, zone: loc.String(), from: from.Unix()}
+	// Rules repeat daily at most and take their time of day from the due
+	// date, so only the day they count from decides the answer.
+	key := stalledKey{rule: rule, zone: loc.String(), day: startOfDay(from).Unix()}
 
 	stalledAnswers.Lock()
 	answer, known := stalledAnswers.byKey[key]
@@ -131,7 +133,7 @@ func Stalled(rule, repeatFrom string, loc *time.Location, due, now time.Time) bo
 
 type stalledKey struct {
 	rule, zone string
-	from       int64
+	day        int64
 }
 
 const maxStalledAnswers = 10000
