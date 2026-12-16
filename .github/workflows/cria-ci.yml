@@ -160,8 +160,6 @@ jobs:
         run: echo "No web-next yet."
 
   docs:
-    # Description and label edits can't change the site.
-    if: github.event_name != 'pull_request' || !contains(fromJSON('["edited", "labeled", "unlabeled"]'), github.event.action)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -169,11 +167,29 @@ jobs:
           persist-credentials: false
           fetch-depth: 0 # each page's "Updated" date comes from git history
 
+      - name: Did the docs change?
+        id: changed
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          # Only docs/cria, the settings source, the Node version and this workflow
+          # can change the build. Keep in step with the paths in cria-docs.yml.
+          # With no usable base (a new branch), build to be safe.
+          if [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ]; then
+            echo "docs=true" >> "$GITHUB_OUTPUT"
+          elif git diff --quiet "$BASE"...HEAD -- docs/cria config-raw.json frontend/.nvmrc .github/workflows/cria-ci.yml; then
+            echo "docs=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "docs=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: steps.changed.outputs.docs == 'true'
         with:
           node-version-file: frontend/.nvmrc
 
       - name: Typecheck and build the docs site
+        if: steps.changed.outputs.docs == 'true'
         working-directory: docs/cria
         run: |
           npm install -g corepack@0.37.0 && corepack enable
