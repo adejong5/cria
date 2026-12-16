@@ -1,6 +1,6 @@
 # What Cria is
 
-Cria is a to-do list for a household: a few people sharing one set of lists for chores, errands, groceries, plans and work. It aims to feel like moving from Todoist to something a bit better.
+Cria is a to-do list for a household: a few people sharing one set of lists for chores, errands, groceries, plans and work.
 
 It runs on your own server, and its AI features use a model on your own network, so nothing about your tasks goes to an outside AI service.
 

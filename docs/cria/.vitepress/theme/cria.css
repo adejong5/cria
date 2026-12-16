@@ -1,7 +1,7 @@
 /*
  * Cria theme for the docs, built from the "Sage & Vicuña Gold" tokens
- * (the app's default theme). Calm oat background, white surfaces, sage for
- * brand and links. Gold is for warmth and wins only, never for status.
+ * (the app's default theme). Oat background, white surfaces, sage for
+ * brand and links. Gold marks wins only, never status.
  */
 
 :root {
@@ -117,7 +117,7 @@
 	--vp-local-nav-bg-color: var(--cria-bg);
 
 	--vp-home-hero-name-color: var(--cria-primary-text);
-	/* A soft warm glow behind the logo: gold as warmth, not status. */
+	/* Gold tint behind the logo (decoration, not status). */
 	--vp-home-hero-image-background-image: radial-gradient(circle, var(--cria-accent-soft) 0%, transparent 70%);
 	--vp-home-hero-image-filter: blur(8px);
 
@@ -125,7 +125,7 @@
 	--vp-custom-block-tip-border: transparent;
 }
 
-/* Calm and roomy: softer corners, a little more air. */
+/* Rounder corners and more spacing than the VitePress default. */
 .vp-doc {
 	line-height: 1.75;
 }
