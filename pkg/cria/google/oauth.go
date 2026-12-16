@@ -54,8 +54,9 @@ var endpoints = struct { //nolint:gosec // G101: addresses, not credentials.
 	calendar: "https://www.googleapis.com/calendar/v3",
 }
 
-// How long a user has to get through Google's consent screen.
-const linkingTime = 10 * time.Minute
+// LinkingTime is how long a user has to get through Google's consent
+// screen. The signed state and the browser's cookie both end with it.
+const LinkingTime = 10 * time.Minute
 
 // How long one call to Google may take.
 const callTime = 15 * time.Second
@@ -129,7 +130,7 @@ func Begin(userID int64) (*Begun, error) {
 	state, err := signState(&linkState{
 		UserID:  userID,
 		Nonce:   nonce,
-		Expires: time.Now().Add(linkingTime).Unix(),
+		Expires: time.Now().Add(LinkingTime).Unix(),
 		Browser: hashOf(browserKey),
 	})
 	if err != nil {
@@ -506,10 +507,13 @@ func userDeleted(s *xorm.Session, userID int64) error {
 	if _, err := s.Where("user_id = ?", userID).Delete(&Account{}); err != nil {
 		return err
 	}
-	token, err := open(userID, account.RefreshToken)
+	token, unreadable := open(userID, account.RefreshToken)
 	events.OnCommit(s, func() error {
 		tokens.Delete(userID)
-		if err == nil && !account.Expired {
+		switch {
+		case unreadable != nil:
+			log.Errorf("[Cria Google] Deleting user %d: the stored token can't be read, so it is not revoked at Google: %s", userID, unreadable)
+		case !account.Expired:
 			// Waited for, so that a command that exits after the deletion
 			// still revokes. One call, with its own time limit.
 			revokeQuietly(context.Background(), token)

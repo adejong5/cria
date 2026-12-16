@@ -20,6 +20,7 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"code.vikunja.io/api/pkg/cria/google"
@@ -84,7 +85,7 @@ func RegisterCriaGoogleRoutes(api huma.API) {
 	Register(api, huma.Operation{
 		OperationID:   "cria-google-auth-url",
 		Summary:       "Start linking a Google account",
-		Description:   "Returns the address of Google's consent screen, and sets a cookie. The linking has to finish within 10 minutes and in the same browser: the cookie comes back with Google's redirect. Linking again replaces the account linked before. Answers 503 while the server has no Google OAuth client.",
+		Description:   "Returns the address of Google's consent screen, and sets a cookie. The linking has to finish within " + strconv.Itoa(int(google.LinkingTime.Minutes())) + " minutes and in the same browser: the cookie comes back with Google's redirect. Linking again replaces the account linked before. Answers 503 while the server has no Google OAuth client.",
 		Method:        http.MethodPost,
 		Path:          "/google/auth-url",
 		Tags:          tags,
@@ -151,7 +152,7 @@ func criaGoogleAuthURL(ctx context.Context, _ *struct{}) (*criaGoogleAuthURLBody
 	if err != nil {
 		return nil, translateDomainError(err)
 	}
-	out := &criaGoogleAuthURLBody{SetCookie: criaGoogleLinkCookie(begun.BrowserKey, 600)}
+	out := &criaGoogleAuthURLBody{SetCookie: criaGoogleLinkCookie(begun.BrowserKey, int(google.LinkingTime.Seconds()))}
 	out.Body.URL = begun.URL
 	return out, nil
 }

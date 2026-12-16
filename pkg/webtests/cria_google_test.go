@@ -24,6 +24,7 @@ import (
 	"testing"
 
 	"code.vikunja.io/api/pkg/config"
+	"code.vikunja.io/api/pkg/cria/google"
 	"code.vikunja.io/api/pkg/cria/google/googletest"
 
 	"github.com/labstack/echo/v5"
@@ -108,7 +109,7 @@ func TestCriaGoogle(t *testing.T) {
 		assert.True(t, cookie.HttpOnly)
 		assert.True(t, cookie.Secure, "the public URL is https")
 		assert.Equal(t, http.SameSiteLaxMode, cookie.SameSite)
-		assert.Equal(t, 600, cookie.MaxAge)
+		assert.Equal(t, int(google.LinkingTime.Seconds()), cookie.MaxAge, "as long as the state lasts")
 	})
 
 	t.Run("a link sent to someone else doesn't link their account", func(t *testing.T) {
