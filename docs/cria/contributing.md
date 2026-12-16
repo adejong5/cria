@@ -48,7 +48,7 @@ arriving any other way (a rebase, or a feature branch built on a sync branch).
   keyed by upstream ids. Upstream migrations run in id order and can rebuild
   their own tables; a Cria column on them would collide in ways that are hard
   to see.
-- Upstream files Cria replaces outright (the issue templates) are marked
+- Upstream files Cria replaces outright (the README and issue templates) are marked
   `merge=ours` in `.gitattributes`, so syncs keep Cria's version. The sync
   script sets the needed `merge.ours.driver` git config.
 - A bug in upstream code is fixed upstream: send the PR to go-vikunja, carry

@@ -4,3 +4,4 @@ frontend/src/assets/emoji-search/index.bin binary
 # Needs `git config merge.ours.driver true` (set by .github/cria/sync-upstream.sh).
 .github/ISSUE_TEMPLATE/bug-report.yml merge=ours
 .github/ISSUE_TEMPLATE/config.yml merge=ours
+README.md merge=ours
