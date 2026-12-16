@@ -47,7 +47,7 @@ code hooks with `// cria:`. A sync can only conflict here.
 
 | File | Change |
 | --- | --- |
-| `README.md` | Replaced by Cria's (`merge=ours`) |
+| `README.md`, `CONTRIBUTING.md` | Replaced by Cria's (`merge=ours`) |
 | `AGENTS.md` | One line pointing to this file |
 | `.github/ISSUE_TEMPLATE/bug-report.yml`, `config.yml` | Replaced by Cria's (`merge=ours`) |
 | `.gitattributes` | `merge=ours` entries for the files above |
