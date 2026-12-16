@@ -21,7 +21,7 @@ features:
     details: Tap the mic and say "Call the dentist every first Monday, remind me the day before". Cria fills in the date, repeat, reminder and who it's for.
     link: /guide/voice-and-ai
   - title: Lists in groups
-    details: Group lists into Planning, Work, Groceries and Christmas. Sort A to Z, by due date, or by priority.
+    details: Group lists into Planning, Work, Groceries and Christmas. Sort the tasks in each list by hand, A to Z, by due date or by priority.
     link: /guide/lists-and-sorting
   - title: Groceries in aisle order
     details: Each store keeps its own department order, so your list walks the store with you.

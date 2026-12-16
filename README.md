@@ -12,7 +12,8 @@ Cria is a to-do app with sharable lists, voice entry and AI help. It's built on 
 - **Sharable lists.** Each person has their own lists. Share a list, or a group of lists, with someone else, choose whether they can view, edit or manage it, and assign tasks to them.
 - **Voice entry.** Tap the mic and say a task. Cria fills in the due date, repeat rule, reminder and assignee.
 - **Questions about your tasks.** Ask what's due, what got done, or when there's time for something.
-- **Lists in groups.** Group lists into folders, and sort them A to Z, by due date or by priority.
+- **Lists in groups.** Put lists inside other lists to group them.
+- **Task sorting.** Sort the tasks in a list by hand, A to Z, by due date, by priority, or by store department. Each list remembers its choice.
 - **Grocery lists in aisle order.** Each store keeps its own department order, and items are tagged with their department.
 - **Calendar.** See shared Google calendars for the week next to what's due. Timed tasks can create calendar events and invite the people assigned.
 - **Reminders.** Push notifications on the web and Android, with Done and Snooze on the notification.
