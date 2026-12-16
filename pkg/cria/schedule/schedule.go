@@ -123,19 +123,26 @@ func Save(s *xorm.Session, a web.Auth, sch *Schedule) error {
 	if err != nil {
 		return &ErrInvalidTimezone{Name: sch.Timezone}
 	}
-	if sch.Rule != "" {
-		rule, err := ParseRule(sch.Rule, loc)
-		if err != nil {
-			return err
-		}
-		sch.Rule = rule
-	}
 
 	// Locking the task row makes concurrent saves for one task take turns, so
 	// two of them can't both insert.
 	task, err := lockTask(s, sch.TaskID)
 	if err != nil {
 		return err
+	}
+
+	if sch.Rule != "" {
+		// The rule counts from the due date, or from the completion time for
+		// a task without one; now stands in for that.
+		anchor := task.DueDate
+		if anchor.IsZero() {
+			anchor = time.Now()
+		}
+		rule, err := ParseRule(sch.Rule, loc, anchor)
+		if err != nil {
+			return err
+		}
+		sch.Rule = rule
 	}
 
 	exists, err := s.Where("task_id = ?", sch.TaskID).Exist(&Schedule{})

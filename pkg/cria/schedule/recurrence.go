@@ -38,7 +38,10 @@ const (
 // from the task's due date, so sub-daily frequencies and BYHOUR, BYMINUTE and
 // BYSECOND are refused, and so is DTSTART. An UNTIL without a zone is read in
 // loc and stored in UTC.
-func ParseRule(rule string, loc *time.Location) (string, error) {
+//
+// anchor is the date the rule will count from: the task's due date, or now for
+// a task without one. A rule that never produces a date from there is refused.
+func ParseRule(rule string, loc *time.Location, anchor time.Time) (string, error) {
 	rule = strings.TrimPrefix(strings.TrimSpace(rule), "RRULE:")
 	if strings.ContainsAny(rule, "\r\n") || strings.Contains(rule, "DTSTART") {
 		return "", &ErrInvalidRule{Reason: "only a single RRULE line is allowed, without DTSTART"}
@@ -56,26 +59,40 @@ func ParseRule(rule string, loc *time.Location) (string, error) {
 	if opt.Count < 0 || opt.Interval < 0 {
 		return "", &ErrInvalidRule{Reason: "COUNT and INTERVAL must be positive"}
 	}
-	// A rule that can never produce a date (February 30th) would make every
-	// completion search the calendar up to the library's last year, so it's
-	// refused here. The check searches only the last 400 years before that
-	// limit: the calendar repeats every 400 years, so a rule that produces
-	// nothing there never does. The rule's own UNTIL and COUNT are left out: a
-	// rule that has run out is fine, it just completes the task.
-	pattern := *opt
-	pattern.Count, pattern.Dtstart, pattern.Until = 0, patternCheckStart, patternCheckStart.AddDate(400, 0, 0)
-	r, err := rrule.NewRRule(pattern)
-	if err != nil {
+	if _, err := rrule.NewRRule(*opt); err != nil {
 		return "", &ErrInvalidRule{Reason: err.Error()}
 	}
-	if r.After(patternCheckStart, true).IsZero() {
-		return "", &ErrInvalidRule{Reason: "the rule never produces a date"}
+	if !producesADate(*opt, anchor.In(loc)) {
+		return "", &ErrInvalidRule{Reason: "the rule never produces a date from the task's due date"}
 	}
 	return opt.RRuleString(), nil
 }
 
-// 400 years before rrule-go's MAXYEAR (9999), where its search stops.
-var patternCheckStart = time.Date(9599, time.January, 1, 0, 0, 0, 0, time.UTC)
+// The check below searches from this year: early enough that 400 years fit
+// before rrule-go's MAXYEAR (9999), where its search stops.
+const patternCheckYear = 9199
+
+// producesADate reports whether the rule ever produces a date counting from
+// anchor. A rule that can't (February 30th, or every 12th month in January
+// counted from March) would make each completion search the calendar to the
+// library's last year and then leave the task done without saying why.
+//
+// The search is kept short by moving anchor forward a multiple of 400 years,
+// close to that last year. The calendar repeats exactly every 400 years,
+// weekdays included, so the rule behaves the same there, and a rule that
+// produces nothing within 400 years never does. The rule's own UNTIL and COUNT
+// are left out: a rule that has run out is fine, it just completes the task.
+func producesADate(opt rrule.ROption, anchor time.Time) bool {
+	if cycles := (patternCheckYear - anchor.Year() + 399) / 400; cycles > 0 {
+		anchor = anchor.AddDate(400*cycles, 0, 0)
+	}
+	opt.Count, opt.Dtstart, opt.Until = 0, anchor, anchor.AddDate(400, 0, 0)
+	r, err := rrule.NewRRule(opt)
+	if err != nil {
+		return false
+	}
+	return !r.After(anchor, true).IsZero()
+}
 
 // Occurrence is the result of completing a repeating task.
 type Occurrence struct {
