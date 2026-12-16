@@ -118,16 +118,25 @@ func Attach(s *xorm.Session, tasks ...*models.Task) error {
 		byID[task.ID] = task
 		ids = append(ids, task.ID)
 	}
-	var found []*Schedule
-	if err := s.Where(builder.In("task_id", ids)).Find(&found); err != nil {
-		return err
-	}
 	locations := zones{}
-	for _, sch := range found {
-		byID[sch.TaskID].CriaSchedule = onTask(sch, locations.of(sch.Timezone))
+	// In parts: a project's whole task list can hold more IDs than a database
+	// takes as parameters of one query.
+	for len(ids) > 0 {
+		part := ids[:min(len(ids), attachAtOnce)]
+		ids = ids[len(part):]
+		var found []*Schedule
+		if err := s.Where(builder.In("task_id", part)).Find(&found); err != nil {
+			return err
+		}
+		for _, sch := range found {
+			byID[sch.TaskID].CriaSchedule = onTask(sch, locations.of(sch.Timezone))
+		}
 	}
 	return nil
 }
+
+// attachAtOnce is how many tasks Attach asks for in one query.
+const attachAtOnce = 500
 
 // OnTask is a stored schedule in the form tasks carry it (Task.CriaSchedule),
 // for a caller that has just read or saved it and needn't load it again.

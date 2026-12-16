@@ -490,3 +490,25 @@ func TestLoadingFixturesEmptiesTheScheduleTable(t *testing.T) {
 	require.NoError(t, err)
 	assert.Zero(t, left)
 }
+
+// More tasks than one query asks for: the schedule is found in whichever
+// part its task falls.
+func TestAttachManyTasks(t *testing.T) {
+	db.LoadAndAssertFixtures(t)
+	saveSchedule(t, &schedule.Schedule{TaskID: repeatingTask, HasTime: true, Timezone: "UTC"})
+
+	const many = 1200
+	tasks := make([]*models.Task, 0, many+1)
+	for id := int64(1_000_000); id < 1_000_000+many; id++ {
+		tasks = append(tasks, &models.Task{ID: id})
+	}
+	last := &models.Task{ID: repeatingTask}
+	tasks = append(tasks, last)
+
+	s := db.NewSession()
+	defer s.Close()
+	require.NoError(t, schedule.Attach(s, tasks...))
+	require.NotNil(t, last.CriaSchedule)
+	assert.True(t, last.CriaSchedule.HasTime)
+	assert.Nil(t, tasks[0].CriaSchedule)
+}
