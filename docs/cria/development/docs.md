@@ -14,6 +14,12 @@ pnpm dev
 
 `pnpm build` writes the static site to `docs/cria/.vitepress/dist`.
 
+## Publishing
+
+Every push to `main` that changes `docs/cria/` or `config-raw.json` rebuilds the site and publishes it to GitHub Pages, at the repo's `github.io` address. The workflow is `.github/workflows/cria-docs.yml`, and you can also run it by hand from the Actions tab.
+
+It needs Pages turned on once, under **Settings → Pages**, with **GitHub Actions** as the source.
+
 ## Where things go
 
 | Folder | For |
