@@ -1,6 +1,6 @@
 # Cria: Built on Vikunja
 
-Cria is a calm, AI-assisted shared to-do app built on Vikunja. See [CRIA.md](CRIA.md).
+Cria is a shared household to-do app with voice entry and AI help, built on Vikunja. See [CRIA.md](CRIA.md).
 Everything below is upstream Vikunja's README, kept as-is.
 
 ---

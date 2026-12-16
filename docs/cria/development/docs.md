@@ -47,14 +47,14 @@ Milestone ids are in `.vitepress/milestones.ts`, named after the GitHub mileston
 ## How to write
 
 - **Casual and plain.** Write like you're explaining it to someone at the kitchen table. "Check it off", not "mark the task entity as completed".
-- **Show it, don't claim it.** Don't call Cria calm, simple, easy or intuitive. Let the page and the product make that obvious.
+- **Say what it does, not how it feels.** Don't call Cria calm, simple, easy, intuitive or any other mood. Describe what it does and let the product show the rest.
 - **Lead with what the reader can do.** The why comes after, if it's needed.
 - **Short sentences, plain words.** One idea per paragraph.
 - **Keep it generic.** No names, hostnames, hardware or store lists. Use "a household member", "a store", `cria.example.com`.
 
 ## The look
 
-The theme in `.vitepress/theme/cria.css` uses the default Cria theme, Sage & Vicuña Gold, in light and dark, with Plus Jakarta Sans. Sage is for links and buttons. Gold is for warmth and wins only, never for status, so status tags use sage and grey.
+The theme in `.vitepress/theme/cria.css` uses the default Cria theme, Sage & Vicuña Gold, in light and dark, with Plus Jakarta Sans. Sage is for links and buttons. Gold marks wins only, never status, so status tags use sage and grey.
 
 ## Generated pages
 
