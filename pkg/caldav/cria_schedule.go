@@ -127,7 +127,7 @@ func criaBeforeReplace(stored *models.Task, parsed *ParsedTodo) (renderedRule st
 // succeeds and the old rule stays: refusing would leave the client retrying
 // the same object forever, and its next read shows what the server kept.
 func criaStoreSchedule(s *xorm.Session, a web.Auth, task *models.Task, parsed criaParsed, dueReadable bool, renderedRule string) error {
-	stored, err := schedule.Get(s, task.ID)
+	stored, exists, err := schedule.Find(s, task.ID)
 	if err != nil {
 		return err
 	}
@@ -137,7 +137,7 @@ func criaStoreSchedule(s *xorm.Session, a web.Auth, task *models.Task, parsed cr
 	withTime := *stored
 	timeChanged := false
 	if parsed.hasDue && dueReadable {
-		if hasTime := !parsed.dueIsDate; task.CriaSchedule == nil || stored.HasTime != hasTime {
+		if hasTime := !parsed.dueIsDate; !exists || stored.HasTime != hasTime {
 			withTime.HasTime = hasTime
 			timeChanged = true
 		}

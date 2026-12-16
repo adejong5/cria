@@ -73,15 +73,33 @@ func init() {
 // RuleStalled is not set: see MarkStalled.
 // Permissions are the caller's to check.
 func Get(s *xorm.Session, taskID int64) (*Schedule, error) {
-	sch := &Schedule{}
-	has, err := s.Where("task_id = ?", taskID).Get(sch)
+	sch, _, err := Find(s, taskID)
+	return sch, err
+}
+
+// Find is Get that also says whether the task has a stored schedule.
+func Find(s *xorm.Session, taskID int64) (sch *Schedule, stored bool, err error) {
+	sch = &Schedule{}
+	stored, err = s.Where("task_id = ?", taskID).Get(sch)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	if !has {
-		return &Schedule{TaskID: taskID, RepeatFrom: RepeatFromDue}, nil
+	if !stored {
+		return &Schedule{TaskID: taskID, RepeatFrom: RepeatFromDue}, false, nil
 	}
-	return sch, nil
+	return sch, true, nil
+}
+
+// zones loads each time zone once for a batch of schedules.
+type zones map[string]*time.Location
+
+func (z zones) of(name string) *time.Location {
+	loc, known := z[name]
+	if !known {
+		loc = location(name)
+		z[name] = loc
+	}
+	return loc
 }
 
 // loaded sets CriaSchedule on the tasks that have a stored schedule.
@@ -97,14 +115,9 @@ func loaded(s *xorm.Session, tasks map[int64]*models.Task) error {
 	if err := s.Where(builder.In("task_id", ids)).Find(&found); err != nil {
 		return err
 	}
-	zones := map[string]*time.Location{}
+	locations := zones{}
 	for _, sch := range found {
-		loc, known := zones[sch.Timezone]
-		if !known {
-			loc = location(sch.Timezone)
-			zones[sch.Timezone] = loc
-		}
-		tasks[sch.TaskID].CriaSchedule = &models.CriaTaskSchedule{HasTime: sch.HasTime, Rule: sch.Rule, Location: loc}
+		tasks[sch.TaskID].CriaSchedule = &models.CriaTaskSchedule{HasTime: sch.HasTime, Rule: sch.Rule, Location: locations.of(sch.Timezone)}
 	}
 	return nil
 }
@@ -141,18 +154,13 @@ const maxStalledWork = 40 * time.Millisecond
 // keep a nil flag, and get their answer on a later call.
 func MarkStalled(schedules []*Schedule, due map[int64]time.Time, now time.Time) {
 	deadline := time.Now().Add(maxStalledWork)
-	zones := map[string]*time.Location{}
+	locations := zones{}
 	for _, sch := range schedules {
 		if sch.Rule == "" {
 			sch.RuleStalled = new(bool)
 			continue
 		}
-		loc, loaded := zones[sch.Timezone]
-		if !loaded {
-			loc = location(sch.Timezone)
-			zones[sch.Timezone] = loc
-		}
-		if answer, known := stalled(sch.Rule, sch.RepeatFrom, loc, due[sch.TaskID], now, deadline); known {
+		if answer, known := stalled(sch.Rule, sch.RepeatFrom, locations.of(sch.Timezone), due[sch.TaskID], now, deadline); known {
 			sch.RuleStalled = &answer
 		}
 	}
@@ -220,16 +228,21 @@ func Save(s *xorm.Session, a web.Auth, sch *Schedule) error {
 		sch.Rule = rule
 	}
 
-	exists, err := s.Where("task_id = ?", sch.TaskID).Exist(&Schedule{})
+	before, exists, err := Find(s, sch.TaskID)
 	if err != nil {
 		return err
 	}
-	if exists {
+	// A save that changes nothing leaves the task alone: moving its updated
+	// time would have every syncing client fetch it again.
+	changed := !exists || before.HasTime != sch.HasTime || before.Rule != sch.Rule ||
+		before.RepeatFrom != sch.RepeatFrom || before.Timezone != sch.Timezone
+	switch {
+	case !exists:
+		_, err = s.Insert(sch)
+	case changed:
 		_, err = s.Where("task_id = ?", sch.TaskID).
 			Cols("has_time", "rrule", "repeat_from", "timezone").
 			Update(sch)
-	} else {
-		_, err = s.Insert(sch)
 	}
 	if err != nil {
 		return err
@@ -244,8 +257,10 @@ func Save(s *xorm.Session, a web.Auth, sch *Schedule) error {
 			return err
 		}
 	}
-	if err := touchTask(s, sch.TaskID); err != nil {
-		return err
+	if changed {
+		if err := touchTask(s, sch.TaskID); err != nil {
+			return err
+		}
 	}
 	saved, err := Get(s, sch.TaskID)
 	if err != nil {
@@ -278,7 +293,8 @@ func lockTask(s *xorm.Session, taskID int64) (*models.Task, error) {
 
 // Delete removes a task's schedule. Permissions are the caller's to check.
 func Delete(s *xorm.Session, taskID int64) error {
-	if err := purge(s, taskID); err != nil {
+	removed, err := s.Where("task_id = ?", taskID).Delete(&Schedule{})
+	if err != nil || removed == 0 {
 		return err
 	}
 	return touchTask(s, taskID)

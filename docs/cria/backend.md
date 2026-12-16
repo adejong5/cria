@@ -83,8 +83,9 @@ pointing one way.
 Reading works the same way: the `Loaded` hook runs wherever upstream loads
 tasks with their details, and the schedule feature uses it to set
 `Task.CriaSchedule` on tasks that have a stored schedule. Code in upstream
-packages that only shows a task, such as CalDAV, reads that field and needs no
-query of its own.
+packages that only shows a task, such as CalDAV when it writes one out (GET and
+REPORT), reads that field and needs no query of its own. Storing what a CalDAV
+PUT says goes through `pkg/cria/schedule` like any other write.
 
 A new kind of hook needs a `// cria:` line in an upstream file. Add one only
 when an event can't do the job, and list it in CRIA.md.

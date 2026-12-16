@@ -420,3 +420,29 @@ func TestScheduleShowsOnTheTask(t *testing.T) {
 	assert.Nil(t, task.CriaSchedule)
 	assert.True(t, task.Updated.After(before.Updated), "so does removing it")
 }
+
+// A save or a removal that changes nothing must not make every syncing
+// client fetch the task again.
+func TestUnchangedScheduleLeavesTheTaskAlone(t *testing.T) {
+	db.LoadAndAssertFixtures(t)
+	cleanup(t)
+	s := db.NewSession()
+	defer s.Close()
+
+	require.NoError(t, schedule.Delete(s, repeatingTask))
+	before := readTask(t, s)
+
+	require.NoError(t, schedule.Save(s, doer, &schedule.Schedule{TaskID: repeatingTask, HasTime: true, Rule: "FREQ=WEEKLY", Timezone: "UTC"}))
+	old := before.Updated.Add(-time.Hour)
+	_, err := s.Exec("UPDATE tasks SET updated = ? WHERE id = ?", old, repeatingTask)
+	require.NoError(t, err)
+
+	require.NoError(t, schedule.Save(s, doer, &schedule.Schedule{TaskID: repeatingTask, HasTime: true, Rule: "RRULE:FREQ=WEEKLY", Timezone: "UTC"}))
+	assert.True(t, readTask(t, s).Updated.Equal(old), "the same schedule saved again")
+
+	require.NoError(t, schedule.Delete(s, repeatingTask))
+	_, err = s.Exec("UPDATE tasks SET updated = ? WHERE id = ?", old, repeatingTask)
+	require.NoError(t, err)
+	require.NoError(t, schedule.Delete(s, repeatingTask))
+	assert.True(t, readTask(t, s).Updated.Equal(old), "removing a schedule the task no longer has")
+}
