@@ -80,12 +80,12 @@ these, a feature registers functions with `models.AddCriaTaskHooks` from its
 `pkg/models` never imports Cria's packages; the hooks keep the dependency
 pointing one way.
 
-Reading works the same way: the `Loaded` hook runs wherever upstream loads
-tasks with their details, and the schedule feature uses it to set
-`Task.CriaSchedule` on tasks that have a stored schedule. Code in upstream
-packages that only shows a task, such as CalDAV when it writes one out (GET and
-REPORT), reads that field and needs no query of its own. Storing what a CalDAV
-PUT says goes through `pkg/cria/schedule` like any other write.
+Reading has a hook too. `models.CriaLoadSchedules` sets `Task.CriaSchedule` on
+tasks that have a stored schedule, through the feature's `Schedules` hook. Only
+code that needs the schedule calls it, so other task reads don't pay for the
+query. CalDAV calls it where it reads tasks, because it writes a task out (GET
+and REPORT) from the task alone. Storing what a CalDAV PUT says goes through
+`pkg/cria/schedule` like any other write.
 
 A new kind of hook needs a `// cria:` line in an upstream file. Add one only
 when an event can't do the job, and list it in CRIA.md.

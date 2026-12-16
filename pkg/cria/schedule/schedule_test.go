@@ -402,11 +402,16 @@ func TestScheduleShowsOnTheTask(t *testing.T) {
 	cleanup(t)
 	s := db.NewSession()
 	defer s.Close()
-	before := readTask(t, s)
+	read := func() *models.Task {
+		task := readTask(t, s)
+		require.NoError(t, models.CriaLoadSchedules(s, task))
+		return task
+	}
+	before := read()
 	assert.Nil(t, before.CriaSchedule, "no stored schedule")
 
 	require.NoError(t, schedule.Save(s, doer, &schedule.Schedule{TaskID: repeatingTask, HasTime: true, Rule: "FREQ=WEEKLY", Timezone: "America/New_York"}))
-	task := readTask(t, s)
+	task := read()
 	require.NotNil(t, task.CriaSchedule)
 	assert.True(t, task.CriaSchedule.HasTime)
 	assert.Equal(t, "FREQ=WEEKLY", task.CriaSchedule.Rule)
@@ -416,7 +421,7 @@ func TestScheduleShowsOnTheTask(t *testing.T) {
 	_, err := s.Exec("UPDATE tasks SET updated = ? WHERE id = ?", before.Updated, repeatingTask)
 	require.NoError(t, err)
 	require.NoError(t, schedule.Delete(s, repeatingTask))
-	task = readTask(t, s)
+	task = read()
 	assert.Nil(t, task.CriaSchedule)
 	assert.True(t, task.Updated.After(before.Updated), "so does removing it")
 }

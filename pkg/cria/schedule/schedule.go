@@ -65,7 +65,7 @@ func init() {
 		NextOccurrence: nextOccurrence,
 		Duplicated:     duplicate,
 		Purged:         purge,
-		Loaded:         loaded,
+		Schedules:      attach,
 	})
 }
 
@@ -102,8 +102,8 @@ func (z zones) of(name string) *time.Location {
 	return loc
 }
 
-// loaded sets CriaSchedule on the tasks that have a stored schedule.
-func loaded(s *xorm.Session, tasks map[int64]*models.Task) error {
+// attach sets CriaSchedule on the tasks that have a stored schedule.
+func attach(s *xorm.Session, tasks map[int64]*models.Task) error {
 	if len(tasks) == 0 {
 		return nil
 	}
@@ -124,9 +124,10 @@ func loaded(s *xorm.Session, tasks map[int64]*models.Task) error {
 
 // touchTask moves the task's updated time, so clients that sync by it
 // (CalDAV) fetch the task again after its schedule changed.
-func touchTask(s *xorm.Session, taskID int64) error {
-	_, err := s.ID(taskID).Cols("updated").Update(&models.Task{})
-	return err
+func touchTask(s *xorm.Session, taskID int64) (updated time.Time, err error) {
+	updated = time.Now().Truncate(time.Second)
+	_, err = s.ID(taskID).Cols("updated").NoAutoTime().Update(&models.Task{Updated: updated})
+	return updated, err
 }
 
 // location is a stored schedule's time zone, or the server's when the name no
@@ -197,6 +198,17 @@ func GetMany(s *xorm.Session, taskIDs []int64) ([]*Schedule, error) {
 // empty time zone becomes the server's. sch comes back as stored.
 // Permissions are the caller's to check.
 func Save(s *xorm.Session, a web.Auth, sch *Schedule) error {
+	_, err := SaveTouching(s, a, sch)
+	return err
+}
+
+// SaveTouching is Save that also returns the task's new updated time, or the
+// zero time when the save changed nothing and so left the task alone.
+func SaveTouching(s *xorm.Session, a web.Auth, sch *Schedule) (taskUpdated time.Time, err error) {
+	return taskUpdated, save(s, a, sch, &taskUpdated)
+}
+
+func save(s *xorm.Session, a web.Auth, sch *Schedule, taskUpdated *time.Time) error {
 	if sch.RepeatFrom == "" {
 		sch.RepeatFrom = RepeatFromDue
 	}
@@ -258,7 +270,7 @@ func Save(s *xorm.Session, a web.Auth, sch *Schedule) error {
 		}
 	}
 	if changed {
-		if err := touchTask(s, sch.TaskID); err != nil {
+		if *taskUpdated, err = touchTask(s, sch.TaskID); err != nil {
 			return err
 		}
 	}
@@ -297,7 +309,8 @@ func Delete(s *xorm.Session, taskID int64) error {
 	if err != nil || removed == 0 {
 		return err
 	}
-	return touchTask(s, taskID)
+	_, err = touchTask(s, taskID)
+	return err
 }
 
 // purge removes the schedule of a task that is itself being deleted for

@@ -127,6 +127,12 @@ func criaBeforeReplace(stored *models.Task, parsed *ParsedTodo) (renderedRule st
 // succeeds and the old rule stays: refusing would leave the client retrying
 // the same object forever, and its next read shows what the server kept.
 func criaStoreSchedule(s *xorm.Session, a web.Auth, task *models.Task, parsed criaParsed, dueReadable bool, renderedRule string) error {
+	// Nothing about the schedule in the VTODO, and none written to the
+	// client before: the common case for a task that doesn't repeat.
+	saysTime := parsed.hasDue && dueReadable
+	if !saysTime && parsed.rule == "" && renderedRule == "" {
+		return nil
+	}
 	stored, exists, err := schedule.Find(s, task.ID)
 	if err != nil {
 		return err
@@ -136,7 +142,7 @@ func criaStoreSchedule(s *xorm.Session, a web.Auth, task *models.Task, parsed cr
 	// something new.
 	withTime := *stored
 	timeChanged := false
-	if parsed.hasDue && dueReadable {
+	if saysTime {
 		if hasTime := !parsed.dueIsDate; !exists || stored.HasTime != hasTime {
 			withTime.HasTime = hasTime
 			timeChanged = true
@@ -150,9 +156,10 @@ func criaStoreSchedule(s *xorm.Session, a web.Auth, task *models.Task, parsed cr
 		ruleChanged = true
 	}
 
+	var taskUpdated time.Time
 	saved := false
 	if ruleChanged {
-		err = schedule.Save(s, a, &withRule)
+		taskUpdated, err = schedule.SaveTouching(s, a, &withRule)
 		var invalid *schedule.ErrInvalidRule
 		switch {
 		case err == nil:
@@ -164,20 +171,27 @@ func criaStoreSchedule(s *xorm.Session, a web.Auth, task *models.Task, parsed cr
 		}
 	}
 	if !saved && timeChanged {
-		if err := schedule.Save(s, a, &withTime); err != nil {
+		if taskUpdated, err = schedule.SaveTouching(s, a, &withTime); err != nil {
 			return err
 		}
-		saved = true
 	}
-	if saved {
-		// Saving the schedule moved the task's updated time, which the
-		// rendered object and so its ETag carry.
-		touched := &models.Task{}
-		if _, err := s.Where("id = ?", task.ID).Cols("updated").Get(touched); err != nil {
-			return err
-		}
-		task.Updated = touched.Updated
+	// Saving the schedule moved the task's updated time, which the rendered
+	// object and so its ETag carry.
+	if !taskUpdated.IsZero() {
+		task.Updated = taskUpdated
 	}
-	// Also after a completion, which counts a rule's COUNT down.
+	// The stored schedule may differ from the one the task was read with:
+	// saved just now, or counted down by a completion.
 	return models.CriaLoadSchedules(s, task)
+}
+
+// criaWithSchedules attaches stored schedules to tasks CalDAV has just read,
+// for writing them out. It wraps a call that returns tasks and an error.
+func criaWithSchedules(s *xorm.Session) func([]*models.Task, error) ([]*models.Task, error) {
+	return func(tasks []*models.Task, err error) ([]*models.Task, error) {
+		if err != nil {
+			return nil, err
+		}
+		return tasks, models.CriaLoadSchedules(s, tasks...)
+	}
 }

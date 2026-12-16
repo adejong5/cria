@@ -53,11 +53,11 @@ code hooks with `// cria:`. A sync can only conflict here.
 | `.gitattributes` | `merge=ours` entries for the files above |
 | `renovate.json` | Removed (dependency updates come through syncs) |
 | `.golangci.yml` | `# cria:` lines: Cria's files keep Cria's license header, and the `Sync` ban covers `pkg/cria/` too |
-| `pkg/models/tasks.go` | `// cria:` lines for Cria's recurrence rules (a field on `Task`, `isRepeating`, the update path, `updateDone`), for attaching the stored schedule to tasks as they are read (`Task.CriaSchedule`, `addMoreInfoToTasks`) and for removing Cria's rows when a task is deleted for good (`hardDeleteTask`). The code is in `pkg/models/cria_hooks.go`, with `CriaReadableProjects`, an exported batch form of upstream's project read check. |
+| `pkg/models/tasks.go` | `// cria:` lines for Cria's recurrence rules (a field on `Task`, `isRepeating`, the update path, `updateDone`), for carrying a task's stored schedule (`Task.CriaSchedule`, set by `CriaLoadSchedules` for callers that need it) and for removing Cria's rows when a task is deleted for good (`hardDeleteTask`). The code is in `pkg/models/cria_hooks.go`, with `CriaReadableProjects`, an exported batch form of upstream's project read check. |
 | `pkg/models/setup_tests.go` | One `// cria:` loop so the test database gets Cria's tables |
 | `pkg/models/kanban_task_bucket.go` | One `// cria:` call so a move into a Kanban done bucket repeats a task with a Cria rule |
 | `pkg/models/task_duplicate.go`, `project_duplicate.go` | `// cria:` lines so duplicated tasks keep their Cria rows |
-| `pkg/caldav/caldav.go`, `parsing.go`, `objects.go` | `// cria:` lines so CalDAV writes and reads Cria's schedule: `RRULE` from the rule, `DUE;VALUE=DATE` for an all-day task, and both read back from a PUT. The code is in `pkg/caldav/cria_schedule.go`. |
+| `pkg/caldav/caldav.go`, `parsing.go`, `objects.go`, `calendar.go` | `// cria:` lines so CalDAV writes and reads Cria's schedule: `RRULE` from the rule, `DUE;VALUE=DATE` for an all-day task, both read back from a PUT, and tasks read with their stored schedules. The code is in `pkg/caldav/cria_schedule.go`. |
 | `go.mod`, `go.sum` | Cria's dependencies (`rrule-go`) |
 | `pkg/migration/migration.go` | `// cria:` lines in `AddPluginMigrations` and `initSchema`, so fresh installs create plugin and Cria tables (`cria_plugins.go`). Upstream bug, carried here because upstream isn't taking PRs. |
 
