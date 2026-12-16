@@ -19,6 +19,7 @@ package apiv2
 import (
 	"context"
 	"net/http"
+	"strconv"
 	"time"
 
 	"code.vikunja.io/api/pkg/cria/push"
@@ -112,7 +113,7 @@ func RegisterCriaPushRoutes(api huma.API) {
 	Register(api, huma.Operation{
 		OperationID: "cria-push-subscriptions-create",
 		Summary:     "Subscribe a browser",
-		Description: "Saves a browser's PushSubscription so it gets your notifications. The subscription belongs to the login session of this request and ends with it: signing out, or ending that session from another device, stops its pushes. So it needs a login session; an API token answers 403. Subscribing again with the same endpoint updates the stored subscription and returns it. You keep at most 20: one more replaces the one unused the longest. Answers 503 while the server has no VAPID keys, and 409 for an endpoint someone else subscribed with other keys.",
+		Description: "Saves a browser's PushSubscription so it gets your notifications. The subscription belongs to the login session of this request and ends with it: signing out, or ending that session from another device, stops its pushes. So it needs a login session; an API token answers 403. Subscribing again with the same endpoint updates the stored subscription and returns it. You keep at most " + strconv.Itoa(push.MaxSubscriptions) + ": one more replaces the one unused the longest. Answers 503 while the server has no VAPID keys, and 409 for an endpoint someone else subscribed with other keys.",
 		Method:      http.MethodPost,
 		Path:        "/push/subscriptions",
 		Tags:        tags,
@@ -128,7 +129,7 @@ func RegisterCriaPushRoutes(api huma.API) {
 	Register(api, huma.Operation{
 		OperationID:   "cria-push-test",
 		Summary:       "Send yourself a test push",
-		Description:   "Sends a test message (type \"cria.test\") to all of your subscriptions, waits for the push services to answer, and reports the outcome. Subscriptions a push service says are gone are deleted. Whether a type is turned off does not matter here. At most one test every 10 seconds: sooner answers 429.",
+		Description:   "Sends a test message (type \"cria.test\") to all of your subscriptions, waits for the push services to answer, and reports the outcome. Subscriptions a push service says are gone are deleted. Whether a type is turned off does not matter here. At most one test every " + strconv.Itoa(int(push.TestEvery.Seconds())) + " seconds: sooner answers 429.",
 		Method:        http.MethodPost,
 		Path:          "/push/test",
 		Tags:          tags,

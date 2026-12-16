@@ -55,8 +55,9 @@ type Message struct {
 	Type  string `json:"type"`
 	Title string `json:"title"`
 	Body  string `json:"body,omitempty"`
-	// URL is where a click leads: the task, or else the app.
-	URL            string `json:"url"`
+	// URL is where a click leads: the task, or else the app. Left out when
+	// the server has no public URL configured; the app then knows best.
+	URL            string `json:"url,omitempty"`
 	TaskID         int64  `json:"task_id,omitempty"`
 	NotificationID int64  `json:"notification_id,omitempty"`
 	// Actions are the buttons to show: "done" and "snooze" on a reminder.
@@ -219,7 +220,9 @@ func messageFor(dbn *notifications.DatabaseNotification, lang string) *Message {
 	}
 	if about.Task != nil && about.Task.ID > 0 {
 		m.TaskID = about.Task.ID
-		m.URL += "tasks/" + strconv.FormatInt(about.Task.ID, 10)
+		if m.URL != "" {
+			m.URL += "tasks/" + strconv.FormatInt(about.Task.ID, 10)
+		}
 		if dbn.Name == typeReminder {
 			m.Actions = []string{"done", "snooze"}
 		}
@@ -304,7 +307,13 @@ func Test(userID int64) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	return record(outcomes)
+	// The pushes are out. If storing the outcome fails, the test still
+	// worked, and the counts are still true.
+	result, err := record(outcomes)
+	if err != nil {
+		log.Errorf("[Cria push] Test for user %d: store the outcome: %s", userID, err)
+	}
+	return result, nil
 }
 
 // encode writes the message as JSON that fits in a push. Text that would
@@ -329,9 +338,9 @@ func encode(m *Message) ([]byte, error) {
 	}
 }
 
-// testEvery is how often one user may send a test. Each test makes the
+// TestEvery is how often one user may send a test. Each test makes the
 // server call every one of the user's endpoints.
-const testEvery = 10 * time.Second
+const TestEvery = 10 * time.Second
 
 var (
 	testMu   sync.Mutex
@@ -341,12 +350,12 @@ var (
 func testAllowed(userID int64, now time.Time) bool {
 	testMu.Lock()
 	defer testMu.Unlock()
-	if now.Sub(lastTest[userID]) < testEvery {
+	if now.Sub(lastTest[userID]) < TestEvery {
 		return false
 	}
 	// Forget who tested long ago, so the map stays small.
 	for id, at := range lastTest {
-		if now.Sub(at) >= testEvery {
+		if now.Sub(at) >= TestEvery {
 			delete(lastTest, id)
 		}
 	}
@@ -402,7 +411,7 @@ func deliver(subs []*Subscription, m *Message) ([]outcome, error) {
 
 // record counts the outcomes and stores what they mean: a subscription the
 // push service reports gone (404, 410) is deleted, and one that was reached
-// is marked used.
+// is marked used. The counts come back also when storing fails.
 func record(outcomes []outcome) (*Result, error) {
 	result := &Result{}
 	var gone, used []int64
@@ -436,13 +445,13 @@ func record(outcomes []outcome) (*Result, error) {
 	if len(gone) > 0 {
 		if _, err := s.In("id", gone).Delete(&Subscription{}); err != nil {
 			_ = s.Rollback()
-			return nil, err
+			return result, err
 		}
 	}
 	if len(used) > 0 {
 		if _, err := s.In("id", used).Cols("last_used").Update(&Subscription{LastUsed: now}); err != nil {
 			_ = s.Rollback()
-			return nil, err
+			return result, err
 		}
 	}
 	return result, s.Commit()

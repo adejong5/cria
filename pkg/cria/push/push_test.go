@@ -442,6 +442,20 @@ func TestMessage(t *testing.T) {
 		assert.Equal(t, int64(12), m.TaskID)
 	})
 
+	t.Run("no link without a public URL", func(t *testing.T) {
+		config.ServicePublicURL.Set("")
+		defer config.ServicePublicURL.Set("https://cria.example.com/")
+		m := push.MessageFor(&notifications.DatabaseNotification{
+			Name:         "task.reminder",
+			Notification: map[string]any{"task": map[string]any{"id": 12}},
+		}, "en")
+		assert.Empty(t, m.URL, "not a relative one")
+		assert.Equal(t, int64(12), m.TaskID, "the app links by the task")
+		payload, err := push.Encode(m)
+		require.NoError(t, err)
+		assert.NotContains(t, string(payload), `"url"`)
+	})
+
 	t.Run("a type without a title, about no task", func(t *testing.T) {
 		m := push.MessageFor(&notifications.DatabaseNotification{Name: "some.future.type", Notification: map[string]any{"x": 1}}, "en")
 		assert.Equal(t, "Cria", m.Title)
@@ -493,7 +507,7 @@ func TestMessageFitsInAPush(t *testing.T) {
 	short := &push.Message{Type: "task.comment", Title: "Title", Body: "Body"}
 	payload, err = push.Encode(short)
 	require.NoError(t, err)
-	assert.JSONEq(t, `{"type":"task.comment","title":"Title","body":"Body","url":""}`, string(payload))
+	assert.JSONEq(t, `{"type":"task.comment","title":"Title","body":"Body"}`, string(payload))
 }
 
 func TestSnooze(t *testing.T) {
