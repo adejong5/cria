@@ -19,6 +19,8 @@ package models
 import (
 	"time"
 
+	"code.vikunja.io/api/pkg/cron"
+	"code.vikunja.io/api/pkg/log"
 	"code.vikunja.io/api/pkg/web"
 
 	"xorm.io/xorm"
@@ -161,6 +163,28 @@ func criaTaskPurged(s *xorm.Session, taskID int64) error {
 		}
 	}
 	return nil
+}
+
+type criaCron struct {
+	schedule string
+	job      func()
+}
+
+var criaCrons []criaCron
+
+// AddCriaCron registers a job the server runs on a cron schedule, once its
+// cron has started. Call it only from an init() function.
+func AddCriaCron(schedule string, job func()) {
+	criaCrons = append(criaCrons, criaCron{schedule: schedule, job: job})
+}
+
+// RegisterCriaCrons schedules the jobs added with AddCriaCron.
+func RegisterCriaCrons() {
+	for _, c := range criaCrons {
+		if err := cron.Schedule(c.schedule, c.job); err != nil {
+			log.Fatalf("Could not register a Cria cron job: %s", err)
+		}
+	}
 }
 
 var criaUserDeleted []func(s *xorm.Session, userID int64) error

@@ -307,6 +307,9 @@ func Complete(ctx context.Context, state, browserKey, code, googleError string) 
 	if err := showPrimary(ctx, st.UserID); err != nil {
 		log.Errorf("[Cria Google] Linking for user %d: choose the primary calendar: %s", st.UserID, err)
 	}
+	for _, f := range linked {
+		f(st.UserID)
+	}
 	return OutcomeLinked
 }
 

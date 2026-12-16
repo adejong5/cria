@@ -4,7 +4,7 @@
 
 Cria needs its own Google Cloud OAuth client to read calendars and create events. You set this up once, then each person links their own Google account.
 
-So far the server side is there, over the API: linking, the list of calendars, the choice of which to show, and their events for a week view. The settings page and the week view itself come with the new app, and events for timed tasks with a later backend change.
+So far the server side is there: linking, the list of calendars, the choice of which to show, their events for a week view, and events for tasks with a time. The settings page and the week view itself come with the new app.
 
 ## 1. Create a Google Cloud project
 
@@ -58,11 +58,30 @@ Linking has to finish within 10 minutes, in the browser it was started in.
 
 To begin with, the account's own calendar is the one shown. Calendars others shared with the account are in the list to choose from.
 
+## Events for tasks with a time
+
+A task whose due date has a time gets an event in the Google calendar of the person who created the task, once they have linked their account. It needs no setting.
+
+- **When:** the event starts at the due date. It ends at the task's end date, or 30 minutes later without one.
+- **Who:** the task's other assignees are invited, by the address of their own linked Google account. Assignees without a linked account are not invited. Guests added in Google stay.
+- **What:** the task's title, its description as plain text, and a link back to the task.
+- **Done:** the event stays, with a ✓ before its title. Each occurrence of a repeating task gets its own event.
+- **Gone:** the event is deleted when the task is deleted, or loses its time or due date.
+
+It goes one way. Moving or editing the event in Google changes nothing in Cria, and the task's next change writes over it.
+
+Anyone who may edit the task changes the event with it, in the creator's calendar. Whoever can see that calendar at Google sees the task's title and description there.
+
+The server writes to Google after the task is saved, so Google being slow or down never holds up a save. A write that fails is tried again, at growing intervals, for about a day, and at the task's next change. `GET /tasks/{task}/calendar-event` says how a task's event stands.
+
+When the creator links later, their open tasks that are due from then on get events. When they unlink, events already made stay in Google as they are, and nothing more is written until they link again.
+
 ## What is stored
 
 - The account's email address and Google's id for it.
 - A refresh token, which lets Cria act for the account until it is unlinked. It is encrypted with your key (AES-256-GCM) before it is stored, and never leaves the server. A database dump alone can't use it.
 - Which calendars to show.
+- For each task with an event: Google's id of the event and the addresses Cria invited.
 
 Calendar contents are not stored. Events are read from Google when the week view asks for them, and kept in the server's memory for up to a minute.
 

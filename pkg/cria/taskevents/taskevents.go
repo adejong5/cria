@@ -1,0 +1,181 @@
+// Cria: Built on Vikunja.
+// Copyright 2026-present Cria contributors. All rights reserved.
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU Affero General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+// Package taskevents keeps a Google Calendar event for each task with a
+// time: in the calendar of the task's creator, with the other assignees
+// invited. It goes one way, from the task to the event.
+package taskevents
+
+import (
+	"context"
+	"encoding/json"
+	"time"
+
+	"code.vikunja.io/api/pkg/cria/google"
+	"code.vikunja.io/api/pkg/cria/schedule"
+	"code.vikunja.io/api/pkg/db"
+	"code.vikunja.io/api/pkg/events"
+	"code.vikunja.io/api/pkg/log"
+	"code.vikunja.io/api/pkg/migration"
+	"code.vikunja.io/api/pkg/models"
+
+	"github.com/ThreeDotsLabs/watermill/message"
+	"src.techknowlogick.com/xormigrate"
+	"xorm.io/xorm"
+)
+
+// Event is the Google event of a task: the one that follows the task, or
+// (Past) one of an earlier occurrence of a repeating task, kept until it is
+// marked done at Google.
+type Event struct {
+	ID     int64 `xorm:"bigint autoincr not null pk"`
+	TaskID int64 `xorm:"bigint not null index"`
+	// Whose calendar the event is in: the task's creator.
+	UserID     int64  `xorm:"bigint not null index"`
+	CalendarID string `xorm:"varchar(255) not null"`
+	// Chosen here, so that making the event twice makes it once.
+	EventID string `xorm:"varchar(64) not null"`
+	Etag    string `xorm:"varchar(255) not null default ''"`
+	Link    string `xorm:"varchar(512) not null default ''"`
+	// Whether Google has the event.
+	Made bool `xorm:"bool not null default false"`
+	Past bool `xorm:"bool not null default false"`
+	// The task's done_at when the event was first wanted: a repeating task
+	// that was completed since has a later one, and is at its next
+	// occurrence.
+	Occurrence time.Time `xorm:"datetime null"`
+	// The addresses Cria invited, separated by spaces.
+	Invited string `xorm:"text null"`
+	// A hash of what was last written, to write only changes.
+	Sum string `xorm:"varchar(64) not null default ''"`
+	// Whether there is something to write, when to try (again), how often
+	// it failed in a row and how, see the Failure constants.
+	Pending   bool      `xorm:"bool not null default false index"`
+	NextTry   time.Time `xorm:"datetime null"`
+	Tries     int       `xorm:"int not null default 0"`
+	LastError string    `xorm:"varchar(50) not null default ''"`
+	Synced    time.Time `xorm:"datetime null"`
+
+	Created time.Time `xorm:"created not null"`
+	Updated time.Time `xorm:"updated not null"`
+}
+
+func (*Event) TableName() string { return "cria_task_events" }
+
+// PrimaryCalendar is Google's name for an account's own calendar.
+const PrimaryCalendar = "primary"
+
+// How a write failed, in Event.LastError.
+const (
+	FailureUnreachable = "unreachable"
+	FailureNeedsRelink = "needs_relink"
+	FailureNotLinked   = "not_linked"
+	FailureInternal    = "internal"
+)
+
+func init() {
+	migration.AddPluginMigrations([]*xormigrate.Migration{{
+		ID:          "20261217150000",
+		Description: "Create cria_task_events",
+		Migrate: func(tx *xorm.Engine) error {
+			return tx.Sync2(&Event{}) //nolint:forbidigo // brand-new table
+		},
+	}})
+
+	db.AddCriaTestTable((&Event{}).TableName())
+
+	for _, name := range []string{
+		(&models.TaskCreatedEvent{}).Name(),
+		(&models.TaskUpdatedEvent{}).Name(),
+		(&models.TaskDeletedEvent{}).Name(),
+		(&models.TaskRestoredEvent{}).Name(),
+		(&models.TaskPurgedEvent{}).Name(),
+		(&models.TaskAssigneeCreatedEvent{}).Name(),
+		(&models.TaskAssigneeDeletedEvent{}).Name(),
+		(&schedule.ChangedEvent{}).Name(),
+	} {
+		events.RegisterListener(name, &Listener{On: name})
+	}
+
+	models.AddCriaTaskHooks(models.CriaTaskHooks{
+		// However a task goes for good, with an event or without: its
+		// event is to be removed.
+		Purged: func(s *xorm.Session, taskID int64) error {
+			_, err := s.Where("task_id = ?", taskID).Cols("pending", "next_try").
+				Update(&Event{Pending: true, NextTry: time.Now()})
+			return err
+		},
+	})
+	// A deleted user's link is revoked: their events stay at Google, and
+	// nothing more is written to them.
+	models.AddCriaUserDeleted(func(s *xorm.Session, userID int64) error {
+		_, err := s.Where("user_id = ?", userID).Delete(&Event{})
+		return err
+	})
+	google.OnLinked(linked)
+	models.AddCriaCron("* * * * *", Work)
+}
+
+// Listener syncs a task's event when the task, its assignees or its
+// schedule changed. It runs on upstream's event queue, so Google never
+// slows down or fails a save.
+type Listener struct {
+	// The name of the event it listens to.
+	On string
+}
+
+// Name defines the name for the listener
+func (l *Listener) Name() string { return "cria.taskevents." + l.On }
+
+// Handle is executed when a task changed. A write that Google didn't take
+// is not an error here: it is noted on the event, and Work tries again.
+func (l *Listener) Handle(msg *message.Message) error {
+	if !google.Enabled() {
+		return nil
+	}
+	var event struct {
+		Task *struct {
+			ID int64 `json:"id"`
+		} `json:"task"`
+		TaskID int64 `json:"task_id"`
+	}
+	if err := json.Unmarshal(msg.Payload, &event); err != nil {
+		return err
+	}
+	taskID := event.TaskID
+	if event.Task != nil {
+		taskID = event.Task.ID
+	}
+	if taskID == 0 {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), syncTime)
+	defer cancel()
+	return Sync(ctx, taskID)
+}
+
+// linked runs after a user linked a Google account: their timed tasks get
+// events, and events of tasks they are assigned to invite them.
+func linked(userID int64) {
+	queued, err := enqueue(userID, time.Now())
+	if err != nil {
+		log.Errorf("[Cria task events] Queueing the tasks of user %d after linking: %s", userID, err)
+		return
+	}
+	if queued > 0 {
+		go Work() // not only at the next minute
+	}
+}
