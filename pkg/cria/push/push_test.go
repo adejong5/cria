@@ -371,10 +371,26 @@ func TestNotificationIsNotPushed(t *testing.T) {
 		assert.Empty(t, service.received())
 	})
 
-	t.Run("while the server has no keys", func(t *testing.T) {
+	t.Run("while the server has no keys, but the sweep still runs", func(t *testing.T) {
 		config.Key("cria.push.vapid.privatekey").Set("")
+		s := db.NewSession()
+		_, err := s.Insert(&push.Setting{UserID: 999_999, Name: "task.comment"})
+		require.NoError(t, err)
+		require.NoError(t, s.Commit())
+		s.Close()
+
+		push.SweepIsDue()
 		notifyAbout(t, 1)
 		assert.Empty(t, service.received())
+
+		s = db.NewSession()
+		defer s.Close()
+		left, err := s.Count(&push.Setting{})
+		require.NoError(t, err)
+		assert.Zero(t, left, "a deleted user's rows go while push is off too")
+		kept, err := s.Count(&push.Subscription{})
+		require.NoError(t, err)
+		assert.EqualValues(t, 1, kept, "subscriptions are kept: the keys may be back in a moment")
 	})
 }
 

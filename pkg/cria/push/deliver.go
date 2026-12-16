@@ -111,6 +111,8 @@ func (*Listener) Name() string { return "cria.push.notification" }
 // error for a push that failed: the queue would run it again and push twice
 // to the subscriptions that worked.
 func (*Listener) Handle(msg *message.Message) error {
+	// Also while push is off: what a deleted user left behind still goes.
+	defer sweepIfDue()
 	if !Enabled() {
 		return nil
 	}
@@ -123,10 +125,17 @@ func (*Listener) Handle(msg *message.Message) error {
 		log.Errorf("[Cria push] Notification %d: %s", event.NotificationID, err)
 		return nil
 	}
-	if _, err := record(deliver(subs, m)); err != nil {
+	if len(subs) == 0 {
+		return nil
+	}
+	outcomes, err := deliver(subs, m)
+	if err != nil {
+		log.Errorf("[Cria push] Notification %d: %s", event.NotificationID, err)
+		return nil
+	}
+	if _, err := record(outcomes); err != nil {
 		log.Errorf("[Cria push] Notification %d: store the outcome: %s", event.NotificationID, err)
 	}
-	sweepIfDue()
 	return nil
 }
 
@@ -137,20 +146,21 @@ func prepare(event *notifications.NotificationCreatedEvent) ([]*Subscription, *M
 	s := db.NewSession()
 	defer s.Close()
 
-	dbn, err := notifications.GetNotificationByID(s, event.NotificationID)
-	if err != nil {
-		return nil, nil, fmt.Errorf("read the notification: %w", err)
-	}
-	if dbn == nil {
-		return nil, nil, nil
-	}
-	// The event names the user; the stored row decides. The cheap questions
-	// come first: most notifications are for someone with no subscription.
-	subs, err := List(s, dbn.NotifiableID)
+	// The cheap question first: most notifications are for someone with no
+	// subscription, and end here after one query.
+	subs, err := List(s, event.UserID)
 	if err != nil {
 		return nil, nil, fmt.Errorf("read the subscriptions: %w", err)
 	}
 	if len(subs) == 0 {
+		return nil, nil, nil
+	}
+	dbn, err := notifications.GetNotificationByID(s, event.NotificationID)
+	if err != nil {
+		return nil, nil, fmt.Errorf("read the notification: %w", err)
+	}
+	// The event names the user; the stored row decides.
+	if dbn == nil || dbn.NotifiableID != event.UserID {
 		return nil, nil, nil
 	}
 	wanted, err := wants(s, dbn.NotifiableID, dbn.Name)
@@ -285,12 +295,16 @@ func Test(userID int64) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	return record(deliver(subs, &Message{
+	outcomes, err := deliver(subs, &Message{
 		Type:  TypeTest,
 		Title: "Cria",
 		Body:  "Push notifications are working.",
 		URL:   config.ServicePublicURL.GetString(),
-	}))
+	})
+	if err != nil {
+		return nil, err
+	}
+	return record(outcomes)
 }
 
 // encode writes the message as JSON that fits in a push. Text that would
@@ -348,15 +362,15 @@ type outcome struct {
 }
 
 // deliver pushes one message to each subscription, all at once, and waits
-// for the push services' answers. It doesn't touch the database.
-func deliver(subs []*Subscription, m *Message) []outcome {
-	if len(subs) == 0 || m == nil {
-		return nil
+// for the push services' answers. It doesn't touch the database. It fails
+// only when the message can't be written; then nothing was sent.
+func deliver(subs []*Subscription, m *Message) ([]outcome, error) {
+	if len(subs) == 0 {
+		return nil, nil
 	}
 	payload, err := encode(m)
 	if err != nil {
-		log.Errorf("[Cria push] Could not write the message: %s", err)
-		return nil
+		return nil, fmt.Errorf("write the message: %w", err)
 	}
 	options := &webpush.Options{
 		HTTPClient:      httpClient(),
@@ -383,7 +397,7 @@ func deliver(subs []*Subscription, m *Message) []outcome {
 		}()
 	}
 	wg.Wait()
-	return outcomes
+	return outcomes, nil
 }
 
 // record counts the outcomes and stores what they mean: a subscription the
