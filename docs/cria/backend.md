@@ -80,6 +80,12 @@ these, a feature registers functions with `models.AddCriaTaskHooks` from its
 `pkg/models` never imports Cria's packages; the hooks keep the dependency
 pointing one way.
 
+Reading works the same way: the `Loaded` hook runs wherever upstream loads
+tasks with their details, and the schedule feature uses it to set
+`Task.CriaSchedule` on tasks that have a stored schedule. Code in upstream
+packages that only shows a task, such as CalDAV, reads that field and needs no
+query of its own.
+
 A new kind of hook needs a `// cria:` line in an upstream file. Add one only
 when an event can't do the job, and list it in CRIA.md.
 

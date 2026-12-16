@@ -394,3 +394,29 @@ func TestUpdateThatDoesNotNameDoneLeavesTheRuleAlone(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "FREQ=WEEKLY;COUNT=3", sch.Rule)
 }
+
+// CalDAV clients sync by the task's updated time, and render from the
+// schedule attached to the task when it is read.
+func TestScheduleShowsOnTheTask(t *testing.T) {
+	db.LoadAndAssertFixtures(t)
+	cleanup(t)
+	s := db.NewSession()
+	defer s.Close()
+	before := readTask(t, s)
+	assert.Nil(t, before.CriaSchedule, "no stored schedule")
+
+	require.NoError(t, schedule.Save(s, doer, &schedule.Schedule{TaskID: repeatingTask, HasTime: true, Rule: "FREQ=WEEKLY", Timezone: "America/New_York"}))
+	task := readTask(t, s)
+	require.NotNil(t, task.CriaSchedule)
+	assert.True(t, task.CriaSchedule.HasTime)
+	assert.Equal(t, "FREQ=WEEKLY", task.CriaSchedule.Rule)
+	assert.Equal(t, "America/New_York", task.CriaSchedule.Location.String())
+	assert.True(t, task.Updated.After(before.Updated), "saving moves the task's updated time")
+
+	_, err := s.Exec("UPDATE tasks SET updated = ? WHERE id = ?", before.Updated, repeatingTask)
+	require.NoError(t, err)
+	require.NoError(t, schedule.Delete(s, repeatingTask))
+	task = readTask(t, s)
+	assert.Nil(t, task.CriaSchedule)
+	assert.True(t, task.Updated.After(before.Updated), "so does removing it")
+}

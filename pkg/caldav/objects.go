@@ -276,6 +276,7 @@ type objectCreate struct {
 	labels           []*models.Label
 	relations        map[models.RelationKind][]string
 	relationsChanged bool
+	parsed           *ParsedTodo // cria: for the schedule, see cria_schedule.go
 }
 
 func newObjectCreate(cal Calendar, parsed *ParsedTodo, cond Preconditions) *objectCreate {
@@ -285,6 +286,7 @@ func newObjectCreate(cal Calendar, parsed *ParsedTodo, cond Preconditions) *obje
 		cond:      cond,
 		labels:    parsed.Labels,
 		relations: ownedRelations(parsed.Task),
+		parsed:    parsed, // cria: see cria_schedule.go
 	}
 	// Synced after Create, against a task without any.
 	created.Labels = nil
@@ -319,6 +321,9 @@ func (o *objectCreate) Create(s *xorm.Session, a web.Auth) (err error) {
 		return err
 	}
 	if err := o.Task.Create(s, a); err != nil {
+		return err
+	}
+	if err := criaStoreSchedule(s, a, o.Task, o.parsed.cria, !o.parsed.unreadable.due, ""); err != nil { // cria: RRULE and all-day DUE
 		return err
 	}
 	if err := o.SetLabelsByTitle(s, a, labelTitles(o.labels)); err != nil {
@@ -357,8 +362,12 @@ func (o *objectUpdate) Update(s *xorm.Session, a web.Auth) (err error) {
 	if err != nil {
 		return err
 	}
+	renderedRule := criaBeforeReplace(o.Task, o.parsed) // cria: see cria_schedule.go
 	replaceOwnedFields(o.Task, o.parsed)
 	if err := o.Task.Update(s, a); err != nil {
+		return err
+	}
+	if err := criaStoreSchedule(s, a, o.Task, o.parsed.cria, !o.parsed.unreadable.due, renderedRule); err != nil { // cria: RRULE and all-day DUE
 		return err
 	}
 	if err := o.SetLabelsByTitle(s, a, labelTitles(o.parsed.Labels)); err != nil {

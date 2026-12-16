@@ -65,6 +65,7 @@ func init() {
 		NextOccurrence: nextOccurrence,
 		Duplicated:     duplicate,
 		Purged:         Delete,
+		Loaded:         loaded,
 	})
 }
 
@@ -81,6 +82,38 @@ func Get(s *xorm.Session, taskID int64) (*Schedule, error) {
 		return &Schedule{TaskID: taskID, RepeatFrom: RepeatFromDue}, nil
 	}
 	return sch, nil
+}
+
+// loaded sets CriaSchedule on the tasks that have a stored schedule.
+func loaded(s *xorm.Session, tasks map[int64]*models.Task) error {
+	if len(tasks) == 0 {
+		return nil
+	}
+	ids := make([]int64, 0, len(tasks))
+	for id := range tasks {
+		ids = append(ids, id)
+	}
+	var found []*Schedule
+	if err := s.Where(builder.In("task_id", ids)).Find(&found); err != nil {
+		return err
+	}
+	zones := map[string]*time.Location{}
+	for _, sch := range found {
+		loc, known := zones[sch.Timezone]
+		if !known {
+			loc = location(sch.Timezone)
+			zones[sch.Timezone] = loc
+		}
+		tasks[sch.TaskID].CriaSchedule = &models.CriaTaskSchedule{HasTime: sch.HasTime, Rule: sch.Rule, Location: loc}
+	}
+	return nil
+}
+
+// touchTask moves the task's updated time, so clients that sync by it
+// (CalDAV) fetch the task again after its schedule changed.
+func touchTask(s *xorm.Session, taskID int64) error {
+	_, err := s.ID(taskID).Cols("updated").Update(&models.Task{})
+	return err
 }
 
 // location is a stored schedule's time zone, or the server's when the name no
@@ -211,6 +244,9 @@ func Save(s *xorm.Session, a web.Auth, sch *Schedule) error {
 			return err
 		}
 	}
+	if err := touchTask(s, sch.TaskID); err != nil {
+		return err
+	}
 	saved, err := Get(s, sch.TaskID)
 	if err != nil {
 		return err
@@ -242,8 +278,10 @@ func lockTask(s *xorm.Session, taskID int64) (*models.Task, error) {
 
 // Delete removes a task's schedule. Permissions are the caller's to check.
 func Delete(s *xorm.Session, taskID int64) error {
-	_, err := s.Where("task_id = ?", taskID).Delete(&Schedule{})
-	return err
+	if _, err := s.Where("task_id = ?", taskID).Delete(&Schedule{}); err != nil {
+		return err
+	}
+	return touchTask(s, taskID)
 }
 
 func nextOccurrence(s *xorm.Session, task *models.Task, now time.Time) (bool, *models.CriaOccurrence, error) {

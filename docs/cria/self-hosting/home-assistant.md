@@ -17,6 +17,11 @@ Try CalDAV first, and check that both adding and checking off a task work from H
 
 Repeat rules (RRULE) and all-day due dates round-trip over CalDAV, so a task that repeats "every weekday" in Cria shows up that way in Home Assistant and other CalDAV apps.
 
+- **All-day tasks** are sent as a date without a time, and a task saved with a date only becomes all-day in Cria.
+- **Changing or removing the repeat** in a CalDAV app changes or removes it in Cria.
+- **Rules Cria doesn't support**, such as hourly repeats, are not stored. The save still works and the task keeps its old rule.
+- **Checking off a repeating task** in a CalDAV app moves it to its next date, as in Cria.
+
 ## Tokens
 
 - **For CalDAV**, create a token under **Settings → CalDAV → CalDAV Tokens**. An API token also works, but only if it includes the CalDAV permission.

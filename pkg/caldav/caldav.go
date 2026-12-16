@@ -68,6 +68,7 @@ type Todo struct {
 	RepeatAfter int64
 	RepeatMode  models.TaskRepeatMode
 	Alarms      []Alarm
+	Cria        *models.CriaTaskSchedule // cria: the task's stored schedule, see cria_schedule.go
 
 	Created time.Time
 	Updated time.Time // last-mod
@@ -109,6 +110,7 @@ func todoDates(t *Todo) TodoDates {
 		Created: rendered(t.Created),
 		Repeats: t.RepeatAfter > 0 || t.RepeatMode == models.TaskRepeatModeMonth,
 	}
+	dates.Repeats = dates.Repeats || criaRule(t) != "" // cria: a Cria rule repeats too
 	// A reopened repeating task keeps done_at; a COMPLETED would have clients complete it again.
 	if t.Done {
 		dates.Completed = rendered(t.Completed)
@@ -300,8 +302,7 @@ ORGANIZER;CN=:` + escapeICalText(t.Organizer.Username))
 		}
 
 		if !dates.Due.IsZero() {
-			b.WriteString(`
-DUE:` + makeCalDavTimeFromTimeStamp(dates.Due))
+			b.WriteString(criaDue(t, dates.Due)) // cria: a date for an all-day task, see cria_schedule.go
 		}
 
 		if !dates.Created.IsZero() {
@@ -314,7 +315,9 @@ CREATED:` + makeCalDavTimeFromTimeStamp(dates.Created))
 PRIORITY:` + strconv.Itoa(mapPriorityToCaldav(t.Priority)))
 		}
 
-		if dates.Repeats {
+		if rule := criaRule(t); rule != "" { // cria: a Cria rule replaces upstream's repeat
+			b.WriteString("\nRRULE:" + rule)
+		} else if dates.Repeats {
 			if t.RepeatMode == models.TaskRepeatModeMonth {
 				b.WriteString(`
 RRULE:FREQ=MONTHLY;BYMONTHDAY=` + t.DueDate.Format("02")) // Day of the month

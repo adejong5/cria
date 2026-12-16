@@ -1,0 +1,238 @@
+// Cria: Built on Vikunja.
+// Copyright 2026-present Cria contributors. All rights reserved.
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU Affero General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+package caldavtests
+
+import (
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"code.vikunja.io/api/pkg/cria/schedule"
+	"code.vikunja.io/api/pkg/db"
+	"code.vikunja.io/api/pkg/models"
+	"code.vikunja.io/api/pkg/user"
+
+	"github.com/labstack/echo/v5"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// Cria has no fixtures of its own yet, so these tests remove what they store.
+func criaCleanSchedules(t *testing.T) {
+	t.Cleanup(func() {
+		s := db.NewSession()
+		defer s.Close()
+		_, err := s.Where("1 = 1").Delete(&schedule.Schedule{})
+		require.NoError(t, err)
+		require.NoError(t, s.Commit())
+	})
+}
+
+func criaTaskByUID(t *testing.T, uid string) *models.Task {
+	t.Helper()
+	s := db.NewSession()
+	defer s.Close()
+	task := &models.Task{}
+	has, err := s.Where("uid = ?", uid).Get(task)
+	require.NoError(t, err)
+	require.True(t, has, "task %s", uid)
+	return task
+}
+
+func criaScheduleOf(t *testing.T, uid string) *schedule.Schedule {
+	t.Helper()
+	s := db.NewSession()
+	defer s.Close()
+	sch, err := schedule.Get(s, criaTaskByUID(t, uid).ID)
+	require.NoError(t, err)
+	return sch
+}
+
+// Saves a schedule the way the API does.
+func criaSaveSchedule(t *testing.T, sch *schedule.Schedule) {
+	t.Helper()
+	s := db.NewSession()
+	defer s.Close()
+	require.NoError(t, schedule.Save(s, &user.User{ID: 15}, sch))
+	require.NoError(t, s.Commit())
+}
+
+// The object's lines, as a client reads them.
+func criaGetLines(t *testing.T, e *echo.Echo, path string) []string {
+	t.Helper()
+	rec := caldavGET(t, e, path)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	return strings.Split(strings.ReplaceAll(rec.Body.String(), "\r\n", "\n"), "\n")
+}
+
+func criaPut(t *testing.T, e *echo.Echo, path, body string) {
+	t.Helper()
+	rec := caldavPUT(t, e, path, body)
+	require.Contains(t, []int{http.StatusCreated, http.StatusNoContent}, rec.Code, rec.Body.String())
+}
+
+func TestCriaScheduleExport(t *testing.T) {
+	e := setupTestEnv(t)
+	criaCleanSchedules(t)
+	const uid, path = "cria-export", "/dav/projects/36/cria-export.ics"
+	due := time.Date(2027, time.March, 10, 3, 0, 0, 0, time.UTC)
+	criaPut(t, e, path, NewVTodo(uid, "Water the plants").Due(due).Build())
+	id := criaTaskByUID(t, uid).ID
+
+	t.Run("a timed task is written as before", func(t *testing.T) {
+		lines := criaGetLines(t, e, path)
+		assert.Contains(t, lines, "DUE:20270310T030000Z")
+		assert.NotContains(t, strings.Join(lines, "\n"), "RRULE")
+	})
+
+	t.Run("a rule is written as RRULE", func(t *testing.T) {
+		criaSaveSchedule(t, &schedule.Schedule{TaskID: id, HasTime: true, Rule: "FREQ=WEEKLY;BYDAY=MO,TH", Timezone: "UTC"})
+		lines := criaGetLines(t, e, path)
+		assert.Contains(t, lines, "RRULE:FREQ=WEEKLY;BYDAY=MO,TH")
+		assert.Contains(t, lines, "DUE:20270310T030000Z")
+	})
+
+	t.Run("an all-day task is written as a date, in the schedule's time zone", func(t *testing.T) {
+		criaSaveSchedule(t, &schedule.Schedule{TaskID: id, HasTime: false, Timezone: "America/New_York"})
+		lines := criaGetLines(t, e, path)
+		assert.Contains(t, lines, "DUE;VALUE=DATE:20270309", "03:00 UTC is still the 9th in New York")
+		assert.NotContains(t, strings.Join(lines, "\n"), "RRULE", "the rule was removed")
+	})
+
+	t.Run("a schedule change through the API reaches clients that sync", func(t *testing.T) {
+		s := db.NewSession()
+		defer s.Close()
+		old := time.Date(2020, time.January, 1, 0, 0, 0, 0, time.UTC)
+		_, err := s.Exec("UPDATE tasks SET updated = ? WHERE id = ?", old, id)
+		require.NoError(t, err)
+		require.NoError(t, s.Commit())
+
+		criaSaveSchedule(t, &schedule.Schedule{TaskID: id, HasTime: true, Timezone: "UTC"})
+		assert.True(t, criaTaskByUID(t, uid).Updated.After(old))
+	})
+}
+
+func TestCriaScheduleImport(t *testing.T) {
+	e := setupTestEnv(t)
+	criaCleanSchedules(t)
+	const uid, path = "cria-import", "/dav/projects/36/cria-import.ics"
+	due := time.Date(2027, time.March, 10, 9, 0, 0, 0, time.UTC)
+
+	t.Run("a new object with a rule and a time", func(t *testing.T) {
+		criaPut(t, e, path, NewVTodo(uid, "Take out the bins").Due(due).Rrule("FREQ=WEEKLY;BYDAY=WE").Build())
+		sch := criaScheduleOf(t, uid)
+		assert.Equal(t, "FREQ=WEEKLY;BYDAY=WE", sch.Rule)
+		assert.True(t, sch.HasTime)
+
+		lines := criaGetLines(t, e, path)
+		assert.Contains(t, lines, "RRULE:FREQ=WEEKLY;BYDAY=WE")
+		assert.Contains(t, lines, "DUE:20270310T090000Z")
+	})
+
+	t.Run("a changed rule and an all-day date replace them", func(t *testing.T) {
+		criaPut(t, e, path, NewVTodo(uid, "Take out the bins").ExtraProp("DUE;VALUE=DATE:20270312").Rrule("FREQ=MONTHLY;BYDAY=2FR").Build())
+		sch := criaScheduleOf(t, uid)
+		assert.Equal(t, "FREQ=MONTHLY;BYDAY=+2FR", sch.Rule)
+		assert.False(t, sch.HasTime)
+
+		lines := criaGetLines(t, e, path)
+		assert.Contains(t, lines, "RRULE:FREQ=MONTHLY;BYDAY=+2FR")
+		assert.Contains(t, lines, "DUE;VALUE=DATE:20270312")
+	})
+
+	t.Run("sending the object back untouched changes nothing", func(t *testing.T) {
+		before := criaTaskByUID(t, uid)
+		criaPut(t, e, path, NewVTodo(uid, "Take out the bins").ExtraProp("DUE;VALUE=DATE:20270312").Rrule("FREQ=MONTHLY;BYDAY=+2FR").Build())
+		after := criaTaskByUID(t, uid)
+		assert.True(t, before.DueDate.Equal(after.DueDate), "the stored time of an all-day task is kept")
+		sch := criaScheduleOf(t, uid)
+		assert.Equal(t, "FREQ=MONTHLY;BYDAY=+2FR", sch.Rule)
+		assert.False(t, sch.HasTime)
+	})
+
+	t.Run("a rule Cria doesn't support is not stored, and the write still succeeds", func(t *testing.T) {
+		criaPut(t, e, path, NewVTodo(uid, "Take out the bins").ExtraProp("DUE;VALUE=DATE:20270312").Rrule("FREQ=HOURLY").Build())
+		assert.Equal(t, "FREQ=MONTHLY;BYDAY=+2FR", criaScheduleOf(t, uid).Rule)
+		assert.Contains(t, criaGetLines(t, e, path), "RRULE:FREQ=MONTHLY;BYDAY=+2FR", "the next read shows what was kept")
+	})
+
+	t.Run("no RRULE removes the rule, and a time makes the task timed", func(t *testing.T) {
+		criaPut(t, e, path, NewVTodo(uid, "Take out the bins").Due(due).Build())
+		sch := criaScheduleOf(t, uid)
+		assert.Empty(t, sch.Rule)
+		assert.True(t, sch.HasTime)
+		assert.NotContains(t, strings.Join(criaGetLines(t, e, path), "\n"), "RRULE")
+	})
+
+	t.Run("an all-day date is a day in the schedule's time zone", func(t *testing.T) {
+		criaSaveSchedule(t, &schedule.Schedule{TaskID: criaTaskByUID(t, uid).ID, HasTime: true, Timezone: "America/New_York"})
+		criaPut(t, e, path, NewVTodo(uid, "Take out the bins").ExtraProp("DUE;VALUE=DATE:20270312").Build())
+		newYork, err := time.LoadLocation("America/New_York")
+		require.NoError(t, err)
+		assert.True(t, criaTaskByUID(t, uid).DueDate.Equal(time.Date(2027, time.March, 12, 0, 0, 0, 0, newYork)))
+		assert.Contains(t, criaGetLines(t, e, path), "DUE;VALUE=DATE:20270312")
+	})
+}
+
+// Upstream's own repeat is written as an RRULE too. A client that sends it
+// back as it got it must not turn it into a Cria rule.
+func TestCriaScheduleLeavesUpstreamRepeatAlone(t *testing.T) {
+	e := setupTestEnv(t)
+	criaCleanSchedules(t)
+	const uid, path = "cria-upstream-repeat", "/dav/projects/36/cria-upstream-repeat.ics"
+	due := time.Date(2027, time.March, 10, 9, 0, 0, 0, time.UTC)
+	criaPut(t, e, path, NewVTodo(uid, "Stretch").Due(due).Build())
+
+	s := db.NewSession()
+	defer s.Close()
+	_, err := s.Where("uid = ?", uid).Cols("repeat_after").Update(&models.Task{RepeatAfter: 7 * 24 * 3600})
+	require.NoError(t, err)
+	require.NoError(t, s.Commit())
+	require.Contains(t, criaGetLines(t, e, path), "RRULE:FREQ=WEEKLY;INTERVAL=1")
+
+	criaPut(t, e, path, NewVTodo(uid, "Stretch more").Due(due).Rrule("FREQ=WEEKLY;INTERVAL=1").Build())
+	assert.Equal(t, int64(7*24*3600), criaTaskByUID(t, uid).RepeatAfter)
+	assert.Empty(t, criaScheduleOf(t, uid).Rule)
+
+	t.Run("a changed rule becomes a Cria rule and clears upstream's repeat", func(t *testing.T) {
+		criaPut(t, e, path, NewVTodo(uid, "Stretch more").Due(due).Rrule("FREQ=WEEKLY;BYDAY=MO,WE,FR").Build())
+		assert.Zero(t, criaTaskByUID(t, uid).RepeatAfter)
+		assert.Equal(t, "FREQ=WEEKLY;BYDAY=MO,WE,FR", criaScheduleOf(t, uid).Rule)
+	})
+}
+
+func TestCriaScheduleCompletingOverCalDAV(t *testing.T) {
+	e := setupTestEnv(t)
+	criaCleanSchedules(t)
+	const uid, path = "cria-complete", "/dav/projects/36/cria-complete.ics"
+	// Far ahead, so the next occurrence doesn't depend on today's date.
+	due := time.Date(2090, time.March, 6, 9, 0, 0, 0, time.UTC)
+	criaPut(t, e, path, NewVTodo(uid, "Pay rent").Due(due).Rrule("FREQ=MONTHLY;COUNT=3").Build())
+
+	criaPut(t, e, path, NewVTodo(uid, "Pay rent").Due(due).Rrule("FREQ=MONTHLY;COUNT=3").
+		Status("COMPLETED").Completed(time.Now()).Build())
+
+	task := criaTaskByUID(t, uid)
+	assert.False(t, task.Done, "reopened")
+	assert.True(t, task.DueDate.Equal(time.Date(2090, time.April, 6, 9, 0, 0, 0, time.UTC)), "at the next occurrence, got %s", task.DueDate)
+
+	lines := criaGetLines(t, e, path)
+	assert.Contains(t, lines, "STATUS:NEEDS-ACTION")
+	assert.Contains(t, lines, "DUE:20900406T090000Z")
+	assert.Contains(t, lines, "RRULE:FREQ=MONTHLY;COUNT=2", "one fewer to go")
+}

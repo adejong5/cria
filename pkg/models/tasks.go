@@ -203,6 +203,8 @@ type Task struct {
 	web.Permissions `xorm:"-" json:"-"`
 
 	cria *criaRepeat // cria: set while a Cria rule repeats this task, see cria_hooks.go
+	// cria: the task's stored Cria schedule, nil without one, see cria_hooks.go
+	CriaSchedule *CriaTaskSchedule `xorm:"-" json:"-"`
 }
 
 type TaskWithComments struct {
@@ -969,6 +971,9 @@ func addMoreInfoToTasks(s *xorm.Session, taskMap map[int64]*Task, a web.Auth, vi
 
 	// Get all related tasks
 	err = addRelatedTasksToTasks(s, taskIDs, taskMap, a)
+	if err == nil { // cria: Cria schedules, see cria_hooks.go
+		err = criaTasksLoaded(s, taskMap)
+	}
 	return
 }
 
