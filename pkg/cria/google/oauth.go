@@ -632,7 +632,10 @@ func refresh(ctx context.Context, userID int64, again bool) (string, error) {
 // expire marks the link as one Google no longer takes. It reports false,
 // and changes nothing, when the user has linked again in the meantime.
 func expire(userID int64, sealed string) (bool, error) {
-	s := db.NewSession()
+	s, err := db.NewWriteSession()
+	if err != nil {
+		return false, err
+	}
 	defer s.Close()
 	changed, err := s.Where("user_id = ? AND refresh_token = ?", userID, sealed).Cols("expired").Update(&Account{Expired: true})
 	if err != nil || changed == 0 {

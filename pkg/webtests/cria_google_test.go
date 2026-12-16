@@ -77,7 +77,13 @@ func TestCriaGoogle(t *testing.T) {
 		assert.Empty(t, rec.Result().Cookies())
 
 		location, _ := criaGoogleReturn(t, e, nil, url.Values{"state": {"x"}, "code": {"y"}})
-		assert.Contains(t, location, "?google=failed")
+		assert.Equal(t, google.PublicURL()+"?google=failed", location)
+
+		public := config.ServicePublicURL.GetString()
+		config.ServicePublicURL.Set("")
+		location, _ = criaGoogleReturn(t, e, nil, url.Values{"state": {"x"}, "code": {"y"}})
+		config.ServicePublicURL.Set(public)
+		assert.Equal(t, "/?google=failed", location, "not back to the callback")
 	})
 
 	f := googletest.Start(t)

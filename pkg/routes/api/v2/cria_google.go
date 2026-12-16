@@ -159,9 +159,15 @@ func criaGoogleAuthURL(ctx context.Context, _ *struct{}) (*criaGoogleAuthURLBody
 
 func criaGoogleCallback(ctx context.Context, in *criaGoogleCallbackInput) (*criaGoogleCallbackBody, error) {
 	outcome := google.Complete(ctx, in.State, in.Cookie, in.Code, in.Error)
+	// Without a public URL, the server's root: a bare "?google=" would lead
+	// the browser back here, again and again.
+	app := google.PublicURL()
+	if app == "" {
+		app = "/"
+	}
 	return &criaGoogleCallbackBody{
 		Status:    http.StatusSeeOther,
-		Location:  google.PublicURL() + "?google=" + url.QueryEscape(string(outcome)),
+		Location:  app + "?google=" + url.QueryEscape(string(outcome)),
 		SetCookie: criaGoogleLinkCookie("", -1),
 	}, nil
 }
