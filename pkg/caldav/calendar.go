@@ -277,5 +277,5 @@ func collectionTasks(s *xorm.Session, a web.Auth, projectID int64) ([]*models.Ta
 	if !ok {
 		return nil, fmt.Errorf("unexpected task collection result type %T", result)
 	}
-	return criaWithSchedules(s)(tasks, nil) // cria: with stored schedules
+	return tasks, nil
 }

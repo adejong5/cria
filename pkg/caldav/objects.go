@@ -178,7 +178,7 @@ func ListObjects(cal Calendar, a web.Auth) ([]*models.Task, error) {
 	if err := checkRead(s, cal, a); err != nil {
 		return nil, err
 	}
-	return cal.Tasks(s, a)
+	return criaWithSchedules(s)(cal.Tasks(s, a)) // cria: with stored schedules
 }
 
 type PutResult struct {

@@ -17,6 +17,7 @@
 package caldavtests
 
 import (
+	"encoding/xml"
 	"net/http"
 	"strconv"
 	"strings"
@@ -298,4 +299,38 @@ func TestCriaSchedulePutAnswersWithTheStoredETag(t *testing.T) {
 	served := caldavGET(t, e, path)
 	require.Equal(t, http.StatusOK, served.Code)
 	assert.Equal(t, served.Header().Get("ETag"), answered)
+}
+
+// Every way a client reads the task must write it with its schedule: a
+// listing, a first sync and a later sync all serve the ETag that GET serves.
+func TestCriaScheduleIsWrittenOnEveryReadPath(t *testing.T) {
+	e := setupTestEnv(t)
+	criaCleanSchedules(t)
+	const uid, path = "cria-paths", "/dav/projects/36/cria-paths.ics"
+	due := time.Date(2027, time.March, 10, 9, 0, 0, 0, time.UTC)
+	criaPut(t, e, path, NewVTodo(uid, "Change the filter").Due(due).Build())
+
+	rec := caldavREPORT(t, e, "/dav/projects/36", syncCollection(""))
+	require.Equal(t, http.StatusMultiStatus, rec.Code, rec.Body.String())
+	var first struct {
+		SyncToken string `xml:"sync-token"`
+	}
+	require.NoError(t, xml.Unmarshal(rec.Body.Bytes(), &first))
+
+	criaSaveSchedule(t, &schedule.Schedule{TaskID: criaTaskByUID(t, uid).ID, HasTime: true, Rule: "FREQ=MONTHLY", Timezone: "UTC"})
+	served := caldavGET(t, e, path)
+	require.Equal(t, http.StatusOK, served.Code)
+	require.Contains(t, served.Body.String(), "RRULE:FREQ=MONTHLY")
+	etag := strings.Trim(served.Header().Get("ETag"), `"`)
+	require.NotEmpty(t, etag)
+
+	for name, body := range map[string]string{
+		"a first sync": syncCollection(""),
+		"a later sync": syncCollection(first.SyncToken),
+		"a listing":    `<C:calendar-query xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav"><D:prop><D:getetag/></D:prop><C:filter><C:comp-filter name="VCALENDAR"><C:comp-filter name="VTODO"/></C:comp-filter></C:filter></C:calendar-query>`,
+	} {
+		rec := caldavREPORT(t, e, "/dav/projects/36", body)
+		require.Equal(t, http.StatusMultiStatus, rec.Code, "%s: %s", name, rec.Body.String())
+		assert.Contains(t, rec.Body.String(), etag, name)
+	}
 }
