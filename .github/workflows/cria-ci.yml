@@ -172,11 +172,12 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
-          # Only docs/cria, the settings source and this workflow can change the site.
+          # Only docs/cria, the settings source, the Node version and this workflow
+          # can change the build.
           # With no usable base (a new branch), build to be safe.
           if [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ]; then
             echo "docs=true" >> "$GITHUB_OUTPUT"
-          elif git diff --quiet "$BASE"...HEAD -- docs/cria config-raw.json .github/workflows/cria-ci.yml; then
+          elif git diff --quiet "$BASE"...HEAD -- docs/cria config-raw.json frontend/.nvmrc .github/workflows/cria-ci.yml; then
             echo "docs=false" >> "$GITHUB_OUTPUT"
           else
             echo "docs=true" >> "$GITHUB_OUTPUT"
