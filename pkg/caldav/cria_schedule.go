@@ -124,13 +124,15 @@ func criaUntilAsDate(rule string, loc *time.Location) string {
 // returns what criaStoreSchedule needs of the task as it was: above all the
 // RRULE the client was last given, to tell a changed rule from one sent back
 // untouched. It changes nothing.
-func criaBeforeReplace(stored *models.Task, parsed criaParsed) criaBefore {
+func criaBeforeReplace(stored *models.Task, parsed *ParsedTodo) criaBefore {
 	before := criaBefore{
-		due:         stored.DueDate,
 		dueWasADate: criaAllDay(taskTodo(stored)),
-		hadSchedule: stored.CriaSchedule != nil,
+		// Compared here, not after the update: completing a repeating task
+		// moves its due date on.
+		dueUnchanged: parsed.DueDate.Equal(stored.DueDate),
+		hadSchedule:  stored.CriaSchedule != nil,
 	}
-	if parsed.rule == "" {
+	if parsed.cria.rule == "" {
 		return before // nothing to compare a rule with
 	}
 	// The rule is read back from the task as it is written, so that upstream's
@@ -155,10 +157,9 @@ type criaBefore struct {
 	renderedRule string
 	// ruleUnknown is true when renderedRule could not be worked out.
 	ruleUnknown bool
-	// due is the stored due date, dueWasADate whether it was written as a
-	// date without a time.
-	due         time.Time
-	dueWasADate bool
+	// dueWasADate is true when the stored due date was written as a date
+	// without a time, dueUnchanged when the PUT's DUE is the stored one.
+	dueWasADate, dueUnchanged bool
 	// hadSchedule is true when the task had a stored schedule.
 	hadSchedule bool
 }
@@ -242,7 +243,7 @@ func criaStoreSchedule(s *xorm.Session, a web.Auth, task *models.Task, parsed cr
 		case exists && stored.HasTime == withTime.HasTime:
 		case withTime.HasTime && !before.dueWasADate:
 			// An all-day task that was written with its time.
-			timeChanged = !task.DueDate.Equal(before.due)
+			timeChanged = !before.dueUnchanged
 		default:
 			timeChanged = true
 		}

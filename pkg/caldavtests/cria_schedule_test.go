@@ -503,6 +503,18 @@ func TestCriaScheduleDueSentBackAsWrittenStoresNothing(t *testing.T) {
 	criaPut(t, e, path, NewVTodo(uid, "Water the plants").Due(due).Status("COMPLETED").Build())
 	assert.Zero(t, stored(), "the same DUE back, with the task checked off")
 
+	// Checked off while it repeats upstream's way: the due date moves on, but
+	// the client's DUE was the one it was given.
+	s = db.NewSession()
+	_, err = s.Where("uid = ?", uid).Cols("repeat_after", "done").Update(&models.Task{RepeatAfter: 7 * 24 * 3600})
+	require.NoError(t, err)
+	require.NoError(t, s.Commit())
+	s.Close()
+	criaPut(t, e, path, NewVTodo(uid, "Water the plants").Due(due).Rrule("FREQ=WEEKLY;INTERVAL=1").Status("COMPLETED").Build())
+	require.True(t, criaTaskByUID(t, uid).DueDate.Equal(due.AddDate(0, 0, 7)), "repeated: %s", criaTaskByUID(t, uid).DueDate)
+	assert.Zero(t, stored(), "checking off a repeating task")
+	due = due.AddDate(0, 0, 7)
+
 	criaPut(t, e, path, NewVTodo(uid, "Water the plants").Due(due.Add(time.Hour)).Build())
 	require.EqualValues(t, 1, stored(), "another time")
 	assert.True(t, criaScheduleOf(t, uid).HasTime)
