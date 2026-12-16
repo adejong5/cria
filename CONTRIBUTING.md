@@ -124,8 +124,15 @@ mage test:filter <TestName>     # upstream packages you touched
 ```
 
 Plain `go test` doesn't work for most upstream packages; use `mage test:*`.
-For docs changes, `cd docs/cria && pnpm install && pnpm run build` checks the
-links.
+
+For `web-next/` or `docs/cria/` changes, run these in that folder:
+
+```sh
+pnpm install
+pnpm run lint                   # web-next only
+pnpm run typecheck
+pnpm run build                  # for the docs, this also checks the links
+```
 
 ## License
 

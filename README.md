@@ -30,7 +30,7 @@ The docs live in [`docs/cria/`](docs/cria/) and are published to this repo's Git
 
 ## Development
 
-Read [CRIA.md](CRIA.md) first. It covers how this repo is laid out, the rules for Cria code, and how upstream Vikunja is kept in sync. [Contributing](docs/cria/contributing.md) covers issues, PRs and CI.
+Read [CRIA.md](CRIA.md) first. It covers how this repo is laid out, the rules for Cria code, and how upstream Vikunja is kept in sync. [CONTRIBUTING.md](CONTRIBUTING.md) covers issues, commits and pull requests, and the [maintainer guide](docs/cria/contributing.md) covers merges, upstream syncs and CI.
 
 ```sh
 mise install        # Go, Node and pnpm at the pinned versions

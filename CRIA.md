@@ -36,7 +36,8 @@ Planned: `web-next/` (Cria's frontend).
 
 ## Issues, PRs, merges and upstream syncs
 
-See [docs/cria/contributing.md](docs/cria/contributing.md). In short: Cria PRs
+Issues, commits and PRs: see [CONTRIBUTING.md](CONTRIBUTING.md). Merges and
+upstream syncs: see [docs/cria/contributing.md](docs/cria/contributing.md). In short: Cria PRs
 are squash-merged; upstream (github.com/go-vikunja/vikunja) arrives only through
 sync PRs of release tags, merged with a merge commit, never squashed or rebased.
 
