@@ -22,6 +22,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/teambition/rrule-go"
 )
 
 func newYork(t *testing.T) *time.Location {
@@ -161,4 +162,143 @@ func TestParseRuleChecksFromTheDueDate(t *testing.T) {
 	require.NoError(t, err)
 	_, err = ParseRule("FREQ=MONTHLY;INTERVAL=12;BYMONTH=1", time.UTC, march)
 	require.ErrorAs(t, err, &invalid, "every 12th month counted from March is never January")
+}
+
+func TestCountsFrom(t *testing.T) {
+	due := time.Date(2027, time.March, 10, 9, 30, 0, 0, time.UTC)
+	now := time.Date(2027, time.June, 2, 17, 0, 0, 0, time.UTC)
+
+	assert.True(t, due.Equal(countsFrom(RepeatFromDue, time.UTC, due, now)), "the due date")
+	assert.True(t, now.Equal(countsFrom(RepeatFromDue, time.UTC, time.Time{}, now)), "now without a due date")
+	assert.Equal(t, time.Date(2027, time.June, 2, 9, 30, 0, 0, time.UTC), countsFrom(RepeatFromCompletion, time.UTC, due, now),
+		"today at the due time when repeating from completion")
+	assert.True(t, now.Equal(countsFrom(RepeatFromCompletion, time.UTC, time.Time{}, now)))
+
+	// Today and the time of day are the schedule's zone's, whatever zone the
+	// times arrive in: 03:00 UTC on 2 June is still 1 June in New York.
+	ny := newYork(t)
+	lateEvening := time.Date(2027, time.June, 2, 3, 0, 0, 0, time.UTC)
+	assert.Equal(t, time.Date(2027, time.June, 1, 4, 30, 0, 0, ny), countsFrom(RepeatFromCompletion, ny, due, lateEvening))
+}
+
+// A saved rule can stop matching: the due date moves, or a task that repeats
+// from completion is done in another month. The repeat then ends.
+func TestNextEndsTheRepeatWhenTheRuleNoLongerMatches(t *testing.T) {
+	const everyJanuary = "FREQ=MONTHLY;INTERVAL=12;BYMONTH=1"
+	march := time.Date(2027, time.March, 10, 9, 0, 0, 0, time.UTC)
+	january := time.Date(2027, time.January, 10, 9, 0, 0, 0, time.UTC)
+
+	occ, err := Next(everyJanuary, RepeatFromDue, true, time.UTC, march, march)
+	require.NoError(t, err)
+	assert.Zero(t, occ.Next, "counted from a March due date")
+
+	occ, err = Next(everyJanuary, RepeatFromCompletion, true, time.UTC, january, march)
+	require.NoError(t, err)
+	assert.Zero(t, occ.Next, "due in January, but done and counted from March")
+
+	occ, err = Next("FREQ=DAILY;INTERVAL=7;BYDAY=MO", RepeatFromDue, true, time.UTC, march, march)
+	require.NoError(t, err)
+	assert.Zero(t, occ.Next, "every 7th day from a Wednesday is never a Monday")
+
+	occ, err = Next(everyJanuary, RepeatFromDue, true, time.UTC, january, march)
+	require.NoError(t, err)
+	assert.Equal(t, time.Date(2028, time.January, 10, 9, 0, 0, 0, time.UTC), occ.Next)
+}
+
+func TestStalled(t *testing.T) {
+	const everyJanuary = "FREQ=MONTHLY;INTERVAL=12;BYMONTH=1"
+	january := time.Date(2027, time.January, 10, 9, 0, 0, 0, time.UTC)
+	march := time.Date(2027, time.March, 10, 9, 0, 0, 0, time.UTC)
+
+	assert.False(t, isStalled(everyJanuary, RepeatFromDue, time.UTC, january, march))
+	assert.True(t, isStalled(everyJanuary, RepeatFromDue, time.UTC, march, march), "the due date is off the rule")
+	assert.True(t, isStalled(everyJanuary, RepeatFromCompletion, time.UTC, january, march), "today is off the rule")
+	assert.False(t, isStalled("FREQ=DAILY;UNTIL=20200101T000000Z", RepeatFromDue, time.UTC, january, march), "run out, not stalled")
+	assert.False(t, isStalled("FREQ=DAILY;COUNT=1", RepeatFromDue, time.UTC, january, march))
+}
+
+// A task without a due date counts from now. The answer is remembered for the
+// day, not the second, so reading it again doesn't search again.
+func TestStalledIsRememberedForTheDay(t *testing.T) {
+	const neverFromATuesday = "FREQ=DAILY;INTERVAL=7;BYDAY=MO"
+	tuesday := time.Date(2027, time.March, 9, 8, 0, 0, 0, time.UTC)
+	// Its own cache: the shared one keeps answers between runs of this test.
+	shared := stalledAnswers
+	stalledAnswers = newAnswerCache(10)
+	t.Cleanup(func() { stalledAnswers = shared })
+	remembered := stalledAnswers.len
+
+	assert.True(t, isStalled(neverFromATuesday, RepeatFromDue, time.UTC, time.Time{}, tuesday))
+	before := remembered()
+	assert.True(t, isStalled(neverFromATuesday, RepeatFromDue, time.UTC, time.Time{}, tuesday.Add(7*time.Hour)))
+	assert.Equal(t, before, remembered(), "later the same day")
+
+	assert.False(t, isStalled(neverFromATuesday, RepeatFromDue, time.UTC, time.Time{}, tuesday.AddDate(0, 0, 6)), "from a Monday it works")
+	assert.Equal(t, before+1, remembered())
+}
+
+func TestAnswerCacheDropsTheOneUnusedForLongest(t *testing.T) {
+	c := newAnswerCache(2)
+	key := func(day int64) stalledKey { return stalledKey{day: day} }
+	c.put(key(1), true)
+	c.put(key(2), false)
+	_, known := c.get(key(1)) // 1 is now the more recently used
+	require.True(t, known)
+	c.put(key(3), true)
+
+	stalled, known := c.get(key(1))
+	assert.True(t, known)
+	assert.True(t, stalled)
+	_, known = c.get(key(2))
+	assert.False(t, known, "2 was unused for longest")
+	assert.Equal(t, 2, c.len())
+}
+
+func BenchmarkStalledSearch(b *testing.B) {
+	opt, err := rrule.StrToROptionInLocation("FREQ=DAILY;INTERVAL=7;BYDAY=MO", time.UTC)
+	require.NoError(b, err)
+	tuesday := time.Date(2027, time.March, 9, 8, 0, 0, 0, time.UTC)
+	for b.Loop() {
+		producesADate(*opt, tuesday)
+	}
+}
+
+// A read must not make the server search without limit: past the deadline a
+// new answer isn't worked out, and a remembered one is still given.
+func TestStalledStopsAtTheDeadline(t *testing.T) {
+	shared := stalledAnswers
+	stalledAnswers = newAnswerCache(10)
+	t.Cleanup(func() { stalledAnswers = shared })
+
+	tuesday := time.Date(2027, time.March, 9, 8, 0, 0, 0, time.UTC)
+	const first, second = "FREQ=DAILY;INTERVAL=7;BYDAY=MO", "FREQ=DAILY;INTERVAL=14;BYDAY=MO"
+	inTime, tooLate := time.Now().Add(time.Hour), time.Now().Add(-time.Second)
+
+	answer, known := stalled(first, RepeatFromDue, time.UTC, tuesday, tuesday, inTime)
+	assert.True(t, answer)
+	assert.True(t, known)
+
+	answer, known = stalled(second, RepeatFromDue, time.UTC, tuesday, tuesday, tooLate)
+	assert.False(t, answer)
+	assert.False(t, known, "not worked out")
+
+	answer, known = stalled(first, RepeatFromDue, time.UTC, tuesday, tuesday, tooLate)
+	assert.True(t, answer, "a remembered answer is still given")
+	assert.True(t, known)
+
+	answer, known = stalled(second, RepeatFromDue, time.UTC, tuesday, tuesday, time.Time{})
+	assert.True(t, answer, "without a deadline it is worked out")
+	assert.True(t, known)
+}
+
+func TestNextReportsARuleThatNoLongerBuilds(t *testing.T) {
+	due := time.Date(2027, time.March, 9, 8, 0, 0, 0, time.UTC)
+	var invalid *ErrInvalidRule
+	_, err := Next("FREQ=DAILY;BYMONTH=13", RepeatFromDue, true, time.UTC, due, due)
+	require.ErrorAs(t, err, &invalid)
+}
+
+func isStalled(rule, repeatFrom string, loc *time.Location, due, now time.Time) bool {
+	answer, _ := stalled(rule, repeatFrom, loc, due, now, time.Time{})
+	return answer
 }

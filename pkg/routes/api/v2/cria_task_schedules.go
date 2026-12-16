@@ -20,6 +20,7 @@ import (
 	"context"
 	"net/http"
 	"slices"
+	"time"
 
 	"code.vikunja.io/api/pkg/cria/schedule"
 	"code.vikunja.io/api/pkg/db"
@@ -93,7 +94,9 @@ func criaTaskScheduleRead(ctx context.Context, in *criaScheduleInput) (*singleBo
 	s := db.NewSession()
 	defer s.Close()
 
-	can, _, err := (&models.Task{ID: in.TaskID}).CanRead(s, a)
+	// CanRead loads the task, due date included.
+	task := &models.Task{ID: in.TaskID}
+	can, _, err := task.CanRead(s, a)
 	if err != nil {
 		return nil, translateDomainError(err)
 	}
@@ -104,6 +107,7 @@ func criaTaskScheduleRead(ctx context.Context, in *criaScheduleInput) (*singleBo
 	if err != nil {
 		return nil, translateDomainError(err)
 	}
+	schedule.MarkStalled([]*schedule.Schedule{sch}, map[int64]time.Time{in.TaskID: task.DueDate}, time.Now())
 	return &singleBody[schedule.Schedule]{Body: sch}, nil
 }
 
@@ -168,13 +172,15 @@ func criaTaskSchedulesList(ctx context.Context, in *criaSchedulesInput) (*criaSc
 	// One permission check for all the tasks' projects together. Trashed and missing
 	// tasks aren't found, so they are left out.
 	var tasks []*models.Task
-	if err := s.In("id", in.TaskIDs).Cols("id", "project_id").Find(&tasks); err != nil {
+	if err := s.In("id", in.TaskIDs).Cols("id", "project_id", "due_date").Find(&tasks); err != nil {
 		return nil, translateDomainError(err)
 	}
 	projectOf := make(map[int64]int64, len(tasks))
+	due := make(map[int64]time.Time, len(tasks))
 	var projectIDs []int64
 	for _, task := range tasks {
 		projectOf[task.ID] = task.ProjectID
+		due[task.ID] = task.DueDate
 		if !slices.Contains(projectIDs, task.ProjectID) {
 			projectIDs = append(projectIDs, task.ProjectID)
 		}
@@ -199,5 +205,6 @@ func criaTaskSchedulesList(ctx context.Context, in *criaSchedulesInput) (*criaSc
 	if err != nil {
 		return nil, translateDomainError(err)
 	}
+	schedule.MarkStalled(schedules, due, time.Now())
 	return &criaSchedulesBody{Body: schedules}, nil
 }

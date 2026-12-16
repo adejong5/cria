@@ -17,6 +17,7 @@
 package schedule_test
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -122,6 +123,37 @@ func TestSave(t *testing.T) {
 		assert.NotEmpty(t, sch.Timezone)
 	})
 
+	// The fixture task is due in December.
+	t.Run("a rule is checked from the task's due date", func(t *testing.T) {
+		db.LoadAndAssertFixtures(t)
+		cleanup(t)
+		saveSchedule(t, &schedule.Schedule{TaskID: repeatingTask, Rule: "FREQ=MONTHLY;INTERVAL=12;BYMONTH=12", Timezone: "UTC"})
+
+		s := db.NewSession()
+		defer s.Close()
+		var invalid *schedule.ErrInvalidRule
+		err := schedule.Save(s, doer, &schedule.Schedule{TaskID: repeatingTask, Rule: "FREQ=MONTHLY;INTERVAL=12;BYMONTH=6", Timezone: "UTC"})
+		require.ErrorAs(t, err, &invalid)
+		assert.Contains(t, invalid.Reason, "2018-12-02")
+	})
+
+	t.Run("a rule is checked from today when the task repeats from completion or has no due date", func(t *testing.T) {
+		db.LoadAndAssertFixtures(t)
+		cleanup(t)
+		// Every 12th month, in the month two after this one: never, counted
+		// from today, and still never if the month changes while this runs.
+		twoAhead := (int(time.Now().UTC().Month())+1)%12 + 1
+		rule := fmt.Sprintf("FREQ=MONTHLY;INTERVAL=12;BYMONTH=%d", twoAhead)
+
+		s := db.NewSession()
+		defer s.Close()
+		var invalid *schedule.ErrInvalidRule
+		err := schedule.Save(s, doer, &schedule.Schedule{TaskID: repeatingTask, Rule: rule, RepeatFrom: schedule.RepeatFromCompletion, Timezone: "UTC"})
+		require.ErrorAs(t, err, &invalid, "repeats from completion")
+		err = schedule.Save(s, doer, &schedule.Schedule{TaskID: 1, Rule: rule, Timezone: "UTC"})
+		require.ErrorAs(t, err, &invalid, "no due date")
+	})
+
 	t.Run("invalid input is refused", func(t *testing.T) {
 		db.LoadAndAssertFixtures(t)
 		s := db.NewSession()
@@ -215,6 +247,37 @@ func TestCompletingARepeatingTask(t *testing.T) {
 		assert.True(t, task.DueDate.After(before.DueDate))
 		assert.Equal(t, int64(3600), task.RepeatAfter)
 	})
+}
+
+// The rule was fine for the due date it was saved with. Once the due date
+// moves it produces nothing; the task can still be completed and stays done.
+func TestCompletingATaskWhoseRuleNoLongerMatches(t *testing.T) {
+	db.LoadAndAssertFixtures(t)
+	cleanup(t)
+	saveSchedule(t, &schedule.Schedule{TaskID: repeatingTask, HasTime: true, Rule: "FREQ=MONTHLY;INTERVAL=12;BYMONTH=12", Timezone: "UTC"})
+
+	s := db.NewSession()
+	defer s.Close()
+	stalled := func() bool {
+		sch, err := schedule.Get(s, repeatingTask)
+		require.NoError(t, err)
+		schedule.MarkStalled([]*schedule.Schedule{sch}, map[int64]time.Time{repeatingTask: readTask(t, s).DueDate}, time.Now())
+		require.NotNil(t, sch.RuleStalled)
+		return *sch.RuleStalled
+	}
+	assert.False(t, stalled())
+
+	task := readTask(t, s)
+	task.DueDate = task.DueDate.AddDate(0, 1, 0)
+	require.NoError(t, task.Update(s, doer))
+	require.NoError(t, s.Commit())
+	assert.True(t, stalled(), "for the frontend to warn about")
+
+	markDone(t)
+
+	s2 := db.NewSession()
+	defer s2.Close()
+	assert.True(t, readTask(t, s2).Done)
 }
 
 func TestScheduleFollowsTheTask(t *testing.T) {
