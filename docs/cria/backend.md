@@ -93,7 +93,22 @@ when an event can't do the job, and list it in CRIA.md.
 ## Events
 
 Listen to upstream's events with `events.RegisterListener` from the feature's
-`init()`, for example `task.reminder.fired` (`models.TaskReminderFiredEvent`).
+`init()`. `pkg/cria/push` is the example: it listens to `notification.created`
+(`notifications.NotificationCreatedEvent`), which upstream fires for every
+notification it stores for a user, reminders included.
+
+A listener runs on upstream's queue, outside the request. Don't hold a database
+session while it waits on another server: read, close the session, make the
+calls, then open a new session to store the outcome.
+
+## Names in the API
+
+The schemas of the OpenAPI document are named after Go type names alone, without
+the package. A Cria type with a common name (`Subscription`, `Result`) clashes
+with upstream's and the server refuses to start. Wrap it in the route file in a
+type with a `criaFeature...` name that embeds it (`cria_push.go`).
+
+Request fields are optional unless tagged `required:"true"`.
 
 ## Config
 

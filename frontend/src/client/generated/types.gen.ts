@@ -679,6 +679,136 @@ export type CriaInfoBodyBody = {
     vikunja_version?: string;
 };
 
+export type CriaPushKeyBodyBody = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    /**
+     * Whether this server can send push notifications. False until its VAPID keys are configured.
+     */
+    enabled?: boolean;
+    /**
+     * The VAPID public key (base64url), for PushManager.subscribe's applicationServerKey. Empty while push is off.
+     */
+    public_key?: string;
+};
+
+export type CriaPushNewSubscription = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    /**
+     * The push service URL from the browser's PushSubscription. Must be https.
+     */
+    endpoint: string;
+    /**
+     * The subscription's keys, as in PushSubscription.toJSON().
+     */
+    keys: CriaPushNewSubscriptionKeysStruct;
+    /**
+     * A name for the device, like "Firefox on Linux".
+     */
+    label?: string;
+};
+
+export type CriaPushNewSubscriptionKeysStruct = {
+    /**
+     * The subscription's auth secret (base64url), from PushSubscription.getKey("auth").
+     */
+    auth: string;
+    /**
+     * The subscription's public key (base64url), from PushSubscription.getKey("p256dh").
+     */
+    p256dh: string;
+};
+
+export type CriaPushSettings = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    /**
+     * Whether each notification type is pushed, by its name (like "task.reminder", "task.comment", "task.assigned"). Reads list every type the server has. On PUT a type left out is turned on, the default.
+     */
+    types: {
+        [key: string]: boolean;
+    };
+};
+
+export type CriaPushSubscription = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    /**
+     * When this browser subscribed.
+     */
+    readonly created?: string;
+    /**
+     * The push service URL of the browser, as in its PushSubscription. A browser finds its own subscription in the list by this.
+     */
+    readonly endpoint?: string;
+    /**
+     * The unique, numeric id of this subscription.
+     */
+    readonly id?: number;
+    /**
+     * How pushes are delivered. "web" is a browser (Web Push).
+     */
+    readonly kind?: 'web';
+    /**
+     * A name for the device, chosen by the client, like "Firefox on Linux".
+     */
+    label?: string;
+    /**
+     * About when a push last reached this subscription: kept to the day. Zero value before the first one.
+     */
+    readonly last_used?: string;
+};
+
+export type CriaPushTestResult = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    /**
+     * Subscriptions the message could not be sent to this time.
+     */
+    failed?: number;
+    /**
+     * Subscriptions the push service says are gone, now deleted.
+     */
+    removed?: number;
+    /**
+     * Subscriptions the push service accepted the message for.
+     */
+    sent?: number;
+};
+
+export type CriaSnoozeBodyBody = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    /**
+     * When the new reminder fires.
+     */
+    reminder?: string;
+};
+
+export type CriaSnoozeInputBody = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    /**
+     * In how many minutes to remind again. At most a year.
+     */
+    minutes: number;
+};
+
 export type DatabaseNotification = {
     /**
      * A timestamp when this notification was created. You cannot change this value.
@@ -4605,6 +4735,77 @@ export type CriaInfoBodyBodyWritable = {
      * The Vikunja version Cria is built on, as upstream's git describe.
      */
     vikunja_version?: string;
+};
+
+export type CriaPushKeyBodyBodyWritable = {
+    /**
+     * Whether this server can send push notifications. False until its VAPID keys are configured.
+     */
+    enabled?: boolean;
+    /**
+     * The VAPID public key (base64url), for PushManager.subscribe's applicationServerKey. Empty while push is off.
+     */
+    public_key?: string;
+};
+
+export type CriaPushNewSubscriptionWritable = {
+    /**
+     * The push service URL from the browser's PushSubscription. Must be https.
+     */
+    endpoint: string;
+    /**
+     * The subscription's keys, as in PushSubscription.toJSON().
+     */
+    keys: CriaPushNewSubscriptionKeysStruct;
+    /**
+     * A name for the device, like "Firefox on Linux".
+     */
+    label?: string;
+};
+
+export type CriaPushSettingsWritable = {
+    /**
+     * Whether each notification type is pushed, by its name (like "task.reminder", "task.comment", "task.assigned"). Reads list every type the server has. On PUT a type left out is turned on, the default.
+     */
+    types: {
+        [key: string]: boolean;
+    };
+};
+
+export type CriaPushSubscriptionWritable = {
+    /**
+     * A name for the device, chosen by the client, like "Firefox on Linux".
+     */
+    label?: string;
+};
+
+export type CriaPushTestResultWritable = {
+    /**
+     * Subscriptions the message could not be sent to this time.
+     */
+    failed?: number;
+    /**
+     * Subscriptions the push service says are gone, now deleted.
+     */
+    removed?: number;
+    /**
+     * Subscriptions the push service accepted the message for.
+     */
+    sent?: number;
+};
+
+export type CriaSnoozeBodyBodyWritable = {
+    /**
+     * When the new reminder fires.
+     */
+    reminder?: string;
+};
+
+export type CriaSnoozeInputBodyWritable = {
+    /**
+     * In how many minutes to remind again. At most a year.
+     */
+    minutes: number;
 };
 
 export type DatabaseNotificationsWritable = {
@@ -10058,6 +10259,211 @@ export type WebhooksUpdateResponses = {
 
 export type WebhooksUpdateResponse = WebhooksUpdateResponses[keyof WebhooksUpdateResponses];
 
+export type CriaPushKeyData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/push/key';
+};
+
+export type CriaPushKeyErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type CriaPushKeyError = CriaPushKeyErrors[keyof CriaPushKeyErrors];
+
+export type CriaPushKeyResponses = {
+    /**
+     * OK
+     */
+    200: CriaPushKeyBodyBody;
+};
+
+export type CriaPushKeyResponse = CriaPushKeyResponses[keyof CriaPushKeyResponses];
+
+export type CriaPushSettingsReadData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/push/settings';
+};
+
+export type CriaPushSettingsReadErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type CriaPushSettingsReadError = CriaPushSettingsReadErrors[keyof CriaPushSettingsReadErrors];
+
+export type CriaPushSettingsReadResponses = {
+    /**
+     * OK
+     */
+    200: CriaPushSettings;
+};
+
+export type CriaPushSettingsReadResponse = CriaPushSettingsReadResponses[keyof CriaPushSettingsReadResponses];
+
+export type PatchCriaPushSettingsReadData = {
+    body: Array<JsonPatchOp> | null;
+    path?: never;
+    query?: never;
+    url: '/push/settings';
+};
+
+export type PatchCriaPushSettingsReadErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type PatchCriaPushSettingsReadError = PatchCriaPushSettingsReadErrors[keyof PatchCriaPushSettingsReadErrors];
+
+export type PatchCriaPushSettingsReadResponses = {
+    /**
+     * OK
+     */
+    200: CriaPushSettings;
+};
+
+export type PatchCriaPushSettingsReadResponse = PatchCriaPushSettingsReadResponses[keyof PatchCriaPushSettingsReadResponses];
+
+export type CriaPushSettingsUpdateData = {
+    body: CriaPushSettingsWritable;
+    path?: never;
+    query?: never;
+    url: '/push/settings';
+};
+
+export type CriaPushSettingsUpdateErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type CriaPushSettingsUpdateError = CriaPushSettingsUpdateErrors[keyof CriaPushSettingsUpdateErrors];
+
+export type CriaPushSettingsUpdateResponses = {
+    /**
+     * OK
+     */
+    200: CriaPushSettings;
+};
+
+export type CriaPushSettingsUpdateResponse = CriaPushSettingsUpdateResponses[keyof CriaPushSettingsUpdateResponses];
+
+export type CriaPushSubscriptionsListData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/push/subscriptions';
+};
+
+export type CriaPushSubscriptionsListErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type CriaPushSubscriptionsListError = CriaPushSubscriptionsListErrors[keyof CriaPushSubscriptionsListErrors];
+
+export type CriaPushSubscriptionsListResponses = {
+    /**
+     * OK
+     */
+    200: Array<CriaPushSubscription> | null;
+};
+
+export type CriaPushSubscriptionsListResponse = CriaPushSubscriptionsListResponses[keyof CriaPushSubscriptionsListResponses];
+
+export type CriaPushSubscriptionsCreateData = {
+    body: CriaPushNewSubscriptionWritable;
+    path?: never;
+    query?: never;
+    url: '/push/subscriptions';
+};
+
+export type CriaPushSubscriptionsCreateErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type CriaPushSubscriptionsCreateError = CriaPushSubscriptionsCreateErrors[keyof CriaPushSubscriptionsCreateErrors];
+
+export type CriaPushSubscriptionsCreateResponses = {
+    /**
+     * Created
+     */
+    201: CriaPushSubscription;
+};
+
+export type CriaPushSubscriptionsCreateResponse = CriaPushSubscriptionsCreateResponses[keyof CriaPushSubscriptionsCreateResponses];
+
+export type CriaPushSubscriptionsDeleteData = {
+    body?: never;
+    path: {
+        /**
+         * The numeric id of the subscription.
+         */
+        id: number;
+    };
+    query?: never;
+    url: '/push/subscriptions/{id}';
+};
+
+export type CriaPushSubscriptionsDeleteErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type CriaPushSubscriptionsDeleteError = CriaPushSubscriptionsDeleteErrors[keyof CriaPushSubscriptionsDeleteErrors];
+
+export type CriaPushSubscriptionsDeleteResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type CriaPushSubscriptionsDeleteResponse = CriaPushSubscriptionsDeleteResponses[keyof CriaPushSubscriptionsDeleteResponses];
+
+export type CriaPushTestData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/push/test';
+};
+
+export type CriaPushTestErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type CriaPushTestError = CriaPushTestErrors[keyof CriaPushTestErrors];
+
+export type CriaPushTestResponses = {
+    /**
+     * OK
+     */
+    200: CriaPushTestResult;
+};
+
+export type CriaPushTestResponse = CriaPushTestResponses[keyof CriaPushTestResponses];
+
 export type AuthRegisterData = {
     body: RegisterUserRequestWritable;
     path?: never;
@@ -11621,6 +12027,36 @@ export type CriaTaskScheduleUpdateResponses = {
 };
 
 export type CriaTaskScheduleUpdateResponse = CriaTaskScheduleUpdateResponses[keyof CriaTaskScheduleUpdateResponses];
+
+export type CriaTaskSnoozeData = {
+    body: CriaSnoozeInputBodyWritable;
+    path: {
+        /**
+         * The numeric id of the task.
+         */
+        task: number;
+    };
+    query?: never;
+    url: '/tasks/{task}/snooze';
+};
+
+export type CriaTaskSnoozeErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type CriaTaskSnoozeError = CriaTaskSnoozeErrors[keyof CriaTaskSnoozeErrors];
+
+export type CriaTaskSnoozeResponses = {
+    /**
+     * Created
+     */
+    201: CriaSnoozeBodyBody;
+};
+
+export type CriaTaskSnoozeResponse = CriaTaskSnoozeResponses[keyof CriaTaskSnoozeResponses];
 
 export type TeamsListData = {
     body?: never;

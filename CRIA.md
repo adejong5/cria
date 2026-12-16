@@ -27,7 +27,7 @@ site-specific is configuration, supplied at deploy time.
 | --- | --- |
 | `pkg/`, `frontend/` | Upstream Vikunja (Go API, existing Vue UI). Keep changes here small and well-placed so upstream merges stay easy. |
 | `pkg/cria/` | Cria backend code, one package per feature, and the test harness (`criatest`). See [docs/cria/backend.md](docs/cria/backend.md). |
-| `cria_*.go` in upstream packages | Files Cria adds where Go requires it: `/api/v2` routes (`pkg/routes/api/v2/cria_*.go`), their tests (`pkg/webtests/cria_*_test.go`), the fresh-install fix (`pkg/migration/cria_plugins.go`), task lifecycle hooks (`pkg/models/cria_hooks.go`), the schedule over CalDAV (`pkg/caldav/cria_schedule.go`, tests in `pkg/caldavtests/cria_*_test.go`). |
+| `cria_*.go` in upstream packages | Files Cria adds where Go requires it: `/api/v2` routes (`pkg/routes/api/v2/cria_*.go`), their tests (`pkg/webtests/cria_*_test.go`), the fresh-install fix (`pkg/migration/cria_plugins.go`), task lifecycle hooks (`pkg/models/cria_hooks.go`), the schedule over CalDAV (`pkg/caldav/cria_schedule.go`, tests in `pkg/caldavtests/cria_*_test.go`), emptying Cria's tables between tests (`pkg/db/cria_fixtures.go`), the `cria` commands of the server binary (`pkg/cmd/cria_*.go`). |
 | `docs/cria/` | Cria docs, built into a site with VitePress (`pnpm dev` there to preview): [contributing.md](docs/cria/contributing.md), [backend.md](docs/cria/backend.md), [config.md](docs/cria/config.md). |
 | `.github/cria/` | Cria CI checks (`ci.sh`), agentic PR reviews (`review.sh`, prompts in `review/`) and the upstream sync helper (`sync-upstream.sh`). |
 | `.github/workflows/cria-*.yml` | Cria CI (`cria-ci.yml`), PR reviews (`cria-review-trigger.yml` starts `cria-review.yml`) and the image build to GHCR (`cria-image.yml`). Upstream's workflows are kept but disabled in GitHub. |
@@ -60,7 +60,7 @@ code hooks with `// cria:`. A sync can only conflict here.
 | `pkg/models/kanban_task_bucket.go` | One `// cria:` call so a move into a Kanban done bucket repeats a task with a Cria rule |
 | `pkg/models/task_duplicate.go`, `project_duplicate.go` | `// cria:` lines so duplicated tasks keep their Cria rows |
 | `pkg/caldav/caldav.go`, `parsing.go`, `objects.go`, `sync.go`, `replace.go` | `// cria:` lines so CalDAV writes and reads Cria's schedule: `RRULE` from the rule, dates without a time (`DUE`, `DTSTART`) for an all-day task, both read back from a PUT, and tasks read with their stored schedules. The code is in `pkg/caldav/cria_schedule.go`. |
-| `go.mod`, `go.sum` | Cria's dependencies (`rrule-go`) |
+| `go.mod`, `go.sum` | Cria's dependencies (`rrule-go`, `webpush-go`) |
 | `pkg/migration/migration.go` | `// cria:` lines in `AddPluginMigrations` and `initSchema`, so fresh installs create plugin and Cria tables (`cria_plugins.go`). Upstream bug, carried here because upstream isn't taking PRs. |
 
 ## Rules for Cria code

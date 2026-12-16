@@ -6,7 +6,8 @@ upstream's options apply unchanged
 
 Cria's own options live under the `cria` key. Each can also be set through an
 environment variable: `VIKUNJA_`, then the key path in capitals with `.` replaced
-by `_`. For example, `cria.push.enabled` would be `VIKUNJA_CRIA_PUSH_ENABLED`.
+by `_`. For example, `cria.push.vapid.publickey` is
+`VIKUNJA_CRIA_PUSH_VAPID_PUBLICKEY`.
 
 Site-specific values (URLs, keys, store names) are always configuration, never
 code. Secrets are best passed as environment variables or files from the
@@ -14,15 +15,18 @@ deployment, not written into `config.yml`.
 
 ## Options
 
-None yet. Each option is added to this table by the change that introduces it.
+Each option is added to this table by the change that introduces it.
 
 | Key | Default | What |
 | --- | --- | --- |
+| `cria.push.vapid.publickey` | empty | The public half of the VAPID key pair for [push notifications](self-hosting/push.md). Push is on once both halves are set and there is a subject. |
+| `cria.push.vapid.privatekey` | empty | The private half. A secret: pass it as `VIKUNJA_CRIA_PUSH_VAPID_PRIVATEKEY` from the deployment. |
+| `cria.push.vapid.subject` | `service.publicurl`, if it is `https` | Who runs this server, for the browsers' push services: a `mailto:` address or an `https:` URL. Push services refuse anything else, so push stays off (with a line in the log) when this is unset and the public URL is not `https`, or when it is set to something else. Set a `mailto:` address if your public URL is not reachable from the internet. |
 
 ## For contributors
 
 - Read options with upstream's `config.Key`, for example
-  `config.Key("cria.push.enabled").GetBool()`. Read them at request or startup
+  `config.Key("cria.push.vapid.publickey").GetString()`. Read them at request or startup
   time, never in `init()`, which runs before the config is loaded.
 - Don't add Cria options to upstream's `config-raw.json`. That would edit an
   upstream file, and `config.yml.sample` is generated from it.
