@@ -24,22 +24,42 @@ function githubRepoUrl(): string | undefined {
 }
 
 const repo = githubRepoUrl()
+
+// Keep the flat files the repo links to (config.md, google.md, backend.md,
+// contributing.md) where they are, but give them tidy URLs.
+const rewrites: Record<string, string> = {
+	'config.md': 'self-hosting/cria-settings.md',
+	'google.md': 'self-hosting/google-calendar.md',
+	'contributing.md': 'development/contributing.md',
+	'backend.md': 'development/backend.md',
+}
 const docsRoot = fileURLToPath(new URL('..', import.meta.url))
 const repoRoot = resolve(docsRoot, '../..')
 
 // Pages such as contributing.md link to repo files outside docs/cria (CRIA.md,
 // AGENTS.md). Those work on GitHub but don't exist on the site, so point them
 // at the file on GitHub instead.
-function repoFileLink(href: string, sourceFile: string): string | undefined {
-	if (!repo || !href.startsWith('../')) {
+// Rewrites relative links on the source side, where they were written:
+// - Links to repo files outside docs/cria (CRIA.md, AGENTS.md) work on GitHub
+//   but don't exist on the site, so they point at the file on GitHub instead.
+// - Links between docs pages are made absolute, through the rewrites above,
+//   so they still work from a page whose URL a rewrite moved.
+function rewriteLink(href: string, sourceFile: string): string | undefined {
+	if (/^[a-z]+:|^[/#]/i.test(href)) {
 		return undefined
 	}
 	const [path, hash] = href.split('#')
 	const target = resolve(dirname(sourceFile), path)
-	if (!relative(docsRoot, target).startsWith('..')) {
+	const fromDocs = relative(docsRoot, target)
+	const suffix = hash ? `#${hash}` : ''
+	if (fromDocs.startsWith('..')) {
+		return repo ? `${repo}/blob/main/${relative(repoRoot, target)}${suffix}` : undefined
+	}
+	if (!fromDocs.endsWith('.md')) {
 		return undefined
 	}
-	return `${repo}/blob/main/${relative(repoRoot, target)}${hash ? `#${hash}` : ''}`
+	const page = (rewrites[fromDocs] ?? fromDocs).replace(/(^|\/)index\.md$/, '$1').replace(/\.md$/, '')
+	return `/${page}${suffix}`
 }
 
 export default defineConfig({
@@ -52,15 +72,9 @@ export default defineConfig({
 	lastUpdated: true,
 	srcExclude: ['README.md', 'node_modules/**'],
 	// Without a GitHub URL, links to repo files outside docs/cria can't be
-	// rewritten (see repoFileLink), so let the build through instead of failing.
+	// rewritten (see rewriteLink), so let the build through instead of failing.
 	ignoreDeadLinks: repo ? false : [/(^|\/)\.\.\//],
-	rewrites: {
-		// Keep the flat files other docs link to (config.md, google.md,
-		// contributing.md) where they are, but give them tidy URLs.
-		'config.md': 'self-hosting/cria-settings.md',
-		'google.md': 'self-hosting/google-calendar.md',
-		'contributing.md': 'development/contributing.md',
-	},
+	rewrites,
 
 	head: [
 		['link', {rel: 'icon', type: 'image/svg+xml', href: `${base}logo.svg`}],
@@ -76,7 +90,7 @@ export default defineConfig({
 					state.src = state.src.replace(configReferenceMarker, () => configReferenceMarkdown())
 				}
 			})
-			md.core.ruler.push('cria-repo-file-links', state => {
+			md.core.ruler.push('cria-links', state => {
 				// realPath is the file on disk when a rewrite moved the page's URL.
 				const sourceFile: string | undefined = state.env.realPath ?? state.env.path
 				if (!sourceFile) {
@@ -87,7 +101,7 @@ export default defineConfig({
 						if (token.type !== 'link_open') {
 							continue
 						}
-						const link = repoFileLink(token.attrGet('href') ?? '', sourceFile)
+						const link = rewriteLink(token.attrGet('href') ?? '', sourceFile)
 						if (link) {
 							token.attrSet('href', link)
 						}
@@ -155,6 +169,7 @@ export default defineConfig({
 				items: [
 					{text: 'Repo layout', link: '/development/'},
 					{text: 'Local development', link: '/development/local-dev'},
+					{text: 'Backend structure', link: '/development/backend'},
 					{text: 'AI endpoints', link: '/development/ai-endpoints'},
 					{text: 'Keeping up with Vikunja', link: '/development/upstream'},
 					{text: 'Building the Android app', link: '/development/android'},

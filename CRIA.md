@@ -26,8 +26,9 @@ site-specific is configuration, supplied at deploy time.
 | Path | What |
 | --- | --- |
 | `pkg/`, `frontend/` | Upstream Vikunja (Go API, existing Vue UI). Keep changes here small and well-placed so upstream merges stay easy. |
-| `pkg/cria/` | Cria backend code. Planned: AI endpoints, push notifications, Google Calendar, RRULE recurrence, store departments. |
-| `docs/cria/` | Cria docs, built into a site with VitePress (`pnpm dev` there to preview), including [contributing.md](docs/cria/contributing.md). |
+| `pkg/cria/` | Cria backend code, one package per feature, and the test harness (`criatest`). See [docs/cria/backend.md](docs/cria/backend.md). |
+| `cria_*.go` in upstream packages | Files Cria adds where Go requires it: `/api/v2` routes (`pkg/routes/api/v2/cria_*.go`), their tests (`pkg/webtests/cria_*_test.go`), the fresh-install fix (`pkg/migration/cria_plugins.go`). |
+| `docs/cria/` | Cria docs, built into a site with VitePress (`pnpm dev` there to preview): [contributing.md](docs/cria/contributing.md), [backend.md](docs/cria/backend.md), [config.md](docs/cria/config.md). |
 | `.github/cria/` | Cria CI checks (`ci.sh`), agentic PR reviews (`review.sh`, prompts in `review/`) and the upstream sync helper (`sync-upstream.sh`). |
 | `.github/workflows/cria-*.yml` | Cria CI (`cria-ci.yml`), PR reviews (`cria-review.yml`) and the image build to GHCR (`cria-image.yml`). Upstream's workflows are kept but disabled in GitHub. |
 
@@ -51,11 +52,19 @@ code hooks with `// cria:`. A sync can only conflict here.
 | `.github/ISSUE_TEMPLATE/bug-report.yml`, `config.yml` | Replaced by Cria's (`merge=ours`) |
 | `.gitattributes` | `merge=ours` entries for the files above |
 | `renovate.json` | Removed (dependency updates come through syncs) |
+| `.golangci.yml` | `# cria:` lines: Cria's files keep Cria's license header, and the `Sync` ban covers `pkg/cria/` too |
+| `pkg/migration/migration.go` | `// cria:` lines in `AddPluginMigrations` and `initSchema`, so fresh installs create plugin and Cria tables (`cria_plugins.go`). Upstream bug, carried here because upstream isn't taking PRs. |
 
 ## Rules for Cria code
 
-- Put new Cria backend code in its own packages (`pkg/cria/...`) and register
-  it with as few lines as possible in upstream files.
-- New tables need migrations under `pkg/migration/` like any upstream table.
+- Put new Cria backend code in its own packages (`pkg/cria/...`). Where Go needs
+  a file in an upstream package (routes), add a new `cria_*.go` file rather than
+  editing upstream's. See [docs/cria/backend.md](docs/cria/backend.md).
+- `/api/v2` operation IDs start with `cria-` and carry the `cria` tag.
+- Only `cria_` tables, created by migrations registered with
+  `migration.AddPluginMigrations` from the feature package. Never change
+  upstream's tables.
+- Cria options live under `cria.*` ([docs/cria/config.md](docs/cria/config.md)),
+  never in upstream's `config-raw.json`.
 - External services (the Ollama LLM, the Whisper speech-to-text server) are
   reached through URLs in Cria's config, never hard-coded.

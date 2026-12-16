@@ -23,7 +23,7 @@ pnpm dev
 | `self-hosting/` | Running a Cria server |
 | `development/` | Working on Cria's code |
 
-A few pages sit at the top of `docs/cria/` because the repo links to them there: `config.md`, `google.md` and `contributing.md`. The site gives them tidy URLs.
+A few pages sit at the top of `docs/cria/` because the repo links to them there: `backend.md`, `config.md`, `google.md` and `contributing.md`. The site gives them tidy URLs.
 
 Add new pages to the sidebar in `.vitepress/config.mts`.
 
