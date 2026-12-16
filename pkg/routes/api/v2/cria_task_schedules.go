@@ -94,7 +94,9 @@ func criaTaskScheduleRead(ctx context.Context, in *criaScheduleInput) (*singleBo
 	s := db.NewSession()
 	defer s.Close()
 
-	can, _, err := (&models.Task{ID: in.TaskID}).CanRead(s, a)
+	// CanRead loads the task, due date included.
+	task := &models.Task{ID: in.TaskID}
+	can, _, err := task.CanRead(s, a)
 	if err != nil {
 		return nil, translateDomainError(err)
 	}
@@ -105,13 +107,7 @@ func criaTaskScheduleRead(ctx context.Context, in *criaScheduleInput) (*singleBo
 	if err != nil {
 		return nil, translateDomainError(err)
 	}
-	if sch.Rule != "" {
-		task := &models.Task{}
-		if _, err := s.Where("id = ?", in.TaskID).Cols("due_date").Get(task); err != nil {
-			return nil, translateDomainError(err)
-		}
-		schedule.MarkStalled([]*schedule.Schedule{sch}, map[int64]time.Time{in.TaskID: task.DueDate}, time.Now())
-	}
+	schedule.MarkStalled([]*schedule.Schedule{sch}, map[int64]time.Time{in.TaskID: task.DueDate}, time.Now())
 	return &singleBody[schedule.Schedule]{Body: sch}, nil
 }
 

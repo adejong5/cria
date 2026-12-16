@@ -83,6 +83,16 @@ func Get(s *xorm.Session, taskID int64) (*Schedule, error) {
 	return sch, nil
 }
 
+// location is a stored schedule's time zone, or the server's when the name no
+// longer loads (the zone database can change under a stored name).
+func location(name string) *time.Location {
+	loc, err := time.LoadLocation(name)
+	if err != nil {
+		return config.GetTimeZone()
+	}
+	return loc
+}
+
 // MarkStalled sets RuleStalled on the schedules that have a rule. due holds
 // their tasks' due dates by task id. Get and GetMany leave the flag unset:
 // only what is sent to a client needs it.
@@ -94,10 +104,7 @@ func MarkStalled(schedules []*Schedule, due map[int64]time.Time, now time.Time) 
 		}
 		loc, loaded := zones[sch.Timezone]
 		if !loaded {
-			var err error
-			if loc, err = time.LoadLocation(sch.Timezone); err != nil {
-				loc = config.GetTimeZone()
-			}
+			loc = location(sch.Timezone)
 			zones[sch.Timezone] = loc
 		}
 		sch.RuleStalled = Stalled(sch.Rule, sch.RepeatFrom, loc, due[sch.TaskID], now)
@@ -229,11 +236,7 @@ func nextOccurrence(s *xorm.Session, task *models.Task, now time.Time) (bool, *m
 	if err != nil || sch.Rule == "" {
 		return false, nil, err
 	}
-	loc, err := time.LoadLocation(sch.Timezone)
-	if err != nil {
-		loc = config.GetTimeZone()
-	}
-	occ, err := Next(sch.Rule, sch.RepeatFrom, sch.HasTime, loc, task.DueDate, now)
+	occ, err := Next(sch.Rule, sch.RepeatFrom, sch.HasTime, location(sch.Timezone), task.DueDate, now)
 	if err != nil {
 		return false, nil, err
 	}
