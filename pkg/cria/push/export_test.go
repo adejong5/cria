@@ -27,9 +27,15 @@ import (
 // UseHTTPClient sends pushes with c for the rest of the test.
 func UseHTTPClient(t *testing.T, c *http.Client) {
 	t.Helper()
-	old := newHTTPClient
-	newHTTPClient = func() *http.Client { return c }
-	t.Cleanup(func() { newHTTPClient = old })
+	clientMu.Lock()
+	old := client
+	client = c
+	clientMu.Unlock()
+	t.Cleanup(func() {
+		clientMu.Lock()
+		client = old
+		clientMu.Unlock()
+	})
 }
 
 // SweepIsDue makes the next handled notification sweep.

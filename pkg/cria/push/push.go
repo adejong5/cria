@@ -54,7 +54,11 @@ type Subscription struct {
 	// with it: signing out, or ending the session from somewhere else, stops
 	// the pushes to that browser.
 	SessionID string `xorm:"varchar(36) not null index" json:"-"`
-	Kind      string `xorm:"varchar(20) not null default 'web'" json:"kind" readOnly:"true" enum:"web" doc:"How pushes are delivered. \"web\" is a browser (Web Push)."`
+	// Which of the server's VAPID keys the browser subscribed with, see
+	// keyID. A push service only takes messages signed with that key, so a
+	// subscription made with another key than the server's is dead.
+	VAPIDKey string `xorm:"varchar(64) not null 'vapid_key'" json:"-"`
+	Kind     string `xorm:"varchar(20) not null default 'web'" json:"kind" readOnly:"true" enum:"web" doc:"How pushes are delivered. \"web\" is a browser (Web Push)."`
 	// The push service's URL for this browser. Long, so the unique index is
 	// on its hash.
 	Endpoint     string `xorm:"text not null" json:"endpoint" readOnly:"true" doc:"The push service URL of the browser, as in its PushSubscription. A browser finds its own subscription in the list by this."`
@@ -113,6 +117,13 @@ func PublicKey() string {
 // Enabled is true when the server has both VAPID keys.
 func Enabled() bool {
 	return strings.TrimSpace(keyVAPIDPublic.GetString()) != "" && strings.TrimSpace(keyVAPIDPrivate.GetString()) != ""
+}
+
+// keyID names the server's VAPID key pair in a subscription's row: the hash
+// of the public key.
+func keyID() string {
+	sum := sha256.Sum256([]byte(strings.TrimSpace(keyVAPIDPublic.GetString())))
+	return hex.EncodeToString(sum[:])
 }
 
 // subject tells a push service who runs this server: a mailto: or https:
@@ -220,12 +231,14 @@ func subscribe(userID int64, sessionID string, in *NewSubscription) (*Subscripti
 		if sub.UserID != userID && (sub.P256dh != in.Keys.P256dh || sub.Auth != in.Keys.Auth) {
 			return nil, &ErrEndpointTaken{}
 		}
-		sub.UserID, sub.SessionID, sub.P256dh, sub.Auth, sub.Label = userID, sessionID, in.Keys.P256dh, in.Keys.Auth, in.Label
-		_, err = s.ID(sub.ID).Cols("user_id", "session_id", "p256dh", "auth", "label").Update(sub)
+		sub.UserID, sub.SessionID, sub.VAPIDKey = userID, sessionID, keyID()
+		sub.P256dh, sub.Auth, sub.Label = in.Keys.P256dh, in.Keys.Auth, in.Label
+		_, err = s.ID(sub.ID).Cols("user_id", "session_id", "vapid_key", "p256dh", "auth", "label").Update(sub)
 	} else {
 		sub = &Subscription{
 			UserID:       userID,
 			SessionID:    sessionID,
+			VAPIDKey:     keyID(),
 			Kind:         KindWeb,
 			Endpoint:     in.Endpoint,
 			EndpointHash: endpointHash(in.Endpoint),
@@ -280,10 +293,11 @@ func (sub *Subscription) usedAt() time.Time {
 var inLiveSession = builder.In("session_id", builder.Select("id").From("sessions"))
 
 // List returns the user's subscriptions, the most recently used first. One
-// whose login session has ended is not among them: Sweep deletes those.
+// whose login session has ended, or that was made with another VAPID key
+// than the server now has, is not among them: Sweep deletes those.
 func List(s *xorm.Session, userID int64) ([]*Subscription, error) {
 	subs := []*Subscription{}
-	if err := s.Where("user_id = ?", userID).And(inLiveSession).Find(&subs); err != nil {
+	if err := s.Where("user_id = ? AND vapid_key = ?", userID, keyID()).And(inLiveSession).Find(&subs); err != nil {
 		return nil, err
 	}
 	// Sorted here: "last used, or else created" is awkward to say the same

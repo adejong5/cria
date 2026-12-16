@@ -18,7 +18,7 @@ Browser notifications use the standard Web Push protocol with your own VAPID key
 3. Restart Cria.
 4. Make sure Cria is served over HTTPS: browsers only allow push there. See [Remote access](/self-hosting/remote-access).
 
-Keep the private key secret. If you change the keys, every browser has to subscribe again, which the app does the next time it is opened.
+Keep the private key secret. A browser's subscription only works with the keys it was made with: if you change the keys, Cria drops the old subscriptions, and each browser subscribes again the next time the app is opened there.
 
 ### What the server needs
 

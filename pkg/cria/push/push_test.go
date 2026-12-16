@@ -643,3 +643,42 @@ func TestSubscribeTwiceAtOnce(t *testing.T) {
 	assert.Equal(t, ids[0], ids[1])
 	assert.Len(t, subscriptions(t, owner), 1)
 }
+
+// A push service only takes messages signed with the key a browser
+// subscribed with. After the server's keys change, the old subscriptions are
+// not pushed to, not listed, and swept.
+func TestSubscriptionEndsWithTheServersKeys(t *testing.T) {
+	db.LoadAndAssertFixtures(t)
+	configure(t)
+	service := newPushService(t)
+	subscribe(t, owner, browser(t, service.URL+"/201/old-keys"))
+
+	configure(t) // a new pair
+	assert.Empty(t, subscriptions(t, owner))
+	subscribe(t, owner, browser(t, service.URL+"/201/new-keys"))
+
+	push.SweepIsDue()
+	notifyAbout(t, 1)
+	requests := service.received()
+	require.Len(t, requests, 1)
+	assert.Equal(t, "/201/new-keys", requests[0].URL.Path)
+
+	s := db.NewSession()
+	defer s.Close()
+	left, err := s.Count(&push.Subscription{})
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, left)
+}
+
+// The same browser subscribing again after the keys changed is current again.
+func TestSubscribingAgainAfterTheKeysChanged(t *testing.T) {
+	db.LoadAndAssertFixtures(t)
+	configure(t)
+	in := browser(t, "https://push.example.com/same-endpoint")
+	first := subscribe(t, owner, in)
+
+	configure(t)
+	again := subscribe(t, owner, in)
+	assert.Equal(t, first.ID, again.ID)
+	assert.Len(t, subscriptions(t, owner), 1)
+}

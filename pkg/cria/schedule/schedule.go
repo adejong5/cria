@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"code.vikunja.io/api/pkg/config"
+	"code.vikunja.io/api/pkg/cria"
 	"code.vikunja.io/api/pkg/db"
 	"code.vikunja.io/api/pkg/migration"
 	"code.vikunja.io/api/pkg/models"
@@ -30,7 +31,6 @@ import (
 	"src.techknowlogick.com/xormigrate"
 	"xorm.io/builder"
 	"xorm.io/xorm"
-	"xorm.io/xorm/schemas"
 )
 
 // Schedule is one task's schedule. A task without a row has the zero
@@ -263,7 +263,7 @@ func save(s *xorm.Session, a web.Auth, sch *Schedule, taskUpdated *time.Time) er
 
 	// Locking the task row makes concurrent saves for one task take turns, so
 	// two of them can't both insert.
-	task, err := lockTask(s, sch.TaskID)
+	task, err := cria.LockTask(s, sch.TaskID)
 	if err != nil {
 		return err
 	}
@@ -330,24 +330,6 @@ func save(s *xorm.Session, a web.Auth, sch *Schedule, taskUpdated *time.Time) er
 	*sch = *saved
 	MarkStalled([]*Schedule{sch}, map[int64]time.Time{sch.TaskID: task.DueDate}, time.Now())
 	return nil
-}
-
-// As upstream's lockingSession: xorm rejects FOR UPDATE on SQLite, which
-// serializes writers anyway.
-func lockTask(s *xorm.Session, taskID int64) (*models.Task, error) {
-	q := s.Where("id = ?", taskID)
-	if t := db.Type(); t == schemas.MYSQL || t == schemas.POSTGRES {
-		q = q.ForUpdate()
-	}
-	task := &models.Task{}
-	has, err := q.Get(task)
-	if err != nil {
-		return nil, err
-	}
-	if !has {
-		return nil, models.ErrTaskDoesNotExist{ID: taskID}
-	}
-	return task, nil
 }
 
 // Delete removes a task's schedule. Permissions are the caller's to check.

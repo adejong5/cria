@@ -19,6 +19,7 @@ package push
 import (
 	"time"
 
+	"code.vikunja.io/api/pkg/cria"
 	"code.vikunja.io/api/pkg/models"
 	"code.vikunja.io/api/pkg/web"
 
@@ -28,10 +29,14 @@ import (
 // Snooze reminds about the task again in a while: it adds a reminder at a
 // fixed time, as the Snooze button of a pushed reminder asks. It goes
 // through upstream's task update, like a client that reads the task, adds a
-// reminder and saves it, so webhooks and the rest hear of it. The caller
-// checks that the user may change the task, and dispatches the pending
-// events after the commit.
+// reminder and saves it, so webhooks and the rest hear of it. The task's row
+// is locked first, so two snoozes at once both keep their reminder. The
+// caller checks that the user may change the task, and dispatches the
+// pending events after the commit.
 func Snooze(s *xorm.Session, a web.Auth, taskID int64, in time.Duration) (time.Time, error) {
+	if _, err := cria.LockTask(s, taskID); err != nil {
+		return time.Time{}, err
+	}
 	task := &models.Task{ID: taskID}
 	if err := task.ReadOne(s, a); err != nil {
 		return time.Time{}, err

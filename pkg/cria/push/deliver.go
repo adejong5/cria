@@ -81,10 +81,23 @@ const (
 	sendTimeout = 10 * time.Second
 )
 
-// newHTTPClient makes the client pushes are sent with. An endpoint is a URL
-// a user gave, so the client refuses private addresses, as upstream's
+var (
+	clientMu sync.Mutex
+	client   *http.Client
+)
+
+// httpClient is the client all pushes are sent with, made on first use and
+// kept, so connections to the few push services are reused. An endpoint is a
+// URL a user gave, so the client refuses private addresses, as upstream's
 // webhooks do. Tests replace it.
-var newHTTPClient = utils.NewSSRFSafeHTTPClient
+func httpClient() *http.Client {
+	clientMu.Lock()
+	defer clientMu.Unlock()
+	if client == nil {
+		client = utils.NewSSRFSafeHTTPClient()
+	}
+	return client
+}
 
 // Listener pushes every notification stored for a user to their
 // subscriptions. It runs on upstream's event queue, never in the request
@@ -333,7 +346,7 @@ func deliver(subs []*Subscription, m *Message) []outcome {
 		return nil
 	}
 	options := &webpush.Options{
-		HTTPClient:      newHTTPClient(),
+		HTTPClient:      httpClient(),
 		Subscriber:      subject(),
 		VAPIDPublicKey:  strings.TrimSpace(keyVAPIDPublic.GetString()),
 		VAPIDPrivateKey: strings.TrimSpace(keyVAPIDPrivate.GetString()),
@@ -479,12 +492,19 @@ func sweepIfDue() {
 }
 
 // Sweep deletes what nothing uses any more: subscriptions whose login
-// session has ended, and the subscriptions and settings of users who no
-// longer exist. Upstream has no event for a deleted user or a session that
-// ran out, and Cria's tables are not in upstream's user deletion.
+// session has ended or that were made with another VAPID key than the
+// server now has, and the subscriptions and settings of users who no longer
+// exist. Upstream has no event for a deleted user or a session that ran out,
+// and Cria's tables are not in upstream's user deletion.
 func Sweep(s *xorm.Session) error {
 	if _, err := s.Where(builder.Not{inLiveSession}).Delete(&Subscription{}); err != nil {
 		return err
+	}
+	// Not while the keys are unset: they may be back in a moment.
+	if Enabled() {
+		if _, err := s.Where("vapid_key <> ?", keyID()).Delete(&Subscription{}); err != nil {
+			return err
+		}
 	}
 	gone := builder.NotIn("user_id", builder.Select("id").From("users"))
 	if _, err := s.Where(gone).Delete(&Subscription{}); err != nil {

@@ -40,7 +40,8 @@ var criaPushKeysCmd = &cobra.Command{
 variables Cria reads them from. Nothing is saved: put them into the server's
 configuration yourself, and keep the private key secret.
 
-Changing the keys of a running server ends every existing push subscription;
+A browser's subscription only works with the keys it was made with. After the
+server's keys change it drops the subscriptions made with the old ones, and
 browsers subscribe again the next time the app is opened.`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, _ []string) error {
