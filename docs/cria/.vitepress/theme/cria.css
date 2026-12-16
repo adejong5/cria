@@ -1,0 +1,235 @@
+/*
+ * Cria theme for the docs, built from the "Sage & Vicuña Gold" tokens
+ * (the app's default theme). Calm oat background, white surfaces, sage for
+ * brand and links. Gold is for warmth and wins only, never for status.
+ */
+
+:root {
+	--cria-bg: #F7F5F0;
+	--cria-surface: #FFFFFF;
+	--cria-surface-alt: #EEEBE3;
+	--cria-border: #E2DED4;
+	--cria-text: #23272A;
+	--cria-muted: #62666A;
+	--cria-primary: #2F6B4F;
+	--cria-primary-text: #2F6B4F;
+	--cria-on-primary: #FFFFFF;
+	--cria-primary-soft: #E3EFE7;
+	--cria-accent: #C28440;
+	--cria-accent-text: #87561A;
+	--cria-accent-soft: #F6EBDD;
+	--cria-accent-fill: #E28913;
+	--cria-success: #2F7A4A;
+	--cria-warning: #9A5B0B;
+	--cria-danger: #B23A32;
+	--cria-p1: #C2453C;
+	--cria-p2: #D07A1E;
+	--cria-p3: #3C78B5;
+	--cria-p4: #8E918F;
+}
+
+.dark {
+	--cria-bg: #151816;
+	--cria-surface: #1E2220;
+	--cria-surface-alt: #191C1A;
+	--cria-border: #2E3330;
+	--cria-text: #ECEDE9;
+	--cria-muted: #A3A9A4;
+	--cria-primary: #7CC3A0;
+	--cria-primary-text: #8DCFAE;
+	--cria-on-primary: #10241A;
+	--cria-primary-soft: #233A2E;
+	--cria-accent: #E0A964;
+	--cria-accent-text: #E6B676;
+	--cria-accent-soft: #3A2E1F;
+	--cria-accent-fill: #E8962A;
+	--cria-success: #7CCB93;
+	--cria-warning: #E7B266;
+	--cria-danger: #F08A80;
+	--cria-p1: #F07A70;
+	--cria-p2: #E9A15A;
+	--cria-p3: #7FB0E3;
+	--cria-p4: #8C928E;
+}
+
+/* Map the tokens onto VitePress's variables. */
+:root,
+.dark {
+	--vp-font-family-base: 'Plus Jakarta Sans Variable', 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif;
+
+	--vp-c-bg: var(--cria-bg);
+	--vp-c-bg-alt: var(--cria-surface-alt);
+	--vp-c-bg-elv: var(--cria-surface);
+	--vp-c-bg-soft: var(--cria-surface);
+	--vp-c-border: var(--cria-border);
+	--vp-c-divider: var(--cria-border);
+	--vp-c-gutter: var(--cria-border);
+
+	--vp-c-text-1: var(--cria-text);
+	--vp-c-text-2: var(--cria-muted);
+	--vp-c-text-3: var(--cria-muted);
+
+	--vp-c-brand-1: var(--cria-primary-text);
+	--vp-c-brand-2: var(--cria-primary);
+	--vp-c-brand-3: var(--cria-primary);
+	--vp-c-brand-soft: var(--cria-primary-soft);
+
+	--vp-c-tip-1: var(--cria-primary-text);
+	--vp-c-tip-2: var(--cria-primary);
+	--vp-c-tip-3: var(--cria-primary);
+	--vp-c-tip-soft: var(--cria-primary-soft);
+
+	--vp-c-note-1: var(--cria-muted);
+	--vp-c-note-soft: var(--cria-surface-alt);
+
+	--vp-c-warning-1: var(--cria-warning);
+	--vp-c-warning-2: var(--cria-warning);
+	--vp-c-warning-3: var(--cria-warning);
+	--vp-c-warning-soft: color-mix(in srgb, var(--cria-warning) 12%, transparent);
+
+	--vp-c-danger-1: var(--cria-danger);
+	--vp-c-danger-2: var(--cria-danger);
+	--vp-c-danger-3: var(--cria-danger);
+	--vp-c-danger-soft: color-mix(in srgb, var(--cria-danger) 12%, transparent);
+
+	--vp-button-brand-bg: var(--cria-primary);
+	--vp-button-brand-border: var(--cria-primary);
+	--vp-button-brand-text: var(--cria-on-primary);
+	--vp-button-brand-hover-bg: color-mix(in srgb, var(--cria-primary) 88%, var(--cria-text));
+	--vp-button-brand-hover-border: var(--vp-button-brand-hover-bg);
+	--vp-button-brand-hover-text: var(--cria-on-primary);
+	--vp-button-brand-active-bg: var(--vp-button-brand-hover-bg);
+	--vp-button-brand-active-border: var(--vp-button-brand-hover-bg);
+	--vp-button-brand-active-text: var(--cria-on-primary);
+
+	--vp-button-alt-bg: var(--cria-surface);
+	--vp-button-alt-border: var(--cria-border);
+	--vp-button-alt-text: var(--cria-text);
+	--vp-button-alt-hover-bg: var(--cria-surface-alt);
+	--vp-button-alt-hover-border: var(--cria-border);
+
+	--vp-code-block-bg: var(--cria-surface-alt);
+	--vp-code-bg: var(--cria-surface-alt);
+	--vp-code-color: var(--cria-text);
+
+	--vp-sidebar-bg-color: var(--cria-bg);
+	--vp-nav-bg-color: var(--cria-bg);
+	--vp-local-nav-bg-color: var(--cria-bg);
+
+	--vp-home-hero-name-color: var(--cria-primary-text);
+	/* A soft warm glow behind the logo: gold as warmth, not status. */
+	--vp-home-hero-image-background-image: radial-gradient(circle, var(--cria-accent-soft) 0%, transparent 70%);
+	--vp-home-hero-image-filter: blur(8px);
+
+	--vp-custom-block-tip-bg: var(--cria-primary-soft);
+	--vp-custom-block-tip-border: transparent;
+}
+
+/* Calm and roomy: softer corners, a little more air. */
+.vp-doc {
+	line-height: 1.75;
+}
+
+.vp-doc h1 {
+	letter-spacing: -0.02em;
+}
+
+.vp-doc div[class*='language-'],
+.vp-doc .custom-block,
+.VPFeature,
+.DocSearch-Button,
+.VPLocalSearchBox .shell {
+	border-radius: 14px;
+}
+
+.VPButton {
+	border-radius: 999px !important;
+	font-weight: 600 !important;
+}
+
+.VPFeature {
+	border: 1px solid var(--cria-border);
+}
+
+/* Page status pill (see Status.vue). Sage for "works today", neutral for "planned". */
+.cria-status {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.5rem;
+	margin: 0 0 1.25rem !important;
+	padding: 0.2rem 0.8rem;
+	border-radius: 999px;
+	font-size: 0.85rem;
+	font-weight: 600;
+	line-height: 1.6;
+}
+
+.cria-status.is-ready {
+	background: var(--cria-primary-soft);
+	color: var(--cria-primary-text);
+}
+
+.cria-status.is-planned {
+	background: var(--cria-surface-alt);
+	color: var(--cria-muted);
+	border: 1px solid var(--cria-border);
+}
+
+.cria-status__dot {
+	width: 0.5rem;
+	height: 0.5rem;
+	border-radius: 50%;
+	background: currentcolor;
+}
+
+.cria-status.is-planned .cria-status__dot {
+	background: transparent;
+	border: 2px solid currentcolor;
+}
+
+/* Priority swatches, for the quick-add page. */
+.cria-priority {
+	display: inline-block;
+	width: 0.75rem;
+	height: 0.75rem;
+	margin-right: 0.35rem;
+	border: 2px solid currentcolor;
+	border-radius: 50%;
+	vertical-align: -0.05em;
+}
+
+.cria-priority.p1 { color: var(--cria-p1); }
+.cria-priority.p2 { color: var(--cria-p2); }
+.cria-priority.p3 { color: var(--cria-p3); }
+.cria-priority.p4 { color: var(--cria-p4); }
+
+/* Generated configuration reference. */
+.cria-config__option {
+	margin: 1rem 0;
+	padding: 0.9rem 1.1rem;
+	background: var(--cria-surface);
+	border: 1px solid var(--cria-border);
+	border-radius: 14px;
+}
+
+.vp-doc .cria-config__option h3 {
+	margin: 0 0 0.4rem;
+	padding-top: 0;
+	font-size: 1rem;
+}
+
+.vp-doc .cria-config__option p {
+	margin: 0.25rem 0;
+	color: var(--cria-muted);
+}
+
+.vp-doc .cria-config__option ul {
+	margin: 0.5rem 0 0;
+	padding-left: 1.1rem;
+	font-size: 0.9rem;
+	overflow-wrap: anywhere;
+}
+
+.vp-doc .cria-config__option li + li {
+	margin-top: 0;
+}
