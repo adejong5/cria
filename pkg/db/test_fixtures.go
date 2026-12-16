@@ -177,6 +177,9 @@ func LoadFixtures() error {
 	if err != nil {
 		return err
 	}
+	if err := criaEmptyTestTables(); err != nil { // cria: Cria's tables start each test empty, see cria_fixtures.go
+		return err
+	}
 
 	// Copied from https://github.com/go-gitea/gitea/blob/master/models/test_fixtures.go#L39
 	// Now if we're running postgres we need to tell it to update the sequences

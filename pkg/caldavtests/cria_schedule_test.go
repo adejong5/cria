@@ -34,17 +34,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Cria has no fixtures of its own yet, so these tests remove what they store.
-func criaCleanSchedules(t *testing.T) {
-	t.Cleanup(func() {
-		s := db.NewSession()
-		defer s.Close()
-		_, err := s.Where("1 = 1").Delete(&schedule.Schedule{})
-		require.NoError(t, err)
-		require.NoError(t, s.Commit())
-	})
-}
-
 func criaTaskByUID(t *testing.T, uid string) *models.Task {
 	t.Helper()
 	s := db.NewSession()
@@ -98,7 +87,6 @@ func criaPut(t *testing.T, e *echo.Echo, path, body string) {
 
 func TestCriaScheduleExport(t *testing.T) {
 	e := setupTestEnv(t)
-	criaCleanSchedules(t)
 	const uid, path = "cria-export", "/dav/projects/36/cria-export.ics"
 	due := time.Date(2027, time.March, 10, 3, 0, 0, 0, time.UTC)
 	criaPut(t, e, path, NewVTodo(uid, "Water the plants").Due(due).Build())
@@ -139,7 +127,6 @@ func TestCriaScheduleExport(t *testing.T) {
 
 func TestCriaScheduleImport(t *testing.T) {
 	e := setupTestEnv(t)
-	criaCleanSchedules(t)
 	const uid, path = "cria-import", "/dav/projects/36/cria-import.ics"
 	due := time.Date(2027, time.March, 10, 9, 0, 0, 0, time.UTC)
 
@@ -214,7 +201,6 @@ func TestCriaScheduleImport(t *testing.T) {
 // back as it got it must not turn it into a Cria rule.
 func TestCriaScheduleLeavesUpstreamRepeatAlone(t *testing.T) {
 	e := setupTestEnv(t)
-	criaCleanSchedules(t)
 	const uid, path = "cria-upstream-repeat", "/dav/projects/36/cria-upstream-repeat.ics"
 	due := time.Date(2027, time.March, 10, 9, 0, 0, 0, time.UTC)
 	criaPut(t, e, path, NewVTodo(uid, "Stretch").Due(due).Build())
@@ -245,7 +231,6 @@ func TestCriaScheduleLeavesUpstreamRepeatAlone(t *testing.T) {
 
 func TestCriaScheduleCompletingOverCalDAV(t *testing.T) {
 	e := setupTestEnv(t)
-	criaCleanSchedules(t)
 	const uid, path = "cria-complete", "/dav/projects/36/cria-complete.ics"
 	// Far ahead, so the next occurrence doesn't depend on today's date.
 	due := time.Date(2090, time.March, 6, 9, 0, 0, 0, time.UTC)
@@ -268,7 +253,6 @@ func TestCriaScheduleCompletingOverCalDAV(t *testing.T) {
 // rule on its own stores no schedule, and the task stays written as before.
 func TestCriaScheduleUnsupportedRuleWithoutADue(t *testing.T) {
 	e := setupTestEnv(t)
-	criaCleanSchedules(t)
 	const uid, path = "cria-hourly", "/dav/projects/36/cria-hourly.ics"
 	criaPut(t, e, path, NewVTodo(uid, "Check the oven").Rrule("FREQ=HOURLY").Build())
 
@@ -288,7 +272,6 @@ func TestCriaScheduleUnsupportedRuleWithoutADue(t *testing.T) {
 // stored. The ETag a PUT answers with must be the one the server then serves.
 func TestCriaSchedulePutAnswersWithTheStoredETag(t *testing.T) {
 	e := setupTestEnv(t)
-	criaCleanSchedules(t)
 	const uid, path = "cria-etag", "/dav/projects/36/cria-etag.ics"
 	due := time.Date(2027, time.March, 10, 9, 0, 0, 0, time.UTC)
 	criaPut(t, e, path, NewVTodo(uid, "Feed the cat").Due(due).Build())
@@ -314,7 +297,6 @@ func TestCriaSchedulePutAnswersWithTheStoredETag(t *testing.T) {
 // listing, a first sync and a later sync all serve the ETag that GET serves.
 func TestCriaScheduleIsWrittenOnEveryReadPath(t *testing.T) {
 	e := setupTestEnv(t)
-	criaCleanSchedules(t)
 	const uid, path = "cria-paths", "/dav/projects/36/cria-paths.ics"
 	due := time.Date(2027, time.March, 10, 9, 0, 0, 0, time.UTC)
 	criaPut(t, e, path, NewVTodo(uid, "Change the filter").Due(due).Build())
@@ -348,7 +330,6 @@ func TestCriaScheduleIsWrittenOnEveryReadPath(t *testing.T) {
 // all-day task is written with dates throughout.
 func TestCriaScheduleAllDayTaskIsWrittenWithDatesThroughout(t *testing.T) {
 	e := setupTestEnv(t)
-	criaCleanSchedules(t)
 	const uid, path = "cria-all-day", "/dav/projects/36/cria-all-day.ics"
 	start := time.Date(2027, time.March, 8, 14, 30, 0, 0, time.UTC)
 	due := time.Date(2027, time.March, 10, 9, 0, 0, 0, time.UTC)
@@ -383,7 +364,6 @@ func TestCriaScheduleAllDayTaskIsWrittenWithDatesThroughout(t *testing.T) {
 // That must repeat the task, not end its repeat.
 func TestCriaScheduleCompletingWithOnlyAStatus(t *testing.T) {
 	e := setupTestEnv(t)
-	criaCleanSchedules(t)
 	const uid, path = "cria-status-only", "/dav/projects/36/cria-status-only.ics"
 	due := time.Date(2090, time.March, 6, 9, 0, 0, 0, time.UTC)
 	criaPut(t, e, path, NewVTodo(uid, "Pay rent").Due(due).Rrule("FREQ=MONTHLY").Build())
@@ -406,7 +386,6 @@ func TestCriaScheduleCompletingWithOnlyAStatus(t *testing.T) {
 // the time of day must still succeed: it leaves the rule as it is.
 func TestCriaSchedulePutWithAStalledRule(t *testing.T) {
 	e := setupTestEnv(t)
-	criaCleanSchedules(t)
 	const uid, path = "cria-stalled", "/dav/projects/36/cria-stalled.ics"
 	const everyMarch = "FREQ=MONTHLY;INTERVAL=12;BYMONTH=3"
 	criaPut(t, e, path, NewVTodo(uid, "Service the boiler").Due(time.Date(2027, time.March, 10, 9, 0, 0, 0, time.UTC)).Rrule(everyMarch).Build())
@@ -424,7 +403,6 @@ func TestCriaSchedulePutWithAStalledRule(t *testing.T) {
 // day a client names is the last day stored and written back.
 func TestCriaScheduleUntilInTheScheduleTimeZone(t *testing.T) {
 	e := setupTestEnv(t)
-	criaCleanSchedules(t)
 	const uid, path = "cria-until-zone", "/dav/projects/36/cria-until-zone.ics"
 	criaPut(t, e, path, NewVTodo(uid, "Mow the lawn").Due(time.Date(2027, time.June, 1, 16, 0, 0, 0, time.UTC)).Build())
 	id := criaTaskByUID(t, uid).ID
@@ -454,7 +432,6 @@ func TestCriaScheduleUntilInTheScheduleTimeZone(t *testing.T) {
 // date keeps the time of its start.
 func TestCriaScheduleStartWithoutADueKeepsItsTime(t *testing.T) {
 	e := setupTestEnv(t)
-	criaCleanSchedules(t)
 	const uid, path = "cria-start-only", "/dav/projects/36/cria-start-only.ics"
 	start := time.Date(2027, time.March, 8, 14, 30, 0, 0, time.UTC)
 	criaPut(t, e, path, NewVTodo(uid, "Stand-up").DtStart(start).Duration("PT30M").Rrule("FREQ=WEEKLY").Build())
@@ -471,7 +448,6 @@ func TestCriaScheduleStartWithoutADueKeepsItsTime(t *testing.T) {
 // duration, and its end survives being sent back as written.
 func TestCriaScheduleAllDayTaskWithAStartAndAnEnd(t *testing.T) {
 	e := setupTestEnv(t)
-	criaCleanSchedules(t)
 	const uid, path = "cria-all-day-end", "/dav/projects/36/cria-all-day-end.ics"
 	start := time.Date(2027, time.March, 8, 14, 30, 0, 0, time.UTC)
 	end := time.Date(2027, time.March, 8, 17, 0, 0, 0, time.UTC)

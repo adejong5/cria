@@ -68,20 +68,9 @@ func markDone(t *testing.T) *models.Task {
 	return task
 }
 
-func cleanup(t *testing.T) {
-	t.Cleanup(func() {
-		s := db.NewSession()
-		defer s.Close()
-		_, err := s.Where("1 = 1").Delete(&schedule.Schedule{})
-		require.NoError(t, err)
-		require.NoError(t, s.Commit())
-	})
-}
-
 func TestSave(t *testing.T) {
 	t.Run("a rule clears upstream's repeat", func(t *testing.T) {
 		db.LoadAndAssertFixtures(t)
-		cleanup(t)
 		saveSchedule(t, &schedule.Schedule{TaskID: repeatingTask, HasTime: true, Rule: "RRULE:FREQ=WEEKLY", Timezone: "UTC"})
 
 		s := db.NewSession()
@@ -98,7 +87,6 @@ func TestSave(t *testing.T) {
 
 	t.Run("the saved schedule comes back as stored", func(t *testing.T) {
 		db.LoadAndAssertFixtures(t)
-		cleanup(t)
 		s := db.NewSession()
 		defer s.Close()
 
@@ -123,7 +111,6 @@ func TestSave(t *testing.T) {
 
 	t.Run("saving again replaces the schedule", func(t *testing.T) {
 		db.LoadAndAssertFixtures(t)
-		cleanup(t)
 		saveSchedule(t, &schedule.Schedule{TaskID: 1, HasTime: true, Rule: "FREQ=DAILY", Timezone: "UTC"})
 		saveSchedule(t, &schedule.Schedule{TaskID: 1, Timezone: "UTC"})
 
@@ -138,7 +125,6 @@ func TestSave(t *testing.T) {
 
 	t.Run("the time zone defaults to the server's for a user without one", func(t *testing.T) {
 		db.LoadAndAssertFixtures(t)
-		cleanup(t)
 		saveSchedule(t, &schedule.Schedule{TaskID: 1})
 
 		s := db.NewSession()
@@ -151,7 +137,6 @@ func TestSave(t *testing.T) {
 	// The fixture task is due in December.
 	t.Run("a rule is checked from the task's due date", func(t *testing.T) {
 		db.LoadAndAssertFixtures(t)
-		cleanup(t)
 		saveSchedule(t, &schedule.Schedule{TaskID: repeatingTask, Rule: "FREQ=MONTHLY;INTERVAL=12;BYMONTH=12", Timezone: "UTC"})
 
 		s := db.NewSession()
@@ -164,7 +149,6 @@ func TestSave(t *testing.T) {
 
 	t.Run("a rule is checked from today when the task repeats from completion or has no due date", func(t *testing.T) {
 		db.LoadAndAssertFixtures(t)
-		cleanup(t)
 		// Every 12th month, in the month two after this one: never, counted
 		// from today, and still never if the month changes while this runs.
 		twoAhead := (int(time.Now().UTC().Month())+1)%12 + 1
@@ -208,7 +192,6 @@ func TestSave(t *testing.T) {
 func TestCompletingARepeatingTask(t *testing.T) {
 	t.Run("moves it to the next occurrence and reopens it", func(t *testing.T) {
 		db.LoadAndAssertFixtures(t)
-		cleanup(t)
 		saveSchedule(t, &schedule.Schedule{TaskID: repeatingTask, HasTime: true, Rule: "FREQ=WEEKLY", Timezone: "UTC"})
 
 		s := db.NewSession()
@@ -234,7 +217,6 @@ func TestCompletingARepeatingTask(t *testing.T) {
 
 	t.Run("completes it when the rule has run out", func(t *testing.T) {
 		db.LoadAndAssertFixtures(t)
-		cleanup(t)
 		saveSchedule(t, &schedule.Schedule{TaskID: repeatingTask, HasTime: true, Rule: "FREQ=WEEKLY;COUNT=1", Timezone: "UTC"})
 
 		task := markDone(t)
@@ -247,7 +229,6 @@ func TestCompletingARepeatingTask(t *testing.T) {
 
 	t.Run("counts COUNT down", func(t *testing.T) {
 		db.LoadAndAssertFixtures(t)
-		cleanup(t)
 		saveSchedule(t, &schedule.Schedule{TaskID: repeatingTask, HasTime: true, Rule: "FREQ=WEEKLY;COUNT=3", Timezone: "UTC"})
 
 		markDone(t)
@@ -261,7 +242,6 @@ func TestCompletingARepeatingTask(t *testing.T) {
 
 	t.Run("without a Cria rule upstream's repeat still works", func(t *testing.T) {
 		db.LoadAndAssertFixtures(t)
-		cleanup(t)
 
 		s := db.NewSession()
 		before := readTask(t, s)
@@ -278,7 +258,6 @@ func TestCompletingARepeatingTask(t *testing.T) {
 // moves it produces nothing; the task can still be completed and stays done.
 func TestCompletingATaskWhoseRuleNoLongerMatches(t *testing.T) {
 	db.LoadAndAssertFixtures(t)
-	cleanup(t)
 	saveSchedule(t, &schedule.Schedule{TaskID: repeatingTask, HasTime: true, Rule: "FREQ=MONTHLY;INTERVAL=12;BYMONTH=12", Timezone: "UTC"})
 
 	s := db.NewSession()
@@ -308,7 +287,6 @@ func TestCompletingATaskWhoseRuleNoLongerMatches(t *testing.T) {
 func TestScheduleFollowsTheTask(t *testing.T) {
 	t.Run("duplicating copies it", func(t *testing.T) {
 		db.LoadAndAssertFixtures(t)
-		cleanup(t)
 		saveSchedule(t, &schedule.Schedule{TaskID: repeatingTask, HasTime: true, Rule: "FREQ=DAILY", Timezone: "UTC"})
 
 		s := db.NewSession()
@@ -326,7 +304,6 @@ func TestScheduleFollowsTheTask(t *testing.T) {
 	t.Run("duplicating its project copies it", func(t *testing.T) {
 		db.LoadAndAssertFixtures(t)
 		files.InitTestFileFixtures(t) // the project's attachments are copied too
-		cleanup(t)
 		saveSchedule(t, &schedule.Schedule{TaskID: repeatingTask, HasTime: true, Rule: "FREQ=DAILY", Timezone: "UTC"})
 
 		s := db.NewSession()
@@ -348,7 +325,6 @@ func TestScheduleFollowsTheTask(t *testing.T) {
 
 	t.Run("deleting the task for good removes it", func(t *testing.T) {
 		db.LoadAndAssertFixtures(t)
-		cleanup(t)
 		saveSchedule(t, &schedule.Schedule{TaskID: 1, HasTime: true, Timezone: "UTC"})
 
 		s := db.NewSession()
@@ -373,7 +349,6 @@ func TestScheduleFollowsTheTask(t *testing.T) {
 // default, where task 28 starts.
 func TestMovingARepeatingTaskToTheDoneBucket(t *testing.T) {
 	db.LoadAndAssertFixtures(t)
-	cleanup(t)
 	saveSchedule(t, &schedule.Schedule{TaskID: repeatingTask, HasTime: true, Rule: "FREQ=WEEKLY;COUNT=3", Timezone: "UTC"})
 
 	s := db.NewSession()
@@ -396,7 +371,6 @@ func TestMovingARepeatingTaskToTheDoneBucket(t *testing.T) {
 // the task, so it mustn't use up an occurrence either.
 func TestUpdateThatDoesNotNameDoneLeavesTheRuleAlone(t *testing.T) {
 	db.LoadAndAssertFixtures(t)
-	cleanup(t)
 	saveSchedule(t, &schedule.Schedule{TaskID: repeatingTask, HasTime: true, Rule: "FREQ=WEEKLY;COUNT=3", Timezone: "UTC"})
 
 	s := db.NewSession()
@@ -424,7 +398,6 @@ func TestUpdateThatDoesNotNameDoneLeavesTheRuleAlone(t *testing.T) {
 // schedule attached to the task when it is read.
 func TestScheduleShowsOnTheTask(t *testing.T) {
 	db.LoadAndAssertFixtures(t)
-	cleanup(t)
 	s := db.NewSession()
 	defer s.Close()
 	read := func() *models.Task {
@@ -455,7 +428,6 @@ func TestScheduleShowsOnTheTask(t *testing.T) {
 // client fetch the task again.
 func TestUnchangedScheduleLeavesTheTaskAlone(t *testing.T) {
 	db.LoadAndAssertFixtures(t)
-	cleanup(t)
 	s := db.NewSession()
 	defer s.Close()
 
@@ -481,7 +453,6 @@ func TestUnchangedScheduleLeavesTheTaskAlone(t *testing.T) {
 // schedule changes, even when it no longer fits the due date.
 func TestSaveKeepsARuleThatNoLongerFits(t *testing.T) {
 	db.LoadAndAssertFixtures(t)
-	cleanup(t)
 	const everyDecember = "FREQ=MONTHLY;INTERVAL=12;BYMONTH=12"
 	saveSchedule(t, &schedule.Schedule{TaskID: repeatingTask, HasTime: true, Rule: everyDecember, Timezone: "UTC"})
 
@@ -502,4 +473,20 @@ func TestSaveKeepsARuleThatNoLongerFits(t *testing.T) {
 	var invalid *schedule.ErrInvalidRule
 	err := schedule.Save(s, doer, &schedule.Schedule{TaskID: repeatingTask, Rule: "FREQ=MONTHLY;INTERVAL=12;BYMONTH=11", Timezone: "UTC"})
 	require.ErrorAs(t, err, &invalid, "a new rule is still checked")
+}
+
+// Loading upstream's fixtures empties Cria's tables, so a test never sees the
+// rows an earlier one left: a new task could otherwise get the ID of one
+// whose schedule is still stored.
+func TestLoadingFixturesEmptiesTheScheduleTable(t *testing.T) {
+	db.LoadAndAssertFixtures(t)
+	saveSchedule(t, &schedule.Schedule{TaskID: repeatingTask, HasTime: true, Timezone: "UTC"})
+
+	db.LoadAndAssertFixtures(t)
+
+	s := db.NewSession()
+	defer s.Close()
+	left, err := s.Count(&schedule.Schedule{})
+	require.NoError(t, err)
+	assert.Zero(t, left)
 }

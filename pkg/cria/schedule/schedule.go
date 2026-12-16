@@ -61,6 +61,8 @@ func init() {
 		},
 	}})
 
+	db.AddCriaTestTable((&Schedule{}).TableName())
+
 	models.AddCriaTaskHooks(models.CriaTaskHooks{
 		NextOccurrence: nextOccurrence,
 		Duplicated:     duplicate,

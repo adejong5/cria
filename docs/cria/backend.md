@@ -118,8 +118,11 @@ Upstream's test setup applies every Cria migration linked into the test binary
 (`models.AddCriaTestSetup`), so Cria's tables exist there, and in upstream's own
 tests that reach Cria's hooks.
 
-`LoadAndAssertFixtures` resets upstream's tables only. Until Cria has fixtures
-of its own, a test cleans up the `cria_` rows it writes.
+Cria's tables have no fixtures. A feature registers its tables with
+`db.AddCriaTestTable` from `init()`, next to the migration, and loading
+upstream's fixtures (`LoadAndAssertFixtures`, `setupTestEnv`) then empties them.
+So every test starts with empty `cria_` tables, upstream's tests included, and
+no test cleans up after itself.
 
 CI (`go (sqlite)` and `go (postgres)` in `cria-ci.yml`) runs Cria's tests, plus
 upstream's for the packages Cria hooks into: `pkg/migration`, `pkg/models`,

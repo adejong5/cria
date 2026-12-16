@@ -22,7 +22,6 @@ import (
 	"testing"
 	"time"
 
-	"code.vikunja.io/api/pkg/cria/schedule"
 	"code.vikunja.io/api/pkg/db"
 
 	"github.com/labstack/echo/v5"
@@ -53,24 +52,10 @@ func criaSchedule(t *testing.T, e *echo.Echo, method, path, body, token string) 
 	return rec.Code, sch
 }
 
-// Fixture loads reset upstream's tables only, and a schedule left on a task
-// would change how upstream's own tests see it.
-func criaCleanSchedules(t *testing.T) {
-	t.Helper()
-	t.Cleanup(func() {
-		s := db.NewSession()
-		defer s.Close()
-		_, err := s.Where("1 = 1").Delete(&schedule.Schedule{})
-		require.NoError(t, err)
-		require.NoError(t, s.Commit())
-	})
-}
-
 // Task 28 belongs to user1 and repeats every hour by upstream's repeat_after.
 func TestCriaTaskSchedule(t *testing.T) {
 	e, err := setupTestEnv()
 	require.NoError(t, err)
-	criaCleanSchedules(t)
 	owner := humaTokenFor(t, &testuser1)
 	stranger := humaTokenFor(t, &testuser2)
 	const path = "/api/v2/tasks/28/schedule"
@@ -139,7 +124,6 @@ func TestCriaTaskSchedule(t *testing.T) {
 func TestCriaTaskScheduleReportsAStalledRule(t *testing.T) {
 	e, err := setupTestEnv()
 	require.NoError(t, err)
-	criaCleanSchedules(t)
 	owner := humaTokenFor(t, &testuser1)
 	const path = "/api/v2/tasks/28/schedule"
 
@@ -173,7 +157,6 @@ func TestCriaTaskScheduleReportsAStalledRule(t *testing.T) {
 func TestCriaTaskSchedulesList(t *testing.T) {
 	e, err := setupTestEnv()
 	require.NoError(t, err)
-	criaCleanSchedules(t)
 	owner := humaTokenFor(t, &testuser1)
 
 	code, _ := criaSchedule(t, e, http.MethodPut, "/api/v2/tasks/28/schedule", `{"has_time":true,"timezone":"UTC"}`, owner)
@@ -207,7 +190,6 @@ func TestCriaTaskSchedulesList(t *testing.T) {
 func TestCriaTaskScheduleRepeatsOnDone(t *testing.T) {
 	e, err := setupTestEnv()
 	require.NoError(t, err)
-	criaCleanSchedules(t)
 	owner := humaTokenFor(t, &testuser1)
 
 	code, _ := criaSchedule(t, e, http.MethodPut, "/api/v2/tasks/28/schedule", `{"has_time":true,"rrule":"FREQ=DAILY","timezone":"UTC"}`, owner)
