@@ -8,7 +8,10 @@
 #
 # review.sh and the prompts come from the base branch, and the PR's branch is
 # checked out as data only: nothing from it is ever run. This workflow file
-# itself comes from the PR, so only people with write access can change it.
+# itself comes from the PR. A fork can change its own copy, but that gains it
+# nothing: what protects the token is that GitHub withholds secrets from fork
+# PRs and gives them a read-only token. The job's `if` only skips runs that
+# would fail anyway.
 name: Cria review
 
 on:
