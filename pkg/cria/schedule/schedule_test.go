@@ -140,9 +140,10 @@ func TestSave(t *testing.T) {
 	t.Run("a rule is checked from today when the task repeats from completion or has no due date", func(t *testing.T) {
 		db.LoadAndAssertFixtures(t)
 		cleanup(t)
-		// Every 12th month in the month after this one: never, counted from today.
-		nextMonth := int(time.Now().UTC().Month())%12 + 1
-		rule := fmt.Sprintf("FREQ=MONTHLY;INTERVAL=12;BYMONTH=%d", nextMonth)
+		// Every 12th month, in the month two after this one: never, counted
+		// from today, and still never if the month changes while this runs.
+		twoAhead := (int(time.Now().UTC().Month())+1)%12 + 1
+		rule := fmt.Sprintf("FREQ=MONTHLY;INTERVAL=12;BYMONTH=%d", twoAhead)
 
 		s := db.NewSession()
 		defer s.Close()
