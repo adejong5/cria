@@ -1,0 +1,13 @@
+# Temporary: reproduces the Cria review startup failure. Never merged.
+name: zz debug b (no job permissions)
+on:
+  push:
+    branches: [ci/review-startup-debug]
+permissions:
+  contents: read
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo started

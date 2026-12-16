@@ -1,0 +1,23 @@
+# Temporary: reproduces the Cria review startup failure. Never merged.
+name: zz debug a (same job, push trigger)
+on:
+  push:
+    branches: [ci/review-startup-debug]
+permissions: {}
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: write
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [security, standards]
+    concurrency:
+      group: zz-debug-a-${{ matrix.kind }}
+      cancel-in-progress: true
+    steps:
+      - run: echo started
