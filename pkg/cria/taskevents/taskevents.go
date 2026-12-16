@@ -22,7 +22,6 @@ package taskevents
 import (
 	"context"
 	"encoding/json"
-	"strings"
 	"time"
 
 	"code.vikunja.io/api/pkg/cria/google"
@@ -58,7 +57,9 @@ type Event struct {
 	// that was completed since has a later one, and is at its next
 	// occurrence.
 	Occurrence time.Time `xorm:"datetime null"`
-	// The addresses Cria invited, separated by spaces.
+	// Marks (google.AddressMark) of the addresses Cria invited, separated
+	// by spaces: enough to take those guests off again, without keeping
+	// their addresses.
 	Invited string `xorm:"text null"`
 	// A hash of what was last written, to write only changes.
 	Sum string `xorm:"varchar(64) not null default ''"`
@@ -129,16 +130,14 @@ func init() {
 	})
 	// Someone whose link goes is no longer invited: the events that
 	// invited their address are written again.
-	// Nothing is written to their own events any more, so the addresses
-	// those invited are not kept.
-	google.OnUnlinking(func(s *xorm.Session, userID int64, email string) error {
-		if _, err := s.Where("user_id = ?", userID).Incr("rev").Cols("invited").Update(&Event{}); err != nil {
-			return err
+	google.OnUnlinking(func(s *xorm.Session, _ int64, email string) error {
+		// Without the server's key there are no marks to find, and
+		// nothing to hold up the unlinking for.
+		mark, err := google.AddressMark(email)
+		if err != nil || email == "" {
+			return nil //nolint:nilerr // see above
 		}
-		if email == "" {
-			return nil
-		}
-		return queue(s.Where("past = ?", false).And(builder.Like{"invited", strings.ToLower(email)}))
+		return queue(s.Where("past = ?", false).And(builder.Like{"invited", mark}))
 	})
 	models.AddCriaCron("* * * * *", Work)
 }

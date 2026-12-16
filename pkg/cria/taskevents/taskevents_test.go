@@ -395,6 +395,25 @@ func TestAGoogleOutageLeavesTheTaskAndTriesAgain(t *testing.T) {
 		f.Set(func(f *googletest.Fake) { assert.Len(t, f.Own, 2, "this one and the first task's") })
 	})
 
+	t.Run("nor left behind when the task goes before the answer is known", func(t *testing.T) {
+		f.Set(func(f *googletest.Fake) { f.WriteStatus = http.StatusBadGateway })
+		id := newTask(t, "Lunch", in(96*time.Hour))
+		sync(t, id)
+		rows, err := taskevents.EventsOf(id)
+		require.NoError(t, err)
+		eventID := rows[0].EventID
+		f.Set(func(f *googletest.Fake) {
+			f.WriteStatus = 0
+			f.Own[eventID] = map[string]any{"summary": "made, but the answer never came"}
+		})
+		s := db.NewSession()
+		require.NoError(t, (&models.Task{ID: id}).Delete(s, creator))
+		require.NoError(t, s.Commit())
+		s.Close()
+		sync(t, id)
+		f.Set(func(f *googletest.Fake) { assert.NotContains(t, f.Own, eventID) })
+	})
+
 	t.Run("an event deleted at Google is made again at the next change", func(t *testing.T) {
 		rows, err := taskevents.EventsOf(id)
 		require.NoError(t, err)
@@ -534,41 +553,22 @@ func TestARowChangedMeanwhileIsNotOverwritten(t *testing.T) {
 	assert.Equal(t, taskevents.StateSynced, status(t, id, creator).State)
 }
 
-func TestInvitedAddressesGoWithTheLinks(t *testing.T) {
-	invitedOf := func(t *testing.T, taskID int64) string {
-		t.Helper()
-		rows, err := taskevents.EventsOf(taskID)
-		require.NoError(t, err)
-		require.Len(t, rows, 1)
-		return rows[0].Invited
-	}
-	assign := func(t *testing.T, taskID int64) {
-		t.Helper()
-		s := db.NewSession()
-		defer s.Close()
-		require.NoError(t, (&models.TaskAssginee{TaskID: taskID, UserID: assignee.ID}).Create(s, creator))
-		require.NoError(t, s.Commit())
-	}
+func TestInvitedAddressesAreNotStored(t *testing.T) {
+	f := start(t)
+	linkAssignee(t, f)
+	id := newTask(t, "Dentist", in(48*time.Hour))
+	s := db.NewSession()
+	require.NoError(t, (&models.TaskAssginee{TaskID: id, UserID: assignee.ID}).Create(s, creator))
+	require.NoError(t, s.Commit())
+	s.Close()
+	sync(t, id)
+	require.Equal(t, []string{assigneeEmail}, guests(own(f, id)[0]))
+	rows, err := taskevents.EventsOf(id)
+	require.NoError(t, err)
+	assert.NotEmpty(t, rows[0].Invited)
+	assert.NotContains(t, rows[0].Invited, "@", "a mark of the address, not the address")
 
-	t.Run("the creator unlinks", func(t *testing.T) {
-		f := start(t)
-		linkAssignee(t, f)
-		id := newTask(t, "Dentist", in(48*time.Hour))
-		assign(t, id)
-		sync(t, id)
-		require.Equal(t, assigneeEmail, invitedOf(t, id))
-		require.NoError(t, google.Unlink(ctx, creator.ID))
-		assert.Empty(t, invitedOf(t, id))
-	})
-
-	t.Run("an invited user unlinks while the creator's link doesn't work", func(t *testing.T) {
-		f := start(t)
-		linkAssignee(t, f)
-		id := newTask(t, "Dentist", in(48*time.Hour))
-		assign(t, id)
-		sync(t, id)
-		require.Equal(t, assigneeEmail, invitedOf(t, id))
-
+	t.Run("a guest who unlinked while the creator's link didn't work goes once it does", func(t *testing.T) {
 		// Google drops the links; the creator's is found out at the next
 		// write.
 		f.EndRefreshTokens()
@@ -576,10 +576,16 @@ func TestInvitedAddressesGoWithTheLinks(t *testing.T) {
 		change(t, id, func(task *models.Task) { task.Title = "Dentist, moved" })
 		sync(t, id)
 		require.Equal(t, taskevents.StateUnlinked, status(t, id, creator).State)
-		require.Equal(t, assigneeEmail, invitedOf(t, id), "still invited")
-
 		require.NoError(t, google.Unlink(ctx, assignee.ID))
 		taskevents.Work()
-		assert.Empty(t, invitedOf(t, id), "nothing can be written, but the address is not kept")
+		require.Equal(t, []string{assigneeEmail}, guests(own(f, id)[0]), "nothing can be written yet")
+
+		f.Set(func(f *googletest.Fake) { f.Subject, f.Email, f.Code = "1001", "someone@example.com", "code-again" })
+		require.Equal(t, google.OutcomeLinked, f.Link(t, creator.ID))
+		hearOfLink(t, creator)
+		taskevents.Work()
+		event := own(f, id)[0]
+		assert.Empty(t, guests(event), "no longer told of the task")
+		assert.Equal(t, "Dentist, moved", event["summary"])
 	})
 }

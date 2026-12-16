@@ -107,8 +107,8 @@ type state struct {
 	// Whether the task's creator may still read it: its event is in
 	// their calendar.
 	readable bool
-	// The task's assignees who may read it, and the links of them and of
-	// its creator.
+	// The task's other assignees who have a link and may read the task,
+	// and the links of them and of its creator.
 	assignees []int64
 	links     map[int64]*google.Link
 }
@@ -144,9 +144,15 @@ func load(taskID int64) (*state, error) {
 	if err := s.Table(&models.TaskAssginee{}).Where("task_id = ?", taskID).Cols("user_id").Find(&assigned); err != nil {
 		return nil, err
 	}
-	// Only those who may read the task: a task that moves to another
-	// project keeps its assignees.
+	if st.links, err = google.Links(s, append([]int64{task.CreatedByID}, assigned...)); err != nil {
+		return nil, err
+	}
+	// Of those with a link, only who may read the task: a task that moves
+	// to another project keeps its assignees.
 	for _, userID := range assigned {
+		if st.links[userID] == nil || userID == task.CreatedByID {
+			continue
+		}
 		reads, err := mayRead(s, userID, task)
 		if err != nil {
 			return nil, err
@@ -155,8 +161,7 @@ func load(taskID int64) (*state, error) {
 			st.assignees = append(st.assignees, userID)
 		}
 	}
-	st.links, err = google.Links(s, append([]int64{task.CreatedByID}, st.assignees...))
-	return st, err
+	return st, nil
 }
 
 // mayRead is whether the user may read the task now. Its creator or an
@@ -252,9 +257,9 @@ func syncTask(ctx context.Context, taskID int64) error {
 	switch {
 	case owner == nil:
 		// The creator unlinked: the event stays at Google as it is.
-		return settle(current, FailureNotLinked, st)
+		return settle(current, FailureNotLinked)
 	case owner.NeedsRelink:
-		return settle(current, FailureNeedsRelink, st)
+		return settle(current, FailureNeedsRelink)
 	}
 	return write(ctx, current, st)
 }
@@ -400,20 +405,26 @@ func write(ctx context.Context, row *Event, st *state) error {
 		want.ID = id
 		return insert()
 	}
+	// Who Cria invited is kept as marks of their addresses, not the
+	// addresses: enough to take them off the guests again.
 	was := strings.Fields(row.Invited)
+	marks := make([]string, 0, len(invite))
+	for _, email := range invite {
+		mark, err := google.AddressMark(email)
+		if err != nil {
+			return err
+		}
+		marks = append(marks, mark)
+	}
 	update := func(invites bool) (*google.Written, error) {
-		var add, drop []string
-		for _, email := range invite {
-			if !slices.Contains(was, email) {
-				add = append(add, email)
-			}
+		var guests *google.GuestChange
+		if invites {
+			guests = &google.GuestChange{Invite: invite, Leave: func(email string) bool {
+				mark, err := google.AddressMark(email)
+				return err == nil && slices.Contains(was, mark) && !slices.Contains(marks, mark)
+			}}
 		}
-		for _, email := range was {
-			if !slices.Contains(invite, email) {
-				drop = append(drop, email)
-			}
-		}
-		written, err := google.UpdateEvent(ctx, row.UserID, want, invites, add, drop)
+		written, err := google.UpdateEvent(ctx, row.UserID, want, guests)
 		if errors.Is(err, google.ErrEventGone) {
 			// Not in this calendar: another account is linked now.
 			return insertAnew()
@@ -423,7 +434,7 @@ func write(ctx context.Context, row *Event, st *state) error {
 
 	var written *google.Written
 	if row.Made {
-		written, err = update(!slices.Equal(was, invite))
+		written, err = update(!slices.Equal(was, marks))
 	} else {
 		written, err = insert()
 		if errors.Is(err, google.ErrEventExists) {
@@ -434,7 +445,7 @@ func write(ctx context.Context, row *Event, st *state) error {
 	if err != nil {
 		return failed(row, err)
 	}
-	row.Made, row.Sum, row.Invited = true, sum, strings.Join(invite, " ")
+	row.Made, row.Sum, row.Invited = true, sum, strings.Join(marks, " ")
 	row.Etag, row.Link = written.Etag, written.Link
 	row.Synced = time.Now()
 	row.Pending, row.Tries, row.LastError = false, 0, ""
@@ -445,7 +456,7 @@ func write(ctx context.Context, row *Event, st *state) error {
 // that Cria forgets the event: it stays in the calendar as a record. The
 // title is written only for a task its creator may still read.
 func finish(ctx context.Context, row *Event, st *state) error {
-	if !row.Made || st.task == nil || !st.readable {
+	if !maybeMade(row) || st.task == nil || !st.readable {
 		return drop(row)
 	}
 	err := google.RetitleEvent(ctx, row.UserID, row.EventID, DoneMark+st.task.Title)
@@ -457,7 +468,7 @@ func finish(ctx context.Context, row *Event, st *state) error {
 
 // remove deletes the event at Google, and then the row.
 func remove(ctx context.Context, row *Event) error {
-	if row.Made {
+	if maybeMade(row) {
 		// Without a link there is nothing to delete with: the event stays
 		// at Google.
 		if err := google.DeleteEvent(ctx, row.UserID, row.EventID); err != nil && !unlinked(err) {
@@ -465,6 +476,12 @@ func remove(ctx context.Context, row *Event) error {
 		}
 	}
 	return drop(row)
+}
+
+// maybeMade is whether Google may have the row's event: it said so, or a
+// try to make it failed, and may have failed only to answer.
+func maybeMade(row *Event) bool {
+	return row.Made || row.Tries > 0 || row.LastError != ""
 }
 
 func unlinked(err error) bool {
@@ -502,21 +519,11 @@ func failed(row *Event, err error) error {
 }
 
 // settle notes on the row why nothing is written for now, without a try.
-// The addresses of those who are no longer to be invited are not kept for
-// later: they stay guests at Google, where nothing can be written.
-func settle(row *Event, failure string, st *state) error {
-	invite := invitees(st)
-	var still []string
-	for _, email := range strings.Fields(row.Invited) {
-		if slices.Contains(invite, email) {
-			still = append(still, email)
-		}
-	}
-	invited := strings.Join(still, " ")
-	if !row.Pending && row.LastError == failure && row.Invited == invited {
+func settle(row *Event, failure string) error {
+	if !row.Pending && row.LastError == failure {
 		return nil
 	}
-	row.Pending, row.LastError, row.Invited = false, failure, invited
+	row.Pending, row.LastError = false, failure
 	return store(row)
 }
 
@@ -669,6 +676,7 @@ func enqueue(userID int64, now time.Time) error {
 	if err != nil {
 		return err
 	}
+	var rows []*Event
 	for _, task := range coming {
 		if !readable[task.ProjectID] {
 			continue
@@ -677,8 +685,10 @@ func enqueue(userID int64, now time.Time) error {
 		if err != nil {
 			return err
 		}
-		row := &Event{TaskID: task.ID, UserID: userID, CalendarID: PrimaryCalendar, EventID: id, Occurrence: task.DoneAt, Pending: true, NextTry: now}
-		if _, err := s.Insert(row); err != nil {
+		rows = append(rows, &Event{TaskID: task.ID, UserID: userID, CalendarID: PrimaryCalendar, EventID: id, Occurrence: task.DoneAt, Pending: true, NextTry: now})
+	}
+	if len(rows) > 0 {
+		if _, err := s.Insert(&rows); err != nil {
 			return err
 		}
 	}

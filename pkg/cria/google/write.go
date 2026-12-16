@@ -19,14 +19,16 @@ package google
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base32"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"net/url"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -157,37 +159,46 @@ func InsertEvent(ctx context.Context, userID int64, e *OwnEvent, invite []string
 	return &Written{Etag: stored.Etag, Link: link(stored.HTMLLink)}, nil
 }
 
-// UpdateEvent makes the event at Google as e says. With invites, the
-// addresses in uninvite leave the event's guests and those in invite join
-// them; other guests, and what the guests answered, stay. ErrEventGone when
-// the calendar doesn't have the event.
-func UpdateEvent(ctx context.Context, userID int64, e *OwnEvent, invites bool, invite, uninvite []string) (*Written, error) {
+// GuestChange is a change of an event's guests.
+type GuestChange struct {
+	// The addresses to have as guests.
+	Invite []string
+	// Which of the guests the event has are to go. Other guests, and
+	// what the guests answered, stay.
+	Leave func(email string) bool
+}
+
+// UpdateEvent makes the event at Google as e says, and changes its guests
+// if guests is given. ErrEventGone when the calendar doesn't have the
+// event.
+func UpdateEvent(ctx context.Context, userID int64, e *OwnEvent, guests *GuestChange) (*Written, error) {
 	ctx, cancel := context.WithTimeout(ctx, writeTime)
 	defer cancel()
 	path := ownEvents + "/" + url.PathEscape(e.ID)
 	body := e.body()
-	if invites {
+	if guests != nil {
 		// The guests are written as a whole, so read them first.
 		now := &storedEvent{}
 		if err := write(ctx, userID, http.MethodGet, "an event's guests", path, url.Values{"fields": {"attendees"}}, nil, now); err != nil {
 			return nil, err
 		}
-		guests := make([]attendee, 0, len(now.Attendees)+len(invite))
+		stay := make([]attendee, 0, len(now.Attendees)+len(guests.Invite))
 		has := map[string]bool{}
 		for _, guest := range now.Attendees {
 			email, _ := guest["email"].(string)
-			if slices.Contains(uninvite, email) {
+			email = strings.ToLower(email)
+			if guests.Leave(email) {
 				continue
 			}
 			has[email] = true
-			guests = append(guests, guest)
+			stay = append(stay, guest)
 		}
-		for _, email := range invite {
-			if !has[email] {
-				guests = append(guests, attendee{"email": email})
+		for _, email := range guests.Invite {
+			if !has[strings.ToLower(email)] {
+				stay = append(stay, attendee{"email": email})
 			}
 		}
-		body.Attendees = &guests
+		body.Attendees = &stay
 	}
 	stored := &storedEvent{}
 	if err := write(ctx, userID, http.MethodPatch, "an event", path, tellAll, body, stored); err != nil {
@@ -195,6 +206,18 @@ func UpdateEvent(ctx context.Context, userID int64, e *OwnEvent, invites bool, i
 	}
 	forgetEvents(userID)
 	return &Written{Etag: stored.Etag, Link: link(stored.HTMLLink)}, nil
+}
+
+// AddressMark is a keyed hash of an address: enough to know the address
+// again, without storing it.
+func AddressMark(email string) (string, error) {
+	key, err := derive("cria google invited address")
+	if err != nil {
+		return "", err
+	}
+	mac := hmac.New(sha256.New, key)
+	mac.Write([]byte(strings.ToLower(email)))
+	return hex.EncodeToString(mac.Sum(nil)[:16]), nil
 }
 
 // RetitleEvent changes only the event's title, without telling its guests.
