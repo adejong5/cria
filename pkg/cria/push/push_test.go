@@ -682,3 +682,82 @@ func TestSubscribingAgainAfterTheKeysChanged(t *testing.T) {
 	assert.Equal(t, first.ID, again.ID)
 	assert.Len(t, subscriptions(t, owner), 1)
 }
+
+// Two saves of one user's settings at once both work, and one of them stands.
+func TestSaveSettingsTwiceAtOnce(t *testing.T) {
+	if db.Type() == schemas.SQLITE {
+		t.Skip("needs a database that takes two writers, see TestSubscribeTwiceAtOnce")
+	}
+	db.LoadAndAssertFixtures(t)
+
+	errs := make([]error, 4)
+	var wg sync.WaitGroup
+	for i := range errs {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			s, err := db.NewWriteSession()
+			if err != nil {
+				errs[i] = err
+				return
+			}
+			defer s.Close()
+			if errs[i] = push.SaveSettings(s, owner, map[string]bool{"task.comment": false, "task.assigned": false}); errs[i] == nil {
+				errs[i] = s.Commit()
+			}
+		}()
+	}
+	wg.Wait()
+	for _, err := range errs {
+		require.NoError(t, err)
+	}
+
+	s := db.NewSession()
+	defer s.Close()
+	settings, err := push.Settings(s, owner)
+	require.NoError(t, err)
+	assert.False(t, settings["task.comment"])
+	assert.False(t, settings["task.assigned"])
+	assert.True(t, settings["task.reminder"])
+}
+
+// Two snoozes of one task at once both keep their reminder.
+func TestSnoozeTwiceAtOnce(t *testing.T) {
+	if db.Type() == schemas.SQLITE {
+		t.Skip("needs a database that takes two writers, see TestSubscribeTwiceAtOnce")
+	}
+	db.LoadAndAssertFixtures(t)
+	doer := &user.User{ID: owner}
+	count := func() int {
+		s := db.NewSession()
+		defer s.Close()
+		task := &models.Task{ID: 1}
+		require.NoError(t, task.ReadOne(s, doer))
+		return len(task.Reminders)
+	}
+	before := count()
+
+	errs := make([]error, 3)
+	var wg sync.WaitGroup
+	for i := range errs {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			s, err := db.NewWriteSession()
+			if err != nil {
+				errs[i] = err
+				return
+			}
+			defer s.Close()
+			defer events.CleanupPending(s)
+			if _, errs[i] = push.Snooze(s, doer, 1, time.Duration(i+1)*time.Hour); errs[i] == nil {
+				errs[i] = s.Commit()
+			}
+		}()
+	}
+	wg.Wait()
+	for _, err := range errs {
+		require.NoError(t, err)
+	}
+	assert.Equal(t, before+len(errs), count())
+}

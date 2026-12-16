@@ -32,6 +32,7 @@ import (
 	"time"
 
 	"code.vikunja.io/api/pkg/config"
+	"code.vikunja.io/api/pkg/cria"
 	"code.vikunja.io/api/pkg/db"
 	"code.vikunja.io/api/pkg/events"
 	"code.vikunja.io/api/pkg/migration"
@@ -345,7 +346,7 @@ func Settings(s *xorm.Session, userID int64) (map[string]bool, error) {
 }
 
 // SaveSettings replaces the user's choices: a type left out is on, the
-// default.
+// default. Call it in a write session (db.NewWriteSession).
 func SaveSettings(s *xorm.Session, userID int64, settings map[string]bool) error {
 	types := Types()
 	known := make(map[string]bool, len(types))
@@ -356,6 +357,11 @@ func SaveSettings(s *xorm.Session, userID int64, settings map[string]bool) error
 		if !known[name] {
 			return &ErrUnknownType{Name: name}
 		}
+	}
+	// One save for a user at a time: two that both delete and insert would
+	// insert the same row.
+	if err := cria.LockUser(s, userID); err != nil {
+		return err
 	}
 	if _, err := s.Where("user_id = ?", userID).Delete(&Setting{}); err != nil {
 		return err

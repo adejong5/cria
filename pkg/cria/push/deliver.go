@@ -447,9 +447,19 @@ func stripURL(err error) error {
 	return err
 }
 
+// sortByUse puts the most recently used first. Times are kept to the second,
+// so ties are common: then one a push has reached comes before one that only
+// subscribed, and a newer row before an older.
 func sortByUse(subs []*Subscription) {
-	sort.SliceStable(subs, func(i, j int) bool {
-		return subs[i].usedAt().After(subs[j].usedAt())
+	sort.Slice(subs, func(i, j int) bool {
+		a, b := subs[i], subs[j]
+		if at, bt := a.usedAt(), b.usedAt(); !at.Equal(bt) {
+			return at.After(bt)
+		}
+		if a.LastUsed.IsZero() != b.LastUsed.IsZero() {
+			return !a.LastUsed.IsZero()
+		}
+		return a.ID > b.ID
 	})
 }
 

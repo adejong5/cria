@@ -267,7 +267,10 @@ func criaPushSettingsUpdate(ctx context.Context, in *criaPushSettingsInput) (*si
 	if err != nil {
 		return nil, err
 	}
-	s := db.NewSession()
+	s, err := db.NewWriteSession()
+	if err != nil {
+		return nil, translateDomainError(err)
+	}
 	defer s.Close()
 	if err := push.SaveSettings(s, u.ID, in.Body.Types); err != nil {
 		_ = s.Rollback()
@@ -289,7 +292,11 @@ func criaTaskSnooze(ctx context.Context, in *criaSnoozeInput) (*criaSnoozeBody, 
 	if err != nil {
 		return nil, err
 	}
-	s := db.NewSession()
+	// A write session: the check and the read come before the write.
+	s, err := db.NewWriteSession()
+	if err != nil {
+		return nil, translateDomainError(err)
+	}
 	defer s.Close()
 	defer events.CleanupPending(s)
 

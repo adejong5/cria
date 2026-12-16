@@ -19,6 +19,7 @@ package cria
 import (
 	"code.vikunja.io/api/pkg/db"
 	"code.vikunja.io/api/pkg/models"
+	"code.vikunja.io/api/pkg/user"
 
 	"xorm.io/xorm"
 	"xorm.io/xorm/schemas"
@@ -27,16 +28,9 @@ import (
 // LockTask reads a task and holds its row until the transaction ends, so
 // that two changes to what hangs off one task (its schedule, its reminders)
 // run one after the other. It fails for a task that doesn't exist.
-//
-// As upstream's lockingSession: xorm rejects FOR UPDATE on SQLite, which
-// lets one transaction write at a time anyway.
 func LockTask(s *xorm.Session, taskID int64) (*models.Task, error) {
-	q := s.Where("id = ?", taskID)
-	if t := db.Type(); t == schemas.MYSQL || t == schemas.POSTGRES {
-		q = q.ForUpdate()
-	}
 	task := &models.Task{}
-	has, err := q.Get(task)
+	has, err := locking(s.Where("id = ?", taskID)).Get(task)
 	if err != nil {
 		return nil, err
 	}
@@ -44,4 +38,29 @@ func LockTask(s *xorm.Session, taskID int64) (*models.Task, error) {
 		return nil, models.ErrTaskDoesNotExist{ID: taskID}
 	}
 	return task, nil
+}
+
+// LockUser holds a user's row until the transaction ends, so that two
+// changes to what hangs off one user (their settings) run one after the
+// other. It fails for a user who doesn't exist.
+func LockUser(s *xorm.Session, userID int64) error {
+	has, err := locking(s.Where("id = ?", userID)).Cols("id").Get(&user.User{})
+	if err != nil {
+		return err
+	}
+	if !has {
+		return user.ErrUserDoesNotExist{UserID: userID}
+	}
+	return nil
+}
+
+// locking makes the query lock the rows it reads. As upstream's
+// lockingSession: xorm rejects FOR UPDATE on SQLite, which lets one
+// transaction write at a time anyway; use db.NewWriteSession there so that
+// the transaction takes its turn before it reads.
+func locking(q *xorm.Session) *xorm.Session {
+	if t := db.Type(); t == schemas.MYSQL || t == schemas.POSTGRES {
+		return q.ForUpdate()
+	}
+	return q
 }
