@@ -43,7 +43,7 @@ type Schedule struct {
 	Timezone   string `xorm:"varchar(100) not null default ''" json:"timezone" maxLength:"100" doc:"The IANA time zone the rule is evaluated in, so a 9:00 task stays at 9:00 across DST changes. Visible to everyone who can read the task. Defaults to the server's time zone."`
 	// Worked out on every read, never stored: it depends on the task's due
 	// date and, for a task that repeats from completion, on today's date.
-	RuleStalled bool `xorm:"-" json:"rule_stalled" readOnly:"true" doc:"True when the rule no longer produces a date from where it now counts: the due date was moved off the rule, or the task repeats from completion and today is off the rule. Completing the task then ends the repeat. Clients should warn and offer to change the rule or the due date. A rule that has merely run out (COUNT or UNTIL) is not stalled."`
+	RuleStalled bool `xorm:"-" json:"rule_stalled" readOnly:"true" doc:"True when the rule no longer produces a date from where it now counts: the due date was moved off the rule, or the task repeats from completion and today is off the rule. Completing the task then ends the repeat. Clients should warn and offer to change the rule or the due date. A rule that has merely run out (COUNT or UNTIL) is not stalled. The bulk read works out at most 20 new answers per request, so with many stalled rules some read false until a later request; the single read always answers."`
 
 	Created time.Time `xorm:"created not null" json:"created" readOnly:"true" doc:"When the schedule was first saved."`
 	Updated time.Time `xorm:"updated not null" json:"updated" readOnly:"true" doc:"When the schedule last changed."`
@@ -93,10 +93,20 @@ func location(name string) *time.Location {
 	return loc
 }
 
+// maxStalledSearches is how many rules one call of MarkStalled works out from
+// scratch. Each takes up to about 2 ms, and a read must not be a way to make
+// the server do unbounded work.
+const maxStalledSearches = 20
+
 // MarkStalled sets RuleStalled on the schedules that have a rule. due holds
 // their tasks' due dates by task id. Get and GetMany leave the flag unset:
 // only what is sent to a client needs it.
+//
+// Answers are remembered, so this is normally free. At most
+// maxStalledSearches new ones are worked out per call; schedules past that
+// are left false and get their answer on a later call.
 func MarkStalled(schedules []*Schedule, due map[int64]time.Time, now time.Time) {
+	searches := maxStalledSearches
 	zones := map[string]*time.Location{}
 	for _, sch := range schedules {
 		if sch.Rule == "" {
@@ -107,7 +117,7 @@ func MarkStalled(schedules []*Schedule, due map[int64]time.Time, now time.Time) 
 			loc = location(sch.Timezone)
 			zones[sch.Timezone] = loc
 		}
-		sch.RuleStalled = Stalled(sch.Rule, sch.RepeatFrom, loc, due[sch.TaskID], now)
+		sch.RuleStalled, _ = stalledWithin(sch.Rule, sch.RepeatFrom, loc, due[sch.TaskID], now, &searches)
 	}
 }
 

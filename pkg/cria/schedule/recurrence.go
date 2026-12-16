@@ -18,6 +18,7 @@ package schedule
 
 import (
 	"container/list"
+	"crypto/sha256"
 	"strings"
 	"sync"
 	"time"
@@ -104,28 +105,44 @@ func producesADate(opt rrule.ROption, anchor time.Time) bool {
 // repeat (see Next). A rule that has run out is not stalled. A stored rule
 // that no longer parses is flagged too, though completing its task fails.
 //
-// Reads ask this for every schedule they return, and the answer for a stalled
+// Reads ask this for the schedules they return, and the answer for a stalled
 // rule costs a search of a whole 400-year cycle, so answers are remembered.
 // One only changes when the rule, the due date or (repeating from completion)
 // the day does, and each of those gives a new key.
 func Stalled(rule, repeatFrom string, loc *time.Location, due, now time.Time) bool {
+	stalled, _ := stalledWithin(rule, repeatFrom, loc, due, now, nil)
+	return stalled
+}
+
+// stalledWithin is Stalled with a budget of searches. A remembered answer is
+// free. A new one takes one search from the budget; with none left the answer
+// is false and known is false. A nil budget means no limit.
+func stalledWithin(rule, repeatFrom string, loc *time.Location, due, now time.Time, searches *int) (stalled, known bool) {
 	from := countsFrom(repeatFrom, loc, due, now)
 	// Rules repeat daily at most and take their time of day from the due
 	// date, so only the day they count from decides the answer.
-	key := stalledKey{rule: rule, zone: loc.String(), day: startOfDay(from).Unix()}
+	key := stalledKey{rule: sha256.Sum256([]byte(loc.String() + "\n" + rule)), day: startOfDay(from).Unix()}
 
-	if answer, known := stalledAnswers.get(key); known {
-		return answer
+	if answer, remembered := stalledAnswers.get(key); remembered {
+		return answer, true
+	}
+	if searches != nil {
+		if *searches <= 0 {
+			return false, false
+		}
+		*searches--
 	}
 	opt, err := rrule.StrToROptionInLocation(rule, loc)
 	answer := err != nil || !producesADate(*opt, from)
 	stalledAnswers.put(key, answer)
-	return answer
+	return answer, true
 }
 
+// stalledKey holds a hash of the rule and its time zone, not the text: rules
+// are up to 500 bytes of what a user sent.
 type stalledKey struct {
-	rule, zone string
-	day        int64
+	rule [sha256.Size]byte
+	day  int64
 }
 
 // answerCache remembers the most recently used answers. When it is full the
@@ -239,6 +256,10 @@ func Next(rule, repeatFrom string, hasTime bool, loc *time.Location, due, now ti
 		}
 	}
 
+	r, err := rrule.NewRRule(*opt)
+	if err != nil {
+		return Occurrence{}, &ErrInvalidRule{Reason: err.Error()}
+	}
 	// The rule was checked when it was saved, but it may count from another
 	// date by now: the due date can have moved, and a task that repeats from
 	// completion counts from today. A rule with nothing to produce ends the
@@ -246,11 +267,6 @@ func Next(rule, repeatFrom string, hasTime bool, loc *time.Location, due, now ti
 	// error here would leave a task nobody can tick off, in any client.
 	if !producesADate(*opt, opt.Dtstart) {
 		return Occurrence{}, nil
-	}
-
-	r, err := rrule.NewRRule(*opt)
-	if err != nil {
-		return Occurrence{}, &ErrInvalidRule{Reason: err.Error()}
 	}
 	next := r.After(after, false)
 	if next.IsZero() {

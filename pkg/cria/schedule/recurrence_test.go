@@ -239,7 +239,7 @@ func TestStalledIsRememberedForTheDay(t *testing.T) {
 
 func TestAnswerCacheDropsTheOneUnusedForLongest(t *testing.T) {
 	c := newAnswerCache(2)
-	key := func(day int64) stalledKey { return stalledKey{rule: "FREQ=DAILY", zone: "UTC", day: day} }
+	key := func(day int64) stalledKey { return stalledKey{day: day} }
 	c.put(key(1), true)
 	c.put(key(2), false)
 	_, known := c.get(key(1)) // 1 is now the more recently used
@@ -261,4 +261,38 @@ func BenchmarkStalledSearch(b *testing.B) {
 	for b.Loop() {
 		producesADate(*opt, tuesday)
 	}
+}
+
+// A read must not make the server search without limit: past the budget a
+// rule reads as not stalled until a later call works it out.
+func TestStalledWithinABudget(t *testing.T) {
+	shared := stalledAnswers
+	stalledAnswers = newAnswerCache(10)
+	t.Cleanup(func() { stalledAnswers = shared })
+
+	tuesday := time.Date(2027, time.March, 9, 8, 0, 0, 0, time.UTC)
+	const first, second = "FREQ=DAILY;INTERVAL=7;BYDAY=MO", "FREQ=DAILY;INTERVAL=14;BYDAY=MO"
+
+	searches := 1
+	stalled, known := stalledWithin(first, RepeatFromDue, time.UTC, tuesday, tuesday, &searches)
+	assert.True(t, stalled)
+	assert.True(t, known)
+	assert.Zero(t, searches)
+
+	stalled, known = stalledWithin(second, RepeatFromDue, time.UTC, tuesday, tuesday, &searches)
+	assert.False(t, stalled, "not worked out")
+	assert.False(t, known)
+
+	stalled, known = stalledWithin(first, RepeatFromDue, time.UTC, tuesday, tuesday, &searches)
+	assert.True(t, stalled, "a remembered answer costs nothing")
+	assert.True(t, known)
+
+	assert.True(t, Stalled(second, RepeatFromDue, time.UTC, tuesday, tuesday), "without a budget it is worked out")
+}
+
+func TestNextReportsARuleThatNoLongerBuilds(t *testing.T) {
+	due := time.Date(2027, time.March, 9, 8, 0, 0, 0, time.UTC)
+	var invalid *ErrInvalidRule
+	_, err := Next("FREQ=DAILY;BYMONTH=13", RepeatFromDue, true, time.UTC, due, due)
+	require.ErrorAs(t, err, &invalid)
 }
