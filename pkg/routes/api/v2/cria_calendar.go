@@ -43,7 +43,7 @@ type criaCalendarFailed struct {
 type criaCalendarEvents struct {
 	Events    []criaCalendarEvent  `json:"events" doc:"The events that overlap the range, by start, then end. Cancelled ones are left out; a repeating event comes as its single instances."`
 	Calendars []criaGoogleCalendar `json:"calendars" doc:"The calendars you chose to show, with their names and colors, including ones that have no event in the range."`
-	Failed    []criaCalendarFailed `json:"failed" doc:"Shown calendars whose events are missing from this response. Empty when all were read."`
+	Failed    []criaCalendarFailed `json:"failed" doc:"Shown calendars whose events are missing from this response, all or in part. Empty when all were read."`
 }
 
 // RegisterCriaCalendarRoutes wires the week view's events onto the Huma API.
@@ -52,9 +52,10 @@ func RegisterCriaCalendarRoutes(api huma.API) {
 		OperationID: "cria-calendar-events",
 		Summary:     "List calendar events",
 		Description: "The events of the Google calendars you chose to show (`PUT /google/calendars/shown`) that overlap a range of time, for a week view. Tasks are not among them: read those from the task routes with a date filter. " +
-			"A calendar that can't be read doesn't fail the request: it is named in `failed` and the others' events are returned. " +
+			"The range is widened to whole minutes. " +
+			"A calendar that can't be read doesn't fail the request: it is named in `failed` and the others' events are returned. A calendar with more than " + strconv.Itoa(google.MaxEventsPerCalendar) + " events in the range is named there too, as `truncated`, with its earliest events returned. " +
 			"Answers are kept for up to " + strconv.Itoa(int(google.EventsCacheTime.Seconds())) + " seconds for each range, so a change made at Google can take that long to show; an answer with a failed calendar is not kept. " +
-			"Answers 503 while the server has no Google OAuth client, 404 without a linked Google account, 409 when it has to be linked again, 502 when Google can't be reached at all, and 422 for a range that is empty or longer than " + strconv.Itoa(int(google.MaxEventRange.Hours()/24/7)) + " weeks.",
+			"Answers 503 while the server has no Google OAuth client, 404 without a linked Google account, 409 when it has to be linked again, 502 when Google can't be reached at all, 429 when you have too many of these requests running at once, and 422 for a range that is empty or longer than " + strconv.Itoa(google.MaxEventRangeWeeks) + " weeks.",
 		Method: http.MethodGet,
 		Path:   "/calendar/events",
 		Tags:   []string{"cria"},

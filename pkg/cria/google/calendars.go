@@ -88,7 +88,7 @@ func fetchCalendars(ctx context.Context, userID int64) ([]*Calendar, error) {
 	// A limit on pages too: a page can come empty and still name a next one.
 	for pages := 0; len(calendars) < MaxCalendars && pages < MaxCalendars/250+1; pages++ {
 		page := &calendarListPage{}
-		if err := get(ctx, userID, "/users/me/calendarList", query, page); err != nil {
+		if err := get(ctx, userID, "the calendar list", "/users/me/calendarList", query, page); err != nil {
 			return nil, err
 		}
 		for _, item := range page.Items {
@@ -205,14 +205,15 @@ func showPrimary(ctx context.Context, userID int64) error {
 }
 
 // get reads from the Calendar API as the user. Any answer but a 200 is
-// Google being unreachable.
-func get(ctx context.Context, userID int64, path string, query url.Values, into any) error {
-	status, err := getStatus(ctx, userID, path, query, into)
+// Google being unreachable. what names the read in the log: a path can hold
+// a calendar's id, which is often someone's email address.
+func get(ctx context.Context, userID int64, what, path string, query url.Values, into any) error {
+	status, err := getStatus(ctx, userID, what, path, query, into)
 	if err != nil {
 		return err
 	}
 	if status != http.StatusOK {
-		log.Errorf("[Cria Google] Reading %s for user %d: status %d", path, userID, status)
+		log.Errorf("[Cria Google] Reading %s for user %d: status %d", what, userID, status)
 		return &ErrUnreachable{}
 	}
 	return nil
@@ -221,7 +222,7 @@ func get(ctx context.Context, userID int64, path string, query url.Values, into 
 // getStatus reads from the Calendar API as the user, and returns Google's
 // status: into is filled on a 200. It fails when there is no token to call
 // with, or no answer.
-func getStatus(ctx context.Context, userID int64, path string, query url.Values, into any) (int, error) {
+func getStatus(ctx context.Context, userID int64, what, path string, query url.Values, into any) (int, error) {
 	// A second try with a new token when Google refuses the first: a token
 	// can end before its time.
 	for try := 0; ; try++ {
@@ -231,7 +232,7 @@ func getStatus(ctx context.Context, userID int64, path string, query url.Values,
 		}
 		status, err := getOnce(ctx, token, path, query, into)
 		if err != nil {
-			log.Errorf("[Cria Google] Reading %s for user %d: %s", path, userID, describeErr(err))
+			log.Errorf("[Cria Google] Reading %s for user %d: %s", what, userID, describeErr(err))
 			return 0, &ErrUnreachable{}
 		}
 		if status == http.StatusUnauthorized && try == 0 {

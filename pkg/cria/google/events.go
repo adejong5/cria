@@ -33,9 +33,24 @@ import (
 	"golang.org/x/sync/singleflight"
 )
 
-// MaxEventRange is the longest stretch of time events are read for: a week
-// view with room, not a year.
-const MaxEventRange = 6 * 7 * 24 * time.Hour
+// MaxEventRangeWeeks is the longest stretch of time events are read for, in
+// weeks: a week view with room, not a year.
+const MaxEventRangeWeeks = 6
+
+// MaxEventRange is MaxEventRangeWeeks as a duration.
+const MaxEventRange = MaxEventRangeWeeks * 7 * 24 * time.Hour
+
+// How long one read of a range may take at Google, all calendars together.
+// What isn't read by then is reported as failed.
+const eventsReadTime = 45 * time.Second
+
+// How many reads of events one user may have running at Google at once. A
+// week view asks for a few ranges; more than that waits its turn at the
+// client.
+const maxReadsPerUser = 4
+
+// How many ranges are kept in memory for one user.
+const maxCachedRangesPerUser = 24
 
 // EventsCacheTime is how long a read of events is kept in memory, so that a
 // client moving back and forth between weeks doesn't ask Google each time.
@@ -66,20 +81,21 @@ type Event struct {
 // FailedCalendar is a shown calendar whose events could not be read.
 type FailedCalendar struct {
 	CalendarID string `json:"calendar_id" doc:"The calendar that failed."`
-	Reason     string `json:"reason" enum:"not_found,unavailable" doc:"\"not_found\": the Google account no longer has the calendar. \"unavailable\": Google didn't answer for it, or with an error; trying again later may work."`
+	Reason     string `json:"reason" enum:"not_found,unavailable,truncated" doc:"\"not_found\": the Google account no longer has the calendar. \"unavailable\": Google didn't answer for it, or with an error; trying again later may work. \"truncated\": the calendar has more events in the range than are read; its earliest ones are in the response, the rest are missing."`
 }
 
 // Failure reasons.
 const (
 	ReasonNotFound    = "not_found"
 	ReasonUnavailable = "unavailable"
+	ReasonTruncated   = "truncated"
 )
 
 // Events is what the shown calendars hold in a range of time.
 type Events struct {
 	Events    []*Event          `json:"events" doc:"The events that overlap the range, by start, then end. Cancelled ones are left out; a repeating event comes as its single instances."`
 	Calendars []*Calendar       `json:"calendars" doc:"The calendars you chose to show, with their names and colors, including ones that have no event in the range."`
-	Failed    []*FailedCalendar `json:"failed" doc:"Shown calendars whose events are missing from this response. Empty when all were read."`
+	Failed    []*FailedCalendar `json:"failed" doc:"Shown calendars whose events are missing from this response, all or in part. Empty when all were read."`
 }
 
 type eventsKey struct {
@@ -92,38 +108,82 @@ type cachedEvents struct {
 	until  time.Time
 }
 
-var (
-	eventsMu    sync.Mutex
-	eventsCache = map[eventsKey]cachedEvents{}
-	eventsReads singleflight.Group
-)
+// eventsState is what is in memory of users' events.
+var eventsState = struct {
+	sync.Mutex
+	cache map[eventsKey]cachedEvents
+	// generation counts a user's changes of link or choice. A read that
+	// began before a change neither lands in the cache nor is shared with
+	// a request made after it.
+	generation map[int64]uint64
+	// reading counts a user's reads running at Google.
+	reading map[int64]int
+}{cache: map[eventsKey]cachedEvents{}, generation: map[int64]uint64{}, reading: map[int64]int{}}
 
-// maxCachedRanges bounds the memory of the cache. Reaching it empties the
-// cache: entries last a minute anyway.
-const maxCachedRanges = 2000
+var eventsReads singleflight.Group
+
+// maxCachedRanges bounds the memory of the cache over all users. Reaching
+// it empties the cache: entries last a minute anyway.
+const maxCachedRanges = 5000
 
 // forgetEvents drops what is in memory of the user's events: after their
 // choice of calendars or their link changed.
 func forgetEvents(userID int64) {
-	eventsMu.Lock()
-	defer eventsMu.Unlock()
-	for key := range eventsCache {
+	eventsState.Lock()
+	defer eventsState.Unlock()
+	eventsState.generation[userID]++
+	for key := range eventsState.cache {
 		if key.userID == userID {
-			delete(eventsCache, key)
+			delete(eventsState.cache, key)
 		}
 	}
 }
 
 func clearEvents() {
-	eventsMu.Lock()
-	defer eventsMu.Unlock()
-	clear(eventsCache)
+	eventsState.Lock()
+	defer eventsState.Unlock()
+	clear(eventsState.cache)
+	clear(eventsState.reading)
+}
+
+// keep puts an answer in memory, unless the user's link or choice changed
+// since the read began.
+func keep(key eventsKey, generation uint64, events *Events) {
+	eventsState.Lock()
+	defer eventsState.Unlock()
+	if eventsState.generation[key.userID] != generation {
+		return
+	}
+	now := time.Now()
+	var (
+		own         int
+		oldest      eventsKey
+		oldestUntil time.Time
+	)
+	for k, cached := range eventsState.cache {
+		switch {
+		case !now.Before(cached.until):
+			delete(eventsState.cache, k)
+		case k.userID == key.userID:
+			own++
+			if oldestUntil.IsZero() || cached.until.Before(oldestUntil) {
+				oldest, oldestUntil = k, cached.until
+			}
+		}
+	}
+	if own >= maxCachedRangesPerUser {
+		delete(eventsState.cache, oldest)
+	}
+	if len(eventsState.cache) >= maxCachedRanges {
+		clear(eventsState.cache)
+	}
+	eventsState.cache[key] = cachedEvents{events: events, until: now.Add(EventsCacheTime)}
 }
 
 // EventsBetween reads the events of the user's shown calendars that overlap
-// [from, to). A calendar that can't be read is named in Failed, and the
-// others are still returned; it fails as a whole only without a usable link
-// or when Google can't be asked at all.
+// [from, to), widened to whole minutes. A calendar that can't be read is
+// named in Failed, and the others are still returned; it fails as a whole
+// only without a usable link or when Google can't be asked at all.
 func EventsBetween(ctx context.Context, userID int64, from, to time.Time) (*Events, error) {
 	switch {
 	case from.IsZero() || to.IsZero():
@@ -131,30 +191,54 @@ func EventsBetween(ctx context.Context, userID int64, from, to time.Time) (*Even
 	case !to.After(from):
 		return nil, &ErrInvalidRange{Reason: "to must be after from"}
 	case to.Sub(from) > MaxEventRange:
-		return nil, &ErrInvalidRange{Reason: "at most " + strconv.Itoa(int(MaxEventRange.Hours()/24/7)) + " weeks"}
+		return nil, &ErrInvalidRange{Reason: "at most " + strconv.Itoa(MaxEventRangeWeeks) + " weeks"}
+	}
+	// Whole minutes: ranges a second apart are one question to Google, and
+	// one answer in memory.
+	from = from.Truncate(time.Minute)
+	if whole := to.Truncate(time.Minute); !whole.Equal(to) {
+		to = whole.Add(time.Minute)
 	}
 	key := eventsKey{userID: userID, from: from.Unix(), to: to.Unix()}
-	eventsMu.Lock()
-	cached, ok := eventsCache[key]
-	eventsMu.Unlock()
+
+	eventsState.Lock()
+	cached, ok := eventsState.cache[key]
+	generation := eventsState.generation[userID]
+	eventsState.Unlock()
 	if ok && time.Now().Before(cached.until) {
 		return cached.events, nil
 	}
 	// One read of a range for a user at a time; the others take its answer.
-	read, err, _ := eventsReads.Do(fmt.Sprintf("%d %d %d", key.userID, key.from, key.to), func() (any, error) {
-		events, err := readEvents(context.WithoutCancel(ctx), userID, from, to)
+	// Not one that began before the user's link or choice changed.
+	flight := fmt.Sprintf("%d %d %d %d", key.userID, generation, key.from, key.to)
+	read, err, _ := eventsReads.Do(flight, func() (any, error) {
+		eventsState.Lock()
+		if eventsState.reading[userID] >= maxReadsPerUser {
+			eventsState.Unlock()
+			return nil, &ErrTooManyReads{}
+		}
+		eventsState.reading[userID]++
+		eventsState.Unlock()
+		defer func() {
+			eventsState.Lock()
+			if eventsState.reading[userID]--; eventsState.reading[userID] <= 0 {
+				delete(eventsState.reading, userID)
+			}
+			eventsState.Unlock()
+		}()
+
+		// Not ended by the first caller leaving: others may wait for the
+		// answer, and it is worth keeping. Ended by time.
+		readCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), eventsReadTime)
+		defer cancel()
+		events, err := readEvents(readCtx, userID, from, to)
 		if err != nil {
 			return nil, err
 		}
 		// Only a whole answer is kept: a calendar that failed may work at
 		// the next try.
 		if len(events.Failed) == 0 {
-			eventsMu.Lock()
-			if len(eventsCache) >= maxCachedRanges {
-				clear(eventsCache)
-			}
-			eventsCache[key] = cachedEvents{events: events, until: time.Now().Add(EventsCacheTime)}
-			eventsMu.Unlock()
+			keep(key, generation, events)
 		}
 		return events, nil
 	})
@@ -208,7 +292,6 @@ func readEvents(ctx context.Context, userID int64, from, to time.Time) (*Events,
 			defer mu.Unlock()
 			if reason != "" {
 				out.Failed = append(out.Failed, &FailedCalendar{CalendarID: calendar.ID, Reason: reason})
-				return nil
 			}
 			out.Events = append(out.Events, events...)
 			return nil
@@ -255,7 +338,8 @@ type eventsPage struct {
 }
 
 // eventsOf reads one calendar's events in the range. On failure it returns
-// the reason, for FailedCalendar.
+// the reason, for FailedCalendar; with ReasonTruncated, also the events that
+// were read.
 func eventsOf(ctx context.Context, userID int64, calendarID string, from, to time.Time) (events []*Event, failed string) {
 	path := "/calendars/" + url.PathEscape(calendarID) + "/events"
 	query := url.Values{
@@ -269,14 +353,17 @@ func eventsOf(ctx context.Context, userID int64, calendarID string, from, to tim
 	}
 	for pages := 0; pages < MaxEventsPerCalendar/250; pages++ {
 		page := &eventsPage{}
-		status, err := getStatus(ctx, userID, path, query, page)
+		if ctx.Err() != nil {
+			return nil, ReasonUnavailable
+		}
+		status, err := getStatus(ctx, userID, "events", path, query, page)
 		switch {
 		case err != nil:
 			return nil, ReasonUnavailable
 		case status == http.StatusNotFound || status == http.StatusGone:
 			return nil, ReasonNotFound
 		case status != http.StatusOK:
-			log.Errorf("[Cria Google] Reading the events of a calendar for user %d: status %d", userID, status)
+			log.Errorf("[Cria Google] Reading events for user %d: status %d", userID, status)
 			return nil, ReasonUnavailable
 		}
 		for _, item := range page.Items {
@@ -305,8 +392,7 @@ func eventsOf(ctx context.Context, userID int64, calendarID string, from, to tim
 		}
 		query.Set("pageToken", page.NextPageToken)
 	}
-	log.Errorf("[Cria Google] A calendar of user %d has more than %d events in a range; the rest is left out", userID, MaxEventsPerCalendar)
-	return events, ""
+	return events, ReasonTruncated
 }
 
 // eventTimes reads an event's start and end. An all-day event has dates

@@ -67,6 +67,8 @@ type Fake struct {
 	Events map[string][]map[string]any
 	// Calendars whose events are answered with this status instead.
 	EventsStatus map[string]int
+	// While set, answers to event reads wait until it is closed.
+	Hold chan struct{}
 	// Answer every call with a 500.
 	Down bool
 	// Hand out no refresh token.
@@ -233,6 +235,11 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		f.EventReads++
 		f.LastEventQuery = r.URL.Query()
+		if hold := f.Hold; hold != nil {
+			f.mu.Unlock()
+			<-hold
+			f.mu.Lock()
+		}
 		if status := f.EventsStatus[id]; status != 0 {
 			http.Error(w, `{"error":{"code":`+strconv.Itoa(status)+`}}`, status)
 			return

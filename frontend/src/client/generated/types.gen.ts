@@ -721,7 +721,7 @@ export type CriaCalendarEvents = {
      */
     events?: Array<CriaCalendarEvent> | null;
     /**
-     * Shown calendars whose events are missing from this response. Empty when all were read.
+     * Shown calendars whose events are missing from this response, all or in part. Empty when all were read.
      */
     failed?: Array<CriaCalendarFailed> | null;
 };
@@ -732,9 +732,9 @@ export type CriaCalendarFailed = {
      */
     calendar_id?: string;
     /**
-     * "not_found": the Google account no longer has the calendar. "unavailable": Google didn't answer for it, or with an error; trying again later may work.
+     * "not_found": the Google account no longer has the calendar. "unavailable": Google didn't answer for it, or with an error; trying again later may work. "truncated": the calendar has more events in the range than are read; its earliest ones are in the response, the rest are missing.
      */
-    reason?: 'not_found' | 'unavailable';
+    reason?: 'not_found' | 'unavailable' | 'truncated';
 };
 
 export type CriaGoogleAuthUrlBodyBody = {
@@ -4889,7 +4889,7 @@ export type CriaCalendarEventsWritable = {
      */
     events?: Array<CriaCalendarEvent> | null;
     /**
-     * Shown calendars whose events are missing from this response. Empty when all were read.
+     * Shown calendars whose events are missing from this response, all or in part. Empty when all were read.
      */
     failed?: Array<CriaCalendarFailed> | null;
 };

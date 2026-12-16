@@ -39,3 +39,13 @@ func Expire(userID int64, sealed string) (bool, error) { return expire(userID, s
 
 // ForgetEvents empties the events kept in memory, as when their time is up.
 func ForgetEvents() { clearEvents() }
+
+// ReadsRunning is how many reads of events the user has running at Google.
+func ReadsRunning(userID int64) int {
+	eventsState.Lock()
+	defer eventsState.Unlock()
+	return eventsState.reading[userID]
+}
+
+// MaxReadsPerUser is maxReadsPerUser.
+const MaxReadsPerUser = maxReadsPerUser

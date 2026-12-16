@@ -30,6 +30,7 @@ const (
 	ErrCodeUnreachable     = 90023
 	ErrCodeUnknownCalendar = 90024
 	ErrCodeInvalidRange    = 90025
+	ErrCodeTooManyReads    = 90026
 )
 
 // ErrNotConfigured means the server has no Google OAuth client set up.
@@ -100,4 +101,17 @@ func (err *ErrInvalidRange) Error() string { return "invalid range: " + err.Reas
 // HTTPError holds the http error description
 func (err *ErrInvalidRange) HTTPError() web.HTTPError {
 	return web.HTTPError{HTTPCode: http.StatusUnprocessableEntity, Code: ErrCodeInvalidRange, Message: err.Error()}
+}
+
+// ErrTooManyReads means the user already has as many reads of events
+// running at Google as one user may.
+type ErrTooManyReads struct{}
+
+func (*ErrTooManyReads) Error() string {
+	return "too many calendar reads at once, try again in a moment"
+}
+
+// HTTPError holds the http error description
+func (err *ErrTooManyReads) HTTPError() web.HTTPError {
+	return web.HTTPError{HTTPCode: http.StatusTooManyRequests, Code: ErrCodeTooManyReads, Message: err.Error()}
 }
