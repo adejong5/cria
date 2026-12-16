@@ -18,6 +18,7 @@ package caldavtests
 
 import (
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -171,6 +172,15 @@ func TestCriaScheduleImport(t *testing.T) {
 		assert.Contains(t, criaGetLines(t, e, path), "RRULE:FREQ=MONTHLY;BYDAY=+2FR", "the next read shows what was kept")
 	})
 
+	t.Run("a rule that is too long is not stored either", func(t *testing.T) {
+		days := make([]string, 0, 366)
+		for day := 1; day <= 366; day++ {
+			days = append(days, strconv.Itoa(day))
+		}
+		criaPut(t, e, path, NewVTodo(uid, "Take out the bins").ExtraProp("DUE;VALUE=DATE:20270312").Rrule("FREQ=YEARLY;BYYEARDAY="+strings.Join(days, ",")).Build())
+		assert.Equal(t, "FREQ=MONTHLY;BYDAY=+2FR", criaScheduleOf(t, uid).Rule)
+	})
+
 	t.Run("no RRULE removes the rule, and a time makes the task timed", func(t *testing.T) {
 		criaPut(t, e, path, NewVTodo(uid, "Take out the bins").Due(due).Build())
 		sch := criaScheduleOf(t, uid)
@@ -235,4 +245,24 @@ func TestCriaScheduleCompletingOverCalDAV(t *testing.T) {
 	assert.Contains(t, lines, "STATUS:NEEDS-ACTION")
 	assert.Contains(t, lines, "DUE:20900406T090000Z")
 	assert.Contains(t, lines, "RRULE:FREQ=MONTHLY;COUNT=2", "one fewer to go")
+}
+
+// Without a DUE there is nothing to say about the time, so an unsupported
+// rule on its own stores no schedule, and the task stays written as before.
+func TestCriaScheduleUnsupportedRuleWithoutADue(t *testing.T) {
+	e := setupTestEnv(t)
+	criaCleanSchedules(t)
+	const uid, path = "cria-hourly", "/dav/projects/36/cria-hourly.ics"
+	criaPut(t, e, path, NewVTodo(uid, "Check the oven").Rrule("FREQ=HOURLY").Build())
+
+	s := db.NewSession()
+	defer s.Close()
+	stored, err := s.Where("task_id = ?", criaTaskByUID(t, uid).ID).Count(&schedule.Schedule{})
+	require.NoError(t, err)
+	assert.Zero(t, stored)
+
+	criaPut(t, e, path, NewVTodo(uid, "Check the oven again").Rrule("FREQ=HOURLY").Build())
+	stored, err = s.Where("task_id = ?", criaTaskByUID(t, uid).ID).Count(&schedule.Schedule{})
+	require.NoError(t, err)
+	assert.Zero(t, stored, "on an update too")
 }

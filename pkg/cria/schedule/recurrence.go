@@ -19,6 +19,7 @@ package schedule
 import (
 	"container/list"
 	"crypto/sha256"
+	"fmt"
 	"strings"
 	"sync"
 	"time"
@@ -49,6 +50,10 @@ const (
 // done. Next checks again for that.
 func ParseRule(rule string, loc *time.Location, anchor time.Time) (string, error) {
 	rule = strings.TrimPrefix(strings.TrimSpace(rule), "RRULE:")
+	// Checked here, not only by the API's schema: rules also arrive over CalDAV.
+	if len(rule) > MaxRuleLength {
+		return "", &ErrInvalidRule{Reason: fmt.Sprintf("the rule is longer than %d characters", MaxRuleLength)}
+	}
 	if strings.ContainsAny(rule, "\r\n") || strings.Contains(rule, "DTSTART") {
 		return "", &ErrInvalidRule{Reason: "only a single RRULE line is allowed, without DTSTART"}
 	}
@@ -71,8 +76,15 @@ func ParseRule(rule string, loc *time.Location, anchor time.Time) (string, error
 	if !producesADate(*opt, anchor.In(loc)) {
 		return "", &ErrInvalidRule{Reason: "the rule never produces a date counting from " + anchor.In(loc).Format(time.DateOnly)}
 	}
-	return opt.RRuleString(), nil
+	normal := opt.RRuleString()
+	if len(normal) > MaxRuleLength {
+		return "", &ErrInvalidRule{Reason: fmt.Sprintf("the rule is longer than %d characters", MaxRuleLength)}
+	}
+	return normal, nil
 }
+
+// MaxRuleLength is the longest rule stored, the size of its column.
+const MaxRuleLength = 500
 
 // The check below searches from this year: early enough that 400 years fit
 // before rrule-go's MAXYEAR (9999), where its search stops.

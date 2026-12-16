@@ -18,6 +18,7 @@ package caldav
 
 import (
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 
@@ -73,15 +74,20 @@ func criaNormalRule(rule string) string {
 	return strings.ToUpper(strings.TrimPrefix(strings.TrimSpace(rule), "RRULE:"))
 }
 
-// criaRenderedRule is the RRULE the task is written with now, Cria's or
-// upstream's, or empty.
-func criaRenderedRule(task *models.Task) string {
-	for line := range strings.SplitSeq(RenderTask(task), "\n") {
-		if rule, found := strings.CutPrefix(strings.TrimSpace(line), "RRULE:"); found {
-			return rule
-		}
+// criaRenderedRule is the RRULE value a task is written with: Cria's rule,
+// or else upstream's repeat as upstream has always written it, or empty.
+func criaRenderedRule(t *Todo, dates TodoDates) string {
+	if rule := criaRule(t); rule != "" {
+		return rule
 	}
-	return ""
+	if !dates.Repeats {
+		return ""
+	}
+	if t.RepeatMode == models.TaskRepeatModeMonth {
+		return "FREQ=MONTHLY;BYMONTHDAY=" + t.DueDate.Format("02") // Day of the month
+	}
+	freq, interval := getRruleFromInterval(t.RepeatAfter)
+	return "FREQ=" + freq + ";INTERVAL=" + strconv.FormatInt(interval, 10)
 }
 
 // criaBeforeReplace runs before a PUT's values replace the stored task's. It
@@ -93,7 +99,8 @@ func criaRenderedRule(task *models.Task) string {
 // an all-day task sent back with the same date keeps its stored time, so a
 // PUT that changes nothing changes nothing.
 func criaBeforeReplace(stored *models.Task, parsed *ParsedTodo) (renderedRule string) {
-	renderedRule = criaRenderedRule(stored)
+	todo := taskTodo(stored)
+	renderedRule = criaRenderedRule(todo, todoDates(todo))
 	if !parsed.cria.dueIsDate || parsed.unreadable.due || parsed.DueDate.IsZero() {
 		return renderedRule
 	}
@@ -132,10 +139,11 @@ func criaStoreSchedule(s *xorm.Session, a web.Auth, task *models.Task, parsed cr
 	want := *stored
 	changed := false
 
+	timeChanged := false
 	if parsed.hasDue && dueReadable {
 		if hasTime := !parsed.dueIsDate; task.CriaSchedule == nil || stored.HasTime != hasTime {
 			want.HasTime = hasTime
-			changed = true
+			changed, timeChanged = true, true
 		}
 	}
 
@@ -158,7 +166,7 @@ func criaStoreSchedule(s *xorm.Session, a web.Auth, task *models.Task, parsed cr
 			log.Warningf("[CALDAV] Keeping the stored rule of task %d: the client's RRULE is not supported: %s", task.ID, invalid.Reason)
 			want.Rule = stored.Rule
 			err = nil
-			if want.HasTime != stored.HasTime || task.CriaSchedule == nil {
+			if timeChanged {
 				err = schedule.Save(s, a, &want)
 			}
 		}

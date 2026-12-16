@@ -64,7 +64,7 @@ func init() {
 	models.AddCriaTaskHooks(models.CriaTaskHooks{
 		NextOccurrence: nextOccurrence,
 		Duplicated:     duplicate,
-		Purged:         Delete,
+		Purged:         purge,
 		Loaded:         loaded,
 	})
 }
@@ -278,10 +278,17 @@ func lockTask(s *xorm.Session, taskID int64) (*models.Task, error) {
 
 // Delete removes a task's schedule. Permissions are the caller's to check.
 func Delete(s *xorm.Session, taskID int64) error {
-	if _, err := s.Where("task_id = ?", taskID).Delete(&Schedule{}); err != nil {
+	if err := purge(s, taskID); err != nil {
 		return err
 	}
 	return touchTask(s, taskID)
+}
+
+// purge removes the schedule of a task that is itself being deleted for
+// good, so there is no task left to touch.
+func purge(s *xorm.Session, taskID int64) error {
+	_, err := s.Where("task_id = ?", taskID).Delete(&Schedule{})
+	return err
 }
 
 func nextOccurrence(s *xorm.Session, task *models.Task, now time.Time) (bool, *models.CriaOccurrence, error) {

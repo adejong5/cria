@@ -17,6 +17,8 @@
 package schedule
 
 import (
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -301,4 +303,17 @@ func TestNextReportsARuleThatNoLongerBuilds(t *testing.T) {
 func isStalled(rule, repeatFrom string, loc *time.Location, due, now time.Time) bool {
 	answer, _ := stalled(rule, repeatFrom, loc, due, now, time.Time{})
 	return answer
+}
+
+func TestParseRuleRefusesARuleThatIsTooLong(t *testing.T) {
+	anchor := time.Date(2027, time.January, 4, 9, 0, 0, 0, time.UTC)
+	var invalid *ErrInvalidRule
+
+	days := make([]string, 0, 366)
+	for day := 1; day <= 366; day++ {
+		days = append(days, strconv.Itoa(day))
+	}
+	_, err := ParseRule("FREQ=YEARLY;BYYEARDAY="+strings.Join(days, ","), time.UTC, anchor)
+	require.ErrorAs(t, err, &invalid)
+	assert.Contains(t, invalid.Reason, "longer than 500")
 }
