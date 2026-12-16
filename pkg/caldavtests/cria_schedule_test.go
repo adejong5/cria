@@ -473,3 +473,65 @@ func TestCriaScheduleAllDayTaskWithAStartAndAnEnd(t *testing.T) {
 	assert.True(t, task.EndDate.Equal(end), "end %s", task.EndDate)
 	assert.True(t, task.DueDate.Equal(due), "due %s", task.DueDate)
 }
+
+// A task without a stored schedule is written with its time, as upstream
+// writes it. A client sending that back says nothing new about the task: it
+// stores no schedule. Another time, or a date, does.
+func TestCriaScheduleDueSentBackAsWrittenStoresNothing(t *testing.T) {
+	e := setupTestEnv(t)
+	const uid, path = "cria-plain-due", "/dav/projects/36/cria-plain-due.ics"
+	due := time.Date(2027, time.March, 10, 9, 0, 0, 0, time.UTC)
+	stored := func() int64 {
+		s := db.NewSession()
+		defer s.Close()
+		n, err := s.Where("task_id = ?", criaTaskByUID(t, uid).ID).Count(&schedule.Schedule{})
+		require.NoError(t, err)
+		return n
+	}
+
+	criaPut(t, e, path, NewVTodo(uid, "Water the plants").Due(due).Build())
+	require.EqualValues(t, 1, stored(), "a new task with a time is timed")
+
+	// As a task made in Cria without a schedule.
+	s := db.NewSession()
+	_, err := s.Where("task_id = ?", criaTaskByUID(t, uid).ID).Delete(&schedule.Schedule{})
+	require.NoError(t, err)
+	require.NoError(t, s.Commit())
+	s.Close()
+	require.Contains(t, criaGetLines(t, e, path), "DUE:20270310T090000Z")
+
+	criaPut(t, e, path, NewVTodo(uid, "Water the plants").Due(due).Status("COMPLETED").Build())
+	assert.Zero(t, stored(), "the same DUE back, with the task checked off")
+
+	criaPut(t, e, path, NewVTodo(uid, "Water the plants").Due(due.Add(time.Hour)).Build())
+	require.EqualValues(t, 1, stored(), "another time")
+	assert.True(t, criaScheduleOf(t, uid).HasTime)
+}
+
+// Upstream's repeat counts in seconds from the stored time. A task that
+// repeats that way in other than whole days is written with its time even if
+// its schedule says all-day: a date with an hourly rule is not valid.
+func TestCriaScheduleAllDayWithAnHourlyUpstreamRepeatIsWrittenTimed(t *testing.T) {
+	e := setupTestEnv(t)
+	const uid, path = "cria-hourly", "/dav/projects/36/cria-hourly.ics"
+	criaPut(t, e, path, NewVTodo(uid, "Check the oven").Due(time.Date(2027, time.March, 10, 9, 0, 0, 0, time.UTC)).Build())
+
+	s := db.NewSession()
+	defer s.Close()
+	_, err := s.Where("uid = ?", uid).Cols("repeat_after").Update(&models.Task{RepeatAfter: 6 * 3600})
+	require.NoError(t, err)
+	require.NoError(t, s.Commit())
+	criaSaveSchedule(t, &schedule.Schedule{TaskID: criaTaskByUID(t, uid).ID, HasTime: false, Timezone: "UTC"})
+
+	lines := criaGetLines(t, e, path)
+	assert.Contains(t, lines, "DUE:20270310T090000Z")
+	assert.Contains(t, lines, "RRULE:FREQ=HOURLY;INTERVAL=6")
+
+	// In whole days, it is written as the all-day task it is.
+	_, err = s.Where("uid = ?", uid).Cols("repeat_after").Update(&models.Task{RepeatAfter: 2 * 24 * 3600})
+	require.NoError(t, err)
+	require.NoError(t, s.Commit())
+	lines = criaGetLines(t, e, path)
+	assert.Contains(t, lines, "DUE;VALUE=DATE:20270310")
+	assert.Contains(t, lines, "RRULE:FREQ=DAILY;INTERVAL=2")
+}

@@ -19,7 +19,6 @@ package caldav
 import (
 	"errors"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 
@@ -50,8 +49,18 @@ func criaRule(t *Todo) string {
 // the time of its start, which is also what its DURATION counts from. A task
 // with a due date is never written with a DURATION (TodoDates.Duration), so
 // a date-only DTSTART never stands next to one.
+//
+// A task that still repeats by upstream's interval in other than whole days
+// (every six hours) is written with its time whatever its schedule says: the
+// repeat counts on from that time, and RFC 5545 has no hourly rule on a date.
 func criaAllDay(t *Todo) bool {
-	return t.Cria != nil && !t.Cria.HasTime && t.DueDate.Unix() > 0
+	return t.Cria != nil && !t.Cria.HasTime && t.DueDate.Unix() > 0 && !criaRepeatsWithinADay(t)
+}
+
+const criaDay = 24 * 60 * 60 // seconds, as upstream's repeat_after counts
+
+func criaRepeatsWithinADay(t *Todo) bool {
+	return criaRule(t) == "" && t.RepeatMode != models.TaskRepeatModeMonth && t.RepeatAfter%criaDay != 0
 }
 
 // criaDate is a DUE or DTSTART line: a date for an all-day task, in the
@@ -86,23 +95,14 @@ func criaParse(task map[string]ics.IANAProperty) criaParsed {
 	}
 }
 
-// criaRenderedRule is the RRULE value a task is written with: Cria's rule,
-// or else upstream's repeat as upstream has always written it, or empty.
-func criaRenderedRule(t *Todo, dates TodoDates) string {
-	if rule := criaRule(t); rule != "" {
-		if criaAllDay(t) {
-			return criaUntilAsDate(rule, t.Cria.Location)
-		}
-		return rule
+// criaWrittenRule is the task's Cria rule as it is written, or empty: for an
+// all-day task its UNTIL is a date.
+func criaWrittenRule(t *Todo) string {
+	rule := criaRule(t)
+	if rule != "" && criaAllDay(t) {
+		return criaUntilAsDate(rule, t.Cria.Location)
 	}
-	if !dates.Repeats {
-		return ""
-	}
-	if t.RepeatMode == models.TaskRepeatModeMonth {
-		return "FREQ=MONTHLY;BYMONTHDAY=" + t.DueDate.Format("02") // Day of the month
-	}
-	freq, interval := getRruleFromInterval(t.RepeatAfter)
-	return "FREQ=" + freq + ";INTERVAL=" + strconv.FormatInt(interval, 10)
+	return rule
 }
 
 var criaUntil = regexp.MustCompile(`UNTIL=(\d{8}T\d{6}Z)`)
@@ -124,9 +124,17 @@ func criaUntilAsDate(rule string, loc *time.Location) string {
 // returns what criaStoreSchedule needs of the task as it was: above all the
 // RRULE the client was last given, to tell a changed rule from one sent back
 // untouched. It changes nothing.
-func criaBeforeReplace(stored *models.Task) criaBefore {
-	todo := taskTodo(stored)
-	return criaBefore{renderedRule: criaRenderedRule(todo, todoDates(todo)), hadSchedule: stored.CriaSchedule != nil}
+func criaBeforeReplace(stored *models.Task, parsed criaParsed) criaBefore {
+	before := criaBefore{due: stored.DueDate, hadSchedule: stored.CriaSchedule != nil}
+	if parsed.rule == "" {
+		return before // nothing to compare a rule with
+	}
+	// The rule is read back from the task as it is written, so that upstream's
+	// way of writing its own repeat is not repeated here.
+	if written, err := ParseTaskFromVTODO(RenderTask(stored)); err == nil {
+		before.renderedRule = written.cria.rule
+	}
+	return before
 }
 
 // criaBefore is what criaBeforeReplace keeps of the stored task for
@@ -136,6 +144,8 @@ type criaBefore struct {
 	// renderedRule is the RRULE the client was last given, Cria's or
 	// upstream's, or empty.
 	renderedRule string
+	// due is the stored due date.
+	due time.Time
 	// hadSchedule is true when the task had a stored schedule.
 	hadSchedule bool
 }
@@ -178,6 +188,9 @@ func criaSettleDate(stored *models.Task, parsed, storedAt time.Time) time.Time {
 // transaction. It saves what the VTODO says about the schedule:
 //
 //   - A DUE with a time makes the task timed; a DUE date makes it all-day.
+//     A task without a stored schedule is all-day in Cria but written with
+//     its time, as upstream writes it. Its DUE sent back as written says
+//     nothing new and stores nothing: only a date, or another time, does.
 //   - An RRULE that differs from before.renderedRule, the one the client was last
 //     given, becomes the task's rule. Sent back untouched it changes nothing,
 //     which also leaves upstream's own repeat alone.
@@ -210,9 +223,14 @@ func criaStoreSchedule(s *xorm.Session, a web.Auth, task *models.Task, parsed cr
 	withTime := *stored
 	timeChanged := false
 	if saysTime {
-		if hasTime := !parsed.dueIsDate; !exists || stored.HasTime != hasTime {
-			withTime.HasTime = hasTime
+		withTime.HasTime = !parsed.dueIsDate
+		switch {
+		case exists:
+			timeChanged = stored.HasTime != withTime.HasTime
+		case parsed.dueIsDate:
 			timeChanged = true
+		default:
+			timeChanged = !task.DueDate.Equal(before.due)
 		}
 	}
 	withRule := withTime

@@ -314,8 +314,17 @@ CREATED:` + makeCalDavTimeFromTimeStamp(dates.Created))
 PRIORITY:` + strconv.Itoa(mapPriorityToCaldav(t.Priority)))
 		}
 
-		if rule := criaRenderedRule(t, dates); rule != "" { // cria: Cria's rule or upstream's repeat, see cria_schedule.go
+		if rule := criaWrittenRule(t); rule != "" { // cria: a Cria rule is written in place of upstream's repeat, see cria_schedule.go
 			b.WriteString("\nRRULE:" + rule)
+		} else if dates.Repeats { // cria: "else"
+			if t.RepeatMode == models.TaskRepeatModeMonth {
+				b.WriteString(`
+RRULE:FREQ=MONTHLY;BYMONTHDAY=` + t.DueDate.Format("02")) // Day of the month
+			} else {
+				freq, interval := getRruleFromInterval(t.RepeatAfter)
+				b.WriteString(`
+RRULE:FREQ=` + freq + `;INTERVAL=` + strconv.FormatInt(interval, 10))
+			}
 		}
 
 		if len(t.Categories) > 0 {
