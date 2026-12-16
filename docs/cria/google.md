@@ -4,7 +4,7 @@
 
 Cria needs its own Google Cloud OAuth client to read calendars and create events. You set this up once, then each person links their own Google account.
 
-So far the server side is there: linking, the list of calendars and the choice of which to show, over the API. The settings page comes with the new app, and the week view and events for timed tasks with later backend changes.
+So far the server side is there, over the API: linking, the list of calendars, the choice of which to show, and their events for a week view. The settings page and the week view itself come with the new app, and events for timed tasks with a later backend change.
 
 ## 1. Create a Google Cloud project
 
@@ -64,7 +64,7 @@ To begin with, the account's own calendar is the one shown. Calendars others sha
 - A refresh token, which lets Cria act for the account until it is unlinked. It is encrypted with your key (AES-256-GCM) before it is stored, and never leaves the server. A database dump alone can't use it.
 - Which calendars to show.
 
-Calendar contents are not stored.
+Calendar contents are not stored. Events are read from Google when the week view asks for them, and kept in the server's memory for up to a minute.
 
 ## Unlinking, and links that end
 

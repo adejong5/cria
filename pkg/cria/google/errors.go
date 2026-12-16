@@ -18,6 +18,7 @@ package google
 
 import (
 	"net/http"
+	"strconv"
 
 	"code.vikunja.io/api/pkg/web"
 )
@@ -29,6 +30,9 @@ const (
 	ErrCodeNeedsRelink     = 90022
 	ErrCodeUnreachable     = 90023
 	ErrCodeUnknownCalendar = 90024
+	ErrCodeInvalidRange    = 90025
+	ErrCodeTooManyReads    = 90026
+	ErrCodeTooManyShown    = 90027
 )
 
 // ErrNotConfigured means the server has no Google OAuth client set up.
@@ -87,4 +91,41 @@ func (err *ErrUnknownCalendar) Error() string {
 // HTTPError holds the http error description
 func (err *ErrUnknownCalendar) HTTPError() web.HTTPError {
 	return web.HTTPError{HTTPCode: http.StatusUnprocessableEntity, Code: ErrCodeUnknownCalendar, Message: err.Error()}
+}
+
+// ErrInvalidRange is a range of time events can't be read for.
+type ErrInvalidRange struct {
+	Reason string
+}
+
+func (err *ErrInvalidRange) Error() string { return "invalid range: " + err.Reason }
+
+// HTTPError holds the http error description
+func (err *ErrInvalidRange) HTTPError() web.HTTPError {
+	return web.HTTPError{HTTPCode: http.StatusUnprocessableEntity, Code: ErrCodeInvalidRange, Message: err.Error()}
+}
+
+// ErrTooManyReads means the user already has as many reads of events
+// running at Google as one user may.
+type ErrTooManyReads struct{}
+
+func (*ErrTooManyReads) Error() string {
+	return "too many calendar reads at once, try again in a moment"
+}
+
+// HTTPError holds the http error description
+func (err *ErrTooManyReads) HTTPError() web.HTTPError {
+	return web.HTTPError{HTTPCode: http.StatusTooManyRequests, Code: ErrCodeTooManyReads, Message: err.Error()}
+}
+
+// ErrTooManyShown is a choice of more calendars than can be shown.
+type ErrTooManyShown struct{}
+
+func (*ErrTooManyShown) Error() string {
+	return "at most " + strconv.Itoa(MaxShownCalendars) + " calendars can be shown"
+}
+
+// HTTPError holds the http error description
+func (err *ErrTooManyShown) HTTPError() web.HTTPError {
+	return web.HTTPError{HTTPCode: http.StatusUnprocessableEntity, Code: ErrCodeTooManyShown, Message: err.Error()}
 }

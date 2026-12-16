@@ -18,6 +18,9 @@ package google_test
 
 import (
 	"context"
+	"net/http"
+	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -524,4 +527,475 @@ func TestShowCalendarsTwiceAtOnce(t *testing.T) {
 	now := shown(t)
 	require.Len(t, now, 2)
 	assert.Contains(t, now, "family@group.calendar.example.com")
+}
+
+func at(t *testing.T, value string) time.Time {
+	t.Helper()
+	parsed, err := time.Parse(time.RFC3339, value)
+	require.NoError(t, err)
+	return parsed
+}
+
+func TestEvents(t *testing.T) {
+	db.LoadAndAssertFixtures(t)
+	f := googletest.Start(t)
+	from, to := at(t, "2026-03-02T00:00:00+01:00"), at(t, "2026-03-09T00:00:00+01:00")
+
+	_, err := google.EventsBetween(ctx, me, from, to)
+	require.ErrorAs(t, err, new(*google.ErrNotLinked))
+
+	const mine, family, holidays = "someone@example.com", "family@group.calendar.example.com", "en.example#holiday@group.v.calendar.example.com"
+	f.Set(func(f *googletest.Fake) {
+		f.Calendars[2].ID = holidays
+		f.Events[mine] = []map[string]any{
+			{"id": "dentist", "status": "confirmed", "summary": "Dentist", "location": "12 Example Street", "htmlLink": "https://calendar.example.com/event?eid=dentist",
+				"start": map[string]any{"dateTime": "2026-03-03T09:30:00+01:00", "timeZone": "Europe/Berlin"},
+				"end":   map[string]any{"dateTime": "2026-03-03T10:15:00+01:00", "timeZone": "Europe/Berlin"}},
+			{"id": "gone", "status": "cancelled",
+				"start": map[string]any{"dateTime": "2026-03-03T11:00:00+01:00"}, "end": map[string]any{"dateTime": "2026-03-03T12:00:00+01:00"}},
+			{"id": "task-event", "status": "confirmed", "summary": "Water the plants",
+				"start":              map[string]any{"dateTime": "2026-03-04T18:00:00+01:00"},
+				"end":                map[string]any{"dateTime": "2026-03-04T18:30:00+01:00"},
+				"extendedProperties": map[string]any{"private": map[string]any{google.TaskProperty: "12"}}},
+			{"id": "unreadable", "status": "confirmed", "start": map[string]any{"dateTime": "soon"}, "end": map[string]any{"dateTime": "later"}},
+		}
+		f.Events[family] = []map[string]any{
+			{"id": "call", "status": "confirmed", "summary": "Call across the ocean",
+				"start": map[string]any{"dateTime": "2026-03-02T19:00:00-05:00", "timeZone": "America/New_York"},
+				"end":   map[string]any{"dateTime": "2026-03-02T20:00:00-05:00", "timeZone": "America/New_York"}},
+			{"id": "trip", "status": "confirmed", "summary": "Trip",
+				"start": map[string]any{"date": "2026-03-06"}, "end": map[string]any{"date": "2026-03-08"}},
+			{"id": "notmine", "status": "confirmed", "summary": "Someone else's property",
+				"start":              map[string]any{"dateTime": "2026-03-05T08:00:00+01:00"},
+				"end":                map[string]any{"dateTime": "2026-03-05T09:00:00+01:00"},
+				"extendedProperties": map[string]any{"private": map[string]any{google.TaskProperty: "not a number"}}},
+		}
+		f.Events[holidays] = []map[string]any{
+			{"id": "holiday", "status": "confirmed", "summary": "A holiday", "start": map[string]any{"date": "2026-03-05"}, "end": map[string]any{"date": "2026-03-06"}},
+		}
+	})
+	require.Equal(t, google.OutcomeLinked, link(t, f, me))
+	require.NoError(t, show(mine, family))
+
+	t.Run("two calendars in one list, by start", func(t *testing.T) {
+		f.Set(func(f *googletest.Fake) { f.PageSize = 1 })
+		defer f.Set(func(f *googletest.Fake) { f.PageSize = 250 })
+		got, err := google.EventsBetween(ctx, me, from, to)
+		require.NoError(t, err)
+		assert.Empty(t, got.Failed)
+
+		require.Len(t, got.Calendars, 2)
+		assert.Equal(t, google.Calendar{ID: mine, Name: "Mine", Color: "#9fe1e7", Primary: true, AccessRole: "owner", Shown: true}, *got.Calendars[0])
+		assert.Equal(t, "#16a765", got.Calendars[1].Color)
+
+		ids := []string{}
+		for _, event := range got.Events {
+			ids = append(ids, event.ID)
+		}
+		assert.Equal(t, []string{"call", "dentist", "task-event", "notmine", "trip"}, ids, "the cancelled one and the one without times are left out; another calendar's are not there")
+
+		call, dentist, task, notMine, trip := got.Events[0], got.Events[1], got.Events[2], got.Events[3], got.Events[4]
+		assert.Equal(t, google.Event{
+			ID: "dentist", CalendarID: mine, Title: "Dentist",
+			Start: dentist.Start, End: dentist.End, TimeZone: "Europe/Berlin",
+			Location: "12 Example Street", Link: "https://calendar.example.com/event?eid=dentist",
+		}, *dentist)
+		assert.True(t, dentist.Start.Equal(at(t, "2026-03-03T08:30:00Z")))
+		assert.True(t, dentist.End.Equal(at(t, "2026-03-03T09:15:00Z")))
+
+		assert.True(t, call.Start.Equal(at(t, "2026-03-03T00:00:00Z")), "7 pm in New York is the next day's midnight UTC: %s", call.Start)
+		assert.Equal(t, "America/New_York", call.TimeZone)
+		assert.Equal(t, family, call.CalendarID)
+		assert.False(t, call.AllDay)
+
+		assert.True(t, trip.AllDay)
+		assert.Equal(t, "2026-03-06T00:00:00Z", trip.Start.Format(time.RFC3339), "an all-day event's dates, at midnight UTC")
+		assert.Equal(t, "2026-03-08T00:00:00Z", trip.End.Format(time.RFC3339), "the day after its last day, as Google has it")
+
+		assert.EqualValues(t, 12, task.TaskID)
+		assert.Zero(t, notMine.TaskID)
+		assert.Zero(t, dentist.TaskID)
+	})
+
+	t.Run("Google is asked for the range, each instance on its own", func(t *testing.T) {
+		google.ForgetEvents()
+		_, err := google.EventsBetween(ctx, me, from, to)
+		require.NoError(t, err)
+		f.Set(func(f *googletest.Fake) {
+			assert.Equal(t, "2026-03-01T23:00:00Z", f.LastEventQuery.Get("timeMin"))
+			assert.Equal(t, "2026-03-08T23:00:00Z", f.LastEventQuery.Get("timeMax"))
+			assert.Equal(t, "true", f.LastEventQuery.Get("singleEvents"))
+			assert.Equal(t, "startTime", f.LastEventQuery.Get("orderBy"))
+		})
+	})
+
+	t.Run("an answer is kept for a moment", func(t *testing.T) {
+		google.ForgetEvents()
+		_, err := google.EventsBetween(ctx, me, from, to)
+		require.NoError(t, err)
+		reads, lists := f.EventReads, f.Lists
+		again, err := google.EventsBetween(ctx, me, from, to)
+		require.NoError(t, err)
+		assert.Len(t, again.Events, 5)
+		assert.Equal(t, reads, f.EventReads, "from memory")
+		assert.Equal(t, lists, f.Lists)
+
+		_, err = google.EventsBetween(ctx, me, from, to.Add(time.Hour))
+		require.NoError(t, err)
+		assert.Equal(t, reads+2, f.EventReads, "another range is another question")
+
+		require.NoError(t, show(mine, family, holidays))
+		changed, err := google.EventsBetween(ctx, me, from, to)
+		require.NoError(t, err)
+		assert.Len(t, changed.Events, 6, "a new choice of calendars shows at once")
+		assert.Len(t, changed.Calendars, 3)
+		assert.Equal(t, holidays, changed.Events[3].CalendarID, "an id with a # in it is asked for right")
+	})
+
+	t.Run("a calendar that fails is named, and the rest is there", func(t *testing.T) {
+		google.ForgetEvents()
+		f.Set(func(f *googletest.Fake) { f.EventsStatus[family] = http.StatusInternalServerError })
+		got, err := google.EventsBetween(ctx, me, from, to)
+		require.NoError(t, err)
+		require.Len(t, got.Failed, 1)
+		assert.Equal(t, google.FailedCalendar{CalendarID: family, Reason: google.ReasonUnavailable}, *got.Failed[0])
+		assert.Len(t, got.Events, 3, "the two other calendars' events")
+		assert.Len(t, got.Calendars, 3, "the failed one is still one of the shown")
+
+		reads := f.EventReads
+		f.Set(func(f *googletest.Fake) { f.EventsStatus[family] = http.StatusNotFound })
+		got, err = google.EventsBetween(ctx, me, from, to)
+		require.NoError(t, err)
+		assert.Greater(t, f.EventReads, reads, "an answer without a calendar Google didn't answer for is not kept")
+		require.Len(t, got.Failed, 1)
+		assert.Equal(t, google.ReasonNotFound, got.Failed[0].Reason)
+
+		reads = f.EventReads
+		_, err = google.EventsBetween(ctx, me, from, to)
+		require.NoError(t, err)
+		assert.Equal(t, reads, f.EventReads, "a calendar that is gone stays gone: that answer is kept")
+
+		google.ForgetEvents()
+		f.Set(func(f *googletest.Fake) { f.EventsStatus[family] = http.StatusTooManyRequests })
+		got, err = google.EventsBetween(ctx, me, from, to)
+		require.NoError(t, err)
+		require.Len(t, got.Failed, 1)
+		assert.Equal(t, google.ReasonUnavailable, got.Failed[0].Reason)
+		reads = f.EventReads
+		_, err = google.EventsBetween(ctx, me, from, to)
+		require.NoError(t, err)
+		assert.Equal(t, reads, f.EventReads, "Google refused: it is not asked again while the answer is kept")
+
+		google.ForgetEvents()
+		f.Set(func(f *googletest.Fake) { delete(f.EventsStatus, family) })
+		got, err = google.EventsBetween(ctx, me, from, to)
+		require.NoError(t, err)
+		assert.Empty(t, got.Failed)
+		assert.Len(t, got.Events, 6)
+	})
+
+	t.Run("a shown calendar the account no longer has", func(t *testing.T) {
+		google.ForgetEvents()
+		f.Set(func(f *googletest.Fake) { f.Calendars = f.Calendars[:2] })
+		got, err := google.EventsBetween(ctx, me, from, to)
+		require.NoError(t, err)
+		require.Len(t, got.Failed, 1)
+		assert.Equal(t, google.FailedCalendar{CalendarID: holidays, Reason: google.ReasonNotFound}, *got.Failed[0])
+		assert.Len(t, got.Calendars, 2)
+		assert.Len(t, got.Events, 5)
+	})
+
+	t.Run("ranges", func(t *testing.T) {
+		for _, c := range []struct{ from, to time.Time }{
+			{from, from},
+			{to, from},
+			{time.Time{}, to},
+			{from, time.Time{}},
+			{from, from.Add(google.MaxEventRange + time.Second)},
+		} {
+			_, err := google.EventsBetween(ctx, me, c.from, c.to)
+			require.ErrorAs(t, err, new(*google.ErrInvalidRange), "%s to %s", c.from, c.to)
+		}
+		_, err := google.EventsBetween(ctx, me, from, from.Add(google.MaxEventRange))
+		require.NoError(t, err)
+	})
+
+	t.Run("only for the user who linked", func(t *testing.T) {
+		_, err := google.EventsBetween(ctx, other, from, to)
+		require.ErrorAs(t, err, new(*google.ErrNotLinked))
+	})
+
+	t.Run("Google is down, or the link is gone", func(t *testing.T) {
+		google.ForgetEvents()
+		f.Set(func(f *googletest.Fake) { f.Down = true })
+		_, err := google.EventsBetween(ctx, me, from, to)
+		require.ErrorAs(t, err, new(*google.ErrUnreachable))
+		f.Set(func(f *googletest.Fake) { f.Down = false })
+
+		_, err = google.EventsBetween(ctx, me, from, to)
+		require.NoError(t, err)
+		require.NoError(t, google.Unlink(ctx, me))
+		_, err = google.EventsBetween(ctx, me, from, to)
+		require.ErrorAs(t, err, new(*google.ErrNotLinked), "nothing from memory after unlinking")
+	})
+}
+
+func TestEventsLimits(t *testing.T) {
+	db.LoadAndAssertFixtures(t)
+	f := googletest.Start(t)
+	const mine, family = "someone@example.com", "family@group.calendar.example.com"
+	from, to := at(t, "2026-03-02T00:00:00Z"), at(t, "2026-03-09T00:00:00Z")
+	event := func(id string) map[string]any {
+		return map[string]any{"id": id, "status": "confirmed", "summary": id,
+			"start": map[string]any{"dateTime": "2026-03-03T09:00:00Z"}, "end": map[string]any{"dateTime": "2026-03-03T10:00:00Z"}}
+	}
+	f.Set(func(f *googletest.Fake) {
+		f.Events[mine] = []map[string]any{event("mine")}
+		f.Events[family] = []map[string]any{event("family")}
+	})
+	require.Equal(t, google.OutcomeLinked, link(t, f, me))
+	require.NoError(t, show(mine, family))
+
+	t.Run("ranges within a minute are one question", func(t *testing.T) {
+		_, err := google.EventsBetween(ctx, me, from, to)
+		require.NoError(t, err)
+		reads := f.EventReads
+		_, err = google.EventsBetween(ctx, me, from.Add(20*time.Second), to.Add(-20*time.Second))
+		require.NoError(t, err)
+		assert.Equal(t, reads, f.EventReads, "widened to the same whole minutes, and answered from memory")
+		f.Set(func(f *googletest.Fake) {
+			assert.Equal(t, "2026-03-02T00:00:00Z", f.LastEventQuery.Get("timeMin"))
+			assert.Equal(t, "2026-03-09T00:00:00Z", f.LastEventQuery.Get("timeMax"))
+		})
+	})
+
+	t.Run("a read that began before the choice changed is not kept", func(t *testing.T) {
+		google.ForgetEvents()
+		hold := make(chan struct{})
+		f.Set(func(f *googletest.Fake) { f.Hold = hold })
+		before := make(chan *google.Events, 1)
+		go func() {
+			got, err := google.EventsBetween(ctx, me, from, to)
+			assert.NoError(t, err)
+			before <- got
+		}()
+		require.Eventually(t, func() bool { return google.ReadsRunning(me) == 1 }, 5*time.Second, 5*time.Millisecond)
+
+		require.NoError(t, show(mine), "the choice changes while Google is being asked")
+		f.Set(func(f *googletest.Fake) { f.Hold = nil })
+		close(hold)
+		assert.Len(t, (<-before).Events, 2, "the read under way answers with what it asked for")
+
+		after, err := google.EventsBetween(ctx, me, from, to)
+		require.NoError(t, err)
+		require.Len(t, after.Events, 1, "the next one is not answered from before the change")
+		assert.Equal(t, mine, after.Events[0].CalendarID)
+		require.NoError(t, show(mine, family))
+	})
+
+	t.Run("so many reads at once for one user, and no more", func(t *testing.T) {
+		google.ForgetEvents()
+		hold := make(chan struct{})
+		f.Set(func(f *googletest.Fake) { f.Hold = hold })
+		var wg sync.WaitGroup
+		for i := range google.MaxReadsPerUser {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				_, err := google.EventsBetween(ctx, me, from.Add(time.Duration(i)*time.Hour), to)
+				assert.NoError(t, err)
+			}()
+		}
+		require.Eventually(t, func() bool { return google.ReadsRunning(me) == google.MaxReadsPerUser }, 5*time.Second, 5*time.Millisecond)
+
+		_, err := google.EventsBetween(ctx, me, from, to.Add(time.Hour))
+		require.ErrorAs(t, err, new(*google.ErrTooManyReads))
+
+		f.Set(func(f *googletest.Fake) { f.Hold = nil })
+		close(hold)
+		wg.Wait()
+		assert.Zero(t, google.ReadsRunning(me))
+		_, err = google.EventsBetween(ctx, me, from, to.Add(time.Hour))
+		require.NoError(t, err, "there is room again")
+	})
+
+	t.Run("a calendar with more events than are read says so", func(t *testing.T) {
+		google.ForgetEvents()
+		many := make([]map[string]any, 0, google.MaxEventsPerCalendar+1)
+		for i := range google.MaxEventsPerCalendar + 1 {
+			many = append(many, event("many-"+strconv.Itoa(i)))
+		}
+		f.Set(func(f *googletest.Fake) { f.Events[family] = many })
+		got, err := google.EventsBetween(ctx, me, from, to)
+		require.NoError(t, err)
+		require.Len(t, got.Failed, 1)
+		assert.Equal(t, google.FailedCalendar{CalendarID: family, Reason: google.ReasonTruncated}, *got.Failed[0])
+		assert.Len(t, got.Events, google.MaxEventsPerCalendar+1, "what was read of it, and the other calendar's")
+
+		reads := f.EventReads
+		_, err = google.EventsBetween(ctx, me, from, to)
+		require.NoError(t, err)
+		assert.Equal(t, reads, f.EventReads, "kept: asking again would cut it the same")
+
+		google.ForgetEvents()
+		f.Set(func(f *googletest.Fake) { f.Events[family] = many[:google.MaxEventsPerCalendar]; f.PageSize = 100 })
+		defer f.Set(func(f *googletest.Fake) { f.PageSize = 250 })
+		got, err = google.EventsBetween(ctx, me, from, to)
+		require.NoError(t, err)
+		assert.Empty(t, got.Failed, "exactly as many as are read, over short pages, is all of them")
+		assert.Len(t, got.Events, google.MaxEventsPerCalendar+1)
+	})
+
+	t.Run("an answer holds so many events, and names the calendars of the rest", func(t *testing.T) {
+		google.ForgetEvents()
+		defer google.SetMaxEvents(3)()
+		later := func(id, start string) map[string]any {
+			return map[string]any{"id": id, "status": "confirmed", "summary": id,
+				"start": map[string]any{"dateTime": start}, "end": map[string]any{"dateTime": "2026-03-08T10:00:00Z"}}
+		}
+		f.Set(func(f *googletest.Fake) {
+			f.Events[mine] = []map[string]any{event("mine"), later("mine-late", "2026-03-07T09:00:00Z")}
+			f.Events[family] = []map[string]any{event("family"), later("family-1", "2026-03-04T09:00:00Z"), later("family-2", "2026-03-05T09:00:00Z"), later("family-3", "2026-03-06T09:00:00Z")}
+		})
+		got, err := google.EventsBetween(ctx, me, from, to)
+		require.NoError(t, err)
+		ids := []string{}
+		for _, e := range got.Events {
+			ids = append(ids, e.ID)
+		}
+		assert.Equal(t, []string{"family", "mine", "family-1"}, ids, "the earliest ones")
+		require.Len(t, got.Failed, 2, "each calendar that lost events, once")
+		assert.Equal(t, google.FailedCalendar{CalendarID: family, Reason: google.ReasonTruncated}, *got.Failed[0])
+		assert.Equal(t, google.FailedCalendar{CalendarID: mine, Reason: google.ReasonTruncated}, *got.Failed[1])
+	})
+
+	t.Run("long texts are cut", func(t *testing.T) {
+		google.ForgetEvents()
+		long := event("long")
+		long["summary"] = strings.Repeat("é", google.MaxEventText)
+		long["location"] = strings.Repeat("x", google.MaxEventText+1)
+		huge := event(strings.Repeat("i", google.MaxEventID+1))
+		f.Set(func(f *googletest.Fake) {
+			f.Events[mine] = []map[string]any{long, huge}
+			f.Events[family] = nil
+		})
+		got, err := google.EventsBetween(ctx, me, from, to)
+		require.NoError(t, err)
+		require.Len(t, got.Events, 1, "an event with an id no event of Google's has is left out")
+		assert.Equal(t, strings.Repeat("é", google.MaxEventText/2)+"…", got.Events[0].Title, "at a whole character")
+		assert.Equal(t, strings.Repeat("x", google.MaxEventText)+"…", got.Events[0].Location)
+	})
+
+	t.Run("answers in memory are counted by size", func(t *testing.T) {
+		google.ForgetEvents()
+		padded := func(n int) []map[string]any {
+			events := make([]map[string]any, 0, n)
+			for i := range n {
+				e := event("padded-" + strconv.Itoa(i))
+				e["summary"] = strings.Repeat("t", google.MaxEventText)
+				e["location"] = strings.Repeat("l", google.MaxEventText)
+				events = append(events, e)
+			}
+			return events
+		}
+		// About 2 KB an event: 300 of them is an answer that may be kept.
+		f.Set(func(f *googletest.Fake) { f.Events[mine] = padded(300); f.Events[family] = nil })
+		for i := range 10 {
+			_, err := google.EventsBetween(ctx, me, from.Add(time.Duration(i)*time.Hour), to)
+			require.NoError(t, err)
+		}
+		bytes, epochs := google.EventsMemory()
+		assert.Positive(t, bytes)
+		assert.LessOrEqual(t, bytes, google.MaxCachedUserBytes, "one user's answers together stay under their limit")
+		assert.Zero(t, epochs, "nothing is kept of a user's reads once they are done")
+
+		reads := f.EventReads
+		_, err := google.EventsBetween(ctx, me, from.Add(9*time.Hour), to)
+		require.NoError(t, err)
+		assert.Equal(t, reads, f.EventReads, "the latest is still there")
+		_, err = google.EventsBetween(ctx, me, from, to)
+		require.NoError(t, err)
+		assert.Greater(t, f.EventReads, reads, "the oldest went to make room")
+
+		// An answer that is too big on its own is not kept at all.
+		google.ForgetEvents()
+		f.Set(func(f *googletest.Fake) { f.Events[mine] = padded(600) })
+		_, err = google.EventsBetween(ctx, me, from, to)
+		require.NoError(t, err)
+		bytes, _ = google.EventsMemory()
+		assert.Zero(t, bytes)
+		require.NoError(t, show(mine, family), "and a change of choice leaves nothing counted")
+		bytes, _ = google.EventsMemory()
+		assert.Zero(t, bytes)
+	})
+
+	t.Run("one user's change doesn't touch another's answers", func(t *testing.T) {
+		google.ForgetEvents()
+		f.Set(func(f *googletest.Fake) { f.Events[mine] = []map[string]any{event("mine")}; f.Code = "code-other" })
+		require.Equal(t, google.OutcomeLinked, link(t, f, other), "another Cria user, with the same Google account")
+		_, err := google.EventsBetween(ctx, me, from, to)
+		require.NoError(t, err)
+		reads := f.EventReads
+
+		_, err = google.ShowCalendars(ctx, other, []string{family})
+		require.NoError(t, err)
+		_, err = google.EventsBetween(ctx, me, from, to)
+		require.NoError(t, err)
+		assert.Equal(t, reads, f.EventReads, "still from memory")
+
+		theirs, err := google.EventsBetween(ctx, other, from, to)
+		require.NoError(t, err)
+		assert.Empty(t, theirs.Events, "and each user gets their own choice's events")
+	})
+
+	t.Run("a link that ends during a read fails the read", func(t *testing.T) {
+		google.ForgetEvents()
+		hold := make(chan struct{})
+		f.Set(func(f *googletest.Fake) { f.Hold = hold })
+		result := make(chan error, 1)
+		go func() {
+			_, err := google.EventsBetween(ctx, me, from, to)
+			result <- err
+		}()
+		require.Eventually(t, func() bool { return google.ReadsRunning(me) == 1 }, 5*time.Second, 5*time.Millisecond)
+		f.Set(func(f *googletest.Fake) {
+			f.Hold = nil
+			f.PageSize = 1
+			f.Events[mine] = []map[string]any{event("a"), event("b")}
+		})
+		f.EndRefreshTokens()
+		f.EndAccessTokens()
+		close(hold)
+		require.ErrorAs(t, <-result, new(*google.ErrNeedsRelink), "not an answer with every calendar unavailable")
+		f.Set(func(f *googletest.Fake) { f.PageSize = 250; f.Code = "code-2" })
+		require.Equal(t, google.OutcomeLinked, link(t, f, me))
+	})
+
+	t.Run("no more calendars shown than can be read each time", func(t *testing.T) {
+		ids := []string{}
+		f.Set(func(f *googletest.Fake) {
+			for i := range google.MaxShownCalendars + 1 {
+				id := "calendar-" + strconv.Itoa(i) + "@example.com"
+				ids = append(ids, id)
+				f.Calendars = append(f.Calendars, googletest.Calendar{ID: id, Summary: id, AccessRole: "reader"})
+			}
+		})
+		require.ErrorAs(t, show(ids...), new(*google.ErrTooManyShown))
+		require.NoError(t, show(ids[:google.MaxShownCalendars]...))
+
+		// Once the answer is full, the other calendars are not read.
+		google.ForgetEvents()
+		defer google.SetMaxEvents(3)()
+		f.Set(func(f *googletest.Fake) {
+			for _, id := range ids {
+				f.Events[id] = []map[string]any{event(id + "-1"), event(id + "-2"), event(id + "-3")}
+			}
+		})
+		reads := f.EventReads
+		got, err := google.EventsBetween(ctx, me, from, to)
+		require.NoError(t, err)
+		assert.Len(t, got.Events, 3)
+		assert.Len(t, got.Failed, google.MaxShownCalendars-1, "every calendar but the one whose events are there")
+		assert.LessOrEqual(t, f.EventReads-reads, google.CalendarsAtOnce, "only those under way before it was full")
+	})
 }
