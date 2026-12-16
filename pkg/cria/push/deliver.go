@@ -124,7 +124,7 @@ func (*Listener) Handle(msg *message.Message) error {
 		return nil
 	}
 	if _, err := record(deliver(subs, m)); err != nil {
-		log.Errorf("[Cria push] Notification %d: %s", event.NotificationID, err)
+		log.Errorf("[Cria push] Notification %d: store the outcome: %s", event.NotificationID, err)
 	}
 	sweepIfDue()
 	return nil
@@ -138,31 +138,43 @@ func prepare(event *notifications.NotificationCreatedEvent) ([]*Subscription, *M
 	defer s.Close()
 
 	dbn, err := notifications.GetNotificationByID(s, event.NotificationID)
-	if err != nil || dbn == nil {
-		return nil, nil, err
+	if err != nil {
+		return nil, nil, fmt.Errorf("read the notification: %w", err)
+	}
+	if dbn == nil {
+		return nil, nil, nil
 	}
 	// The event names the user; the stored row decides. The cheap questions
 	// come first: most notifications are for someone with no subscription.
 	subs, err := List(s, dbn.NotifiableID)
-	if err != nil || len(subs) == 0 {
-		return nil, nil, err
+	if err != nil {
+		return nil, nil, fmt.Errorf("read the subscriptions: %w", err)
+	}
+	if len(subs) == 0 {
+		return nil, nil, nil
 	}
 	wanted, err := wants(s, dbn.NotifiableID, dbn.Name)
-	if err != nil || !wanted {
-		return nil, nil, err
+	if err != nil {
+		return nil, nil, fmt.Errorf("read the settings: %w", err)
+	}
+	if !wanted {
+		return nil, nil, nil
 	}
 	u, err := user.GetUserByID(s, dbn.NotifiableID)
 	if user.IsErrUserDoesNotExist(err) || user.IsErrAccountDisabled(err) || user.IsErrAccountLocked(err) {
 		return nil, nil, nil // no push, and nothing to fix
 	}
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, fmt.Errorf("read the user: %w", err)
 	}
 	// As the notification list does: no push about a project the user can no
 	// longer read.
 	canRead, err := models.CanReadNotification(s, u, dbn)
-	if err != nil || !canRead {
-		return nil, nil, err
+	if err != nil {
+		return nil, nil, fmt.Errorf("check access to the notification: %w", err)
+	}
+	if !canRead {
+		return nil, nil, nil
 	}
 	return subs, messageFor(dbn, u.Lang()), nil
 }
