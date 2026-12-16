@@ -1,0 +1,462 @@
+// Cria: Built on Vikunja.
+// Copyright 2026-present Cria contributors. All rights reserved.
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU Affero General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+package push
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"html"
+	"io"
+	"net/http"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	"code.vikunja.io/api/pkg/config"
+	"code.vikunja.io/api/pkg/db"
+	"code.vikunja.io/api/pkg/log"
+	"code.vikunja.io/api/pkg/models"
+	"code.vikunja.io/api/pkg/notifications"
+	"code.vikunja.io/api/pkg/user"
+	"code.vikunja.io/api/pkg/utils"
+
+	"github.com/SherClockHolmes/webpush-go"
+	"github.com/ThreeDotsLabs/watermill/message"
+	"github.com/microcosm-cc/bluemonday"
+	"xorm.io/builder"
+	"xorm.io/xorm"
+)
+
+// Message is what a browser's service worker receives, as JSON.
+type Message struct {
+	// Type is the notification's name, like "task.reminder", or TypeTest.
+	Type  string `json:"type"`
+	Title string `json:"title"`
+	Body  string `json:"body,omitempty"`
+	// URL is where a click leads: the task, or else the app.
+	URL            string `json:"url"`
+	TaskID         int64  `json:"task_id,omitempty"`
+	NotificationID int64  `json:"notification_id,omitempty"`
+	// Actions are the buttons to show: "done" and "snooze" on a reminder.
+	// The apps write their labels.
+	Actions []string `json:"actions,omitempty"`
+}
+
+// TypeTest is the type of a test push.
+const TypeTest = "cria.test"
+
+const (
+	typeReminder = "task.reminder"
+	// maxText is how many characters of a title or a body are sent: more
+	// than a notification shows.
+	maxText = 300
+	// maxPayload is how long the message may be as JSON. A push carries at
+	// most 4096 bytes, encryption included.
+	maxPayload = 3000
+	// A push waits this long for a device that is offline, then is dropped.
+	timeToLive = 24 * time.Hour
+	// sendTimeout is how long one push service gets to answer.
+	sendTimeout = 10 * time.Second
+)
+
+// newHTTPClient makes the client pushes are sent with. An endpoint is a URL
+// a user gave, so the client refuses private addresses, as upstream's
+// webhooks do. Tests replace it.
+var newHTTPClient = utils.NewSSRFSafeHTTPClient
+
+// Listener pushes every notification stored for a user to their
+// subscriptions. It runs on upstream's event queue, never in the request
+// that caused the notification.
+type Listener struct{}
+
+// Name defines the name for the listener
+func (*Listener) Name() string { return "cria.push.notification" }
+
+// Handle is executed when a notification was stored. It never returns an
+// error for a push that failed: the queue would run it again and push twice
+// to the subscriptions that worked.
+func (*Listener) Handle(msg *message.Message) error {
+	if !Enabled() {
+		return nil
+	}
+	var event notifications.NotificationCreatedEvent
+	if err := json.Unmarshal(msg.Payload, &event); err != nil {
+		return err
+	}
+	subs, m, err := prepare(&event)
+	if err != nil {
+		log.Errorf("[Cria push] Notification %d: %s", event.NotificationID, err)
+		return nil
+	}
+	if _, err := record(deliver(subs, m), true); err != nil {
+		log.Errorf("[Cria push] Notification %d: %s", event.NotificationID, err)
+	}
+	return nil
+}
+
+// prepare reads what to push for a stored notification and where to: nothing
+// when the user doesn't get this one. Its database session ends before
+// anything is sent, so no transaction waits on a push service.
+func prepare(event *notifications.NotificationCreatedEvent) ([]*Subscription, *Message, error) {
+	s := db.NewSession()
+	defer s.Close()
+
+	dbn, err := notifications.GetNotificationByID(s, event.NotificationID)
+	if err != nil || dbn == nil {
+		return nil, nil, err
+	}
+	// The event names the user; the stored row decides.
+	u, err := user.GetUserByID(s, dbn.NotifiableID)
+	if err != nil {
+		// Deleted or disabled since: no push, and nothing to fix.
+		log.Debugf("[Cria push] Notification %d: not pushing to user %d: %s", dbn.ID, dbn.NotifiableID, err)
+		return nil, nil, nil
+	}
+	// As the notification list does: no push about a project the user can no
+	// longer read.
+	canRead, err := models.CanReadNotification(s, u, dbn)
+	if err != nil || !canRead {
+		return nil, nil, err
+	}
+	wanted, err := wants(s, u.ID, dbn.Name)
+	if err != nil || !wanted {
+		return nil, nil, err
+	}
+	subs, err := List(s, u.ID)
+	if err != nil || len(subs) == 0 {
+		return nil, nil, err
+	}
+	return subs, messageFor(dbn, u.Lang()), nil
+}
+
+// messageFor writes the push for a stored notification.
+func messageFor(dbn *notifications.DatabaseNotification, lang string) *Message {
+	m := &Message{
+		Type:           dbn.Name,
+		Title:          "Cria",
+		URL:            config.ServicePublicURL.GetString(),
+		NotificationID: dbn.ID,
+	}
+	raw, err := json.Marshal(dbn.Notification)
+	if err != nil {
+		return m
+	}
+	if title := titleOf(dbn.Name, raw, lang); title != "" {
+		m.Title = shorten(title)
+	}
+
+	// Most notifications are about a task; a comment has text to show.
+	var about struct {
+		Task *struct {
+			ID int64 `json:"id"`
+		} `json:"task"`
+		Comment *struct {
+			Comment string `json:"comment"`
+		} `json:"comment"`
+	}
+	if err := json.Unmarshal(raw, &about); err != nil {
+		return m
+	}
+	if about.Task != nil && about.Task.ID > 0 {
+		m.TaskID = about.Task.ID
+		m.URL += "tasks/" + strconv.FormatInt(about.Task.ID, 10)
+		if dbn.Name == typeReminder {
+			m.Actions = []string{"done", "snooze"}
+		}
+	}
+	if about.Comment != nil {
+		m.Body = shorten(plainText(about.Comment.Comment))
+	}
+	return m
+}
+
+// titleOf is the notification's one-line title in the user's language, as
+// its mail's subject and the notification feed have it. Empty when the type
+// has none.
+func titleOf(name string, raw []byte, lang string) (title string) {
+	typed, known := notifications.Lookup(name)
+	if !known {
+		return ""
+	}
+	titler, has := typed.(notifications.Titler)
+	if !has || json.Unmarshal(raw, typed) != nil {
+		return ""
+	}
+	// A title is built from the stored payload's parts (its task, its
+	// project). A row stored without one of them must not stop the push.
+	defer func() {
+		if recover() != nil {
+			title = ""
+		}
+	}()
+	return titler.ToTitle(lang)
+}
+
+var (
+	stripTags = bluemonday.StrictPolicy()
+	// Where a block ends, the text goes on after a space.
+	blockEnd = regexp.MustCompile(`(?i)</(p|div|li|h[1-6]|blockquote|pre|tr|td)>|<br\s*/?>`)
+)
+
+// plainText is a comment's text without its markup, on one line.
+func plainText(markup string) string {
+	markup = blockEnd.ReplaceAllString(markup, " $0")
+	return strings.Join(strings.Fields(html.UnescapeString(stripTags.Sanitize(markup))), " ")
+}
+
+func shorten(text string) string {
+	if utf8.RuneCountInString(text) <= maxText {
+		return text
+	}
+	return string([]rune(text)[:maxText-1]) + "…"
+}
+
+// Result counts what became of a message sent to a user's subscriptions.
+type Result struct {
+	Sent    int `json:"sent" doc:"Subscriptions the push service accepted the message for."`
+	Failed  int `json:"failed" doc:"Subscriptions the message could not be sent to this time."`
+	Removed int `json:"removed" doc:"Subscriptions the push service says are gone, now deleted."`
+}
+
+// Test sends a test message to all of the user's subscriptions and reports
+// how it went. Unlike a notification's push it runs in the request, which is
+// its point. It opens its own database sessions, none of them while sending.
+func Test(userID int64) (*Result, error) {
+	if !Enabled() {
+		return nil, &ErrNotConfigured{}
+	}
+	if !testAllowed(userID, time.Now()) {
+		return nil, &ErrTestTooSoon{}
+	}
+	s := db.NewSession()
+	subs, err := List(s, userID)
+	s.Close()
+	if err != nil {
+		return nil, err
+	}
+	return record(deliver(subs, &Message{
+		Type:  TypeTest,
+		Title: "Cria",
+		Body:  "Push notifications are working.",
+		URL:   config.ServicePublicURL.GetString(),
+	}), false)
+}
+
+// encode writes the message as JSON that fits in a push. Text that would
+// make it too long is dropped: first the body, then all but the start of the
+// title. The count of characters alone doesn't bound it, since JSON writes
+// some characters as six bytes.
+func encode(m *Message) ([]byte, error) {
+	fit := *m
+	for {
+		payload, err := json.Marshal(&fit)
+		if err != nil || len(payload) <= maxPayload {
+			return payload, err
+		}
+		switch {
+		case fit.Body != "":
+			fit.Body = ""
+		case utf8.RuneCountInString(fit.Title) > 60:
+			fit.Title = string([]rune(fit.Title)[:59]) + "…"
+		default:
+			return nil, fmt.Errorf("the message is %d bytes without its text, over the %d a push carries", len(payload), maxPayload)
+		}
+	}
+}
+
+// testEvery is how often one user may send a test. Each test makes the
+// server call every one of the user's endpoints.
+const testEvery = 10 * time.Second
+
+var (
+	testMu   sync.Mutex
+	lastTest = map[int64]time.Time{}
+)
+
+func testAllowed(userID int64, now time.Time) bool {
+	testMu.Lock()
+	defer testMu.Unlock()
+	if now.Sub(lastTest[userID]) < testEvery {
+		return false
+	}
+	// Forget who tested long ago, so the map stays small.
+	for id, at := range lastTest {
+		if now.Sub(at) >= testEvery {
+			delete(lastTest, id)
+		}
+	}
+	lastTest[userID] = now
+	return true
+}
+
+// outcome is what became of the message for one subscription.
+type outcome struct {
+	sub    *Subscription
+	status int // the push service's answer; 0 with err
+	err    error
+}
+
+// deliver pushes one message to each subscription, all at once, and waits
+// for the push services' answers. It doesn't touch the database.
+func deliver(subs []*Subscription, m *Message) []outcome {
+	if len(subs) == 0 || m == nil {
+		return nil
+	}
+	payload, err := encode(m)
+	if err != nil {
+		log.Errorf("[Cria push] Could not write the message: %s", err)
+		return nil
+	}
+	options := &webpush.Options{
+		HTTPClient:      newHTTPClient(),
+		Subscriber:      subject(),
+		VAPIDPublicKey:  strings.TrimSpace(keyVAPIDPublic.GetString()),
+		VAPIDPrivateKey: strings.TrimSpace(keyVAPIDPrivate.GetString()),
+		TTL:             int(timeToLive.Seconds()),
+		Urgency:         webpush.UrgencyNormal,
+	}
+	if m.Type == typeReminder {
+		options.Urgency = webpush.UrgencyHigh // wake a sleeping device
+	}
+
+	// A user has at most MaxSubscriptions, so this many requests at once.
+	outcomes := make([]outcome, len(subs))
+	var wg sync.WaitGroup
+	for i, sub := range subs {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			// Its own copy: the library pads the message in place.
+			status, err := sendOne(bytes.Clone(payload), sub, options)
+			outcomes[i] = outcome{sub: sub, status: status, err: err}
+		}()
+	}
+	wg.Wait()
+	return outcomes
+}
+
+// record counts the outcomes and stores what they mean: a subscription the
+// push service reports gone (404, 410) is deleted, and one that was reached
+// is marked used. With sweeping, deleted users' rows are removed along the
+// way.
+func record(outcomes []outcome, sweeping bool) (*Result, error) {
+	result := &Result{}
+	var gone, used []int64
+	now := time.Now()
+	for _, o := range outcomes {
+		switch {
+		case o.err != nil:
+			result.Failed++
+			log.Warningf("[Cria push] Subscription %d: %s", o.sub.ID, o.err)
+		case o.status == http.StatusNotFound || o.status == http.StatusGone:
+			result.Removed++
+			gone = append(gone, o.sub.ID)
+		case o.status < 200 || o.status > 299:
+			result.Failed++
+			log.Warningf("[Cria push] Subscription %d: the push service answered %d", o.sub.ID, o.status)
+		default:
+			result.Sent++
+			// Kept to the day: one write a day for each subscription, not
+			// one for each push.
+			if now.Sub(o.sub.LastUsed) > 24*time.Hour {
+				used = append(used, o.sub.ID)
+			}
+		}
+	}
+	sweeping = sweeping && sweepIsDue()
+	if len(gone) == 0 && len(used) == 0 && !sweeping {
+		return result, nil
+	}
+
+	s := db.NewSession()
+	defer s.Close()
+	if len(gone) > 0 {
+		if _, err := s.In("id", gone).Delete(&Subscription{}); err != nil {
+			_ = s.Rollback()
+			return nil, err
+		}
+	}
+	if len(used) > 0 {
+		if _, err := s.In("id", used).Cols("last_used").Update(&Subscription{LastUsed: now}); err != nil {
+			_ = s.Rollback()
+			return nil, err
+		}
+	}
+	if sweeping {
+		if err := Sweep(s); err != nil {
+			_ = s.Rollback()
+			return nil, err
+		}
+	}
+	return result, s.Commit()
+}
+
+func sendOne(payload []byte, sub *Subscription, options *webpush.Options) (status int, err error) {
+	ctx, cancel := context.WithTimeout(context.Background(), sendTimeout)
+	defer cancel()
+	resp, err := webpush.SendNotificationWithContext(ctx, payload, &webpush.Subscription{
+		Endpoint: sub.Endpoint,
+		Keys:     webpush.Keys{P256dh: sub.P256dh, Auth: sub.Auth},
+	}, options)
+	if err != nil {
+		// Without the endpoint: its URL is the subscription's address.
+		return 0, fmt.Errorf("could not reach the push service: %w", stripURL(err))
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096)) // so the connection can be reused
+	return resp.StatusCode, nil
+}
+
+func sortByUse(subs []*Subscription) {
+	sort.SliceStable(subs, func(i, j int) bool {
+		return subs[i].usedAt().After(subs[j].usedAt())
+	})
+}
+
+var (
+	sweepMu   sync.Mutex
+	lastSwept time.Time
+)
+
+// sweepIsDue is true at most once a day: then the caller removes the rows
+// of users who no longer exist. Upstream has no event for a deleted user,
+// and Cria's tables are not in upstream's user deletion.
+func sweepIsDue() bool {
+	sweepMu.Lock()
+	defer sweepMu.Unlock()
+	if time.Since(lastSwept) <= 24*time.Hour {
+		return false
+	}
+	lastSwept = time.Now()
+	return true
+}
+
+// Sweep deletes the subscriptions and settings of users who no longer exist.
+func Sweep(s *xorm.Session) error {
+	gone := builder.NotIn("user_id", builder.Select("id").From("users"))
+	if _, err := s.Where(gone).Delete(&Subscription{}); err != nil {
+		return err
+	}
+	_, err := s.Where(gone).Delete(&Setting{})
+	return err
+}

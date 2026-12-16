@@ -1,0 +1,102 @@
+// Cria: Built on Vikunja.
+// Copyright 2026-present Cria contributors. All rights reserved.
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU Affero General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+package push
+
+import (
+	"net/http"
+
+	"code.vikunja.io/api/pkg/web"
+)
+
+// Cria's error codes start at 90000, clear of upstream's. Push has 90010 on.
+const (
+	ErrCodeNotConfigured        = 90010
+	ErrCodeInvalidSubscription  = 90011
+	ErrCodeSubscriptionNotFound = 90012
+	ErrCodeEndpointTaken        = 90013
+	ErrCodeUnknownType          = 90014
+	ErrCodeTestTooSoon          = 90015
+)
+
+// ErrNotConfigured means the server has no VAPID keys, so it can't push.
+type ErrNotConfigured struct{}
+
+func (*ErrNotConfigured) Error() string {
+	return "push notifications are not set up on this server"
+}
+
+// HTTPError holds the http error description
+func (err *ErrNotConfigured) HTTPError() web.HTTPError {
+	return web.HTTPError{HTTPCode: http.StatusServiceUnavailable, Code: ErrCodeNotConfigured, Message: err.Error()}
+}
+
+// ErrInvalidSubscription is a subscription the server can't push to.
+type ErrInvalidSubscription struct {
+	Reason string
+}
+
+func (err *ErrInvalidSubscription) Error() string { return "invalid push subscription: " + err.Reason }
+
+// HTTPError holds the http error description
+func (err *ErrInvalidSubscription) HTTPError() web.HTTPError {
+	return web.HTTPError{HTTPCode: http.StatusUnprocessableEntity, Code: ErrCodeInvalidSubscription, Message: err.Error()}
+}
+
+// ErrSubscriptionNotFound is a subscription that doesn't exist or belongs to
+// someone else. The two are not told apart.
+type ErrSubscriptionNotFound struct{}
+
+func (*ErrSubscriptionNotFound) Error() string { return "this push subscription does not exist" }
+
+// HTTPError holds the http error description
+func (err *ErrSubscriptionNotFound) HTTPError() web.HTTPError {
+	return web.HTTPError{HTTPCode: http.StatusNotFound, Code: ErrCodeSubscriptionNotFound, Message: err.Error()}
+}
+
+// ErrEndpointTaken is an endpoint another user subscribed, sent with keys
+// other than the stored ones. The same browser signing in as someone else
+// sends the same keys, and takes the subscription over.
+type ErrEndpointTaken struct{}
+
+func (*ErrEndpointTaken) Error() string { return "this push subscription can't be saved" }
+
+// HTTPError holds the http error description
+func (err *ErrEndpointTaken) HTTPError() web.HTTPError {
+	return web.HTTPError{HTTPCode: http.StatusConflict, Code: ErrCodeEndpointTaken, Message: err.Error()}
+}
+
+// ErrUnknownType is a notification type the server doesn't have.
+type ErrUnknownType struct {
+	Name string
+}
+
+func (err *ErrUnknownType) Error() string { return "unknown notification type: " + err.Name }
+
+// HTTPError holds the http error description
+func (err *ErrUnknownType) HTTPError() web.HTTPError {
+	return web.HTTPError{HTTPCode: http.StatusUnprocessableEntity, Code: ErrCodeUnknownType, Message: err.Error()}
+}
+
+// ErrTestTooSoon is a test push asked for right after another.
+type ErrTestTooSoon struct{}
+
+func (*ErrTestTooSoon) Error() string { return "a test push was just sent: wait a few seconds" }
+
+// HTTPError holds the http error description
+func (err *ErrTestTooSoon) HTTPError() web.HTTPError {
+	return web.HTTPError{HTTPCode: http.StatusTooManyRequests, Code: ErrCodeTestTooSoon, Message: err.Error()}
+}

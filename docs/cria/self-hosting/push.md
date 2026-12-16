@@ -4,18 +4,36 @@
 
 <Status milestone="backend" />
 
-Browser notifications use the standard Web Push protocol with your own VAPID key pair. No outside account is needed.
+Browser notifications use the standard Web Push protocol with your own VAPID key pair. No outside account is needed. Messages are encrypted for the browser, so the browser vendor's push service that passes them on can't read them.
 
-1. Generate a key pair, for example with:
+1. Make a key pair with Cria itself:
 
    ```sh
-   npx web-push generate-vapid-keys
+   vikunja cria push-keys
    ```
 
-2. Put both keys in [Cria settings](/self-hosting/cria-settings) under `cria.push.vapid.*`.
-3. Make sure Cria is served over HTTPS. See [Remote access](/self-hosting/remote-access).
+   With Docker, run it in the container, for example `docker compose exec cria /app/vikunja/vikunja cria push-keys`. It prints the two keys as environment variables and saves nothing.
 
-Keep the private key secret. If you change the keys, everyone needs to allow notifications again.
+2. Give both to the server, as the environment variables printed or as `cria.push.vapid.publickey` and `cria.push.vapid.privatekey` in [Cria settings](/self-hosting/cria-settings). Optionally set `cria.push.vapid.subject` to a `mailto:` address where a push service could reach you.
+3. Restart Cria.
+4. Make sure Cria is served over HTTPS: browsers only allow push there. See [Remote access](/self-hosting/remote-access).
+
+Keep the private key secret. If you change the keys, every browser has to subscribe again, which the app does the next time it is opened.
+
+### What the server needs
+
+- **Outgoing HTTPS** to the browsers' push services (Google, Mozilla, Apple, Microsoft). The server calls them; nothing calls in.
+- The same rules as Vikunja's other outgoing requests: the `outgoingrequests.*` settings (proxy, timeout) apply, and addresses on private networks are refused.
+
+### What is pushed
+
+Every notification that shows up in the app's notification list: reminders, assignments, comments, mentions and the rest, including kinds added later. Each person can turn kinds off for themselves, and each keeps up to 20 subscribed browsers.
+
+Overdue summaries are sent by email only for now.
+
+### Check it
+
+With a browser subscribed, **Send a test** in the app's settings sends a test notification and says how many browsers it reached. Without the app, `POST /api/v2/push/test` does the same.
 
 ## Android
 
