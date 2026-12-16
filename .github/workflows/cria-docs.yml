@@ -5,9 +5,11 @@ name: Cria docs
 on:
   push:
     branches: [main]
+    # Keep in step with the "Did the docs change?" list in cria-ci.yml.
     paths:
       - docs/cria/**
       - config-raw.json
+      - frontend/.nvmrc
       - .github/workflows/cria-docs.yml
   workflow_dispatch:
 

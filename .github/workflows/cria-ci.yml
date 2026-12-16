@@ -173,7 +173,7 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           # Only docs/cria, the settings source, the Node version and this workflow
-          # can change the build.
+          # can change the build. Keep in step with the paths in cria-docs.yml.
           # With no usable base (a new branch), build to be safe.
           if [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ]; then
             echo "docs=true" >> "$GITHUB_OUTPUT"
