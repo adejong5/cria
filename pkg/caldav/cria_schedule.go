@@ -139,7 +139,7 @@ func criaBeforeReplace(stored *models.Task, parsed *ParsedTodo) (renderedRule st
 // parser reads a date as midnight in the server's time zone; an all-day
 // task's day is in its schedule's zone. And an all-day task sent back with
 // the date it was written with keeps its stored time, so a PUT that changes
-// nothing changes nothing.
+// nothing leaves the task's dates as they were.
 func criaSettleDate(stored *models.Task, parsed, storedAt time.Time) time.Time {
 	if parsed.IsZero() {
 		return parsed
