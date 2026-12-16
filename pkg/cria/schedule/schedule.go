@@ -247,7 +247,11 @@ func save(s *xorm.Session, a web.Auth, sch *Schedule, taskUpdated *time.Time) er
 	// The rule the task already has is not checked again. It may no longer
 	// produce a date from where it now counts (rule_stalled says so), and
 	// that must not stop a change to the rest of the schedule.
-	if sch.Rule != "" && (!exists || sch.Rule != before.Rule) {
+	switch {
+	case sch.Rule == "":
+	case exists && NormalRule(sch.Rule) == NormalRule(before.Rule):
+		sch.Rule = before.Rule // the same rule, however it was written
+	default:
 		rule, err := ParseRule(sch.Rule, loc, countsFrom(sch.RepeatFrom, loc, task.DueDate, time.Now()))
 		if err != nil {
 			return err

@@ -408,3 +408,26 @@ func TestCriaSchedulePutWithAStalledRule(t *testing.T) {
 	assert.False(t, sch.HasTime)
 	assert.Contains(t, criaGetLines(t, e, path), "DUE;VALUE=DATE:20270510")
 }
+
+// A rule's UNTIL is read in the schedule's time zone, not in UTC: the last
+// day a client names is the last day stored and written back.
+func TestCriaScheduleUntilInTheScheduleTimeZone(t *testing.T) {
+	e := setupTestEnv(t)
+	criaCleanSchedules(t)
+	const uid, path = "cria-until-zone", "/dav/projects/36/cria-until-zone.ics"
+	criaPut(t, e, path, NewVTodo(uid, "Mow the lawn").Due(time.Date(2027, time.June, 1, 16, 0, 0, 0, time.UTC)).Build())
+	id := criaTaskByUID(t, uid).ID
+
+	t.Run("an all-day task", func(t *testing.T) {
+		criaSaveSchedule(t, &schedule.Schedule{TaskID: id, HasTime: false, Timezone: "America/New_York"})
+		criaPut(t, e, path, NewVTodo(uid, "Mow the lawn").ExtraProp("DUE;VALUE=DATE:20270601").Rrule("FREQ=WEEKLY;UNTIL=20270701").Build())
+
+		assert.Equal(t, "FREQ=WEEKLY;UNTIL=20270701T040000Z", criaScheduleOf(t, uid).Rule, "midnight on 1 July in New York")
+		assert.Contains(t, criaGetLines(t, e, path), "RRULE:FREQ=WEEKLY;UNTIL=20270701")
+	})
+
+	t.Run("a timed task with a local UNTIL", func(t *testing.T) {
+		criaPut(t, e, path, NewVTodo(uid, "Mow the lawn").Due(time.Date(2027, time.June, 1, 16, 0, 0, 0, time.UTC)).Rrule("FREQ=WEEKLY;UNTIL=20270801T120000").Build())
+		assert.Equal(t, "FREQ=WEEKLY;UNTIL=20270801T160000Z", criaScheduleOf(t, uid).Rule, "noon in New York")
+	})
+}

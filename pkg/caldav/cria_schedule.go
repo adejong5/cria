@@ -175,7 +175,7 @@ func criaStoreSchedule(s *xorm.Session, a web.Auth, task *models.Task, parsed cr
 	// Nothing about the schedule in the VTODO, and no Cria rule a completion
 	// could have counted down: the common case.
 	saysTime := parsed.hasDue && dueReadable
-	if !saysTime && parsed.rule == "" && criaRule(taskTodo(task)) == "" {
+	if !saysTime && parsed.rule == "" && (task.CriaSchedule == nil || task.CriaSchedule.Rule == "") {
 		return nil
 	}
 	stored, exists, err := schedule.Find(s, task.ID)
@@ -197,7 +197,9 @@ func criaStoreSchedule(s *xorm.Session, a web.Auth, task *models.Task, parsed cr
 	ruleChanged := false
 	// Compared in one normal form: a client may reorder a rule's parts.
 	if rule := schedule.NormalRule(parsed.rule); rule != "" && rule != schedule.NormalRule(renderedRule) && rule != schedule.NormalRule(stored.Rule) {
-		withRule.Rule = rule
+		// As the client wrote it: the save reads it in the schedule's time
+		// zone, which matters for UNTIL. The normal form is in UTC.
+		withRule.Rule = parsed.rule
 		ruleChanged = true
 	}
 

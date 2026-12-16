@@ -491,9 +491,11 @@ func TestSaveKeepsARuleThatNoLongerFits(t *testing.T) {
 	task.DueDate = task.DueDate.AddDate(0, 1, 0)
 	require.NoError(t, task.Update(s, doer))
 
-	sch := &schedule.Schedule{TaskID: repeatingTask, HasTime: false, Rule: everyDecember, Timezone: "UTC"}
+	// Written another way, it is still the rule the task has.
+	sch := &schedule.Schedule{TaskID: repeatingTask, HasTime: false, Rule: "RRULE:interval=12;freq=monthly;bymonth=12", Timezone: "UTC"}
 	require.NoError(t, schedule.Save(s, doer, sch))
 	assert.False(t, sch.HasTime)
+	assert.Equal(t, everyDecember, sch.Rule)
 	require.NotNil(t, sch.RuleStalled)
 	assert.True(t, *sch.RuleStalled, "and the answer says the rule is stalled")
 
