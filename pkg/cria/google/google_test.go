@@ -27,6 +27,8 @@ import (
 	"code.vikunja.io/api/pkg/cria/google"
 	"code.vikunja.io/api/pkg/cria/google/googletest"
 	"code.vikunja.io/api/pkg/db"
+	"code.vikunja.io/api/pkg/models"
+	"code.vikunja.io/api/pkg/user"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -74,6 +76,12 @@ func status(t *testing.T, userID int64) *google.Status {
 	st, err := google.StatusOf(s, userID)
 	require.NoError(t, err)
 	return st
+}
+
+// show chooses the calendars the user "me" shows.
+func show(ids ...string) error {
+	_, err := google.ShowCalendars(ctx, me, ids)
+	return err
 }
 
 // shown is what the user "me" chose to show.
@@ -234,7 +242,7 @@ func TestLinkAgain(t *testing.T) {
 	db.LoadAndAssertFixtures(t)
 	f := googletest.Start(t)
 	require.Equal(t, google.OutcomeLinked, link(t, f, me))
-	require.NoError(t, google.ShowCalendars(ctx, me, []string{"family@group.calendar.example.com"}))
+	require.NoError(t, show("family@group.calendar.example.com"))
 
 	t.Run("the same account keeps its choice, and its old token is left alone", func(t *testing.T) {
 		f.Set(func(f *googletest.Fake) { f.Code = "code-2" })
@@ -263,7 +271,7 @@ func TestCalendars(t *testing.T) {
 
 	_, err := google.Calendars(ctx, me)
 	require.ErrorAs(t, err, new(*google.ErrNotLinked))
-	require.ErrorAs(t, google.ShowCalendars(ctx, me, nil), new(*google.ErrNotLinked))
+	require.ErrorAs(t, show(), new(*google.ErrNotLinked))
 
 	require.Equal(t, google.OutcomeLinked, link(t, f, me))
 
@@ -278,14 +286,21 @@ func TestCalendars(t *testing.T) {
 		assert.Equal(t, "Holidays", calendars[2].Name)
 	})
 	t.Run("a choice replaces the one before", func(t *testing.T) {
-		require.NoError(t, google.ShowCalendars(ctx, me, []string{"holidays@group.calendar.example.com", "family@group.calendar.example.com", "family@group.calendar.example.com"}))
+		chosen, err := google.ShowCalendars(ctx, me, []string{"holidays@group.calendar.example.com", "family@group.calendar.example.com", "family@group.calendar.example.com"})
+		require.NoError(t, err)
+		require.Len(t, chosen, 3, "the whole list comes back")
+		assert.Equal(t, []bool{false, true, true}, []bool{chosen[0].Shown, chosen[1].Shown, chosen[2].Shown})
+		lists := f.Lists
+		_, err = google.ShowCalendars(ctx, me, []string{"holidays@group.calendar.example.com", "family@group.calendar.example.com"})
+		require.NoError(t, err)
+		assert.Equal(t, lists+1, f.Lists, "Google is asked once for a choice")
 		assert.Equal(t, []string{"family@group.calendar.example.com", "holidays@group.calendar.example.com"}, shown(t))
-		require.NoError(t, google.ShowCalendars(ctx, me, []string{}))
+		require.NoError(t, show())
 		assert.Empty(t, shown(t))
 	})
 	t.Run("only the account's calendars", func(t *testing.T) {
-		require.NoError(t, google.ShowCalendars(ctx, me, []string{"someone@example.com"}))
-		err := google.ShowCalendars(ctx, me, []string{"family@group.calendar.example.com", "stranger@example.com"})
+		require.NoError(t, show("someone@example.com"))
+		err := show("family@group.calendar.example.com", "stranger@example.com")
 		require.ErrorAs(t, err, new(*google.ErrUnknownCalendar))
 		assert.Equal(t, []string{"someone@example.com"}, shown(t), "nothing changed")
 	})
@@ -371,6 +386,18 @@ func TestUnlink(t *testing.T) {
 		_, err = google.Calendars(ctx, me)
 		require.ErrorAs(t, err, new(*google.ErrNotLinked), "the access token in memory went too")
 	})
+	t.Run("a link made while unlinking stays", func(t *testing.T) {
+		f.Set(func(f *googletest.Fake) { f.Code = "code-1b" })
+		require.Equal(t, google.OutcomeLinked, link(t, f, me))
+		old := account(t, me).RefreshToken
+		f.Set(func(f *googletest.Fake) { f.Code = "code-1c" })
+		require.Equal(t, google.OutcomeLinked, link(t, f, me))
+
+		require.NoError(t, google.Forget(me, old), "the end of an unlink that read the earlier link")
+		assert.NotNil(t, account(t, me), "its token was not revoked, so it is not forgotten")
+		assert.Equal(t, []string{"someone@example.com"}, shown(t))
+		require.NoError(t, google.Unlink(ctx, me))
+	})
 	t.Run("a link Google dropped already goes even while Google is down", func(t *testing.T) {
 		f.Set(func(f *googletest.Fake) { f.Code = "code-2" })
 		require.Equal(t, google.OutcomeLinked, link(t, f, me))
@@ -384,27 +411,40 @@ func TestUnlink(t *testing.T) {
 	})
 }
 
-func TestSweep(t *testing.T) {
+// A deleted user's link goes with them, and Google is told.
+func TestUserDeleted(t *testing.T) {
 	db.LoadAndAssertFixtures(t)
 	f := googletest.Start(t)
 	require.Equal(t, google.OutcomeLinked, link(t, f, me))
+	f.Set(func(f *googletest.Fake) { f.Code = "code-2" })
+	require.Equal(t, google.OutcomeLinked, link(t, f, other))
 
-	// A link left behind by a user who was deleted.
-	sealed, err := google.Seal(999_999, "refresh-of-the-deleted")
+	theirs, err := google.Open(other, account(t, other).RefreshToken)
 	require.NoError(t, err)
+
 	s := db.NewSession()
-	_, err = s.Insert(
-		&google.Account{UserID: 999_999, Subject: "3003", Email: "gone@example.com", RefreshToken: sealed, Scopes: "openid"},
-		&google.ShownCalendar{UserID: 999_999, CalendarID: "gone@example.com"})
-	require.NoError(t, err)
+	require.NoError(t, models.DeleteUser(s, &user.User{ID: other}))
 	require.NoError(t, s.Commit())
 	s.Close()
 
-	require.NoError(t, google.Sweep(ctx))
-	assert.Nil(t, account(t, 999_999))
-	assert.Equal(t, []string{"refresh-of-the-deleted"}, f.Revoked)
-	assert.NotNil(t, account(t, me), "a user who exists keeps their link")
-	assert.Equal(t, []string{"someone@example.com"}, shown(t))
+	assert.Nil(t, account(t, other))
+	s = db.NewSession()
+	left, err := s.Where("user_id = ?", other).Count(&google.ShownCalendar{})
+	s.Close()
+	require.NoError(t, err)
+	assert.Zero(t, left)
+	require.Eventually(t, func() bool {
+		var revoked []string
+		f.Set(func(f *googletest.Fake) { revoked = append(revoked, f.Revoked...) })
+		return len(revoked) == 1 && revoked[0] == theirs
+	}, 5*time.Second, 10*time.Millisecond)
+
+	assert.NotNil(t, account(t, me), "someone else keeps their link")
+	s = db.NewSession()
+	left, err = s.Where("user_id = ?", me).Count(&google.ShownCalendar{})
+	s.Close()
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, left)
 }
 
 // Two choices of calendars at once both work, and one of them stands.
@@ -428,7 +468,7 @@ func TestShowCalendarsTwiceAtOnce(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			errs[i] = google.ShowCalendars(ctx, me, choices[i])
+			errs[i] = show(choices[i]...)
 		}()
 	}
 	wg.Wait()

@@ -202,7 +202,11 @@ func criaGoogleCalendarsList(ctx context.Context, _ *struct{}) (*criaGoogleCalen
 	if err != nil {
 		return nil, err
 	}
-	return criaGoogleCalendars(ctx, u.ID)
+	calendars, err := google.Calendars(ctx, u.ID)
+	if err != nil {
+		return nil, translateDomainError(err)
+	}
+	return criaGoogleCalendarsOf(calendars), nil
 }
 
 func criaGoogleCalendarsShow(ctx context.Context, in *criaGoogleCalendarsInput) (*criaGoogleCalendarsBody, error) {
@@ -210,20 +214,17 @@ func criaGoogleCalendarsShow(ctx context.Context, in *criaGoogleCalendarsInput) 
 	if err != nil {
 		return nil, err
 	}
-	if err := google.ShowCalendars(ctx, u.ID, in.Body.Shown); err != nil {
-		return nil, translateDomainError(err)
-	}
-	return criaGoogleCalendars(ctx, u.ID)
-}
-
-func criaGoogleCalendars(ctx context.Context, userID int64) (*criaGoogleCalendarsBody, error) {
-	calendars, err := google.Calendars(ctx, userID)
+	calendars, err := google.ShowCalendars(ctx, u.ID, in.Body.Shown)
 	if err != nil {
 		return nil, translateDomainError(err)
 	}
+	return criaGoogleCalendarsOf(calendars), nil
+}
+
+func criaGoogleCalendarsOf(calendars []*google.Calendar) *criaGoogleCalendarsBody {
 	out := &criaGoogleCalendarsBody{Body: make([]criaGoogleCalendar, 0, len(calendars))}
 	for _, calendar := range calendars {
 		out.Body = append(out.Body, criaGoogleCalendar{Calendar: *calendar})
 	}
-	return out, nil
+	return out
 }

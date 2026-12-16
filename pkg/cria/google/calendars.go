@@ -113,12 +113,13 @@ func fetchCalendars(ctx context.Context, userID int64) ([]*Calendar, error) {
 	return calendars, nil
 }
 
-// ShowCalendars replaces the user's choice of calendars for the week view.
-// Each must be one of the account's calendars.
-func ShowCalendars(ctx context.Context, userID int64, ids []string) error {
+// ShowCalendars replaces the user's choice of calendars for the week view,
+// and returns the list as Calendars does. Each chosen one must be one of the
+// account's calendars.
+func ShowCalendars(ctx context.Context, userID int64, ids []string) ([]*Calendar, error) {
 	calendars, err := fetchCalendars(ctx, userID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	known := make(map[string]bool, len(calendars))
 	for _, calendar := range calendars {
@@ -127,11 +128,17 @@ func ShowCalendars(ctx context.Context, userID int64, ids []string) error {
 	chosen := map[string]bool{}
 	for _, id := range ids {
 		if !known[id] {
-			return &ErrUnknownCalendar{ID: clip(id)}
+			return nil, &ErrUnknownCalendar{ID: clip(id)}
 		}
 		chosen[id] = true
 	}
-	return saveShown(userID, chosen)
+	if err := saveShown(userID, chosen); err != nil {
+		return nil, err
+	}
+	for _, calendar := range calendars {
+		calendar.Shown = chosen[calendar.ID]
+	}
+	return calendars, nil
 }
 
 func saveShown(userID int64, chosen map[string]bool) error {

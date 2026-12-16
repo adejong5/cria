@@ -29,3 +29,6 @@ func StateFor(userID int64, expires time.Time, browserKey string) (string, error
 
 // ForgetAccessTokens empties the access tokens kept in memory, as a restart.
 func ForgetAccessTokens() { tokens.Clear() }
+
+// Forget is forget: Unlink's last step, for the link with this sealed token.
+func Forget(userID int64, sealed string) error { return forget(userID, sealed) }

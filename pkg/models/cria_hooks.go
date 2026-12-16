@@ -163,6 +163,24 @@ func criaTaskPurged(s *xorm.Session, taskID int64) error {
 	return nil
 }
 
+var criaUserDeleted []func(s *xorm.Session, userID int64) error
+
+// AddCriaUserDeleted registers a function DeleteUser runs, in its
+// transaction, before the user's row goes: for Cria's rows of the user. Call
+// it only from an init() function.
+func AddCriaUserDeleted(f func(s *xorm.Session, userID int64) error) {
+	criaUserDeleted = append(criaUserDeleted, f)
+}
+
+func criaUserIsDeleted(s *xorm.Session, userID int64) error {
+	for _, f := range criaUserDeleted {
+		if err := f(s, userID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // CriaReadableProjects reports which of the given projects a can read. It is
 // the batch form of Project.CanRead and runs the same check, so the two can't
 // disagree. A project that doesn't exist, or is in the trash, is not readable.

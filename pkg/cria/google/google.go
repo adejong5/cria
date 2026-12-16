@@ -32,6 +32,7 @@ import (
 	"code.vikunja.io/api/pkg/db"
 	"code.vikunja.io/api/pkg/log"
 	"code.vikunja.io/api/pkg/migration"
+	"code.vikunja.io/api/pkg/models"
 
 	"src.techknowlogick.com/xormigrate"
 	"xorm.io/xorm"
@@ -76,6 +77,8 @@ func init() {
 
 	db.AddCriaTestTable((&Account{}).TableName())
 	db.AddCriaTestTable((&ShownCalendar{}).TableName())
+
+	models.AddCriaUserDeleted(userDeleted)
 }
 
 // Config keys, see docs/cria/config.md.

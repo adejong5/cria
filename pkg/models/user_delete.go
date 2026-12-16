@@ -223,6 +223,10 @@ func deleteUserInViews(s *xorm.Session, u *user.User, views []*ProjectView) (err
 		return err
 	}
 
+	if err = criaUserIsDeleted(s, u.ID); err != nil { // cria: Cria's rows for the user, see cria_hooks.go
+		return err
+	}
+
 	err = DeleteAllUserSessions(s, u.ID)
 	if err != nil {
 		return err

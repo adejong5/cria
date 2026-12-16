@@ -435,26 +435,59 @@ func Unlink(ctx context.Context, userID int64) error {
 		log.Errorf("[Cria Google] Unlinking for user %d: revoke: %s", userID, err)
 		return &ErrUnreachable{}
 	}
-	return forget(userID)
+	return forget(userID, account.RefreshToken)
 }
 
-// forget deletes everything stored of a user's link.
-func forget(userID int64) error {
+// forget deletes what is stored of the user's link, if it still is the one
+// with this sealed token. A link made in the meantime stays: its token was
+// not revoked.
+func forget(userID int64, sealed string) error {
 	s, err := db.NewWriteSession()
 	if err != nil {
 		return err
 	}
 	defer s.Close()
-	if _, err := s.Where("user_id = ?", userID).Delete(&ShownCalendar{}); err != nil {
+	// Not during a linking of the same user.
+	if err := cria.LockUser(s, userID); err != nil {
 		return err
 	}
-	if _, err := s.Where("user_id = ?", userID).Delete(&Account{}); err != nil {
+	gone, err := s.Where("user_id = ? AND refresh_token = ?", userID, sealed).Delete(&Account{})
+	if err != nil || gone == 0 {
+		return err
+	}
+	if _, err := s.Where("user_id = ?", userID).Delete(&ShownCalendar{}); err != nil {
 		return err
 	}
 	if err := s.Commit(); err != nil {
 		return err
 	}
 	tokens.Delete(userID)
+	return nil
+}
+
+// userDeleted runs in the transaction that deletes a user: their link goes
+// with them. Google is told afterwards, without holding the deletion up; if
+// that fails, the access is still listed in the Google account, but the
+// token that could use it is gone.
+func userDeleted(s *xorm.Session, userID int64) error {
+	account := &Account{}
+	has, err := s.Where("user_id = ?", userID).Get(account)
+	if err != nil {
+		return err
+	}
+	if _, err := s.Where("user_id = ?", userID).Delete(&ShownCalendar{}); err != nil {
+		return err
+	}
+	if !has {
+		return nil
+	}
+	if _, err := s.Where("user_id = ?", userID).Delete(&Account{}); err != nil {
+		return err
+	}
+	tokens.Delete(userID)
+	if token, err := open(userID, account.RefreshToken); err == nil && !account.Expired {
+		go revokeQuietly(context.Background(), token)
+	}
 	return nil
 }
 
@@ -551,51 +584,7 @@ func refresh(ctx context.Context, userID int64) (string, error) {
 		return "", &ErrUnreachable{}
 	}
 	remember(userID, token)
-	sweepIfDue(ctx)
 	return token.AccessToken, nil
-}
-
-var (
-	sweepMu   sync.Mutex
-	lastSwept time.Time
-)
-
-// sweepIfDue runs Sweep at most once a day, after a token was refreshed:
-// then no database session is open, and Google answers.
-func sweepIfDue(ctx context.Context) {
-	sweepMu.Lock()
-	due := time.Since(lastSwept) > 24*time.Hour
-	if due {
-		lastSwept = time.Now()
-	}
-	sweepMu.Unlock()
-	if !due {
-		return
-	}
-	if err := Sweep(ctx); err != nil {
-		log.Errorf("[Cria Google] Sweep: %s", err)
-	}
-}
-
-// Sweep removes the links of users who no longer exist, and revokes them at
-// Google as far as that works.
-func Sweep(ctx context.Context) error {
-	s := db.NewSession()
-	var orphans []*Account
-	err := s.Where("user_id NOT IN (SELECT id FROM users)").Limit(100).Find(&orphans)
-	s.Close()
-	if err != nil {
-		return err
-	}
-	for _, account := range orphans {
-		if token, err := open(account.UserID, account.RefreshToken); err == nil {
-			revokeQuietly(ctx, token)
-		}
-		if err := forget(account.UserID); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // expire marks the link as one Google no longer takes, unless the user has
@@ -657,18 +646,12 @@ func StandIn(base string, c *http.Client) (restore func()) {
 	oldClient := client
 	client = c
 	clientMu.Unlock()
-	reset := func() {
-		tokens.Clear()
-		sweepMu.Lock()
-		lastSwept = time.Now() // tests sweep by calling Sweep
-		sweepMu.Unlock()
-	}
-	reset()
+	tokens.Clear()
 	return func() {
 		endpoints = old
 		clientMu.Lock()
 		client = oldClient
 		clientMu.Unlock()
-		reset()
+		tokens.Clear()
 	}
 }
