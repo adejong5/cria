@@ -29,7 +29,9 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 )
 
-// criaGoogleCookie carries the browser's key through a linking.
+// criaGoogleCookie carries the browser's key through a linking. The cookie
+// tag of criaGoogleCallbackInput has to name it too; the route test sends
+// the cookie auth-url sets to the callback.
 const criaGoogleCookie = "cria_google_link"
 
 type criaGoogleStatus struct {

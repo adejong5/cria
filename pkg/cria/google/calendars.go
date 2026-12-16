@@ -92,6 +92,9 @@ func fetchCalendars(ctx context.Context, userID int64) ([]*Calendar, error) {
 			return nil, err
 		}
 		for _, item := range page.Items {
+			if len(calendars) == MaxCalendars {
+				break
+			}
 			if item.ID == "" || len(item.ID) > 255 {
 				continue
 			}
@@ -173,7 +176,11 @@ func saveShown(userID int64, chosen map[string]bool) error {
 			return err
 		}
 	}
-	return s.Commit()
+	if err := s.Commit(); err != nil {
+		return err
+	}
+	forgetEvents(userID)
+	return nil
 }
 
 // showPrimary gives a newly linked account its first choice: its own
@@ -197,28 +204,41 @@ func showPrimary(ctx context.Context, userID int64) error {
 	return nil
 }
 
-// get reads from the Calendar API as the user.
+// get reads from the Calendar API as the user. Any answer but a 200 is
+// Google being unreachable.
 func get(ctx context.Context, userID int64, path string, query url.Values, into any) error {
+	status, err := getStatus(ctx, userID, path, query, into)
+	if err != nil {
+		return err
+	}
+	if status != http.StatusOK {
+		log.Errorf("[Cria Google] Reading %s for user %d: status %d", path, userID, status)
+		return &ErrUnreachable{}
+	}
+	return nil
+}
+
+// getStatus reads from the Calendar API as the user, and returns Google's
+// status: into is filled on a 200. It fails when there is no token to call
+// with, or no answer.
+func getStatus(ctx context.Context, userID int64, path string, query url.Values, into any) (int, error) {
 	// A second try with a new token when Google refuses the first: a token
 	// can end before its time.
 	for try := 0; ; try++ {
 		token, err := accessToken(ctx, userID)
 		if err != nil {
-			return err
+			return 0, err
 		}
 		status, err := getOnce(ctx, token, path, query, into)
-		switch {
-		case err != nil:
+		if err != nil {
 			log.Errorf("[Cria Google] Reading %s for user %d: %s", path, userID, describeErr(err))
-			return &ErrUnreachable{}
-		case status == http.StatusOK:
-			return nil
-		case status == http.StatusUnauthorized && try == 0:
-			dropToken(userID, token)
-		default:
-			log.Errorf("[Cria Google] Reading %s for user %d: status %d", path, userID, status)
-			return &ErrUnreachable{}
+			return 0, &ErrUnreachable{}
 		}
+		if status == http.StatusUnauthorized && try == 0 {
+			dropToken(userID, token)
+			continue
+		}
+		return status, nil
 	}
 }
 

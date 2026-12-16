@@ -664,6 +664,79 @@ export type CreateUserBody = {
     username?: string;
 };
 
+export type CriaCalendarEvent = {
+    /**
+     * Whether the event is for whole days, without times.
+     */
+    all_day?: boolean;
+    /**
+     * The calendar the event is on, one of the response's calendars.
+     */
+    calendar_id?: string;
+    /**
+     * When the event ends. For an all-day event, midnight UTC of the day after its last day, as Google has it: read the date only.
+     */
+    end?: string;
+    /**
+     * Google's id of the event. Unique within its calendar; an instance of a repeating event has its own.
+     */
+    id?: string;
+    /**
+     * The event in Google Calendar's web UI.
+     */
+    link?: string;
+    /**
+     * Where the event is, as free text. Empty if not given.
+     */
+    location?: string;
+    /**
+     * When the event starts. For an all-day event, midnight UTC of its first day: read the date only.
+     */
+    start?: string;
+    /**
+     * The id of the Cria task this event was made for; 0 for any other event. Whoever may edit the calendar can set this, so it says where to look, not that you may see the task.
+     */
+    task_id?: number;
+    /**
+     * The time zone the event was made in, as an IANA name, if Google names one. The start and end are right without it; it tells where the event's wall clock is.
+     */
+    time_zone?: string;
+    /**
+     * The event's title. Empty when it has none, or when you may only see that the time is taken.
+     */
+    title?: string;
+};
+
+export type CriaCalendarEvents = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    /**
+     * The calendars you chose to show, with their names and colors, including ones that have no event in the range.
+     */
+    calendars?: Array<CriaGoogleCalendar> | null;
+    /**
+     * The events that overlap the range, by start, then end. Cancelled ones are left out; a repeating event comes as its single instances.
+     */
+    events?: Array<CriaCalendarEvent> | null;
+    /**
+     * Shown calendars whose events are missing from this response. Empty when all were read.
+     */
+    failed?: Array<CriaCalendarFailed> | null;
+};
+
+export type CriaCalendarFailed = {
+    /**
+     * The calendar that failed.
+     */
+    calendar_id?: string;
+    /**
+     * "not_found": the Google account no longer has the calendar. "unavailable": Google didn't answer for it, or with an error; trying again later may work.
+     */
+    reason?: 'not_found' | 'unavailable';
+};
+
 export type CriaGoogleAuthUrlBodyBody = {
     /**
      * A URL to the JSON Schema for this object.
@@ -4806,6 +4879,21 @@ export type CreateUserBodyWritable = {
     username?: string;
 };
 
+export type CriaCalendarEventsWritable = {
+    /**
+     * The calendars you chose to show, with their names and colors, including ones that have no event in the range.
+     */
+    calendars?: Array<CriaGoogleCalendar> | null;
+    /**
+     * The events that overlap the range, by start, then end. Cancelled ones are left out; a repeating event comes as its single instances.
+     */
+    events?: Array<CriaCalendarEvent> | null;
+    /**
+     * Shown calendars whose events are missing from this response. Empty when all were read.
+     */
+    failed?: Array<CriaCalendarFailed> | null;
+};
+
 export type CriaGoogleAuthUrlBodyBodyWritable = {
     /**
      * Google's consent screen for this linking. Open it in the browser that made this request.
@@ -7174,6 +7262,40 @@ export type BackgroundsUnsplashSearchResponses = {
 };
 
 export type BackgroundsUnsplashSearchResponse = BackgroundsUnsplashSearchResponses[keyof BackgroundsUnsplashSearchResponses];
+
+export type CriaCalendarEventsData = {
+    body?: never;
+    path?: never;
+    query: {
+        /**
+         * The start of the range, as an RFC 3339 time, like 2026-03-02T00:00:00+01:00.
+         */
+        from: string;
+        /**
+         * The end of the range, not included. After from, and at most 6 weeks after it.
+         */
+        to: string;
+    };
+    url: '/calendar/events';
+};
+
+export type CriaCalendarEventsErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type CriaCalendarEventsError = CriaCalendarEventsErrors[keyof CriaCalendarEventsErrors];
+
+export type CriaCalendarEventsResponses = {
+    /**
+     * OK
+     */
+    200: CriaCalendarEvents;
+};
+
+export type CriaCalendarEventsResponse = CriaCalendarEventsResponses[keyof CriaCalendarEventsResponses];
 
 export type CriaInfoData = {
     body?: never;

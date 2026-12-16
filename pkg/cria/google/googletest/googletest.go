@@ -63,6 +63,10 @@ type Fake struct {
 	Calendars []Calendar
 	// How many calendars one page of the list holds.
 	PageSize int
+	// The events of each calendar, by its id, as the Calendar API's JSON.
+	Events map[string][]map[string]any
+	// Calendars whose events are answered with this status instead.
+	EventsStatus map[string]int
 	// Answer every call with a 500.
 	Down bool
 	// Hand out no refresh token.
@@ -78,6 +82,9 @@ type Fake struct {
 	Exchanges int
 	Refreshes int
 	Lists     int
+	// How often events were asked for, and the query of the last time.
+	EventReads     int
+	LastEventQuery url.Values
 }
 
 // Start runs a stand-in Google for the test and configures the server to
@@ -95,8 +102,10 @@ func Start(t testing.TB) *Fake {
 			{ID: "someone@example.com", Summary: "someone@example.com", SummaryOverride: "Mine", BackgroundColor: "#9fe1e7", Primary: true, AccessRole: "owner"},
 			{ID: "holidays@group.calendar.example.com", Summary: "Holidays", AccessRole: "reader"},
 		},
-		refresh: map[string]string{},
-		access:  map[string]string{},
+		Events:       map[string][]map[string]any{},
+		EventsStatus: map[string]int{},
+		refresh:      map[string]string{},
+		access:       map[string]string{},
 	}
 	f.Server = httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(f.Server.Close)
@@ -213,7 +222,29 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, page)
 	default:
-		http.NotFound(w, r)
+		id, isEvents := strings.CutPrefix(r.URL.Path, "/calendar/calendars/")
+		id, isEvents2 := strings.CutSuffix(id, "/events")
+		if !isEvents || !isEvents2 {
+			http.NotFound(w, r)
+			return
+		}
+		if !f.authorized(w, r) {
+			return
+		}
+		f.EventReads++
+		f.LastEventQuery = r.URL.Query()
+		if status := f.EventsStatus[id]; status != 0 {
+			http.Error(w, `{"error":{"code":`+strconv.Itoa(status)+`}}`, status)
+			return
+		}
+		events := f.Events[id]
+		from, _ := strconv.Atoi(r.URL.Query().Get("pageToken"))
+		to := min(from+f.PageSize, len(events))
+		page := map[string]any{"items": events[min(from, to):to]}
+		if to < len(events) {
+			page["nextPageToken"] = strconv.Itoa(to)
+		}
+		writeJSON(w, page)
 	}
 }
 

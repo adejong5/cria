@@ -216,3 +216,82 @@ func TestCriaGoogle(t *testing.T) {
 		assert.Contains(t, rec.Body.String(), `"needs_relink":true`)
 	})
 }
+
+func TestCriaCalendarEvents(t *testing.T) {
+	e, err := setupTestEnv()
+	require.NoError(t, err)
+	me := humaTokenFor(t, &testuser1)
+	other := humaTokenFor(t, &testuser2)
+	const week = "/api/v2/calendar/events?from=2026-03-02T00:00:00%2B01:00&to=2026-03-09T00:00:00%2B01:00"
+
+	rec := humaRequest(t, e, http.MethodGet, week, "", "", "")
+	assert.Equal(t, http.StatusUnauthorized, rec.Code)
+	rec = humaRequest(t, e, http.MethodGet, week, "", me, "")
+	assert.Equal(t, http.StatusServiceUnavailable, rec.Code, "the server has no OAuth client: %s", rec.Body.String())
+
+	f := googletest.Start(t)
+	rec = humaRequest(t, e, http.MethodGet, week, "", me, "")
+	assert.Equal(t, http.StatusNotFound, rec.Code, "nothing linked: %s", rec.Body.String())
+	f.Set(func(f *googletest.Fake) {
+		f.Events["someone@example.com"] = []map[string]any{
+			{"id": "trip", "status": "confirmed", "summary": "Trip", "htmlLink": "https://calendar.example.com/event?eid=trip",
+				"start": map[string]any{"date": "2026-03-06"}, "end": map[string]any{"date": "2026-03-08"}},
+		}
+		f.Events["family@group.calendar.example.com"] = []map[string]any{
+			{"id": "call", "status": "confirmed", "summary": "Call across the ocean", "location": "Online",
+				"start":              map[string]any{"dateTime": "2026-03-02T19:00:00-05:00", "timeZone": "America/New_York"},
+				"end":                map[string]any{"dateTime": "2026-03-02T20:00:00-05:00", "timeZone": "America/New_York"},
+				"extendedProperties": map[string]any{"private": map[string]any{"criaTask": "7"}}},
+		}
+		f.EventsStatus["holidays@group.calendar.example.com"] = http.StatusInternalServerError
+	})
+	cookie, state := criaGoogleStart(t, e, f, me)
+	location, _ := criaGoogleReturn(t, e, cookie, url.Values{"state": {state}, "code": {"code-1"}})
+	require.Contains(t, location, "?google=linked")
+	rec = humaRequest(t, e, http.MethodPut, "/api/v2/google/calendars/shown",
+		`{"shown":["someone@example.com","family@group.calendar.example.com","holidays@group.calendar.example.com"]}`, me, "")
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+
+	t.Run("two calendars' events, and the one that failed", func(t *testing.T) {
+		rec := humaRequest(t, e, http.MethodGet, week, "", me, "")
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		var got struct {
+			Events    []map[string]any `json:"events"`
+			Calendars []map[string]any `json:"calendars"`
+			Failed    []map[string]any `json:"failed"`
+		}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
+		require.Len(t, got.Events, 2)
+		assert.Equal(t, map[string]any{
+			"id": "call", "calendar_id": "family@group.calendar.example.com", "title": "Call across the ocean",
+			"start": "2026-03-02T19:00:00-05:00", "end": "2026-03-02T20:00:00-05:00", "all_day": false,
+			"time_zone": "America/New_York", "location": "Online", "link": "", "task_id": float64(7),
+		}, got.Events[0])
+		assert.Equal(t, map[string]any{
+			"id": "trip", "calendar_id": "someone@example.com", "title": "Trip",
+			"start": "2026-03-06T00:00:00Z", "end": "2026-03-08T00:00:00Z", "all_day": true,
+			"time_zone": "", "location": "", "link": "https://calendar.example.com/event?eid=trip", "task_id": float64(0),
+		}, got.Events[1])
+		require.Len(t, got.Calendars, 3)
+		assert.Equal(t, "#9fe1e7", got.Calendars[0]["color"])
+		assert.Equal(t, []map[string]any{{"calendar_id": "holidays@group.calendar.example.com", "reason": "unavailable"}}, got.Failed)
+	})
+
+	t.Run("ranges", func(t *testing.T) {
+		for _, query := range []string{
+			"",
+			"?from=2026-03-02T00:00:00Z",
+			"?from=2026-03-02T00:00:00Z&to=2026-03-02T00:00:00Z",
+			"?from=2026-03-02T00:00:00Z&to=2026-04-14T00:00:01Z",
+			"?from=monday&to=sunday",
+		} {
+			rec := humaRequest(t, e, http.MethodGet, "/api/v2/calendar/events"+query, "", me, "")
+			assert.Equal(t, http.StatusUnprocessableEntity, rec.Code, "%s: %s", query, rec.Body.String())
+		}
+	})
+
+	t.Run("only your own", func(t *testing.T) {
+		rec := humaRequest(t, e, http.MethodGet, week, "", other, "")
+		assert.Equal(t, http.StatusNotFound, rec.Code, rec.Body.String())
+	})
+}

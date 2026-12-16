@@ -298,6 +298,7 @@ func Complete(ctx context.Context, state, browserKey, code, googleError string) 
 		return OutcomeFailed
 	}
 	remember(st.UserID, token)
+	forgetEvents(st.UserID)
 	if replaced != "" {
 		// Another Google account was linked before. (For the same account
 		// the old token must stay: revoking it would end the new one too.)
@@ -484,6 +485,7 @@ func forget(userID int64, sealed string) error {
 		return err
 	}
 	tokens.Delete(userID)
+	forgetEvents(userID)
 	return nil
 }
 
@@ -510,6 +512,7 @@ func userDeleted(s *xorm.Session, userID int64) error {
 	token, unreadable := open(userID, account.RefreshToken)
 	events.OnCommit(s, func() error {
 		tokens.Delete(userID)
+		forgetEvents(userID)
 		switch {
 		case unreadable != nil:
 			log.Errorf("[Cria Google] Deleting user %d: the stored token can't be read, so it is not revoked at Google: %s", userID, unreadable)
@@ -645,6 +648,7 @@ func expire(userID int64, sealed string) (bool, error) {
 		return false, err
 	}
 	tokens.Delete(userID)
+	forgetEvents(userID)
 	return true, nil
 }
 
@@ -693,7 +697,9 @@ func StandIn(base string, c *http.Client) (restore func()) {
 	client = c
 	clientMu.Unlock()
 	tokens.Clear()
+	clearEvents()
 	return func() {
+		clearEvents()
 		endpoints = old
 		clientMu.Lock()
 		client = oldClient

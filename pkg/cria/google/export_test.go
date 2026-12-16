@@ -36,3 +36,6 @@ func Forget(userID int64, sealed string) error { return forget(userID, sealed) }
 // Expire is expire: what a refused refresh does to the link with this sealed
 // token.
 func Expire(userID int64, sealed string) (bool, error) { return expire(userID, sealed) }
+
+// ForgetEvents empties the events kept in memory, as when their time is up.
+func ForgetEvents() { clearEvents() }

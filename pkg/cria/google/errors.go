@@ -29,6 +29,7 @@ const (
 	ErrCodeNeedsRelink     = 90022
 	ErrCodeUnreachable     = 90023
 	ErrCodeUnknownCalendar = 90024
+	ErrCodeInvalidRange    = 90025
 )
 
 // ErrNotConfigured means the server has no Google OAuth client set up.
@@ -87,4 +88,16 @@ func (err *ErrUnknownCalendar) Error() string {
 // HTTPError holds the http error description
 func (err *ErrUnknownCalendar) HTTPError() web.HTTPError {
 	return web.HTTPError{HTTPCode: http.StatusUnprocessableEntity, Code: ErrCodeUnknownCalendar, Message: err.Error()}
+}
+
+// ErrInvalidRange is a range of time events can't be read for.
+type ErrInvalidRange struct {
+	Reason string
+}
+
+func (err *ErrInvalidRange) Error() string { return "invalid range: " + err.Reason }
+
+// HTTPError holds the http error description
+func (err *ErrInvalidRange) HTTPError() web.HTTPError {
+	return web.HTTPError{HTTPCode: http.StatusUnprocessableEntity, Code: ErrCodeInvalidRange, Message: err.Error()}
 }
