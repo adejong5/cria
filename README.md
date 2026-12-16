@@ -1,73 +1,49 @@
-# Cria: Built on Vikunja
+<p align="center"><img src="docs/cria/public/logo.svg" alt="Cria logo" width="96"></p>
 
-Cria is a shared household to-do app with voice entry and AI help, built on Vikunja. See [CRIA.md](CRIA.md).
-Everything below is upstream Vikunja's README, kept as-is.
+# Cria
 
----
-
-<img src="https://vikunja.io/images/vikunja-logo.svg" alt="" style="display: block;width: 50%;margin: 0 auto;" width="50%"/>
-
-[![Build Status](https://github.com/go-vikunja/vikunja/actions/workflows/ci.yml/badge.svg)](https://github.com/go-vikunja/vikunja/actions/workflows/ci.yml)
-[![License: AGPL-3.0-or-later](https://img.shields.io/badge/License-AGPL--3.0--or--later-blue.svg)](LICENSE)
-[![Install](https://img.shields.io/badge/download-v2.8.0-brightgreen.svg)](https://vikunja.io/docs/installing)
-[![Docker Pulls](https://img.shields.io/docker/pulls/vikunja/vikunja.svg)](https://hub.docker.com/r/vikunja/vikunja/)
-[![OpenAPI Docs](https://img.shields.io/badge/swagger-docs-brightgreen.svg)](https://try.vikunja.io/api/v2/docs)
-
-# Vikunja
-
-> The task manager you actually own. 
-
-If Vikunja is useful to you, please consider [supporting the project](https://vikunja.io/support/). You can [buy a coffee](https://www.buymeacoffee.com/kolaente), [sponsor on GitHub](https://github.com/sponsors/kolaente) or buy [a sticker pack](https://vikunja.io/stickers).
-We're also offering [a hosted version of Vikunja](https://vikunja.cloud/) if you want a hassle-free solution for yourself or your team.
-If you or your company needs admin panel, audit logs or time tracking, check out [Vikunja Pro](https://vikunja.io/pro/).
+Cria is a to-do app with sharable lists, voice entry and AI help. It's built on [Vikunja](https://vikunja.io) and runs on your own server.
 
 > [!NOTE]
-> For the development of Vikunja, we're using LLM-Assisted coding tools in various parts of the codebase.
-> Most contributions made @tink-bot are built that way.
+> Cria is in development. The [roadmap](docs/cria/getting-started/roadmap.md) shows what's done and what's next.
 
-## Table of contents
+## What it does
 
-- [Security Reports](#security-reports)
-- [Features](#features)
-- [Docs](#docs)
-	- [Roadmap](#roadmap)
-- [Contributing](#contributing)
-- [License](#license)
-	- [Unsplash Images](#unsplash-images)
-
-## Security Reports
-
-If you find any security-related issues you don't want to disclose publicly, please use [the contact information on our website](https://vikunja.io/contact/#security).
-
-## Features
-
-See [the features page](https://vikunja.io/features/) on our website for a more exhaustive list or 
-try it on [try.vikunja.io](https://try.vikunja.io)!
+- **Sharable lists.** Each person has their own lists. Share a list, or a group of lists, with someone else, choose whether they can view, edit or manage it, and assign tasks to them.
+- **Voice entry.** Tap the mic and say a task. Cria fills in the due date, repeat rule, reminder and assignee.
+- **Questions about your tasks.** Ask what's due, what got done, or when there's time for something.
+- **Lists in groups.** Put lists inside other lists to group them.
+- **Task sorting.** Sort the tasks in a list by hand, A to Z, by due date, by priority, or by store department. Each list remembers its choice.
+- **Grocery lists in aisle order.** Save the order of a store's departments or aisles, and sort that store's list by it. Cria tags each item with its department and remembers corrections.
+- **Calendar.** See shared Google calendars for the week next to what's due. Timed tasks can create calendar events and invite the people assigned.
+- **Reminders.** Push notifications on the web and Android, with Done and Snooze on the notification.
+- **Local AI.** Speech-to-text and the language model run on your own network through [Ollama](https://ollama.com).
+- **Themes.** Four colour themes, each with light and dark, chosen per person.
 
 ## Docs
 
-* [Installing](https://vikunja.io/docs/installing/)
-* [Build from source](https://vikunja.io/docs/build-from-sources/)
-* [Development setup](https://vikunja.io/docs/development/)
-* [Magefile](https://vikunja.io/docs/magefile/)
-* [Testing](https://vikunja.io/docs/testing/)
+The docs live in [`docs/cria/`](docs/cria/) and are published to this repo's GitHub Pages site (linked under About).
 
-All docs can be found on [the Vikunja home page](https://vikunja.io/docs/).
+- [Getting started](docs/cria/getting-started/index.md)
+- [Running Cria](docs/cria/self-hosting/index.md)
+- [Development](docs/cria/development/index.md)
 
-### Roadmap
+## Development
 
-See [the roadmap](https://my.vikunja.cloud/share/QFyzYEmEYfSyQfTOmIRSwLUpkFjboaBqQCnaPmWd/auth) (hosted on Vikunja!) for more!
+Read [CRIA.md](CRIA.md) first. It covers how this repo is laid out, the rules for Cria code, and how upstream Vikunja is kept in sync. [Contributing](docs/cria/contributing.md) covers issues, PRs and CI.
 
-## Contributing
+```sh
+mise install        # Go, Node and pnpm at the pinned versions
+mage build          # build the API
+./vikunja           # run it on :3456
+```
 
-Please check out the contribution guidelines on [the website](https://vikunja.io/docs/development/).
+See [Local development](docs/cria/development/local-dev.md) for tests, linting and the frontend.
 
-## License
+## License and credit
 
-Most of this repository is licensed under [AGPL‑3.0‑or‑later](LICENSE).
-The contents of [`desktop/`](desktop/) are licensed under
-[GPL‑3.0‑or‑later](desktop/LICENSE).
+Cria is built on [Vikunja](https://github.com/go-vikunja/vikunja). If Vikunja is useful to you, consider [supporting it](https://vikunja.io/support/).
 
-### Unsplash Images
+Most of this repository is licensed under [AGPL‑3.0‑or‑later](LICENSE). The contents of [`desktop/`](desktop/) are licensed under [GPL‑3.0‑or‑later](desktop/LICENSE).
 
-Background images from Unsplash are distributed under the [Unsplash License](https://unsplash.com/license). The license requires giving credit to the photographer and Unsplash. See [Unsplash’s terms](https://unsplash.com/terms) for more information.
+Background images from Unsplash are distributed under the [Unsplash License](https://unsplash.com/license), which requires credit to the photographer and Unsplash. See [Unsplash's terms](https://unsplash.com/terms).

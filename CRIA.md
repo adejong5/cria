@@ -1,6 +1,6 @@
 # Cria: Built on Vikunja
 
-Cria is a shared household to-do app with voice entry and AI help, built on [Vikunja](https://vikunja.io).
+Cria is a to-do app with sharable lists, voice entry and AI help, built on [Vikunja](https://vikunja.io).
 This repository is current upstream Vikunja with Cria's work on top.
 
 Read this file together with [AGENTS.md](AGENTS.md), which holds upstream
@@ -47,7 +47,7 @@ code hooks with `// cria:`. A sync can only conflict here.
 
 | File | Change |
 | --- | --- |
-| `README.md` | Cria header above upstream's README |
+| `README.md` | Replaced by Cria's (`merge=ours`) |
 | `AGENTS.md` | One line pointing to this file |
 | `.github/ISSUE_TEMPLATE/bug-report.yml`, `config.yml` | Replaced by Cria's (`merge=ours`) |
 | `.gitattributes` | `merge=ours` entries for the files above |

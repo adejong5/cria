@@ -3,8 +3,8 @@ layout: home
 
 hero:
   name: Cria
-  text: One to-do list for the whole household.
-  tagline: Tasks, groceries and plans for everyone at home, with a little AI help, all running on your own server.
+  text: To-do lists you can share.
+  tagline: Tasks, groceries and plans, with voice entry and AI help, running on your own server.
   image:
     src: /logo.svg
     alt: The Cria logo, a gold vicuña on a sage tile
@@ -21,10 +21,10 @@ features:
     details: Tap the mic and say "Call the dentist every first Monday, remind me the day before". Cria fills in the date, repeat, reminder and who it's for.
     link: /guide/voice-and-ai
   - title: Lists in groups
-    details: Group lists into Planning, Work, Groceries and Christmas. Sort A to Z, by due date, or by priority.
+    details: Group lists into Planning, Work, Groceries and Christmas. Sort the tasks in each list by hand, A to Z, by due date or by priority.
     link: /guide/lists-and-sorting
   - title: Groceries in aisle order
-    details: Each store keeps its own department order, so your list walks the store with you.
+    details: Save the order of a store's departments or aisles, and sort that store's list by it.
     link: /guide/grocery-lists
   - title: Fits your calendar
     details: See your shared Google calendars for the week, and let Cria suggest a good time for a task.
