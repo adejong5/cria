@@ -273,3 +273,29 @@ func TestCriaScheduleUnsupportedRuleWithoutADue(t *testing.T) {
 	require.NoError(t, err)
 	assert.Zero(t, stored, "on an update too")
 }
+
+// Saving the schedule moves the task's updated time after the task itself was
+// stored. The ETag a PUT answers with must be the one the server then serves.
+func TestCriaSchedulePutAnswersWithTheStoredETag(t *testing.T) {
+	e := setupTestEnv(t)
+	criaCleanSchedules(t)
+	const uid, path = "cria-etag", "/dav/projects/36/cria-etag.ics"
+	due := time.Date(2027, time.March, 10, 9, 0, 0, 0, time.UTC)
+	criaPut(t, e, path, NewVTodo(uid, "Feed the cat").Due(due).Build())
+
+	// An older task, so the save's new updated time differs from the stored one.
+	s := db.NewSession()
+	defer s.Close()
+	_, err := s.Exec("UPDATE tasks SET updated = ? WHERE uid = ?", time.Date(2020, time.January, 1, 0, 0, 0, 0, time.UTC), uid)
+	require.NoError(t, err)
+	require.NoError(t, s.Commit())
+
+	rec := caldavPUT(t, e, path, NewVTodo(uid, "Feed the cat").Due(due).Rrule("FREQ=DAILY").Build())
+	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
+	answered := rec.Header().Get("ETag")
+	require.NotEmpty(t, answered)
+
+	served := caldavGET(t, e, path)
+	require.Equal(t, http.StatusOK, served.Code)
+	assert.Equal(t, served.Header().Get("ETag"), answered)
+}

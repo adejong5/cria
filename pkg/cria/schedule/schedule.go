@@ -205,7 +205,8 @@ func Save(s *xorm.Session, a web.Auth, sch *Schedule) error {
 // SaveTouching is Save that also returns the task's new updated time, or the
 // zero time when the save changed nothing and so left the task alone.
 func SaveTouching(s *xorm.Session, a web.Auth, sch *Schedule) (taskUpdated time.Time, err error) {
-	return taskUpdated, save(s, a, sch, &taskUpdated)
+	err = save(s, a, sch, &taskUpdated)
+	return taskUpdated, err
 }
 
 func save(s *xorm.Session, a web.Auth, sch *Schedule, taskUpdated *time.Time) error {
