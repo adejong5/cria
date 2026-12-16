@@ -732,7 +732,7 @@ export type CriaCalendarFailed = {
      */
     calendar_id?: string;
     /**
-     * "not_found": the Google account no longer has the calendar. "unavailable": Google didn't answer for it, or with an error; trying again later may work. "truncated": the calendar has more events in the range than are read, or the response is full; its earliest ones are in the response, the rest are missing.
+     * "not_found": the Google account no longer has the calendar. "unavailable": Google didn't answer for it, or with an error; trying again later may work. "truncated": the calendar has more events in the range than are read, or the response is full; the response has its earliest ones, or none of it if the response was full before it was read.
      */
     reason?: 'not_found' | 'unavailable' | 'truncated';
 };

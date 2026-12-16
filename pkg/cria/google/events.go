@@ -109,7 +109,10 @@ type Event struct {
 // FailedCalendar is a shown calendar whose events could not be read.
 type FailedCalendar struct {
 	CalendarID string `json:"calendar_id" doc:"The calendar that failed."`
-	Reason     string `json:"reason" enum:"not_found,unavailable,truncated" doc:"\"not_found\": the Google account no longer has the calendar. \"unavailable\": Google didn't answer for it, or with an error; trying again later may work. \"truncated\": the calendar has more events in the range than are read, or the response is full; its earliest ones are in the response, the rest are missing."`
+	Reason     string `json:"reason" enum:"not_found,unavailable,truncated" doc:"\"not_found\": the Google account no longer has the calendar. \"unavailable\": Google didn't answer for it, or with an error; trying again later may work. \"truncated\": the calendar has more events in the range than are read, or the response is full; the response has its earliest ones, or none of it if the response was full before it was read."`
+
+	// Google refused to answer for it, and would again right now.
+	refused bool
 }
 
 // Failure reasons.
@@ -270,10 +273,11 @@ func keep(key eventsKey, began *epoch, events *Events) {
 
 // worthKeeping is false for an answer that a new try may improve: one with
 // a calendar Google didn't answer for. A calendar that is gone or cut short
-// stays so.
+// stays so, and one Google refuses (no permission, or the quota is used up)
+// is not asked for again until the answer's time is up.
 func worthKeeping(events *Events) bool {
 	for _, failed := range events.Failed {
-		if failed.Reason == ReasonUnavailable {
+		if failed.Reason == ReasonUnavailable && !failed.refused {
 			return false
 		}
 	}
@@ -368,7 +372,9 @@ func readEvents(ctx context.Context, userID int64, from, to time.Time) (*Events,
 
 	s := db.NewReadSession()
 	var shown []string
-	err := s.Table(&ShownCalendar{}).Where("user_id = ?", userID).Cols("calendar_id").Find(&shown)
+	// No more than can be chosen, whatever the table holds.
+	err := s.Table(&ShownCalendar{}).Where("user_id = ?", userID).Cols("calendar_id").
+		Asc("calendar_id").Limit(MaxShownCalendars).Find(&shown)
 	s.Close()
 	if err != nil {
 		return nil, err
@@ -402,13 +408,28 @@ func readEvents(ctx context.Context, userID int64, from, to time.Time) (*Events,
 	group.SetLimit(calendarsAtOnce)
 	for _, calendar := range out.Calendars {
 		group.Go(func() error {
+			// A calendar is not read once the answer is full: what is
+			// held at once is the answer and the reads under way.
+			mu.Lock()
+			full := len(out.Events) >= maxEvents
+			if full {
+				out.Failed = append(out.Failed, &FailedCalendar{CalendarID: calendar.ID, Reason: ReasonTruncated})
+			}
+			mu.Unlock()
+			if full {
+				return nil
+			}
 			events, reason, err := eventsOf(ctx, userID, calendar.ID, from, to)
 			if err != nil {
 				return err
 			}
 			mu.Lock()
 			defer mu.Unlock()
-			if reason != "" {
+			switch reason {
+			case "":
+			case reasonRefused:
+				out.Failed = append(out.Failed, &FailedCalendar{CalendarID: calendar.ID, Reason: ReasonUnavailable, refused: true})
+			default:
 				out.Failed = append(out.Failed, &FailedCalendar{CalendarID: calendar.ID, Reason: reason})
 			}
 			out.Events = append(out.Events, events...)
@@ -419,7 +440,7 @@ func readEvents(ctx context.Context, userID int64, from, to time.Time) (*Events,
 		return nil, err
 	}
 
-	sort.SliceStable(out.Events, func(i, j int) bool {
+	sort.Slice(out.Events, func(i, j int) bool {
 		a, b := out.Events[i], out.Events[j]
 		switch {
 		case !a.Start.Equal(b.Start):
@@ -471,6 +492,10 @@ type eventsPage struct {
 	} `json:"items"`
 }
 
+// reasonRefused is eventsOf's ReasonUnavailable for a calendar that Google
+// refuses to answer for.
+const reasonRefused = "refused"
+
 // eventsOf reads one calendar's events in the range. When the calendar
 // can't be read it returns the reason, for FailedCalendar; with
 // ReasonTruncated, also the events that were read. It returns an error when
@@ -506,6 +531,11 @@ func eventsOf(ctx context.Context, userID int64, calendarID string, from, to tim
 			return nil, "", err
 		case status == http.StatusNotFound || status == http.StatusGone:
 			return nil, ReasonNotFound, nil
+		case status == http.StatusForbidden || status == http.StatusTooManyRequests:
+			// No permission for the calendar, or the quota is used up
+			// (Google answers that with either status).
+			log.Errorf("[Cria Google] Reading events for user %d: refused with status %d", userID, status)
+			return nil, reasonRefused, nil
 		case status != http.StatusOK:
 			log.Errorf("[Cria Google] Reading events for user %d: status %d", userID, status)
 			return nil, ReasonUnavailable, nil

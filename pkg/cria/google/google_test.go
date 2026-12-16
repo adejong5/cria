@@ -676,6 +676,17 @@ func TestEvents(t *testing.T) {
 		assert.Equal(t, reads, f.EventReads, "a calendar that is gone stays gone: that answer is kept")
 
 		google.ForgetEvents()
+		f.Set(func(f *googletest.Fake) { f.EventsStatus[family] = http.StatusTooManyRequests })
+		got, err = google.EventsBetween(ctx, me, from, to)
+		require.NoError(t, err)
+		require.Len(t, got.Failed, 1)
+		assert.Equal(t, google.ReasonUnavailable, got.Failed[0].Reason)
+		reads = f.EventReads
+		_, err = google.EventsBetween(ctx, me, from, to)
+		require.NoError(t, err)
+		assert.Equal(t, reads, f.EventReads, "Google refused: it is not asked again while the answer is kept")
+
+		google.ForgetEvents()
 		f.Set(func(f *googletest.Fake) { delete(f.EventsStatus, family) })
 		got, err = google.EventsBetween(ctx, me, from, to)
 		require.NoError(t, err)
@@ -971,5 +982,20 @@ func TestEventsLimits(t *testing.T) {
 		})
 		require.ErrorAs(t, show(ids...), new(*google.ErrTooManyShown))
 		require.NoError(t, show(ids[:google.MaxShownCalendars]...))
+
+		// Once the answer is full, the other calendars are not read.
+		google.ForgetEvents()
+		defer google.SetMaxEvents(3)()
+		f.Set(func(f *googletest.Fake) {
+			for _, id := range ids {
+				f.Events[id] = []map[string]any{event(id + "-1"), event(id + "-2"), event(id + "-3")}
+			}
+		})
+		reads := f.EventReads
+		got, err := google.EventsBetween(ctx, me, from, to)
+		require.NoError(t, err)
+		assert.Len(t, got.Events, 3)
+		assert.Len(t, got.Failed, google.MaxShownCalendars-1, "every calendar but the one whose events are there")
+		assert.LessOrEqual(t, f.EventReads-reads, google.CalendarsAtOnce, "only those under way before it was full")
 	})
 }

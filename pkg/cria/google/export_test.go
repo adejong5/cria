@@ -62,6 +62,9 @@ const (
 	MaxCachedUserBytes   = maxCachedUserBytes
 )
 
+// CalendarsAtOnce is calendarsAtOnce.
+const CalendarsAtOnce = calendarsAtOnce
+
 // MaxReadsPerUser is maxReadsPerUser.
 const MaxReadsPerUser = maxReadsPerUser
 
