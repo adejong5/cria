@@ -39,8 +39,11 @@ const (
 // BYSECOND are refused, and so is DTSTART. An UNTIL without a zone is read in
 // loc and stored in UTC.
 //
-// anchor is the date the rule will count from: the task's due date, or now for
-// a task without one. A rule that never produces a date from there is refused.
+// anchor is the date the rule would count from if the task were completed now
+// (see countsFrom). A rule that never produces a date from there is refused.
+// That catches mistakes early; it can't promise the rule still works after the
+// due date changes, or on the day a task that repeats from completion gets
+// done. Next checks again for that.
 func ParseRule(rule string, loc *time.Location, anchor time.Time) (string, error) {
 	rule = strings.TrimPrefix(strings.TrimSpace(rule), "RRULE:")
 	if strings.ContainsAny(rule, "\r\n") || strings.Contains(rule, "DTSTART") {
@@ -63,7 +66,7 @@ func ParseRule(rule string, loc *time.Location, anchor time.Time) (string, error
 		return "", &ErrInvalidRule{Reason: err.Error()}
 	}
 	if !producesADate(*opt, anchor.In(loc)) {
-		return "", &ErrInvalidRule{Reason: "the rule never produces a date from the task's due date"}
+		return "", &ErrInvalidRule{Reason: "the rule never produces a date counting from " + anchor.In(loc).Format(time.DateOnly)}
 	}
 	return opt.RRuleString(), nil
 }
@@ -74,8 +77,8 @@ const patternCheckYear = 9199
 
 // producesADate reports whether the rule ever produces a date counting from
 // anchor. A rule that can't (February 30th, or every 12th month in January
-// counted from March) would make each completion search the calendar to the
-// library's last year and then leave the task done without saying why.
+// counted from March) would make the library search the calendar to its last
+// year, so nothing asks it for a date before this says there is one.
 //
 // The search is kept short by moving anchor forward a multiple of 400 years,
 // close to that last year. The calendar repeats exactly every 400 years,
@@ -94,9 +97,23 @@ func producesADate(opt rrule.ROption, anchor time.Time) bool {
 	return !r.After(anchor, true).IsZero()
 }
 
+// countsFrom is the date a rule counts from when a task is completed at now:
+// the due date, or now for a task without one or one that repeats from
+// completion. The time of day still comes from the due date.
+func countsFrom(repeatFrom string, due, now time.Time) time.Time {
+	if due.IsZero() {
+		return now
+	}
+	if repeatFrom == RepeatFromCompletion {
+		return atClock(now, due.In(now.Location()))
+	}
+	return due
+}
+
 // Occurrence is the result of completing a repeating task.
 type Occurrence struct {
-	// Next is the new due date. Zero when the rule has run out.
+	// Next is the new due date. Zero when the rule has run out, or never
+	// produces a date from where it counts.
 	Next time.Time
 	// Rule is the rule to store from now on: COUNT counts down by one per
 	// completion, so the remaining count stays right whichever way the task
@@ -127,23 +144,24 @@ func Next(rule, repeatFrom string, hasTime bool, loc *time.Location, due, now ti
 	}
 
 	now = now.In(loc)
-	anchor := now
-	if !due.IsZero() {
-		anchor = due.In(loc)
-	}
+	opt.Dtstart = countsFrom(repeatFrom, due, now).In(loc)
 
-	var after time.Time
-	switch repeatFrom {
-	case RepeatFromCompletion:
-		opt.Dtstart = atClock(now, anchor)
-		after = opt.Dtstart
-	default:
-		opt.Dtstart = anchor
-		after = laterOf(anchor, now)
+	after := opt.Dtstart
+	if repeatFrom != RepeatFromCompletion {
+		after = laterOf(opt.Dtstart, now)
 		if !hasTime {
 			// The day after the due date, but not before today.
-			after = laterOf(startOfDay(anchor).AddDate(0, 0, 1), startOfDay(now)).Add(-time.Nanosecond)
+			after = laterOf(startOfDay(opt.Dtstart).AddDate(0, 0, 1), startOfDay(now)).Add(-time.Nanosecond)
 		}
+	}
+
+	// The rule was checked when it was saved, but it may count from another
+	// date by now: the due date can have moved, and a task that repeats from
+	// completion counts from today. A rule with nothing to produce ends the
+	// repeat, like one that has run out. Completing the task still works: an
+	// error here would leave a task nobody can tick off, in any client.
+	if !producesADate(*opt, opt.Dtstart) {
+		return Occurrence{}, nil
 	}
 
 	r, err := rrule.NewRRule(*opt)

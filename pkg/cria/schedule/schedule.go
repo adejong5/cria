@@ -132,13 +132,7 @@ func Save(s *xorm.Session, a web.Auth, sch *Schedule) error {
 	}
 
 	if sch.Rule != "" {
-		// The rule counts from the due date, or from the completion time for
-		// a task without one; now stands in for that.
-		anchor := task.DueDate
-		if anchor.IsZero() {
-			anchor = time.Now()
-		}
-		rule, err := ParseRule(sch.Rule, loc, anchor)
+		rule, err := ParseRule(sch.Rule, loc, countsFrom(sch.RepeatFrom, task.DueDate, time.Now()))
 		if err != nil {
 			return err
 		}

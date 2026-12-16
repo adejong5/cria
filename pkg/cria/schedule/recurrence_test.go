@@ -162,3 +162,38 @@ func TestParseRuleChecksFromTheDueDate(t *testing.T) {
 	_, err = ParseRule("FREQ=MONTHLY;INTERVAL=12;BYMONTH=1", time.UTC, march)
 	require.ErrorAs(t, err, &invalid, "every 12th month counted from March is never January")
 }
+
+func TestCountsFrom(t *testing.T) {
+	due := time.Date(2027, time.March, 10, 9, 30, 0, 0, time.UTC)
+	now := time.Date(2027, time.June, 2, 17, 0, 0, 0, time.UTC)
+
+	assert.Equal(t, due, countsFrom(RepeatFromDue, due, now), "the due date")
+	assert.Equal(t, now, countsFrom(RepeatFromDue, time.Time{}, now), "now without a due date")
+	assert.Equal(t, time.Date(2027, time.June, 2, 9, 30, 0, 0, time.UTC), countsFrom(RepeatFromCompletion, due, now),
+		"today at the due time when repeating from completion")
+	assert.Equal(t, now, countsFrom(RepeatFromCompletion, time.Time{}, now))
+}
+
+// A saved rule can stop matching: the due date moves, or a task that repeats
+// from completion is done in another month. The repeat then ends.
+func TestNextEndsTheRepeatWhenTheRuleNoLongerMatches(t *testing.T) {
+	const everyJanuary = "FREQ=MONTHLY;INTERVAL=12;BYMONTH=1"
+	march := time.Date(2027, time.March, 10, 9, 0, 0, 0, time.UTC)
+	january := time.Date(2027, time.January, 10, 9, 0, 0, 0, time.UTC)
+
+	occ, err := Next(everyJanuary, RepeatFromDue, true, time.UTC, march, march)
+	require.NoError(t, err)
+	assert.Zero(t, occ.Next, "counted from a March due date")
+
+	occ, err = Next(everyJanuary, RepeatFromCompletion, true, time.UTC, january, march)
+	require.NoError(t, err)
+	assert.Zero(t, occ.Next, "due in January, but done and counted from March")
+
+	occ, err = Next("FREQ=DAILY;INTERVAL=7;BYDAY=MO", RepeatFromDue, true, time.UTC, march, march)
+	require.NoError(t, err)
+	assert.Zero(t, occ.Next, "every 7th day from a Wednesday is never a Monday")
+
+	occ, err = Next(everyJanuary, RepeatFromDue, true, time.UTC, january, march)
+	require.NoError(t, err)
+	assert.Equal(t, time.Date(2028, time.January, 10, 9, 0, 0, 0, time.UTC), occ.Next)
+}
