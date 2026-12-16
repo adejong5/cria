@@ -83,13 +83,13 @@ When the creator links later, their open tasks that are due from then on get eve
 - The account's email address and Google's id for it.
 - A refresh token, which lets Cria act for the account until it is unlinked. It is encrypted with your key (AES-256-GCM) before it is stored, and never leaves the server. A database dump alone can't use it.
 - Which calendars to show.
-- For each task with an event: Google's id of the event and the addresses Cria invited.
+- For each task with an event: Google's id of the event and the addresses Cria invited to it.
 
 Calendar contents are not stored. Events are read from Google when the week view asks for them, and kept in the server's memory for up to a minute.
 
 ## Unlinking, and links that end
 
-Unlinking removes all of the above and revokes Cria's access at Google. Events that invited the account's address drop it as a guest. If Google can't be reached at that moment, unlinking fails and can be tried again, so that no access is left behind.
+Unlinking removes the account's address, token and calendar choice, and revokes Cria's access at Google. Of the person's own tasks' events, the ids stay (so that linking again finds them) and the invited addresses go. Other people's events that invited the account's address drop it as a guest, and forget it; where the event's owner has no working link the guest can't be removed at Google, but the address is forgotten all the same. If Google can't be reached at that moment, unlinking fails and can be tried again, so that no access is left behind.
 
 A link also ends when the person removes Cria under *Third-party apps* in their Google account. Cria notices at its next call to Google and asks for the account to be linked again.
 

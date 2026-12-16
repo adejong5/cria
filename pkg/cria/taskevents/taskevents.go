@@ -107,8 +107,7 @@ func init() {
 		(&models.TaskDeletedEvent{}).Name(),
 		(&models.TaskRestoredEvent{}).Name(),
 		(&models.TaskPurgedEvent{}).Name(),
-		(&models.TaskAssigneeCreatedEvent{}).Name(),
-		(&models.TaskAssigneeDeletedEvent{}).Name(),
+		// A change of assignees comes as a task update too.
 		(&schedule.ChangedEvent{}).Name(),
 		(&google.LinkedEvent{}).Name(),
 	} {
@@ -130,7 +129,12 @@ func init() {
 	})
 	// Someone whose link goes is no longer invited: the events that
 	// invited their address are written again.
-	google.OnUnlinking(func(s *xorm.Session, _ int64, email string) error {
+	// Nothing is written to their own events any more, so the addresses
+	// those invited are not kept.
+	google.OnUnlinking(func(s *xorm.Session, userID int64, email string) error {
+		if _, err := s.Where("user_id = ?", userID).Incr("rev").Cols("invited").Update(&Event{}); err != nil {
+			return err
+		}
 		if email == "" {
 			return nil
 		}

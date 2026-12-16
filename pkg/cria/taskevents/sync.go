@@ -133,6 +133,10 @@ func load(taskID int64) (*state, error) {
 	if st.schedule, _, err = schedule.Find(s, taskID); err != nil {
 		return nil, err
 	}
+	// Most tasks have no time and no event: nothing more to read for them.
+	if len(st.rows) == 0 && (!st.schedule.HasTime || task.DueDate.IsZero()) {
+		return st, nil
+	}
 	if st.readable, err = mayRead(s, task.CreatedByID, task); err != nil {
 		return nil, err
 	}
@@ -248,9 +252,9 @@ func syncTask(ctx context.Context, taskID int64) error {
 	switch {
 	case owner == nil:
 		// The creator unlinked: the event stays at Google as it is.
-		return settle(current, FailureNotLinked)
+		return settle(current, FailureNotLinked, st)
 	case owner.NeedsRelink:
-		return settle(current, FailureNeedsRelink)
+		return settle(current, FailureNeedsRelink, st)
 	}
 	return write(ctx, current, st)
 }
@@ -498,11 +502,21 @@ func failed(row *Event, err error) error {
 }
 
 // settle notes on the row why nothing is written for now, without a try.
-func settle(row *Event, failure string) error {
-	if !row.Pending && row.LastError == failure {
+// The addresses of those who are no longer to be invited are not kept for
+// later: they stay guests at Google, where nothing can be written.
+func settle(row *Event, failure string, st *state) error {
+	invite := invitees(st)
+	var still []string
+	for _, email := range strings.Fields(row.Invited) {
+		if slices.Contains(invite, email) {
+			still = append(still, email)
+		}
+	}
+	invited := strings.Join(still, " ")
+	if !row.Pending && row.LastError == failure && row.Invited == invited {
 		return nil
 	}
-	row.Pending, row.LastError = false, failure
+	row.Pending, row.LastError, row.Invited = false, failure, invited
 	return store(row)
 }
 
@@ -584,7 +598,12 @@ func Work() {
 			continue
 		}
 		done[taskID] = true
-		if err := Sync(ctx, taskID); err != nil {
+		// Its own time, so that the end of this run is not taken for
+		// Google failing.
+		taskCtx, cancel := context.WithTimeout(context.Background(), syncTime)
+		err := Sync(taskCtx, taskID)
+		cancel()
+		if err != nil {
 			log.Errorf("[Cria task events] Task %d: %s", taskID, err)
 		}
 	}

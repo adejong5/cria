@@ -443,6 +443,9 @@ func TestEventsFollowTheLink(t *testing.T) {
 		sync(t, soon)
 		assert.Equal(t, before, writes(f))
 		assert.Equal(t, taskevents.StateUnlinked, status(t, soon, creator).State)
+		rows, err := taskevents.EventsOf(soon)
+		require.NoError(t, err)
+		require.Len(t, rows, 1, "kept, for linking again")
 		assert.Equal(t, "Dentist", own(f, soon)[0]["summary"])
 	})
 
@@ -529,4 +532,54 @@ func TestARowChangedMeanwhileIsNotOverwritten(t *testing.T) {
 	taskevents.Work()
 	assert.Len(t, own(f, id), 1)
 	assert.Equal(t, taskevents.StateSynced, status(t, id, creator).State)
+}
+
+func TestInvitedAddressesGoWithTheLinks(t *testing.T) {
+	invitedOf := func(t *testing.T, taskID int64) string {
+		t.Helper()
+		rows, err := taskevents.EventsOf(taskID)
+		require.NoError(t, err)
+		require.Len(t, rows, 1)
+		return rows[0].Invited
+	}
+	assign := func(t *testing.T, taskID int64) {
+		t.Helper()
+		s := db.NewSession()
+		defer s.Close()
+		require.NoError(t, (&models.TaskAssginee{TaskID: taskID, UserID: assignee.ID}).Create(s, creator))
+		require.NoError(t, s.Commit())
+	}
+
+	t.Run("the creator unlinks", func(t *testing.T) {
+		f := start(t)
+		linkAssignee(t, f)
+		id := newTask(t, "Dentist", in(48*time.Hour))
+		assign(t, id)
+		sync(t, id)
+		require.Equal(t, assigneeEmail, invitedOf(t, id))
+		require.NoError(t, google.Unlink(ctx, creator.ID))
+		assert.Empty(t, invitedOf(t, id))
+	})
+
+	t.Run("an invited user unlinks while the creator's link doesn't work", func(t *testing.T) {
+		f := start(t)
+		linkAssignee(t, f)
+		id := newTask(t, "Dentist", in(48*time.Hour))
+		assign(t, id)
+		sync(t, id)
+		require.Equal(t, assigneeEmail, invitedOf(t, id))
+
+		// Google drops the links; the creator's is found out at the next
+		// write.
+		f.EndRefreshTokens()
+		f.EndAccessTokens()
+		change(t, id, func(task *models.Task) { task.Title = "Dentist, moved" })
+		sync(t, id)
+		require.Equal(t, taskevents.StateUnlinked, status(t, id, creator).State)
+		require.Equal(t, assigneeEmail, invitedOf(t, id), "still invited")
+
+		require.NoError(t, google.Unlink(ctx, assignee.ID))
+		taskevents.Work()
+		assert.Empty(t, invitedOf(t, id), "nothing can be written, but the address is not kept")
+	})
 }
