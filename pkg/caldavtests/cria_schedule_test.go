@@ -438,3 +438,19 @@ func TestCriaScheduleUntilInTheScheduleTimeZone(t *testing.T) {
 		assert.Equal(t, "FREQ=WEEKLY;UNTIL=20270801T200000Z", criaScheduleOf(t, uid).Rule, "16:00 in New York")
 	})
 }
+
+// "All-day" is about the due date. A task with a rule and a start but no due
+// date keeps the time of its start.
+func TestCriaScheduleStartWithoutADueKeepsItsTime(t *testing.T) {
+	e := setupTestEnv(t)
+	criaCleanSchedules(t)
+	const uid, path = "cria-start-only", "/dav/projects/36/cria-start-only.ics"
+	start := time.Date(2027, time.March, 8, 14, 30, 0, 0, time.UTC)
+	criaPut(t, e, path, NewVTodo(uid, "Stand-up").DtStart(start).Duration("PT30M").Rrule("FREQ=WEEKLY").Build())
+	require.Equal(t, "FREQ=WEEKLY", criaScheduleOf(t, uid).Rule)
+
+	lines := criaGetLines(t, e, path)
+	assert.Contains(t, lines, "DTSTART:20270308T143000Z")
+	assert.Contains(t, lines, "RRULE:FREQ=WEEKLY")
+	assert.NotContains(t, strings.Join(lines, "\n"), "VALUE=DATE")
+}

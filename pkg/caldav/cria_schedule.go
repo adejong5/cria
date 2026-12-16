@@ -45,9 +45,11 @@ func criaRule(t *Todo) string {
 	return t.Cria.Rule
 }
 
-// criaAllDay is true for a task stored as all-day.
+// criaAllDay is true for a task that is due on a day: stored as all-day, and
+// with a due date. "All-day" is about the due date; a task without one keeps
+// the time of its start, which is also what its DURATION counts from.
 func criaAllDay(t *Todo) bool {
-	return t.Cria != nil && !t.Cria.HasTime
+	return t.Cria != nil && !t.Cria.HasTime && t.DueDate.Unix() > 0
 }
 
 // criaDate is a DUE or DTSTART line: a date for an all-day task, in the
