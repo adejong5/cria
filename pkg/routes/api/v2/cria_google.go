@@ -22,7 +22,6 @@ import (
 	"net/url"
 	"strings"
 
-	"code.vikunja.io/api/pkg/config"
 	"code.vikunja.io/api/pkg/cria/google"
 	"code.vikunja.io/api/pkg/db"
 
@@ -161,7 +160,7 @@ func criaGoogleCallback(ctx context.Context, in *criaGoogleCallbackInput) (*cria
 	outcome := google.Complete(ctx, in.State, in.Cookie, in.Code, in.Error)
 	return &criaGoogleCallbackBody{
 		Status:    http.StatusSeeOther,
-		Location:  config.ServicePublicURL.GetString() + "?google=" + url.QueryEscape(string(outcome)),
+		Location:  google.PublicURL() + "?google=" + url.QueryEscape(string(outcome)),
 		SetCookie: criaGoogleLinkCookie("", -1),
 	}, nil
 }
@@ -171,7 +170,7 @@ func criaGoogleCallback(ctx context.Context, in *criaGoogleCallbackInput) (*cria
 func criaGoogleLinkCookie(value string, maxAge int) http.Cookie {
 	path := "/" + google.CallbackPath
 	secure := false
-	if public, err := url.Parse(config.ServicePublicURL.GetString()); err == nil {
+	if public, err := url.Parse(google.PublicURL()); err == nil {
 		path = strings.TrimSuffix(public.Path, "/") + path
 		secure = public.Scheme == "https"
 	}

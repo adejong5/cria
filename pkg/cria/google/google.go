@@ -107,7 +107,7 @@ func Enabled() bool {
 		warnOnce("key", "[Cria Google] Google accounts stay off: %s", err)
 		return false
 	}
-	if publicURL() == "" {
+	if PublicURL() == "" {
 		warnOnce("url", "[Cria Google] Google accounts stay off: %s is not set, and Google needs an address to send the browser back to", config.ServicePublicURL)
 		return false
 	}
@@ -122,8 +122,8 @@ func warnOnce(what, format string, args ...any) {
 	}
 }
 
-// publicURL is the server's public address with a trailing slash, or empty.
-func publicURL() string {
+// PublicURL is the server's public address with a trailing slash, or empty.
+func PublicURL() string {
 	u := strings.TrimSpace(config.ServicePublicURL.GetString())
 	if u == "" {
 		return ""
@@ -136,7 +136,7 @@ func publicURL() string {
 const CallbackPath = "api/v2/google/callback"
 
 // RedirectURI is the address to register with the OAuth client at Google.
-func RedirectURI() string { return publicURL() + CallbackPath }
+func RedirectURI() string { return PublicURL() + CallbackPath }
 
 // encryptionKey reads the 32 bytes configured as base64.
 func encryptionKey() ([]byte, error) {

@@ -602,9 +602,9 @@ func refresh(ctx context.Context, userID int64, again bool) (string, error) {
 		log.Errorf("[Cria Google] The stored token of user %d can't be read: %s", userID, err)
 		return "", &ErrNeedsRelink{}
 	}
-	ctx, cancel := context.WithTimeout(withClient(ctx), callTime)
+	callCtx, cancel := context.WithTimeout(withClient(ctx), callTime)
 	defer cancel()
-	token, err := oauthConfig().TokenSource(ctx, &oauth2.Token{RefreshToken: stored}).Token()
+	token, err := oauthConfig().TokenSource(callCtx, &oauth2.Token{RefreshToken: stored}).Token()
 	if err != nil {
 		var refused *oauth2.RetrieveError
 		if errors.As(err, &refused) && refused.ErrorCode == "invalid_grant" {
