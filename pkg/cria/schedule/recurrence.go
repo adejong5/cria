@@ -17,6 +17,7 @@
 package schedule
 
 import (
+	"container/list"
 	"strings"
 	"sync"
 	"time"
@@ -112,22 +113,12 @@ func Stalled(rule, repeatFrom string, loc *time.Location, due, now time.Time) bo
 	// date, so only the day they count from decides the answer.
 	key := stalledKey{rule: rule, zone: loc.String(), day: startOfDay(from).Unix()}
 
-	stalledAnswers.Lock()
-	answer, known := stalledAnswers.byKey[key]
-	stalledAnswers.Unlock()
-	if known {
+	if answer, known := stalledAnswers.get(key); known {
 		return answer
 	}
-
 	opt, err := rrule.StrToROptionInLocation(rule, loc)
-	answer = err != nil || !producesADate(*opt, from)
-
-	stalledAnswers.Lock()
-	defer stalledAnswers.Unlock()
-	if len(stalledAnswers.byKey) >= maxStalledAnswers {
-		clear(stalledAnswers.byKey) // simple, and rare: refilling costs what it cost before
-	}
-	stalledAnswers.byKey[key] = answer
+	answer := err != nil || !producesADate(*opt, from)
+	stalledAnswers.put(key, answer)
 	return answer
 }
 
@@ -136,12 +127,56 @@ type stalledKey struct {
 	day        int64
 }
 
-const maxStalledAnswers = 10000
-
-var stalledAnswers = struct {
+// answerCache remembers the most recently used answers. When it is full the
+// one unused for longest goes, so asking about many other rules can't throw
+// away the answers still in use.
+type answerCache struct {
 	sync.Mutex
-	byKey map[stalledKey]bool
-}{byKey: map[stalledKey]bool{}}
+	limit int
+	order *list.List // of stalledKey, most recently used first
+	byKey map[stalledKey]cachedAnswer
+}
+
+type cachedAnswer struct {
+	stalled bool
+	at      *list.Element
+}
+
+func newAnswerCache(limit int) *answerCache {
+	return &answerCache{limit: limit, order: list.New(), byKey: map[stalledKey]cachedAnswer{}}
+}
+
+func (c *answerCache) get(key stalledKey) (stalled, known bool) {
+	c.Lock()
+	defer c.Unlock()
+	answer, known := c.byKey[key]
+	if known {
+		c.order.MoveToFront(answer.at)
+	}
+	return answer.stalled, known
+}
+
+func (c *answerCache) put(key stalledKey, stalled bool) {
+	c.Lock()
+	defer c.Unlock()
+	if answer, known := c.byKey[key]; known {
+		c.order.MoveToFront(answer.at)
+		return
+	}
+	if c.order.Len() >= c.limit {
+		oldest := c.order.Back()
+		delete(c.byKey, c.order.Remove(oldest).(stalledKey))
+	}
+	c.byKey[key] = cachedAnswer{stalled: stalled, at: c.order.PushFront(key)}
+}
+
+func (c *answerCache) len() int {
+	c.Lock()
+	defer c.Unlock()
+	return c.order.Len()
+}
+
+var stalledAnswers = newAnswerCache(50000)
 
 // countsFrom is the date, in loc, a rule counts from when a task is completed
 // at now: the due date, or now for a task without one or one that repeats

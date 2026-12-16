@@ -22,6 +22,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/teambition/rrule-go"
 )
 
 func newYork(t *testing.T) *time.Location {
@@ -221,11 +222,11 @@ func TestStalled(t *testing.T) {
 func TestStalledIsRememberedForTheDay(t *testing.T) {
 	const neverFromATuesday = "FREQ=DAILY;INTERVAL=7;BYDAY=MO"
 	tuesday := time.Date(2027, time.March, 9, 8, 0, 0, 0, time.UTC)
-	remembered := func() int {
-		stalledAnswers.Lock()
-		defer stalledAnswers.Unlock()
-		return len(stalledAnswers.byKey)
-	}
+	// Its own cache: the shared one keeps answers between runs of this test.
+	shared := stalledAnswers
+	stalledAnswers = newAnswerCache(10)
+	t.Cleanup(func() { stalledAnswers = shared })
+	remembered := stalledAnswers.len
 
 	assert.True(t, Stalled(neverFromATuesday, RepeatFromDue, time.UTC, time.Time{}, tuesday))
 	before := remembered()
@@ -234,4 +235,30 @@ func TestStalledIsRememberedForTheDay(t *testing.T) {
 
 	assert.False(t, Stalled(neverFromATuesday, RepeatFromDue, time.UTC, time.Time{}, tuesday.AddDate(0, 0, 6)), "from a Monday it works")
 	assert.Equal(t, before+1, remembered())
+}
+
+func TestAnswerCacheDropsTheOneUnusedForLongest(t *testing.T) {
+	c := newAnswerCache(2)
+	key := func(day int64) stalledKey { return stalledKey{rule: "FREQ=DAILY", zone: "UTC", day: day} }
+	c.put(key(1), true)
+	c.put(key(2), false)
+	_, known := c.get(key(1)) // 1 is now the more recently used
+	require.True(t, known)
+	c.put(key(3), true)
+
+	stalled, known := c.get(key(1))
+	assert.True(t, known)
+	assert.True(t, stalled)
+	_, known = c.get(key(2))
+	assert.False(t, known, "2 was unused for longest")
+	assert.Equal(t, 2, c.len())
+}
+
+func BenchmarkStalledSearch(b *testing.B) {
+	opt, err := rrule.StrToROptionInLocation("FREQ=DAILY;INTERVAL=7;BYDAY=MO", time.UTC)
+	require.NoError(b, err)
+	tuesday := time.Date(2027, time.March, 9, 8, 0, 0, 0, time.UTC)
+	for b.Loop() {
+		producesADate(*opt, tuesday)
+	}
 }

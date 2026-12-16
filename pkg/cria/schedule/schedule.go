@@ -132,8 +132,8 @@ func GetMany(s *xorm.Session, taskIDs []int64) ([]*Schedule, error) {
 // Save validates and stores sch for its task. A rule clears the task's
 // upstream repeat_after and repeat_mode, so the two never both apply, through
 // a normal task update, so events fire as for any other change to the task. An
-// empty time zone becomes the server's. sch comes back as stored, with
-// RuleStalled set. Permissions are the caller's to check.
+// empty time zone becomes the server's. sch comes back as stored.
+// RuleStalled is always false then: a rule that was just accepted isn't. Permissions are the caller's to check.
 func Save(s *xorm.Session, a web.Auth, sch *Schedule) error {
 	if sch.RepeatFrom == "" {
 		sch.RepeatFrom = RepeatFromDue
