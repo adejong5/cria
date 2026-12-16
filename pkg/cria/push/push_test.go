@@ -593,9 +593,22 @@ func TestMovedSubscriptionCountsToTheLimit(t *testing.T) {
 	theirs := browser(t, "https://push.example.com/shared-browser")
 	subscribe(t, stranger, theirs)
 
-	subscribe(t, owner, theirs)
+	// Older than all of the owner's, so "unused the longest" among them.
+	s := db.NewSession()
+	_, err := s.Exec("UPDATE cria_push_subscriptions SET created = ? WHERE user_id = ?", time.Now().Add(-time.Hour), stranger)
+	require.NoError(t, err)
+	require.NoError(t, s.Commit())
+	s.Close()
 
-	assert.Len(t, subscriptions(t, owner), push.MaxSubscriptions)
+	moved := subscribe(t, owner, theirs)
+
+	subs := subscriptions(t, owner)
+	assert.Len(t, subs, push.MaxSubscriptions)
+	ids := make([]int64, 0, len(subs))
+	for _, sub := range subs {
+		ids = append(ids, sub.ID)
+	}
+	assert.Contains(t, ids, moved.ID, "the one just saved is never the one dropped")
 	assert.Empty(t, subscriptions(t, stranger))
 }
 

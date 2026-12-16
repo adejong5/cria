@@ -17,8 +17,6 @@
 package push
 
 import (
-	"errors"
-	"net/url"
 	"time"
 
 	"code.vikunja.io/api/pkg/models"
@@ -26,16 +24,6 @@ import (
 
 	"xorm.io/xorm"
 )
-
-// stripURL takes the URL out of an HTTP client's error, leaving what went
-// wrong.
-func stripURL(err error) error {
-	var urlErr *url.Error
-	if errors.As(err, &urlErr) {
-		return urlErr.Err
-	}
-	return err
-}
 
 // Snooze reminds about the task again in a while: it adds a reminder at a
 // fixed time, as the Snooze button of a pushed reminder asks. It goes

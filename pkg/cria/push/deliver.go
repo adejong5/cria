@@ -20,10 +20,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html"
 	"io"
 	"net/http"
+	"net/url"
 	"regexp"
 	"sort"
 	"strconv"
@@ -420,6 +422,16 @@ func sendOne(payload []byte, sub *Subscription, options *webpush.Options) (statu
 	defer resp.Body.Close()
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096)) // so the connection can be reused
 	return resp.StatusCode, nil
+}
+
+// stripURL takes the URL out of an HTTP client's error, leaving what went
+// wrong.
+func stripURL(err error) error {
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		return urlErr.Err
+	}
+	return err
 }
 
 func sortByUse(subs []*Subscription) {

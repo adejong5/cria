@@ -36,7 +36,6 @@ import (
 	"code.vikunja.io/api/pkg/events"
 	"code.vikunja.io/api/pkg/migration"
 	"code.vikunja.io/api/pkg/notifications"
-	"code.vikunja.io/api/pkg/web"
 
 	"src.techknowlogick.com/xormigrate"
 	"xorm.io/builder"
@@ -192,19 +191,13 @@ func Subscribe(userID int64, sessionID string, in *NewSubscription) (*Subscripti
 		return nil, err
 	}
 	sub, err := subscribe(userID, sessionID, in)
-	if err != nil && !isOurs(err) {
+	if db.IsUniqueConstraintError(err, "endpoint_hash") {
 		// Two requests with one new endpoint: both saw none, and the second
 		// to insert met the unique index. By now the first is stored, so
 		// this try updates it.
 		sub, err = subscribe(userID, sessionID, in)
 	}
 	return sub, err
-}
-
-// isOurs is true for the errors this package returns on purpose.
-func isOurs(err error) bool {
-	_, is := err.(web.HTTPErrorProcessor)
-	return is
 }
 
 func subscribe(userID int64, sessionID string, in *NewSubscription) (*Subscription, error) {
@@ -243,7 +236,7 @@ func subscribe(userID int64, sessionID string, in *NewSubscription) (*Subscripti
 		_, err = s.Insert(sub)
 	}
 	if err == nil {
-		err = dropOldest(s, userID) // a moved one counts too
+		err = dropOldest(s, userID, sub.ID) // a moved one counts too
 	}
 	if err != nil {
 		_ = s.Rollback()
@@ -253,17 +246,23 @@ func subscribe(userID int64, sessionID string, in *NewSubscription) (*Subscripti
 }
 
 // dropOldest keeps a user to MaxSubscriptions, dropping the ones unused the
-// longest.
-func dropOldest(s *xorm.Session, userID int64) error {
+// longest, but never the one just saved: that one may be old, having moved
+// in from another user or subscribed again.
+func dropOldest(s *xorm.Session, userID, saved int64) error {
 	subs, err := List(s, userID)
-	if err != nil || len(subs) <= MaxSubscriptions {
+	if err != nil {
 		return err
 	}
-	ids := make([]int64, 0, len(subs)-MaxSubscriptions)
-	for _, sub := range subs[MaxSubscriptions:] {
-		ids = append(ids, sub.ID)
+	var drop []int64
+	for i := len(subs) - 1; i >= 0 && len(subs)-len(drop) > MaxSubscriptions; i-- {
+		if subs[i].ID != saved {
+			drop = append(drop, subs[i].ID)
+		}
 	}
-	_, err = s.In("id", ids).Delete(&Subscription{})
+	if len(drop) == 0 {
+		return nil
+	}
+	_, err = s.In("id", drop).Delete(&Subscription{})
 	return err
 }
 
