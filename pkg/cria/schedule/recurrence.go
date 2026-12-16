@@ -18,6 +18,7 @@ package schedule
 
 import (
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/teambition/rrule-go"
@@ -100,25 +101,59 @@ func producesADate(opt rrule.ROption, anchor time.Time) bool {
 // Stalled reports whether a stored rule no longer produces a date from where
 // it counts for a task completed at now. Completing the task then ends the
 // repeat (see Next). A rule that has run out is not stalled.
+//
+// Reads ask this for every schedule they return, and the answer for a stalled
+// rule costs a search of a whole 400-year cycle, so answers are remembered.
+// One only changes when the rule, the due date or (repeating from completion)
+// the day does, and each of those gives a new key.
 func Stalled(rule, repeatFrom string, loc *time.Location, due, now time.Time) bool {
-	opt, err := rrule.StrToROptionInLocation(rule, loc)
-	if err != nil {
-		return true
+	from := countsFrom(repeatFrom, loc, due, now)
+	key := stalledKey{rule: rule, zone: loc.String(), from: from.Unix()}
+
+	stalledAnswers.Lock()
+	answer, known := stalledAnswers.byKey[key]
+	stalledAnswers.Unlock()
+	if known {
+		return answer
 	}
-	return !producesADate(*opt, countsFrom(repeatFrom, due, now.In(loc)).In(loc))
+
+	opt, err := rrule.StrToROptionInLocation(rule, loc)
+	answer = err != nil || !producesADate(*opt, from)
+
+	stalledAnswers.Lock()
+	defer stalledAnswers.Unlock()
+	if len(stalledAnswers.byKey) >= maxStalledAnswers {
+		clear(stalledAnswers.byKey) // simple, and rare: refilling costs what it cost before
+	}
+	stalledAnswers.byKey[key] = answer
+	return answer
 }
 
-// countsFrom is the date a rule counts from when a task is completed at now:
-// the due date, or now for a task without one or one that repeats from
-// completion. The time of day still comes from the due date.
-func countsFrom(repeatFrom string, due, now time.Time) time.Time {
+type stalledKey struct {
+	rule, zone string
+	from       int64
+}
+
+const maxStalledAnswers = 10000
+
+var stalledAnswers = struct {
+	sync.Mutex
+	byKey map[stalledKey]bool
+}{byKey: map[stalledKey]bool{}}
+
+// countsFrom is the date, in loc, a rule counts from when a task is completed
+// at now: the due date, or now for a task without one or one that repeats
+// from completion. The time of day still comes from the due date. Save, Next
+// and Stalled all ask here, so they can't disagree about the day.
+func countsFrom(repeatFrom string, loc *time.Location, due, now time.Time) time.Time {
+	now = now.In(loc)
 	if due.IsZero() {
 		return now
 	}
 	if repeatFrom == RepeatFromCompletion {
-		return atClock(now, due.In(now.Location()))
+		return atClock(now, due.In(loc))
 	}
-	return due
+	return due.In(loc)
 }
 
 // Occurrence is the result of completing a repeating task.
@@ -155,7 +190,7 @@ func Next(rule, repeatFrom string, hasTime bool, loc *time.Location, due, now ti
 	}
 
 	now = now.In(loc)
-	opt.Dtstart = countsFrom(repeatFrom, due, now).In(loc)
+	opt.Dtstart = countsFrom(repeatFrom, loc, due, now)
 
 	after := opt.Dtstart
 	if repeatFrom != RepeatFromCompletion {

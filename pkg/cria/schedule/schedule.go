@@ -87,13 +87,18 @@ func Get(s *xorm.Session, taskID int64) (*Schedule, error) {
 // their tasks' due dates by task id. Get and GetMany leave the flag unset:
 // only what is sent to a client needs it.
 func MarkStalled(schedules []*Schedule, due map[int64]time.Time, now time.Time) {
+	zones := map[string]*time.Location{}
 	for _, sch := range schedules {
 		if sch.Rule == "" {
 			continue
 		}
-		loc, err := time.LoadLocation(sch.Timezone)
-		if err != nil {
-			loc = config.GetTimeZone()
+		loc, loaded := zones[sch.Timezone]
+		if !loaded {
+			var err error
+			if loc, err = time.LoadLocation(sch.Timezone); err != nil {
+				loc = config.GetTimeZone()
+			}
+			zones[sch.Timezone] = loc
 		}
 		sch.RuleStalled = Stalled(sch.Rule, sch.RepeatFrom, loc, due[sch.TaskID], now)
 	}
@@ -154,7 +159,7 @@ func Save(s *xorm.Session, a web.Auth, sch *Schedule) error {
 	}
 
 	if sch.Rule != "" {
-		rule, err := ParseRule(sch.Rule, loc, countsFrom(sch.RepeatFrom, task.DueDate, time.Now()))
+		rule, err := ParseRule(sch.Rule, loc, countsFrom(sch.RepeatFrom, loc, task.DueDate, time.Now()))
 		if err != nil {
 			return err
 		}

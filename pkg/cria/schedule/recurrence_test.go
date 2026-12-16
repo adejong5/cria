@@ -167,11 +167,17 @@ func TestCountsFrom(t *testing.T) {
 	due := time.Date(2027, time.March, 10, 9, 30, 0, 0, time.UTC)
 	now := time.Date(2027, time.June, 2, 17, 0, 0, 0, time.UTC)
 
-	assert.Equal(t, due, countsFrom(RepeatFromDue, due, now), "the due date")
-	assert.Equal(t, now, countsFrom(RepeatFromDue, time.Time{}, now), "now without a due date")
-	assert.Equal(t, time.Date(2027, time.June, 2, 9, 30, 0, 0, time.UTC), countsFrom(RepeatFromCompletion, due, now),
+	assert.True(t, due.Equal(countsFrom(RepeatFromDue, time.UTC, due, now)), "the due date")
+	assert.True(t, now.Equal(countsFrom(RepeatFromDue, time.UTC, time.Time{}, now)), "now without a due date")
+	assert.Equal(t, time.Date(2027, time.June, 2, 9, 30, 0, 0, time.UTC), countsFrom(RepeatFromCompletion, time.UTC, due, now),
 		"today at the due time when repeating from completion")
-	assert.Equal(t, now, countsFrom(RepeatFromCompletion, time.Time{}, now))
+	assert.True(t, now.Equal(countsFrom(RepeatFromCompletion, time.UTC, time.Time{}, now)))
+
+	// Today and the time of day are the schedule's zone's, whatever zone the
+	// times arrive in: 03:00 UTC on 2 June is still 1 June in New York.
+	ny := newYork(t)
+	lateEvening := time.Date(2027, time.June, 2, 3, 0, 0, 0, time.UTC)
+	assert.Equal(t, time.Date(2027, time.June, 1, 4, 30, 0, 0, ny), countsFrom(RepeatFromCompletion, ny, due, lateEvening))
 }
 
 // A saved rule can stop matching: the due date moves, or a task that repeats
