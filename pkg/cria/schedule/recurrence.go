@@ -101,7 +101,8 @@ func producesADate(opt rrule.ROption, anchor time.Time) bool {
 
 // Stalled reports whether a stored rule no longer produces a date from where
 // it counts for a task completed at now. Completing the task then ends the
-// repeat (see Next). A rule that has run out is not stalled.
+// repeat (see Next). A rule that has run out is not stalled. A stored rule
+// that no longer parses is flagged too, though completing its task fails.
 //
 // Reads ask this for every schedule they return, and the answer for a stalled
 // rule costs a search of a whole 400-year cycle, so answers are remembered.
