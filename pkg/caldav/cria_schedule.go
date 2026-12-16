@@ -124,13 +124,6 @@ func criaUntilAsDate(rule string, loc *time.Location) string {
 func criaBeforeReplace(stored *models.Task, parsed *ParsedTodo) (renderedRule string) {
 	todo := taskTodo(stored)
 	renderedRule = criaRenderedRule(todo, todoDates(todo))
-	// A PUT that drops the RRULE it was given removes the repeat. A Cria rule
-	// goes in criaStoreSchedule; upstream's own repeat goes here, with the
-	// task's other fields.
-	if parsed.cria.rule == "" && renderedRule != "" && criaRule(todo) == "" {
-		stored.RepeatAfter = 0
-		stored.RepeatMode = models.TaskRepeatModeDefault
-	}
 	if parsed.cria.dueIsDate && !parsed.unreadable.due {
 		parsed.DueDate = criaSettleDate(stored, parsed.DueDate, stored.DueDate)
 	}
@@ -169,17 +162,20 @@ func criaSettleDate(stored *models.Task, parsed, storedAt time.Time) time.Time {
 //   - An RRULE that differs from renderedRule, the one the client was last
 //     given, becomes the task's rule. Sent back untouched it changes nothing,
 //     which also leaves upstream's own repeat alone.
-//   - No RRULE removes a Cria rule: a PUT replaces what was written.
-//     (criaBeforeReplace does the same for upstream's own repeat.)
+//   - No RRULE changes nothing. Many clients complete a task by sending
+//     back little more than its STATUS, so a missing RRULE can't be read as
+//     "remove the repeat": that would end every repeating task such a client
+//     checks off. Upstream keeps its own repeat for the same reason. A repeat
+//     is removed in Cria itself.
 //
 // A rule Cria doesn't support (hourly, BYHOUR) is not stored. The PUT still
 // succeeds and the old rule stays: refusing would leave the client retrying
 // the same object forever, and its next read shows what the server kept.
 func criaStoreSchedule(s *xorm.Session, a web.Auth, task *models.Task, parsed criaParsed, dueReadable bool, renderedRule string) error {
-	// Nothing about the schedule in the VTODO, and none written to the
-	// client before: the common case for a task that doesn't repeat.
+	// Nothing about the schedule in the VTODO, and no Cria rule a completion
+	// could have counted down: the common case.
 	saysTime := parsed.hasDue && dueReadable
-	if !saysTime && parsed.rule == "" && renderedRule == "" {
+	if !saysTime && parsed.rule == "" && criaRule(taskTodo(task)) == "" {
 		return nil
 	}
 	stored, exists, err := schedule.Find(s, task.ID)
@@ -200,7 +196,7 @@ func criaStoreSchedule(s *xorm.Session, a web.Auth, task *models.Task, parsed cr
 	withRule := withTime
 	ruleChanged := false
 	// Compared in one normal form: a client may reorder a rule's parts.
-	if rule := schedule.NormalRule(parsed.rule); rule != schedule.NormalRule(renderedRule) && rule != schedule.NormalRule(stored.Rule) {
+	if rule := schedule.NormalRule(parsed.rule); rule != "" && rule != schedule.NormalRule(renderedRule) && rule != schedule.NormalRule(stored.Rule) {
 		withRule.Rule = rule
 		ruleChanged = true
 	}

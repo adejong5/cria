@@ -183,12 +183,12 @@ func TestCriaScheduleImport(t *testing.T) {
 		assert.Equal(t, "FREQ=MONTHLY;BYDAY=+2FR", criaScheduleOf(t, uid).Rule)
 	})
 
-	t.Run("no RRULE removes the rule, and a time makes the task timed", func(t *testing.T) {
+	t.Run("no RRULE keeps the rule, and a time makes the task timed", func(t *testing.T) {
 		criaPut(t, e, path, NewVTodo(uid, "Take out the bins").Due(due).Build())
 		sch := criaScheduleOf(t, uid)
-		assert.Empty(t, sch.Rule)
+		assert.Equal(t, "FREQ=MONTHLY;BYDAY=+2FR", sch.Rule)
 		assert.True(t, sch.HasTime)
-		assert.NotContains(t, strings.Join(criaGetLines(t, e, path), "\n"), "RRULE")
+		assert.Contains(t, criaGetLines(t, e, path), "RRULE:FREQ=MONTHLY;BYDAY=+2FR")
 	})
 
 	t.Run("an all-day date is a day in the schedule's time zone", func(t *testing.T) {
@@ -371,28 +371,24 @@ func TestCriaScheduleAllDayTaskIsWrittenWithDatesThroughout(t *testing.T) {
 	})
 }
 
-// Dropping the RRULE removes the repeat, whichever kind the task had.
-func TestCriaScheduleDroppingTheRuleRemovesUpstreamRepeat(t *testing.T) {
+// Many clients complete a task by sending back little more than its status.
+// That must repeat the task, not end its repeat.
+func TestCriaScheduleCompletingWithOnlyAStatus(t *testing.T) {
 	e := setupTestEnv(t)
 	criaCleanSchedules(t)
-	const uid, path = "cria-drop-repeat", "/dav/projects/36/cria-drop-repeat.ics"
-	due := time.Date(2027, time.March, 10, 9, 0, 0, 0, time.UTC)
-	criaPut(t, e, path, NewVTodo(uid, "Stretch").Due(due).Build())
+	const uid, path = "cria-status-only", "/dav/projects/36/cria-status-only.ics"
+	due := time.Date(2090, time.March, 6, 9, 0, 0, 0, time.UTC)
+	criaPut(t, e, path, NewVTodo(uid, "Pay rent").Due(due).Rrule("FREQ=MONTHLY").Build())
 
-	s := db.NewSession()
-	defer s.Close()
-	_, err := s.Where("uid = ?", uid).Cols("repeat_after").Update(&models.Task{RepeatAfter: 7 * 24 * 3600})
-	require.NoError(t, err)
-	require.NoError(t, s.Commit())
-	require.Contains(t, criaGetLines(t, e, path), "RRULE:FREQ=WEEKLY;INTERVAL=1")
+	criaPut(t, e, path, NewVTodo(uid, "Pay rent").Status("COMPLETED").Build())
 
-	rec := caldavPUT(t, e, path, NewVTodo(uid, "Stretch").Due(due).Build())
-	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
-	assert.Zero(t, criaTaskByUID(t, uid).RepeatAfter)
-
-	served := caldavGET(t, e, path)
-	assert.NotContains(t, served.Body.String(), "RRULE")
-	assert.Equal(t, served.Header().Get("ETag"), rec.Header().Get("ETag"))
+	task := criaTaskByUID(t, uid)
+	assert.False(t, task.Done, "reopened")
+	assert.True(t, task.DueDate.Equal(time.Date(2090, time.April, 6, 9, 0, 0, 0, time.UTC)), "at the next occurrence, got %s", task.DueDate)
+	sch := criaScheduleOf(t, uid)
+	assert.Equal(t, "FREQ=MONTHLY", sch.Rule, "the rule is kept")
+	assert.True(t, sch.HasTime, "and so is the time")
+	assert.Contains(t, criaGetLines(t, e, path), "RRULE:FREQ=MONTHLY")
 }
 
 // The stored rule can stop fitting the due date. A PUT that then changes only
