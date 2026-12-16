@@ -8,7 +8,7 @@
 # Env: DIR (holds branch/ and context/), KIND (security|standards), REPO, PR,
 # BASE, HEAD, plus GH_TOKEN for context and post, CLAUDE_CODE_OAUTH_TOKEN for run.
 # The reviewer never gets GH_TOKEN, and context and post never get the OAuth token.
-# CI runs this script and the prompts from the base branch, never from the PR.
+# CI runs this script and the prompts from the default branch, never from the PR.
 set -euo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)

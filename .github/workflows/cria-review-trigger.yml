@@ -1,0 +1,26 @@
+# Starts the agentic reviews (cria-review.yml) for a PR. See docs/cria/contributing.md.
+#
+# This workflow has no secrets and no write access, and does nothing itself.
+# When it succeeds, GitHub starts cria-review.yml as it is on the default
+# branch, so the reviewer is never taken from the PR it reviews. A PR can
+# change this file, but only to skip its own review, which is visible on the PR.
+name: Cria review trigger
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions: {}
+
+jobs:
+  wanted:
+    # Upstream syncs bring in code upstream already reviewed. Drafts wait until
+    # ready. Forks are never reviewed: cria-review.yml checks that again itself.
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      !github.event.pull_request.draft &&
+      !contains(github.event.pull_request.labels.*.name, 'upstream-sync')
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: echo "Review wanted for this PR."

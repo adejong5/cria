@@ -92,10 +92,17 @@ don't block a merge.
 - It has only Read, Grep and Glob, limited to its own folder: no shell, no network, no
   GitHub token. Settings, hooks, MCP servers and CLAUDE.md from the branch aren't
   loaded. Mentions in reports are broken so they notify no one.
-- The workflow uses `pull_request_target`, so the workflow, `review.sh` and the prompts
-  always come from the base branch. A PR can't change its own reviewer, and changes to
-  the reviews take effect only once merged. The PR's branch is checked out as data
-  and nothing from it runs.
+- Only PRs from branches in this repository are reviewed. PRs from forks are skipped,
+  so a fork can't use the reviewer's token. The maintainer reviews fork PRs by hand,
+  or pushes the branch here to have it reviewed.
+- Two workflows do this. `cria-review-trigger.yml` runs on the PR with no secrets and
+  no write access, and only says a review is wanted. When it finishes, GitHub starts
+  `cria-review.yml` as it is on the default branch (`workflow_run`).
+- The review workflow, `review.sh` and the prompts therefore always come from the
+  default branch. A PR can't change its own reviewer, and changes to the reviews take
+  effect only once merged. The PR's branch is checked out as data and nothing from it
+  runs. A PR can change the trigger, but only to skip its own review, and a missing
+  review shows on the PR.
 - Actions are pinned to commit SHAs.
 - Prompts are in `.github/cria/review/`: `system.md` (shared), `security.md` and
   `standards.md`.

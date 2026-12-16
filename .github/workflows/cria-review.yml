@@ -1,23 +1,33 @@
 # Agentic security and code standards reviews, posted as PR comments.
 # Advisory only. See docs/cria/contributing.md.
 #
-# pull_request_target runs this file, review.sh and the prompts as they are on the
-# base branch, so a PR can't rewrite its own reviewer. The PR's branch is checked
-# out as data only: nothing from it is ever run.
+# Started by cria-review-trigger.yml, which runs on the PR without secrets.
+# GitHub runs this file as it is on the default branch (workflow_run), with
+# review.sh and the prompts from the default branch too, so a PR can't rewrite
+# its own reviewer. The PR's branch is checked out as data only: nothing from it
+# is ever run. (pull_request_target would do the same, but GitHub blocks it on
+# public repositories by default.)
+#
+# PRs from forks are never reviewed: workflow_run has secrets even for forks,
+# so the job checks that the PR's branch is in this repository.
 name: Cria review
 
 on:
-  pull_request_target:
-    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_run:
+    workflows: [Cria review trigger]
+    types: [completed]
 
 permissions: {}
 
 jobs:
   review:
-    # Upstream syncs bring in code upstream already reviewed. Drafts wait until ready.
+    # The trigger's job is skipped, not successful, for drafts, upstream syncs
+    # and forks. The repository check is repeated here because a fork can change
+    # its copy of the trigger.
     if: >-
-      !github.event.pull_request.draft &&
-      !contains(github.event.pull_request.labels.*.name, 'upstream-sync')
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -29,30 +39,39 @@ jobs:
       matrix:
         kind: [security, standards]
     concurrency:
-      group: cria-review-${{ github.event.pull_request.number }}-${{ matrix.kind }}
+      group: cria-review-${{ github.event.workflow_run.head_branch }}-${{ matrix.kind }}
       cancel-in-progress: true
     env:
       KIND: ${{ matrix.kind }}
       REPO: ${{ github.repository }}
-      PR: ${{ github.event.pull_request.number }}
-      BASE: ${{ github.event.pull_request.base.sha }}
-      HEAD: ${{ github.event.pull_request.head.sha }}
+      HEAD: ${{ github.event.workflow_run.head_sha }}
       DIR: ${{ github.workspace }}/review
       TOOLS: ${{ github.workspace }}/trusted/.github/cria/review.sh
     steps:
-      # The base branch as it is now (github.sha), not base.sha: that is the base
-      # when the PR was last updated and can predate the review script.
-      - name: Base branch (trusted script and prompts)
+      # github.sha is the default branch's tip for workflow_run.
+      - name: Default branch (trusted script and prompts)
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.sha }}
           path: trusted
           persist-credentials: false
 
+      # The event's own pull_requests list, not anything the PR's branch says.
+      - name: Find the PR
+        env:
+          PRS: ${{ toJSON(github.event.workflow_run.pull_requests) }}
+        run: |
+          pr=$(jq -r --arg head "$HEAD" '[.[] | select(.head.sha == $head)][0] // empty | "\(.number) \(.base.sha)"' <<<"$PRS")
+          [ -n "$pr" ] || { echo "::error::No open PR in this repository has head $HEAD."; exit 1; }
+          read -r number base <<<"$pr"
+          [[ "$number" =~ ^[0-9]+$ && "$base" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Unexpected PR data."; exit 1; }
+          echo "PR=$number" >> "$GITHUB_ENV"
+          echo "BASE=$base" >> "$GITHUB_ENV"
+
       - name: PR branch (data only, never run)
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.workflow_run.head_sha }}
           path: review/branch
           fetch-depth: 0
           # Keep the GitHub token out of .git/config, where the reviewer can read.
