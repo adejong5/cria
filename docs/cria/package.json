@@ -1,0 +1,21 @@
+{
+  "name": "cria-docs",
+  "private": true,
+  "type": "module",
+  "description": "The Cria docs site: the Markdown in this folder, built with VitePress.",
+  "scripts": {
+    "dev": "vitepress dev",
+    "build": "vitepress build",
+    "preview": "vitepress preview",
+    "typecheck": "vue-tsc --noEmit"
+  },
+  "packageManager": "pnpm@12.29.0",
+  "devDependencies": {
+    "@fontsource-variable/plus-jakarta-sans": "^5.3.1",
+    "@types/node": "^26.6.12",
+    "typescript": "6.0.3",
+    "vitepress": "^1.6.4",
+    "vue": "^3.5.47",
+    "vue-tsc": "^3.4.1"
+  }
+}
