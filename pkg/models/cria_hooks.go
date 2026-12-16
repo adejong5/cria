@@ -47,13 +47,11 @@ type CriaTaskHooks struct {
 	Duplicated func(s *xorm.Session, newTaskIDs map[int64]int64) error
 	// Purged runs when a task is deleted for good, before its row goes.
 	Purged func(s *xorm.Session, taskID int64) error
-	// Schedules sets Task.CriaSchedule on the tasks that have a stored
-	// schedule. It runs when CriaLoadSchedules is called.
-	Schedules func(s *xorm.Session, tasks map[int64]*Task) error
 }
 
 // CriaTaskSchedule is what a task's stored Cria schedule says about its
-// dates, for code that shows a task without asking pkg/cria/schedule: CalDAV.
+// dates, for code that writes a task out from the task alone: CalDAV. Set
+// with schedule.Attach, by code that needs it.
 type CriaTaskSchedule struct {
 	// HasTime is false for an all-day due date.
 	HasTime bool
@@ -61,29 +59,6 @@ type CriaTaskSchedule struct {
 	Rule string
 	// Location is the time zone the rule and the all-day date are read in.
 	Location *time.Location
-}
-
-// CriaLoadSchedules sets CriaSchedule on tasks: nil without a stored
-// schedule. Only code that needs the schedule calls it (CalDAV), so other
-// task reads don't pay for the query.
-func CriaLoadSchedules(s *xorm.Session, tasks ...*Task) error {
-	if len(tasks) == 0 {
-		return nil
-	}
-	byID := make(map[int64]*Task, len(tasks))
-	for _, task := range tasks {
-		task.CriaSchedule = nil
-		byID[task.ID] = task
-	}
-	for _, hooks := range criaTaskHooks {
-		if hooks.Schedules == nil {
-			continue
-		}
-		if err := hooks.Schedules(s, byID); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 var criaTaskHooks []CriaTaskHooks

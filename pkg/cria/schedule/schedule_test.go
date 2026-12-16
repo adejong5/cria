@@ -429,7 +429,7 @@ func TestScheduleShowsOnTheTask(t *testing.T) {
 	defer s.Close()
 	read := func() *models.Task {
 		task := readTask(t, s)
-		require.NoError(t, models.CriaLoadSchedules(s, task))
+		require.NoError(t, schedule.Attach(s, task))
 		return task
 	}
 	before := read()

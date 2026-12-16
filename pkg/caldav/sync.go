@@ -98,7 +98,7 @@ func GetChanges(cal Calendar, a web.Auth, token string) (*Changes, error) {
 		}
 		current[t.UID] = true
 	}
-	if err := models.CriaLoadSchedules(s, changed...); err != nil { // cria: only what is reported is written out
+	if err := criaAttachSchedules(s, changed); err != nil { // cria: only what is reported is written out
 		return nil, err
 	}
 	// A UID deleted and created again names an object that exists.

@@ -53,7 +53,7 @@ code hooks with `// cria:`. A sync can only conflict here.
 | `.gitattributes` | `merge=ours` entries for the files above |
 | `renovate.json` | Removed (dependency updates come through syncs) |
 | `.golangci.yml` | `# cria:` lines: Cria's files keep Cria's license header, and the `Sync` ban covers `pkg/cria/` too |
-| `pkg/models/tasks.go` | `// cria:` lines for Cria's recurrence rules (a field on `Task`, `isRepeating`, the update path, `updateDone`), for carrying a task's stored schedule (`Task.CriaSchedule`, set by `CriaLoadSchedules` for callers that need it) and for removing Cria's rows when a task is deleted for good (`hardDeleteTask`). The code is in `pkg/models/cria_hooks.go`, with `CriaReadableProjects`, an exported batch form of upstream's project read check. |
+| `pkg/models/tasks.go` | `// cria:` lines for Cria's recurrence rules (a field on `Task`, `isRepeating`, the update path, `updateDone`), for carrying a task's stored schedule (`Task.CriaSchedule`, set by `schedule.Attach` for callers that need it) and for removing Cria's rows when a task is deleted for good (`hardDeleteTask`). The code is in `pkg/models/cria_hooks.go`, with `CriaReadableProjects`, an exported batch form of upstream's project read check. |
 | `pkg/models/setup_tests.go` | One `// cria:` loop so the test database gets Cria's tables |
 | `pkg/models/kanban_task_bucket.go` | One `// cria:` call so a move into a Kanban done bucket repeats a task with a Cria rule |
 | `pkg/models/task_duplicate.go`, `project_duplicate.go` | `// cria:` lines so duplicated tasks keep their Cria rows |

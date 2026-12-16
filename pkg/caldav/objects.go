@@ -362,7 +362,8 @@ func (o *objectUpdate) Update(s *xorm.Session, a web.Auth) (err error) {
 	if err != nil {
 		return err
 	}
-	before := criaBeforeReplace(o.Task, o.parsed) // cria: see cria_schedule.go
+	before := criaBeforeReplace(o.Task) // cria: see cria_schedule.go
+	criaSettleDates(o.Task, o.parsed)   // cria: all-day dates, see cria_schedule.go
 	replaceOwnedFields(o.Task, o.parsed)
 	if err := o.Task.Update(s, a); err != nil {
 		return err

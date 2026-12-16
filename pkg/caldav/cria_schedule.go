@@ -123,19 +123,23 @@ func criaUntilAsDate(rule string, loc *time.Location) string {
 // criaBeforeReplace runs before a PUT's values replace the stored task's. It
 // returns what criaStoreSchedule needs of the task as it was: above all the
 // RRULE the client was last given, to tell a changed rule from one sent back
-// untouched.
-//
-// It also settles DUE and DTSTART dates without a time (see criaSettleDate).
-func criaBeforeReplace(stored *models.Task, parsed *ParsedTodo) criaBefore {
+// untouched. It changes nothing.
+func criaBeforeReplace(stored *models.Task) criaBefore {
 	todo := taskTodo(stored)
 	before := criaBefore{renderedRule: criaRenderedRule(todo, todoDates(todo)), hadSchedule: stored.CriaSchedule != nil}
+	return before
+}
+
+// criaSettleDates runs before a PUT's values replace the stored task's. It
+// settles the DUE and DTSTART the parser read as dates without a time (see
+// criaSettleDate), changing parsed.
+func criaSettleDates(stored *models.Task, parsed *ParsedTodo) {
 	if parsed.cria.dueIsDate && !parsed.unreadable.due {
 		parsed.DueDate = criaSettleDate(stored, parsed.DueDate, stored.DueDate)
 	}
 	if parsed.cria.startIsDate && !parsed.unreadable.start {
 		parsed.StartDate = criaSettleDate(stored, parsed.StartDate, stored.StartDate)
 	}
-	return before
 }
 
 // criaBefore is what criaBeforeReplace keeps of the stored task for
@@ -269,6 +273,12 @@ func criaWithSchedules(s *xorm.Session) func([]*models.Task, error) ([]*models.T
 		if err != nil {
 			return nil, err
 		}
-		return tasks, models.CriaLoadSchedules(s, tasks...)
+		return tasks, schedule.Attach(s, tasks...)
 	}
+}
+
+// criaAttachSchedules is schedule.Attach for upstream's files here, which
+// don't import Cria's packages.
+func criaAttachSchedules(s *xorm.Session, tasks []*models.Task) error {
+	return schedule.Attach(s, tasks...)
 }

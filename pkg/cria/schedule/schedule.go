@@ -65,7 +65,6 @@ func init() {
 		NextOccurrence: nextOccurrence,
 		Duplicated:     duplicate,
 		Purged:         purge,
-		Schedules:      attach,
 	})
 }
 
@@ -102,14 +101,20 @@ func (z zones) of(name string) *time.Location {
 	return loc
 }
 
-// attach sets CriaSchedule on the tasks that have a stored schedule.
-func attach(s *xorm.Session, tasks map[int64]*models.Task) error {
+// Attach sets CriaSchedule on tasks: nil without a stored schedule. Only
+// code that needs the schedule with the task calls it (CalDAV, which writes
+// a task out from the task alone), so other task reads don't pay for the
+// query.
+func Attach(s *xorm.Session, tasks ...*models.Task) error {
 	if len(tasks) == 0 {
 		return nil
 	}
+	byID := make(map[int64]*models.Task, len(tasks))
 	ids := make([]int64, 0, len(tasks))
-	for id := range tasks {
-		ids = append(ids, id)
+	for _, task := range tasks {
+		task.CriaSchedule = nil
+		byID[task.ID] = task
+		ids = append(ids, task.ID)
 	}
 	var found []*Schedule
 	if err := s.Where(builder.In("task_id", ids)).Find(&found); err != nil {
@@ -117,7 +122,7 @@ func attach(s *xorm.Session, tasks map[int64]*models.Task) error {
 	}
 	locations := zones{}
 	for _, sch := range found {
-		tasks[sch.TaskID].CriaSchedule = onTask(sch, locations.of(sch.Timezone))
+		byID[sch.TaskID].CriaSchedule = onTask(sch, locations.of(sch.Timezone))
 	}
 	return nil
 }
