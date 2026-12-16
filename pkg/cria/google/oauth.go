@@ -467,8 +467,8 @@ func forget(userID int64, sealed string) error {
 }
 
 // userDeleted runs in the transaction that deletes a user: their link goes
-// with them. Google is told once the deletion is committed (by the caller's
-// events.DispatchPending), in the background. If that fails or never runs,
+// with them. Google is told once the deletion is committed, by the caller's
+// events.DispatchPending. If that fails or the caller never dispatches,
 // the access is still listed in the Google account, but the token that
 // could use it is gone.
 func userDeleted(s *xorm.Session, userID int64) error {
@@ -490,7 +490,9 @@ func userDeleted(s *xorm.Session, userID int64) error {
 	events.OnCommit(s, func() error {
 		tokens.Delete(userID)
 		if err == nil && !account.Expired {
-			go revokeQuietly(context.Background(), token)
+			// Waited for, so that a command that exits after the deletion
+			// still revokes. One call, with its own time limit.
+			revokeQuietly(context.Background(), token)
 		}
 		return nil
 	})

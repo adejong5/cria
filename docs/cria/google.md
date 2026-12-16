@@ -72,7 +72,7 @@ Unlinking removes all of the above and revokes Cria's access at Google. If Googl
 
 A link also ends when the person removes Cria under *Third-party apps* in their Google account. Cria notices at its next call to Google and asks for the account to be linked again.
 
-When a Cria user is deleted, their link is removed with them and revoked at Google.
+When a Cria user is deleted, their link is removed with them and revoked at Google. If Google can't be reached at that moment, the stored token is gone all the same; the entry left in the Google account can be removed there.
 
 ## Changing the encryption key
 

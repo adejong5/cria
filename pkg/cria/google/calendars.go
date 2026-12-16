@@ -85,7 +85,8 @@ func fetchCalendars(ctx context.Context, userID int64) ([]*Calendar, error) {
 		"maxResults": {"250"},
 		"fields":     {"nextPageToken,items(id,summary,summaryOverride,backgroundColor,primary,accessRole)"},
 	}
-	for len(calendars) < MaxCalendars {
+	// A limit on pages too: a page can come empty and still name a next one.
+	for pages := 0; len(calendars) < MaxCalendars && pages < MaxCalendars/250+1; pages++ {
 		page := &calendarListPage{}
 		if err := get(ctx, userID, "/users/me/calendarList", query, page); err != nil {
 			return nil, err
