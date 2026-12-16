@@ -2,14 +2,14 @@
 
 # Cria
 
-Cria is a shared to-do app for a household, with voice entry and AI help. It's built on [Vikunja](https://vikunja.io) and runs on your own server.
+Cria is a to-do app with sharable lists, voice entry and AI help. It's built on [Vikunja](https://vikunja.io) and runs on your own server.
 
 > [!NOTE]
 > Cria is in development. The [roadmap](docs/cria/getting-started/roadmap.md) shows what's done and what's next.
 
 ## What it does
 
-- **Shared lists.** Everyone at home uses the same lists for chores, errands, groceries, plans and work, and tasks can be assigned to a person.
+- **Sharable lists.** Each person has their own lists. Share a list, or a group of lists, with someone else, choose whether they can view, edit or manage it, and assign tasks to them.
 - **Voice entry.** Tap the mic and say a task. Cria fills in the due date, repeat rule, reminder and assignee.
 - **Questions about your tasks.** Ask what's due, what got done, or when there's time for something.
 - **Lists in groups.** Group lists into folders, and sort them A to Z, by due date or by priority.

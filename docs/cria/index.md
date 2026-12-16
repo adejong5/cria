@@ -3,8 +3,8 @@ layout: home
 
 hero:
   name: Cria
-  text: One to-do list for the whole household.
-  tagline: Tasks, groceries and plans for everyone at home, with a little AI help, all running on your own server.
+  text: To-do lists you can share.
+  tagline: Tasks, groceries and plans, with voice entry and AI help, running on your own server.
   image:
     src: /logo.svg
     alt: The Cria logo, a gold vicuña on a sage tile
