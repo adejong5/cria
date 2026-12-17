@@ -160,5 +160,20 @@ Cria's as build metadata, e.g. `v2.8.0-604-g379529bc30+cria.0.1.0`
 (`ci.sh image-version`). Upstream's dump restore and import parse it as a version,
 which a bare `0.1.0` would fail. Deploying a release is a separate, manual step.
 
+Before tagging, try the `main` image on a test instance and run the smoke test
+against it:
+
+```
+.github/cria/smoke/smoke.py http://127.0.0.1:3456 --push
+```
+
+It goes through the API: a recurring task, snooze, a store with departments, and
+what the server reports about push and Google. With `--push` it also subscribes a
+headless Firefox and waits for a test push and for the push of an assigned task;
+that needs Firefox, geckodriver and Python's `selenium`, and push keys on the
+instance. The script registers a throwaway user (two with `--push`), so the
+instance needs registration turned on. Linking a Google account is not covered: it needs a person
+in a browser.
+
 Before 1.0, bump the minor version for features and the patch version for
 fixes. An upstream sync on its own is a minor bump.
