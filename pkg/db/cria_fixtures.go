@@ -16,8 +16,6 @@
 
 package db
 
-import "context"
-
 var criaTestTables []string
 
 // AddCriaTestTable registers a Cria table for tests: LoadFixtures empties it
@@ -39,10 +37,14 @@ func criaEmptyTestTables() error {
 		if !exists {
 			continue
 		}
-		// database/sql handle, like the sequence reset in LoadFixtures: xorm's
-		// would count this as a write and make the next load do its work again.
-		//nolint:gosec // G202: a table name can't be a parameter; these come from init() functions, not from input
-		if _, err := x.DB().DB.ExecContext(context.Background(), "DELETE FROM "+x.Quote(name)); err != nil {
+		// Exec here is database/sql's own, as in LoadFixtures' sequence reset:
+		// xorm's core.DB wraps only ExecContext with its hooks, and through
+		// those this would count as a write and make the next load do its
+		// work again.
+		// A table name can't be a parameter (gosec G202); these come from
+		// init() functions, not from input.
+		//nolint:gosec,noctx // test-only helper without a caller context, as upstream excludes test_fixtures.go
+		if _, err := x.DB().Exec("DELETE FROM " + x.Quote(name)); err != nil {
 			return err
 		}
 	}
