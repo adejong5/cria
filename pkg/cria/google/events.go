@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"runtime/debug"
 	"sort"
 	"strconv"
 	"sync"
@@ -191,7 +192,8 @@ var eventsState = struct {
 	// request made after. Only users with a read running are in it.
 	epochs map[int64]*epoch
 	epochN uint64
-	// reading counts a user's requests waiting for a read; atGoogle the
+	// reading counts, for a user, the requests whose read is not done
+	// yet, whether they still wait for it or have left; atGoogle the
 	// reads of the user that are running at Google, which several
 	// requests can share.
 	reading  map[int64]int
@@ -252,6 +254,12 @@ func spendRead(userID int64, now time.Time) bool {
 					delete(eventsState.budgets, id)
 				}
 			}
+			// Still full of users who read in the last minute: everyone
+			// starts over with a full budget, so that the map stays this
+			// size and is looked through only once in so many users.
+			if len(eventsState.budgets) >= maxKeptPerUserStates {
+				clear(eventsState.budgets)
+			}
 		}
 		budget = &readBudget{left: full, at: now}
 		eventsState.budgets[userID] = budget
@@ -267,8 +275,8 @@ func spendRead(userID int64, now time.Time) bool {
 	return true
 }
 
-// holdEpoch counts one more user of the user's current epoch, so that it
-// stays until releaseEpoch. With eventsState locked.
+// holdEpoch counts one more request that needs the user's current epoch, so
+// that it stays until releaseEpoch. With eventsState locked.
 func holdEpoch(userID int64) { eventsState.reading[userID]++ }
 
 // releaseEpoch ends a holdEpoch. The epoch goes with its last user. It
@@ -305,7 +313,7 @@ func calendarsOf(ctx context.Context, userID int64, began *epoch) ([]*Calendar, 
 	if err != nil {
 		return nil, err
 	}
-	if began == nil || len(fetched) > maxCachedListCalendars {
+	if len(fetched) > maxCachedListCalendars {
 		return fetched, nil
 	}
 	list := make([]Calendar, 0, len(fetched))
@@ -453,28 +461,32 @@ func EventsBetween(ctx context.Context, userID int64, from, to time.Time) (*Even
 		began = &epoch{n: eventsState.epochN}
 		eventsState.epochs[userID] = began
 	}
-	// Held from here, so that the epoch stays until this request is done
-	// with it.
+	// Held from here until the read this request waits for is done, also
+	// when the request itself leaves before: the read's answer is kept
+	// only in the epoch it began in.
 	holdEpoch(userID)
 	eventsState.Unlock()
-	defer releaseEpoch(userID)
 	// One read of a range for a user at a time; the others take its answer.
 	// Not one that began before the user's link or choice changed.
 	flight := fmt.Sprintf("%d %d %d %d", key.userID, began.n, key.from, key.to)
 	// A request whose client has gone leaves; the read goes on for the
 	// others and for the cache.
-	reading := eventsReads.DoChan(flight, func() (any, error) {
+	reading := eventsReads.DoChan(flight, func() (read any, err error) {
+		// It runs outside the request, where nothing else would catch a
+		// panic: one ends the read, not the server.
+		defer func() {
+			if failed := recover(); failed != nil {
+				log.Errorf("[Cria Google] Reading events for user %d: panic: %v\n%s", userID, failed, debug.Stack())
+				read, err = nil, fmt.Errorf("reading events: %v", failed)
+			}
+		}()
 		eventsState.Lock()
 		if eventsState.atGoogle[userID] >= maxReadsPerUser || !spendRead(userID, time.Now()) {
 			eventsState.Unlock()
 			return nil, &ErrTooManyReads{}
 		}
 		eventsState.atGoogle[userID]++
-		// The read holds the epoch itself: the requests waiting for it
-		// may all leave, and its answer is still to be kept.
-		holdEpoch(userID)
 		eventsState.Unlock()
-		defer releaseEpoch(userID)
 		defer func() {
 			eventsState.Lock()
 			if eventsState.atGoogle[userID]--; eventsState.atGoogle[userID] <= 0 {
@@ -498,11 +510,18 @@ func EventsBetween(ctx context.Context, userID int64, from, to time.Time) (*Even
 	})
 	select {
 	case read := <-reading:
+		releaseEpoch(userID)
 		if read.Err != nil {
 			return nil, read.Err
 		}
 		return read.Val.(*Events), nil
 	case <-ctx.Done():
+		// The hold is given up when the read is done, which is within
+		// eventsReadTime.
+		go func() {
+			<-reading
+			releaseEpoch(userID)
+		}()
 		return nil, ctx.Err()
 	}
 }

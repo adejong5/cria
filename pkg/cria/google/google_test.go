@@ -878,6 +878,30 @@ func TestEventsLimits(t *testing.T) {
 		assert.Equal(t, reads, f.EventReads, "its answer was kept")
 	})
 
+	t.Run("also a request that had left before its read began", func(t *testing.T) {
+		google.ForgetEvents()
+		hold := make(chan struct{})
+		f.Set(func(f *googletest.Fake) { f.Hold = hold })
+		gone, leave := context.WithCancel(ctx)
+		leave()
+		_, err := google.EventsBetween(gone, me, from, to)
+		require.ErrorIs(t, err, context.Canceled)
+		require.Eventually(t, func() bool { return google.ReadsRunning(me) == 1 }, 5*time.Second, 5*time.Millisecond)
+
+		f.Set(func(f *googletest.Fake) { f.Hold = nil })
+		close(hold)
+		require.Eventually(t, func() bool { return google.ReadsRunning(me) == 0 }, 5*time.Second, 5*time.Millisecond)
+		reads := f.EventReads
+		got, err := google.EventsBetween(ctx, me, from, to)
+		require.NoError(t, err)
+		assert.NotEmpty(t, got.Events)
+		assert.Equal(t, reads, f.EventReads, "its answer was kept")
+		require.Eventually(t, func() bool {
+			_, epochs := google.EventsMemory()
+			return epochs == 0
+		}, 5*time.Second, 5*time.Millisecond, "nothing is held once the read is done")
+	})
+
 	t.Run("a calendar with more events than are read says so", func(t *testing.T) {
 		google.ForgetEvents()
 		many := make([]map[string]any, 0, google.MaxEventsPerCalendar+1)
