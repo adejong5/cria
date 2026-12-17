@@ -839,7 +839,12 @@ func TestEventsLimits(t *testing.T) {
 			assert.NoError(t, err)
 			before <- got
 		}()
-		require.Eventually(t, func() bool { return google.ReadsRunning(me) == 1 }, 5*time.Second, 5*time.Millisecond)
+		// Not just begun: Google has been asked, so the read has its calendars.
+		require.Eventually(t, func() bool {
+			var held int
+			f.Set(func(f *googletest.Fake) { held = f.Held })
+			return held > 0
+		}, 5*time.Second, 5*time.Millisecond)
 
 		require.NoError(t, show(mine), "the choice changes while Google is being asked")
 		f.Set(func(f *googletest.Fake) { f.Hold = nil })
