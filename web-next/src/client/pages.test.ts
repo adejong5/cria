@@ -14,25 +14,26 @@ describe('everyPage', () => {
 		expect(await everyPage(async () => ({}))).toEqual([])
 	})
 
-	it('asks for the rest together, not one after another', async () => {
+	it('asks for the rest a few at a time, not one after another', async () => {
 		let waiting = 0
 		let most = 0
 		const ask = vi.fn(async (page: number) => {
 			most = Math.max(most, ++waiting)
 			await Promise.resolve()
 			waiting--
-			return {items: [page], total_pages: 4}
+			return {items: [page], total_pages: 20}
 		})
-		expect(await everyPage(ask)).toEqual([1, 2, 3, 4])
-		expect(most).toBe(3)
+		expect(await everyPage(ask)).toEqual(Array.from({length: 20}, (_, index) => index + 1))
+		expect(most).toBe(6)
 	})
 
-	it('asks for no more when the first page is empty, and never for more pages than a list has', async () => {
+	it('asks for no more when the first page is empty, and refuses a list of more pages than can be', async () => {
 		const empty = vi.fn(async () => ({items: [], total_pages: 50}))
 		expect(await everyPage(empty)).toEqual([])
 		expect(empty).toHaveBeenCalledTimes(1)
 
 		const endless = vi.fn(async (page: number) => ({items: [page], total_pages: 100000}))
-		expect(await everyPage(endless)).toHaveLength(200)
+		await expect(everyPage(endless)).rejects.toThrow('more than can be shown')
+		expect(endless).toHaveBeenCalledTimes(1)
 	})
 })

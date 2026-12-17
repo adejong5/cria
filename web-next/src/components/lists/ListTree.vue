@@ -288,12 +288,22 @@ function step(list: List, by: Step): void {
 			keepKeyboardOn.value = null
 		}
 	})
-	said.value = {
+	void say({
 		up: `${list.title} moved up.`,
 		down: `${list.title} moved down.`,
 		into: `${list.title} moved into ${group}.`,
 		out: `${list.title} moved out of its group.`,
-	}[by]
+	}[by])
+}
+
+/**
+ * Tells a screen reader. The same words twice (a list moved down, and down
+ * again) are no change to read out, so the place is emptied first.
+ */
+async function say(words: string): Promise<void> {
+	said.value = ''
+	await nextTick()
+	said.value = words
 }
 
 // A row that is moved goes elsewhere on the page, and the browser lets go

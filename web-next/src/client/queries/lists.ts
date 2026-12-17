@@ -1,4 +1,4 @@
-import {useMutation, useQuery, useQueryClient} from '@tanstack/vue-query'
+import {type QueryClient, useMutation, useQuery, useQueryClient} from '@tanstack/vue-query'
 import {projectsCreate, projectsDelete, projectsList, projectsRestore, projectsUpdate} from '@/client/generated/sdk.gen'
 import type {ProjectWritable} from '@/client/generated/types.gen'
 import {everyPage} from '@/client/pages'
@@ -8,6 +8,16 @@ import {buildTree, findNode, inside, isList, type List, type Place} from '@/list
 const LISTS = ['lists'] as const
 const ARCHIVED = ['lists', 'archived'] as const
 const SAVING = ['lists', 'save'] as const
+
+/**
+ * Asks for the lists again, unless a change to one is still on its way to
+ * the server: asked for then, they would come back without it, and that
+ * list would jump back and forth. The last change to arrive asks.
+ * `own` is 1 when the caller is itself such a change.
+ */
+function again(queries: QueryClient, own: 0 | 1): Promise<void> | undefined {
+	return queries.isMutating({mutationKey: SAVING}) === own ? queries.invalidateQueries({queryKey: LISTS}) : undefined
+}
 
 /** What a person may do with a list, as the server counts it. */
 export const CAN_WRITE = 1
@@ -63,7 +73,7 @@ export function useCreateList() {
 		mutationFn: async (list: NewList) => (await projectsCreate({
 			body: {title: list.title, hex_color: list.hex_color, parent_project_id: list.parent ?? 0},
 		})).data,
-		onSettled: () => queries.invalidateQueries({queryKey: LISTS}),
+		onSettled: () => again(queries, 0),
 	})
 }
 
@@ -106,9 +116,7 @@ export function useSaveList() {
 		// The lists are asked for again after the last of several changes:
 		// asked for while another is still on its way, they would come back
 		// without it, and that list would jump back and forth.
-		onSettled: () => queries.isMutating({mutationKey: SAVING}) === 1
-			? queries.invalidateQueries({queryKey: LISTS})
-			: undefined,
+		onSettled: () => again(queries, 1),
 	})
 }
 
@@ -129,7 +137,7 @@ export function useDeleteList() {
 		mutationFn: async (id: number) => {
 			await projectsDelete({path: {id}})
 		},
-		onSettled: () => queries.invalidateQueries({queryKey: LISTS}),
+		onSettled: () => again(queries, 0),
 	})
 }
 
@@ -139,6 +147,6 @@ export function useRestoreList() {
 		mutationFn: async (id: number) => {
 			await projectsRestore({path: {id}})
 		},
-		onSettled: () => queries.invalidateQueries({queryKey: LISTS}),
+		onSettled: () => again(queries, 0),
 	})
 }

@@ -158,6 +158,24 @@ describe('ListTree', () => {
 		expect(sent[1]).toMatchObject({path: '/projects/6', body: {parent_project_id: 2}})
 	})
 
+	it('tells a screen reader of the same move made twice', async () => {
+		server([list(2, 'One', 100), list(3, 'Two', 200), list(4, 'Three', 300)])
+		await startSession()
+		mounted = await tree()
+		const live = mounted.find('[aria-live="polite"]')
+
+		await choose(mounted, 'One', 'Move down')
+		expect(live.text()).toBe('One moved down.')
+
+		// The same words again: the place is emptied first, which is what gets them read out.
+		const read: string[] = []
+		const watching = new MutationObserver(() => read.push(live.text()))
+		watching.observe(live.element, {childList: true, characterData: true, subtree: true})
+		await choose(mounted, 'One', 'Move down')
+		watching.disconnect()
+		expect(read).toEqual(['', 'One moved down.'])
+	})
+
 	it('keeps the keyboard on a list that moves inside a group', async () => {
 		server(some())
 		await startSession()
