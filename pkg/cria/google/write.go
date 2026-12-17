@@ -191,19 +191,29 @@ func UpdateEvent(ctx context.Context, userID int64, e *OwnEvent, guests *GuestCh
 		tell = tellNone
 	}
 	stored := &storedEvent{}
+	var err error
 	if guests == nil {
-		if err := write(ctx, userID, http.MethodPatch, "an event", path, tell, e.body(), stored); err != nil {
-			return nil, err
-		}
+		err = write(ctx, userID, http.MethodPatch, "an event", path, tell, e.body(), stored)
+	} else {
+		err = writeGuests(ctx, userID, path, tell, e, guests, stored)
 	}
-	// The guests are written as a whole, so they are read first, and the
-	// write names the state it was made for: a guest added in Google, or
-	// an answer to the invitation, that arrives in between is not written
-	// over. The write is then made again from a new reading.
-	for try := 1; guests != nil; try++ {
+	if err != nil {
+		return nil, err
+	}
+	forgetEvents(userID)
+	return &Written{Etag: stored.Etag, Link: link(stored.HTMLLink)}, nil
+}
+
+// writeGuests writes the event with its guests changed. The guests are
+// written as a whole, so they are read first, and the write names the state
+// it was made for: a guest added in Google, or an answer to the invitation,
+// that arrives in between is not written over. The write is then made again
+// from a new reading, guestWriteTries times at most.
+func writeGuests(ctx context.Context, userID int64, path string, tell url.Values, e *OwnEvent, guests *GuestChange, stored *storedEvent) error {
+	for try := 1; ; try++ {
 		now := &storedEvent{}
 		if err := write(ctx, userID, http.MethodGet, "an event's guests", path, url.Values{"fields": {"etag,attendees"}}, nil, now); err != nil {
-			return nil, err
+			return err
 		}
 		body := e.body()
 		stay := make([]attendee, 0, len(now.Attendees)+len(guests.Invite))
@@ -224,21 +234,15 @@ func UpdateEvent(ctx context.Context, userID int64, e *OwnEvent, guests *GuestCh
 		}
 		body.Attendees = &stay
 		err := writeIf(ctx, userID, http.MethodPatch, "an event", path, tell, now.Etag, body, stored)
-		if errors.Is(err, errEventChanged) && try < guestWriteTries {
-			continue
+		if !errors.Is(err, errEventChanged) {
+			return err
 		}
-		if errors.Is(err, errEventChanged) {
+		if try == guestWriteTries {
 			// Still changing: for the caller to try again later.
 			log.Errorf("[Cria Google] Writing an event for user %d: it changed at Google %d times while its guests were written", userID, try)
-			return nil, &ErrUnreachable{}
+			return &ErrUnreachable{}
 		}
-		if err != nil {
-			return nil, err
-		}
-		break
 	}
-	forgetEvents(userID)
-	return &Written{Etag: stored.Etag, Link: link(stored.HTMLLink)}, nil
 }
 
 // AddressMark is a keyed hash of an address: enough to know the address
