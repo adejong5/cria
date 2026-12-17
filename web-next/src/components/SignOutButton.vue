@@ -4,14 +4,14 @@
 		type="button"
 		class="cursor-pointer text-left hover:text-text disabled:opacity-60"
 		:disabled="busy"
-		@click="leave"
+		@click="press"
 	>
 		Sign out
 	</button>
 	<CButton
 		v-else
 		:busy="busy"
-		@click="leave"
+		@click="press"
 	>
 		Sign out
 	</CButton>
@@ -19,22 +19,21 @@
 
 <script setup lang="ts">
 import {ref} from 'vue'
-import {useRouter} from 'vue-router'
 import CButton from '@/components/ui/CButton.vue'
-import {leave as signOut} from '@/auth/leave'
+import {signOut} from '@/auth/session'
 
 defineProps<{
 	/** As a line of text among others, not a button with a frame. */
 	plain?: boolean
 }>()
 
-const router = useRouter()
 const busy = ref(false)
 
-async function leave(): Promise<void> {
+// The router takes it from there: it shows the sign-in page.
+async function press(): Promise<void> {
 	busy.value = true
 	try {
-		await signOut(router)
+		await signOut()
 	} finally {
 		busy.value = false
 	}

@@ -84,7 +84,7 @@
 			aria-label="Main"
 		>
 			<RouterLink
-				v-for="item in [...navigation, more]"
+				v-for="item in phoneNavigation"
 				:key="item.name"
 				:to="{name: item.name}"
 				class="flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-xs text-muted"
@@ -101,7 +101,7 @@
 import {RouterLink, RouterView} from 'vue-router'
 import NavIcon from '@/components/NavIcon.vue'
 import CToasts from '@/components/ui/CToasts.vue'
-import {more, navigation} from '@/layouts/navigation'
+import {navigation, phoneNavigation} from '@/layouts/navigation'
 import SignOutButton from '@/components/SignOutButton.vue'
 import {useSession} from '@/auth/session'
 import {classicScreen} from '@/router/classic'

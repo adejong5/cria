@@ -68,7 +68,8 @@ import {onMounted, ref} from 'vue'
 import {RouterLink, useRoute, useRouter} from 'vue-router'
 import CButton from '@/components/ui/CButton.vue'
 import CTextField from '@/components/ui/CTextField.vue'
-import {info} from '@/client/generated/sdk.gen'
+import {useQueryClient} from '@tanstack/vue-query'
+import {fetchServerInfo} from '@/client/queries/info'
 import {ApiProblem, sayProblem} from '@/client/problem'
 import {safeNext} from '@/auth/next'
 import {beginOpenId, endOpenId, keepTotp, redirectUrl, takeTotp} from '@/auth/openid'
@@ -77,6 +78,7 @@ import {CODE_NEEDED, signInWithOpenId} from '@/auth/session'
 /** Where an OpenID provider sends the browser back to, with a code to finish the sign-in. */
 const route = useRoute()
 const router = useRouter()
+const queries = useQueryClient()
 
 // Read now: they are taken out of the address bar below.
 const provider = String(route.params.provider)
@@ -100,7 +102,7 @@ async function finish(): Promise<void> {
 	}
 	busy.value = true
 	try {
-		const {data} = await info()
+		const data = await fetchServerInfo(queries)
 		const found = data.auth?.openid_connect?.providers?.find(candidate => candidate.key === provider)
 		if (!found?.auth_url) {
 			problem.value = 'Signing in didn\'t work. Try again.'

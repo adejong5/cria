@@ -29,16 +29,33 @@ let refreshing: Promise<string | null> | null = null
 /** Goes up with every sign-out, so that a refresh under way doesn't sign back in. */
 let epoch = 0
 
-function adopt(next: string): void {
+/** How the last session here ended: by signing out here, or in any other way. */
+export type Ending = 'signed-out' | 'ended'
+const ending = ref<Ending | null>(null)
+
+/**
+ * Takes a token as this tab's own, wherever it is from: a sign-in or a
+ * refresh here, which is stored for the other tabs, or one that another tab
+ * or the classic app stored (`theirs`). The promise is the person's details
+ * arriving, for those who wait for them.
+ */
+function adopt(next: string, theirs = false): Promise<void> {
 	// Someone else than before, without a sign-out in between.
 	const before = readToken(token)?.userId
-	if (before !== undefined && before !== readToken(next)?.userId) {
+	const changed = before !== undefined && before !== readToken(next)?.userId
+	token = next
+	if (!theirs) {
+		storeToken(next)
+	}
+	status.value = 'in'
+	if (changed) {
 		user.value = null
 		personChanged()
 	}
-	token = next
-	storeToken(next)
-	status.value = 'in'
+	const loading = user.value === null ? loadUser() : Promise.resolve()
+	// Not waited for by most: the name just shows up later, or not.
+	loading.catch(() => undefined)
+	return loading
 }
 
 const listeners = new Set<() => void>()
@@ -60,20 +77,24 @@ function personChanged(): void {
 }
 
 /**
- * Ends the session here. The stored token goes too, unless it is a newer
- * one that another tab, or the classic app, has just stored: that one is
- * theirs, and this tab follows it (see startSession). A sign-out takes it
- * in any case.
+ * Ends the session here. The stored token goes too when it is this tab's
+ * own, or a user's that has run out. It stays when it is a newer one that
+ * another tab or the classic app has just stored (this tab follows it, see
+ * followOtherTabs), unless this is a sign-out. And it always stays when it
+ * is no user's token at all: the classic app keeps a link share's under the
+ * same key, and that is not this app's to take away.
  */
 function drop(signingOut = false): void {
 	const stored = storedToken()
-	if (signingOut || stored === token || !isFresh(stored)) {
+	const aUsers = readToken(stored) !== null
+	if (stored === token || (aUsers && (signingOut || !isFresh(stored)))) {
 		storeToken(null)
 	}
 	epoch++
 	token = null
 	user.value = null
 	status.value = 'out'
+	ending.value = signingOut ? 'signed-out' : 'ended'
 	personChanged()
 }
 
@@ -99,7 +120,7 @@ function refresh(): Promise<string | null> {
 			const ask = () => askForToken(startedAt)
 			const next = navigator.locks ? await navigator.locks.request(REFRESH_LOCK, ask) : await ask()
 			if (next !== null && isFresh(next)) {
-				adopt(next)
+				void adopt(next)
 				return next
 			}
 			if (epoch === startedAt) {
@@ -143,8 +164,10 @@ export function sessionRefused(): void {
 
 async function loadUser(): Promise<void> {
 	const startedAt = epoch
+	const who = readToken(token)?.userId
 	const {data} = await userShow()
-	if (epoch === startedAt) {
+	// Still the same session, of the same person, as when it was asked.
+	if (epoch === startedAt && readToken(token)?.userId === who) {
 		user.value = data
 	}
 }
@@ -167,14 +190,7 @@ function followOtherTabs(): void {
 				drop()
 			}
 		} else if (event.newValue !== null && isFresh(event.newValue)) {
-			const changedUser = readToken(event.newValue)?.userId !== readToken(token)?.userId
-			token = event.newValue
-			status.value = 'in'
-			if (changedUser) {
-				user.value = null
-				personChanged()
-				void loadUser().catch(() => undefined)
-			}
+			void adopt(event.newValue, true)
 		}
 	})
 }
@@ -189,26 +205,21 @@ export function startSession(): Promise<void> {
 		followOtherTabs()
 
 		const stored = storedToken()
-		if (isFresh(stored, REFRESH_MARGIN)) {
-			token = stored
-			status.value = 'in'
+		if (stored !== null && isFresh(stored, REFRESH_MARGIN)) {
+			void adopt(stored, true)
 		} else {
 			try {
 				await refresh()
 			} catch {
 				// The server is away. With a token that still works for a
 				// moment, stay in; otherwise there is nothing to show.
-				if (isFresh(stored)) {
-					token = stored
-					status.value = 'in'
+				if (stored !== null && isFresh(stored)) {
+					void adopt(stored, true)
 				}
 			}
 			if (status.value === 'unknown') {
 				status.value = 'out'
 			}
-		}
-		if (status.value === 'in') {
-			void loadUser().catch(() => undefined)
 		}
 	})()
 	return starting
@@ -236,8 +247,7 @@ export async function signIn(credentials: Credentials): Promise<void> {
 	if (!data.token) {
 		throw new Error('The server sent no token.')
 	}
-	adopt(data.token)
-	await loadUser()
+	await adopt(data.token)
 }
 
 /** Finishes a sign-in at an OpenID provider with the code it sent back. */
@@ -249,21 +259,30 @@ export async function signInWithOpenId(provider: string, code: string, redirectU
 	if (!data.token) {
 		throw new Error('The server sent no token.')
 	}
-	adopt(data.token)
-	await loadUser()
+	await adopt(data.token)
 }
 
-/** Ends the session on the server and here. Here even when the server can't be told. */
-export async function signOut(): Promise<void> {
-	try {
-		if (status.value === 'in') {
-			await authLogout()
+let leaving: Promise<void> | null = null
+
+/**
+ * Ends the session on the server and here. Here even when the server can't
+ * be told. Asked twice, it happens once. Where the person goes next is the
+ * router's business: it sees the session end, and how (`ending`).
+ */
+export function signOut(): Promise<void> {
+	leaving ??= (async () => {
+		try {
+			if (status.value === 'in') {
+				await authLogout()
+			}
+		} catch {
+			// The token runs out by itself.
+		} finally {
+			drop(true)
+			leaving = null
 		}
-	} catch {
-		// The token runs out by itself.
-	} finally {
-		drop(true)
-	}
+	})()
+	return leaving
 }
 
 export function useSession() {
@@ -271,6 +290,8 @@ export function useSession() {
 		status: readonly(status),
 		user: readonly(user),
 		signedIn: computed(() => status.value === 'in'),
+		/** How the last session here ended, once one has. */
+		ending: readonly(ending),
 		/** The name to show: the one they gave, or else the username. */
 		name: computed(() => user.value?.name || user.value?.username || ''),
 	}
@@ -282,6 +303,8 @@ export function resetSession(): void {
 	token = null
 	user.value = null
 	status.value = 'unknown'
+	ending.value = null
 	starting = null
 	refreshing = null
+	leaving = null
 }

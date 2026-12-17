@@ -7,4 +7,7 @@ export const navigation = [
 ] as const
 
 /** On a phone, the way to everything the sidebar has below the main screens. */
-export const more = {name: 'more', label: 'More', icon: 'M5 12h.01M12 12h.01M19 12h.01'} as const
+const more = {name: 'more', label: 'More', icon: 'M5 12h.01M12 12h.01M19 12h.01'} as const
+
+/** The navigation at the bottom of a phone's screen. */
+export const phoneNavigation = [...navigation, more] as const

@@ -31,6 +31,16 @@ function server(answers: Record<string, Answer | (() => Answer)>) {
 const someone = {id: 1, username: 'robin', name: 'Robin'}
 const wrongPassword = {status: 412, body: {status: 412, detail: 'Wrong username or password.', code: 1011}}
 
+/** Someone signed in, with their name on the page. Gives what the server is asked from then on. */
+async function signedIn(token: string, answers: Parameters<typeof server>[0]) {
+	localStorage.setItem(TOKEN_KEY, token)
+	const asked = server({'/user': {body: someone}, ...answers})
+	await startSession()
+	await vi.waitFor(() => expect(useSession().name.value).toBe('Robin'))
+	asked.length = 0
+	return asked
+}
+
 beforeEach(() => {
 	localStorage.clear()
 	resetSession()
@@ -70,6 +80,52 @@ describe('startSession', () => {
 		await startSession()
 		expect(useSession().status.value).toBe('out')
 		expect(localStorage.getItem(TOKEN_KEY)).toBeNull()
+	})
+
+	it('leaves a link share\'s token where the classic app keeps it', async () => {
+		const share = makeToken({type: 2, exp: fromNow(600)})
+		localStorage.setItem(TOKEN_KEY, share)
+		server({'/user/token/refresh': {status: 401, body: {status: 401, detail: 'No refresh token provided.'}}})
+
+		await startSession()
+		expect(useSession().signedIn.value).toBe(false)
+		expect(localStorage.getItem(TOKEN_KEY)).toBe(share)
+
+		// Also when it replaces a user's token while that user is signed in here.
+		resetSession()
+		localStorage.clear()
+		await signedIn(makeToken({exp: fromNow(600)}), {'/user': {body: someone}})
+		localStorage.setItem(TOKEN_KEY, share)
+		window.dispatchEvent(new StorageEvent('storage', {key: TOKEN_KEY, newValue: share}))
+		expect(useSession().signedIn.value).toBe(false)
+		expect(localStorage.getItem(TOKEN_KEY)).toBe(share)
+	})
+
+	it('takes away a user\'s token that has run out', async () => {
+		localStorage.setItem(TOKEN_KEY, makeToken({exp: fromNow(-60)}))
+		server({'/user/token/refresh': {status: 401, body: {status: 401, detail: 'No refresh token provided.'}}})
+
+		await startSession()
+		expect(localStorage.getItem(TOKEN_KEY)).toBeNull()
+	})
+
+	it('signs out once when asked twice, and says how the session ended', async () => {
+		const calls = await signedIn(makeToken({exp: fromNow(600)}), {'/user': {body: someone}, '/logout': {body: {}}})
+		expect(useSession().ending.value).toBeNull()
+
+		await Promise.all([signOut(), signOut()])
+		expect(calls.filter(call => call.path === '/logout')).toHaveLength(1)
+		expect(useSession().ending.value).toBe('signed-out')
+	})
+
+	it('says so when a session ends without a sign-out', async () => {
+		let taken = true
+		await signedIn(makeToken({exp: fromNow(600)}), {
+			'/user': () => taken ? {body: someone} : {status: 401, body: {status: 401, detail: 'invalid or expired jwt'}},
+		})
+		taken = false
+		await expect(userShow()).rejects.toMatchObject({status: 401})
+		expect(useSession().ending.value).toBe('ended')
 	})
 
 	it('leaves alone a token that another tab stored while the server was saying no', async () => {
@@ -144,15 +200,6 @@ describe('signIn', () => {
 })
 
 describe('a session under way', () => {
-	async function signedIn(token: string, answers: Parameters<typeof server>[0]) {
-		localStorage.setItem(TOKEN_KEY, token)
-		const asked = server({'/user': {body: someone}, ...answers})
-		await startSession()
-		await vi.waitFor(() => expect(useSession().name.value).toBe('Robin'))
-		asked.length = 0
-		return asked
-	}
-
 	it('gets a new token before a request when the old one is about to end, once for requests side by side', async () => {
 		const old = makeToken({exp: fromNow(600)})
 		const next = makeToken({id: 1, exp: fromNow(1200)})

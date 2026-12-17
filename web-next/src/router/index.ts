@@ -41,7 +41,7 @@ export const router = createRouter({
 	routes,
 })
 
-const {signedIn} = useSession()
+const {signedIn, ending} = useSession()
 
 router.beforeEach(async to => {
 	let verdict: Verdict = beforeSession(to)
@@ -64,13 +64,21 @@ router.beforeEach(async to => {
 
 // The session ended while a screen was open: in another tab, or because the
 // server no longer takes it.
+// Where the end of a session leads, and nobody else decides it: after a
+// sign-out here, to the sign-in page, which says so; after any other end, to
+// the sign-in page and from there back to the page that was open.
 watch(signedIn, now => {
 	const at = router.currentRoute.value
-	if (!now && at.meta.public !== true && at.matched.length > 0) {
-		const verdict = withSession(at, false)
-		if (verdict.go === 'to') {
-			void router.replace(verdict.to)
-		}
+	if (now || at.meta.public === true || at.matched.length === 0) {
+		return
+	}
+	if (ending.value === 'signed-out') {
+		void router.replace({name: 'login', query: {notice: 'signed-out'}})
+		return
+	}
+	const verdict = withSession(at, false)
+	if (verdict.go === 'to') {
+		void router.replace(verdict.to)
 	}
 })
 
