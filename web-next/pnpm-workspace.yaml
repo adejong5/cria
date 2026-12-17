@@ -1,0 +1,4 @@
+allowBuilds:
+  esbuild: true
+  # Only switches between Vue 2 and 3; its default is Vue 3.
+  vue-demi: false

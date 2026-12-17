@@ -288,5 +288,6 @@ func setupStaticFrontendFilesHandler(e *echo.Echo) {
 		},
 	}))
 
-	e.Use(static())
+	// cria: Cria's app at /, the stock app under /classic (cria_static.go).
+	e.Use(criaStatic())
 }

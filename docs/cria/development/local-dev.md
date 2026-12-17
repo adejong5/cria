@@ -33,7 +33,53 @@ Cria's own packages run with plain `go test ./pkg/cria/...` in CI.
 mage lint:fix
 ```
 
-## The existing app
+## The new app
+
+Cria's web app is in `web-next/`: Vue 3 and TypeScript, built with Vite. The
+server serves its build at `/`.
+
+```sh
+cd web-next
+pnpm install
+pnpm dev            # on :4174, with /api and /classic sent to the API on :3456
+```
+
+Set `CRIA_API_URL` to use an API somewhere else. Before a commit:
+
+```sh
+pnpm lint:fix
+pnpm typecheck
+pnpm test
+```
+
+Most of its screens are still to come (<Status milestone="frontend" />). An
+address that has no screen yet is handed to the classic app: the list is in
+`src/router/classic.ts`, and an entry leaves it when its screen is built.
+
+### The API client
+
+The app talks to the API only through the client in `src/client/generated/`,
+which is generated from the `/api/v2` OpenAPI document, and the query modules
+in `src/client/queries/` on top of it. A request written by hand fails lint.
+
+After a change to a route, generate the client again and commit it. CI fails
+when it is out of date:
+
+```sh
+go run ./pkg/routes/api/v2/cmd/openapi > /tmp/openapi.json
+cd web-next
+VIKUNJA_OPENAPI_INPUT=/tmp/openapi.json pnpm generate:api-client
+```
+
+### In the binary
+
+`pnpm build` writes `web-next/dist/`, which the next `mage build` puts into the
+binary. Without a build, the binary has no app at `/`.
+
+## The classic app
+
+Upstream's stock app, in `frontend/`. The server serves it under `/classic`,
+as a fallback for what the new app doesn't do yet.
 
 ```sh
 cd frontend
@@ -41,11 +87,11 @@ pnpm install
 pnpm dev
 ```
 
-## The new app
+For the binary, build it for that path, as the Dockerfile does:
 
-<Status milestone="frontend" />
-
-Setup for `web-next/` is added here when it lands.
+```sh
+VIKUNJA_FRONTEND_BASE=/classic/ pnpm build
+```
 
 ## These docs
 

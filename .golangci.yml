@@ -254,7 +254,7 @@ linters:
       # cria: Cria's own files carry Cria's header (pkg/cria/doc.go), not upstream's.
       - linters:
           - goheader
-        path: (^pkg/cria/|/cria_[^/]+\.go$)
+        path: (^pkg/cria/|^web-next/|/cria_[^/]+\.go$)
         text: "Actual: Cria: Built on Vikunja"
       # The Sync ban only makes sense for migrations; everywhere else the receiver isn't a migration engine anyway.
       - linters:

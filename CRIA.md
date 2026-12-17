@@ -31,8 +31,7 @@ site-specific is configuration, supplied at deploy time.
 | `docs/cria/` | Cria docs, built into a site with VitePress (`pnpm dev` there to preview): [contributing.md](docs/cria/contributing.md), [backend.md](docs/cria/backend.md), [config.md](docs/cria/config.md). |
 | `.github/cria/` | Cria CI checks (`ci.sh`), agentic PR reviews (`review.sh`, prompts in `review/`), the upstream sync helper (`sync-upstream.sh`) and the release smoke test (`smoke/`). |
 | `.github/workflows/cria-*.yml` | Cria CI (`cria-ci.yml`), PR reviews (`cria-review-trigger.yml` starts `cria-review.yml`) and the image build to GHCR (`cria-image.yml`). Upstream's workflows are kept but disabled in GitHub. |
-
-Planned: `web-next/` (Cria's frontend).
+| `web-next/` | Cria's web app (Vue 3, TypeScript), served at `/`. Upstream's app in `frontend/` is served under `/classic` until this one does everything it is needed for. See [local-dev.md](docs/cria/development/local-dev.md). |
 
 ## Issues, PRs, merges and upstream syncs
 
@@ -53,7 +52,7 @@ code hooks with `// cria:`. A sync can only conflict here.
 | `.github/ISSUE_TEMPLATE/bug-report.yml`, `config.yml` | Replaced by Cria's (`merge=ours`) |
 | `.gitattributes` | `merge=ours` entries for the files above |
 | `renovate.json` | Removed (dependency updates come through syncs) |
-| `.golangci.yml` | `# cria:` lines: Cria's files keep Cria's license header, and the `Sync` ban covers `pkg/cria/` too |
+| `.golangci.yml` | `# cria:` lines: Cria's files (`pkg/cria/`, `cria_*.go`, `web-next/`) keep Cria's license header, and the `Sync` ban covers `pkg/cria/` too |
 | `pkg/models/tasks.go` | `// cria:` lines for Cria's recurrence rules (a field on `Task`, `isRepeating`, the update path, `updateDone`), for carrying a task's stored schedule (`Task.CriaSchedule`, set by `schedule.Attach` for callers that need it) and for removing Cria's rows when a task is deleted for good (`hardDeleteTask`). The code is in `pkg/models/cria_hooks.go`, with `CriaReadableProjects`, an exported batch form of upstream's project read check, and `CriaOverdueTasks`, which runs the query of upstream's overdue-reminder job (`getUndoneOverdueTasks` in `task_overdue_reminder.go`, unchanged) for Cria's push job. Both call upstream's unexported code: check them when a sync changes it. `CriaOverdueTasks` also copies that query's rule for a user's time of day (`criaOverdueTimeFallsIn`), to skip the query in minutes when nobody is due; keep the copy the same as upstream's. `TestCriaOverdueTimeAgreesWithUpstream` fails when they differ. And it leaves users whose stored time zone doesn't load (`criaOverdueZone`) out of the query, which fails as a whole on one; `TestCriaOverdueTasks` shows when upstream's no longer does and the step can go. |
 | `pkg/initialize/init.go` | One `// cria:` call, `models.RegisterCriaCrons()`, that schedules the cron jobs Cria's packages added with `AddCriaCron` (`pkg/models/cria_hooks.go`) |
 | `pkg/models/task_assignees.go` | One `// cria:` call in `BulkAssignees.Create`, which can remove assignees without an event (`AssigneesSet` in `cria_hooks.go`) |
@@ -63,6 +62,8 @@ code hooks with `// cria:`. A sync can only conflict here.
 | `pkg/models/kanban_task_bucket.go` | One `// cria:` call so a move into a Kanban done bucket repeats a task with a Cria rule |
 | `pkg/models/task_duplicate.go`, `project_duplicate.go` | `// cria:` lines so duplicated tasks keep their Cria rows, and one so a duplicated project keeps its own (`AddCriaProjectDuplicated` in `cria_hooks.go`: a store's departments) |
 | `pkg/caldav/caldav.go`, `parsing.go`, `objects.go`, `sync.go`, `replace.go` | `// cria:` lines so CalDAV writes and reads Cria's schedule: `RRULE` from the rule, dates without a time (`DUE`, `DTSTART`) for an all-day task, both read back from a PUT, and tasks read with their stored schedules. The code is in `pkg/caldav/cria_schedule.go`. |
+| `pkg/routes/static.go` | One `// cria:` line: `criaStatic()` in place of `static()`, so that Cria's app is served at `/` and upstream's under `/classic` (`cria_static.go`, which hands `/classic` requests on to `static()`). The stock app's `index.html` and `web-next/index.html` carry the same `window.API_URL = ''` marker, which `injectAPIURL` fills in |
+| `Dockerfile`, `.dockerignore` | `# cria:` lines: the stock app is built for `/classic` (`VIKUNJA_FRONTEND_BASE`), and a stage (`criawebbuilder`) builds `web-next/` into the binary. That stage starts from the same Node image as `frontendbuilder`: when a sync changes one line, change the other (CI checks) |
 | `go.mod`, `go.sum` | Cria's dependencies (`rrule-go`, `webpush-go`) |
 | `pkg/migration/migration.go` | `// cria:` lines in `AddPluginMigrations` and `initSchema`, so fresh installs create plugin and Cria tables (`cria_plugins.go`). Upstream bug, carried here because upstream isn't taking PRs. |
 
