@@ -564,6 +564,7 @@ func TestARowChangedMeanwhileIsNotOverwritten(t *testing.T) {
 	hearOfLink(t, creator)
 	read.Sum = "from the older reading"
 	require.ErrorIs(t, taskevents.Store(read), taskevents.ErrChanged)
+	require.ErrorIs(t, taskevents.Store(read), taskevents.ErrChanged, "nor at a second try with the same reading")
 	rows, err = taskevents.EventsOf(id)
 	require.NoError(t, err)
 	assert.Empty(t, rows[0].Sum, "what the link set stays")

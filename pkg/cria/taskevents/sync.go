@@ -444,6 +444,9 @@ func write(ctx context.Context, row *Event, st *state) error {
 			written, err = update(true)
 		}
 	}
+	if errors.Is(err, errChanged) {
+		return err // not a failed write: the row is looked at again
+	}
 	if err != nil {
 		return failed(row, err)
 	}
@@ -543,9 +546,11 @@ func store(row *Event) error {
 		return err
 	}
 	defer s.Close()
-	read := row.Rev
-	row.Rev++
-	stored, err := s.Where("id = ? AND rev = ?", row.ID, read).AllCols().Update(row)
+	// The row's own count moves only when it is stored: a row that lost
+	// stays behind, and can't be stored later either.
+	next := *row
+	next.Rev++
+	stored, err := s.Where("id = ? AND rev = ?", row.ID, row.Rev).AllCols().Update(&next)
 	if err != nil {
 		return err
 	}
@@ -558,7 +563,11 @@ func store(row *Event) error {
 		}
 		return errChanged
 	}
-	return s.Commit()
+	if err := s.Commit(); err != nil {
+		return err
+	}
+	row.Rev, row.Updated = next.Rev, next.Updated
+	return nil
 }
 
 func drop(row *Event) error {
@@ -699,7 +708,7 @@ func enqueue(userID int64, now time.Time) error {
 
 // Status is what a task's readers see of its event.
 type Status struct {
-	State  string    `json:"state" enum:"none,unlinked,pending,failed,synced" doc:"\"none\": the task has no event: it has no due date with a time, it was done or due before it could get one, or its creator can no longer read it. \"unlinked\": the task has a time, but its creator has no working Google link, so nothing is written; an event made before stays as it was. \"pending\": the event is about to be written. \"failed\": the last write didn't work; it is tried again for about a day, and at the task's next change. \"synced\": the event is as the task says. Only the task's creator is told \"unlinked\" and \"failed\": everyone else gets \"none\" and \"pending\" for them."`
+	State  string    `json:"state" enum:"none,unlinked,pending,failed,synced" doc:"\"none\": the task has no event: it has no due date with a time, it was done or due before it could get one, or its creator can no longer read it. \"unlinked\": the task has a time, but its creator has no working Google link, so nothing is written; an event made before stays as it was. \"pending\": the event is about to be written. \"failed\": the last write didn't work; it is tried again for about a day, and at the task's next change. \"synced\": the event is as the task says. Only the task's creator is told \"unlinked\" and \"failed\": everyone else gets \"none\" and \"pending\" for them. That a task has an event, and when it was last written, is told to everyone who can read the task."`
 	UserID int64     `json:"user_id" doc:"The task's creator: the event is in their Google calendar."`
 	Link   string    `json:"link" doc:"The event in Google Calendar's web UI. Only for the task's creator; empty for everyone else and without an event."`
 	Synced time.Time `json:"synced" doc:"When the event was last written. Zero value before the first time."`
