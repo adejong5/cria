@@ -1,4 +1,4 @@
-import type {RouteLocationRaw} from 'vue-router'
+import type {LocationQuery, RouteLocationRaw, RouteMeta} from 'vue-router'
 import {safeNext} from '@/auth/next'
 import {findLinkToken} from '@/auth/linkTokens'
 import {classicAddress} from '@/router/classic'
@@ -9,8 +9,8 @@ export interface Going {
 	path: string
 	fullPath: string
 	hash: string
-	query: object
-	meta: object
+	query: LocationQuery
+	meta: RouteMeta
 }
 
 export type Verdict =
@@ -52,14 +52,14 @@ export function beforeSession(going: Going): Verdict {
 
 /** Decides where a navigation ends, knowing whether someone is signed in. */
 export function withSession(going: Going, signedIn: boolean): Verdict {
-	const open = (going.meta as {public?: unknown}).public === true
+	const open = going.meta.public === true
 	if (!signedIn && !open) {
 		const next = safeNext(going.fullPath)
 		return {go: 'to', to: {name: 'login', query: next === '/' ? {} : {next}}}
 	}
 	// Signed in already: no need to do it again.
 	if (signedIn && (going.name === 'login' || going.name === 'register')) {
-		return {go: 'to', to: safeNext((going.query as {next?: unknown}).next)}
+		return {go: 'to', to: safeNext(going.query.next)}
 	}
 	return {go: 'on'}
 }

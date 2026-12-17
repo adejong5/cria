@@ -1,5 +1,15 @@
 <template>
+	<button
+		v-if="plain"
+		type="button"
+		class="cursor-pointer text-left hover:text-text disabled:opacity-60"
+		:disabled="busy"
+		@click="leave"
+	>
+		Sign out
+	</button>
 	<CButton
+		v-else
 		:busy="busy"
 		@click="leave"
 	>
@@ -12,6 +22,11 @@ import {ref} from 'vue'
 import {useRouter} from 'vue-router'
 import CButton from '@/components/ui/CButton.vue'
 import {leave as signOut} from '@/auth/leave'
+
+defineProps<{
+	/** As a line of text among others, not a button with a frame. */
+	plain?: boolean
+}>()
 
 const router = useRouter()
 const busy = ref(false)

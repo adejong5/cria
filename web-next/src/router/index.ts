@@ -1,11 +1,11 @@
 import {watch} from 'vue'
-import {createRouter, createWebHistory, type RouteRecordRaw} from 'vue-router'
+import {createRouter, createWebHistory, type RouteMeta, type RouteRecordRaw} from 'vue-router'
 import {startSession, useSession} from '@/auth/session'
 import {beforeSession, type Verdict, withSession} from '@/router/guard'
 
 /** The title of a screen, from its route. Empty when it has none. */
-export function screenTitle(route: {meta: Record<PropertyKey, unknown>}): string {
-	return typeof route.meta.title === 'string' ? route.meta.title : ''
+export function screenTitle(route: {meta: RouteMeta}): string {
+	return route.meta.title ?? ''
 }
 
 /**

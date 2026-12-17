@@ -16,6 +16,7 @@ describe('safeNext', () => {
 	it('doesn\'t lead back to signing in', () => {
 		expect(safeNext('/login?next=/today')).toBe('/')
 		expect(safeNext('/register')).toBe('/')
+		expect(safeNext('/confirm-email')).toBe('/')
 		expect(safeNext('/auth/openid/example?code=x')).toBe('/')
 	})
 })

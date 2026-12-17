@@ -13,7 +13,7 @@ export function safeNext(next: unknown): string {
 		return '/'
 	}
 	const path = next.split(/[?#]/)[0] ?? '/'
-	if (['/login', '/register', '/password-reset', '/get-password-reset'].includes(path) || path.startsWith('/auth/')) {
+	if (['/login', '/register', '/password-reset', '/get-password-reset', '/confirm-email'].includes(path) || path.startsWith('/auth/')) {
 		return '/'
 	}
 	return next

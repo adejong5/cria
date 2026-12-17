@@ -150,6 +150,34 @@ async function loadUser(): Promise<void> {
 }
 
 let starting: Promise<void> | null = null
+let listening = false
+
+/** Follows a sign-in or sign-out in another tab, or in the classic app. Added once. */
+function followOtherTabs(): void {
+	if (listening) {
+		return
+	}
+	listening = true
+	window.addEventListener('storage', event => {
+		if (event.key !== TOKEN_KEY) {
+			return
+		}
+		if (readToken(event.newValue) === null) {
+			if (status.value === 'in') {
+				drop()
+			}
+		} else if (event.newValue !== null && isFresh(event.newValue)) {
+			const changedUser = readToken(event.newValue)?.userId !== readToken(token)?.userId
+			token = event.newValue
+			status.value = 'in'
+			if (changedUser) {
+				user.value = null
+				personChanged()
+				void loadUser().catch(() => undefined)
+			}
+		}
+	})
+}
 
 /**
  * Finds out whether someone is signed in: from the stored token, or else by
@@ -158,26 +186,7 @@ let starting: Promise<void> | null = null
  */
 export function startSession(): Promise<void> {
 	starting ??= (async () => {
-		// A sign-in or sign-out in another tab, or in the classic app.
-		window.addEventListener('storage', event => {
-			if (event.key !== TOKEN_KEY) {
-				return
-			}
-			if (readToken(event.newValue) === null) {
-				if (status.value === 'in') {
-					drop()
-				}
-			} else if (event.newValue !== null && isFresh(event.newValue)) {
-				const changedUser = readToken(event.newValue)?.userId !== readToken(token)?.userId
-				token = event.newValue
-				status.value = 'in'
-				if (changedUser) {
-					user.value = null
-					personChanged()
-					void loadUser().catch(() => undefined)
-				}
-			}
-		})
+		followOtherTabs()
 
 		const stored = storedToken()
 		if (isFresh(stored, REFRESH_MARGIN)) {

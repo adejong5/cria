@@ -64,13 +64,7 @@
 					:href="classicScreen(undefined)"
 					class="hover:text-text"
 				>Classic app</a>
-				<button
-					type="button"
-					class="cursor-pointer text-left hover:text-text"
-					@click="leave"
-				>
-					Sign out
-				</button>
+				<SignOutButton plain />
 			</div>
 		</nav>
 
@@ -104,16 +98,14 @@
 </template>
 
 <script setup lang="ts">
-import {RouterLink, RouterView, useRouter} from 'vue-router'
+import {RouterLink, RouterView} from 'vue-router'
 import NavIcon from '@/components/NavIcon.vue'
 import CToasts from '@/components/ui/CToasts.vue'
 import {more, navigation} from '@/layouts/navigation'
-import {leave as signOut} from '@/auth/leave'
+import SignOutButton from '@/components/SignOutButton.vue'
 import {useSession} from '@/auth/session'
 import {classicScreen} from '@/router/classic'
 
 const {name} = useSession()
-const router = useRouter()
 
-const leave = () => signOut(router)
 </script>
