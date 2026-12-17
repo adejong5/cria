@@ -1,3 +1,6 @@
+/// <reference types="node" />
+import {readFileSync} from 'node:fs'
+import {resolve} from 'node:path'
 import {beforeEach, describe, expect, it} from 'vitest'
 import {themeOf} from '@/theme/themes'
 import {applyPalette, parseChoice, STORAGE_KEY, startTheme, useTheme} from '@/theme/useTheme'
@@ -62,5 +65,18 @@ describe('useTheme', () => {
 
 		expect(choice.value).toEqual({theme: 'sage-oat', mode: 'light'})
 		expect(document.documentElement.style.getPropertyValue('--cria-accent')).toBe(themeOf('sage-oat').light.accent)
+	})
+})
+
+describe('the first paint', () => {
+	// index.html decides light or dark before any of this is loaded, from
+	// the same stored choice. It can't import the key: this holds it to it.
+	const page = readFileSync(resolve(import.meta.dirname, '../../index.html'), 'utf8')
+
+	it('reads the choice from where it is kept, in the shape it is kept in', () => {
+		expect(page).toContain(`localStorage.getItem('${STORAGE_KEY}')`)
+		const stored = JSON.stringify({theme: 'heather', mode: 'dark'})
+		expect(parseChoice(stored).mode).toBe('dark')
+		expect(page).toContain("|| '{}').mode")
 	})
 })

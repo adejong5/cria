@@ -3,7 +3,7 @@ import {readFileSync} from 'node:fs'
 import {resolve} from 'node:path'
 import {describe, expect, it} from 'vitest'
 import {contrast} from '@/theme/contrast'
-import {type Palette, themes, variableOf} from '@/theme/themes'
+import {defaultTheme, type Palette, themeOf, themes, variableOf} from '@/theme/themes'
 
 type Token = keyof Palette
 
@@ -28,6 +28,8 @@ const seen: [Token, Token[]][] = [
 	['p2', ['bg', 'surface']],
 	['p3', ['bg', 'surface']],
 	['p4', ['bg', 'surface']],
+	// The tick of a checked task, on its priority's colour.
+	['surface', ['p1', 'p2', 'p3', 'p4']],
 ]
 
 describe.each(themes.flatMap(theme => (['light', 'dark'] as const).map(mode => ({name: `${theme.name}, ${mode}`, palette: theme[mode] as Palette}))))('$name', ({palette}) => {
@@ -74,7 +76,7 @@ describe('the docs', () => {
 	}
 	const light = tokens(styles.slice(styles.indexOf(':root {'), styles.indexOf('.dark {')))
 	const dark = tokens(styles.slice(styles.indexOf('.dark {'), styles.indexOf('/* Map the tokens')))
-	const sage = themes[0]
+	const sage = themeOf(defaultTheme)
 
 	it.each([['light', light, sage.light], ['dark', dark, sage.dark]] as const)('have the default theme\'s %s colours', (_mode, inDocs, palette) => {
 		expect(Object.keys(inDocs).length).toBeGreaterThan(15)
