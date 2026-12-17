@@ -1,5 +1,8 @@
 <template>
-	<div class="flex flex-col gap-1">
+	<div
+		ref="root"
+		class="flex flex-col gap-1"
+	>
 		<p
 			v-if="lists.isError.value"
 			class="px-3 text-sm text-danger"
@@ -71,9 +74,9 @@
 					<span class="truncate">{{ row.node.list.title }}</span>
 				</RouterLink>
 				<CMenu
-					v-if="menuFor(row.node.list).length"
+					v-if="menus.get(row.node.list.id)?.length"
 					:label="`More for ${row.node.list.title}`"
-					:items="menuFor(row.node.list)"
+					:items="menus.get(row.node.list.id) ?? []"
 					align="end"
 					@choose="act(row.node, $event)"
 				/>
@@ -123,7 +126,7 @@
 </template>
 
 <script setup lang="ts">
-import {computed, nextTick, ref, watch} from 'vue'
+import {computed, nextTick, ref, useTemplateRef, watch} from 'vue'
 import {RouterLink, useRoute, useRouter} from 'vue-router'
 import CMenu from '@/components/ui/CMenu.vue'
 import {useToasts} from '@/components/ui/toasts'
@@ -140,6 +143,7 @@ import {buildTree, findNode, inside, type List, type ListNode, type Place, place
 // changed, archived and deleted from here, and moved: by dragging it, or
 // from its menu with the keyboard.
 
+const root = useTemplateRef<HTMLElement>('root')
 const route = useRoute()
 const router = useRouter()
 const lists = useLists()
@@ -171,9 +175,24 @@ function above(all: readonly ListNode[], id: number): string {
 	return place?.parent ? findNode(all, place.parent)?.list.title ?? '' : ''
 }
 
-function menuFor(list: List): {id: Action, label: string, danger?: boolean}[] {
+interface Entry {
+	id: Action
+	label: string
+	danger?: boolean
+}
+
+/** Every list's menu, worked out once for the tree as it is, not with every row drawn. */
+const menus = computed(() => {
+	const all = new Map<number, Entry[]>()
+	for (const row of rowsOf(tree.value, new Set())) {
+		all.set(row.node.list.id, menuFor(row.node.list))
+	}
+	return all
+})
+
+function menuFor(list: List): Entry[] {
 	const may = list.max_permission ?? 0
-	const items: {id: Action, label: string, danger?: boolean}[] = []
+	const items: Entry[] = []
 	if (may >= CAN_WRITE) {
 		items.push({id: 'edit', label: 'Edit…'}, {id: 'inside', label: 'New list inside…'})
 	}
@@ -263,7 +282,8 @@ watch(rows, async () => {
 	}
 	keepKeyboardOn.value = null
 	await nextTick()
-	document.querySelector<HTMLElement>(`[data-list="${id}"] button[aria-haspopup="menu"]`)?.focus()
+	// In this tree: the sidebar and the Lists screen each have one.
+	root.value?.querySelector<HTMLElement>(`[data-list="${id}"] button[aria-haspopup="menu"]`)?.focus()
 }, {flush: 'post'})
 
 function archive(node: ListNode): void {
@@ -327,12 +347,18 @@ function onDragStart(event: DragEvent, list: List): void {
 function onDragOver(event: DragEvent, target: List): void {
 	const zone = zoneOf(event)
 	if (dragged.value === null || !placeByDrop(tree.value, dragged.value, target.id, zone)) {
-		over.value = null
+		if (over.value !== null) {
+			over.value = null
+		}
 		return
 	}
 	// Saying so is what allows the drop.
 	event.preventDefault()
-	over.value = {id: target.id, zone}
+	// This comes many times a second: the rows are drawn again only when
+	// the place under the pointer is another.
+	if (over.value?.id !== target.id || over.value.zone !== zone) {
+		over.value = {id: target.id, zone}
+	}
 }
 
 function onDrop(event: DragEvent, target: List): void {

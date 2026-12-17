@@ -54,7 +54,6 @@
 
 <script setup lang="ts">
 import {ref} from 'vue'
-import {useQueryClient} from '@tanstack/vue-query'
 import CButton from '@/components/ui/CButton.vue'
 import {useToasts} from '@/components/ui/toasts'
 import ListTree from '@/components/lists/ListTree.vue'
@@ -67,12 +66,11 @@ import type {List} from '@/lists/tree'
 const showArchived = ref(false)
 const archived = useArchivedLists(() => showArchived.value)
 const save = useSaveList()
-const queries = useQueryClient()
 const {show} = useToasts()
 
 function bringBack(list: List): void {
+	// Saving asks for the lists again, the archived ones among them.
 	save.mutate({...list, is_archived: false}, {
-		onSuccess: () => queries.invalidateQueries({queryKey: ['lists', 'archived']}),
 		onError: error => show(sayProblem(error, `“${list.title ?? ''}” couldn't be brought back.`), {problem: true}),
 	})
 }

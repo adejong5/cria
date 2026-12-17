@@ -46,7 +46,11 @@
 				</div>
 			</fieldset>
 
-			<div class="flex flex-col gap-1">
+			<!-- Only someone with the say over a list may put it into another group. -->
+			<div
+				v-if="mayRegroup"
+				class="flex flex-col gap-1"
+			>
 				<label
 					:for="id + '-group'"
 					class="text-sm font-medium"
@@ -95,7 +99,7 @@ import CButton from '@/components/ui/CButton.vue'
 import CDialog from '@/components/ui/CDialog.vue'
 import CTextField from '@/components/ui/CTextField.vue'
 import {sayProblem} from '@/client/problem'
-import {CAN_WRITE, useCreateList, useSaveList} from '@/client/queries/lists'
+import {CAN_ADMIN, CAN_WRITE, useCreateList, useSaveList} from '@/client/queries/lists'
 import {colourName, cssColour, listColours} from '@/lists/colours'
 import {findNode, type List, type ListNode, rowsOf} from '@/lists/tree'
 
@@ -123,6 +127,7 @@ const problem = ref('')
 const create = useCreateList()
 const change = useSaveList()
 const busy = computed(() => create.isPending.value || change.isPending.value)
+const mayRegroup = computed(() => !props.list || (props.list.max_permission ?? 0) >= CAN_ADMIN)
 
 /** The colours to choose from, with "none" first, and the list's own when it has another. */
 const colours = computed(() => {

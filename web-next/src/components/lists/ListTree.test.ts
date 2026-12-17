@@ -49,14 +49,14 @@ function server(lists: Stored[], inbox = 1) {
 	return sent
 }
 
-async function tree() {
+async function tree(queryClient = new QueryClient({defaultOptions: {queries: {retry: false}}})) {
 	const router = createRouter({
 		history: createMemoryHistory(),
 		routes: [{path: '/lists', name: 'lists', component: page}, {path: '/lists/:id', name: 'list', component: page}],
 	})
 	await router.push('/lists')
 	const wrapper = mount(ListTree, {
-		global: {plugins: [router, [VueQueryPlugin, {queryClient: new QueryClient({defaultOptions: {queries: {retry: false}}})}]]},
+		global: {plugins: [router, [VueQueryPlugin, {queryClient}]]},
 		attachTo: document.body,
 	})
 	await flushPromises()
@@ -80,6 +80,14 @@ async function choose(wrapper: Tree, title: string, entry: string): Promise<void
 let mounted: Tree | undefined
 
 beforeEach(async () => {
+	// The test page has no modal dialogs of its own: these stand in for the browser's.
+	HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
+		this.setAttribute('open', '')
+	}
+	HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
+		this.removeAttribute('open')
+		this.dispatchEvent(new Event('close'))
+	}
 	localStorage.clear()
 	resetFolded()
 	resetSession()
@@ -137,6 +145,33 @@ describe('ListTree', () => {
 		await choose(mounted, 'Groceries', 'Move into “Planning”')
 		expect(shown(mounted)).toEqual(['Work', '  Clients', '  Admin', 'Planning', '  Groceries'])
 		expect(sent[1]).toMatchObject({path: '/projects/6', body: {parent_project_id: 2}})
+	})
+
+	it('keeps the keyboard in the tree it was in, when the page has two', async () => {
+		server(some())
+		await startSession()
+		// As on the Lists screen: the sidebar's tree comes first on the page.
+		const queryClient = new QueryClient({defaultOptions: {queries: {retry: false}}})
+		const sidebar = await tree(queryClient)
+		mounted = await tree(queryClient)
+
+		await choose(mounted, 'Planning', 'Move down')
+		const here = mounted.findAll('li[data-list]').find(each => each.find('a').text() === 'Planning')!
+		expect(document.activeElement).toBe(here.find('button[aria-haspopup="menu"]').element)
+		sidebar.unmount()
+	})
+
+	it('lets only someone with the say over a list choose its group', async () => {
+		server([list(2, 'Mine', 100), list(3, 'Mine to write', 200, 0, 1)])
+		await startSession()
+		mounted = await tree()
+
+		await choose(mounted, 'Mine to write', 'Edit…')
+		expect(mounted.find('dialog select').exists()).toBe(false)
+
+		await mounted.find('dialog button[aria-label="Close"]').trigger('click')
+		await choose(mounted, 'Mine', 'Edit…')
+		expect(mounted.find('dialog select').exists()).toBe(true)
 	})
 
 	it('offers only the moves there are', async () => {
