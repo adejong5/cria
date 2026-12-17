@@ -50,7 +50,7 @@
 
 <script setup lang="ts">
 import {ref} from 'vue'
-import {RouterLink, useRouter} from 'vue-router'
+import {RouterLink, useRoute, useRouter} from 'vue-router'
 import CButton from '@/components/ui/CButton.vue'
 import CTextField from '@/components/ui/CTextField.vue'
 import {authPasswordReset} from '@/client/generated/sdk.gen'
@@ -60,7 +60,7 @@ import {takeLinkToken} from '@/auth/linkTokens'
 const router = useRouter()
 
 /** From the link in the email, and out of the address bar at once. */
-const token = takeLinkToken('userPasswordReset')
+const token = takeLinkToken('userPasswordReset', useRoute(), router)
 const password = ref('')
 const busy = ref(false)
 const problem = ref('')

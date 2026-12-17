@@ -8,7 +8,7 @@
 			aria-label="More"
 		>
 			<RouterLink
-				v-for="link in links"
+				v-for="link in secondaryNavigation"
 				:key="link.name"
 				:to="{name: link.name}"
 				class="flex min-h-tap items-center border-b border-border"
@@ -28,13 +28,9 @@
 import {RouterLink} from 'vue-router'
 import SignOutButton from '@/components/SignOutButton.vue'
 import {useSession} from '@/auth/session'
+import {secondaryNavigation} from '@/layouts/navigation'
 import {classicScreen} from '@/router/classic'
 
 /** On a phone, what the sidebar has below the main screens. */
 const {name} = useSession()
-
-const links = [
-	{name: 'look', label: 'Look and feel'},
-	{name: 'about', label: 'About'},
-] as const
 </script>

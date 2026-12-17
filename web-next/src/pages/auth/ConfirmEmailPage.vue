@@ -29,16 +29,17 @@
 
 <script setup lang="ts">
 import {onMounted, ref} from 'vue'
-import {RouterLink, useRouter} from 'vue-router'
+import {RouterLink, useRoute, useRouter} from 'vue-router'
 import {authConfirmEmail} from '@/client/generated/sdk.gen'
 import {ApiProblem, sayProblem} from '@/client/problem'
 import {takeLinkToken} from '@/auth/linkTokens'
 
 const router = useRouter()
 const problem = ref('')
+/** From the link in the email, and out of the address bar at once. */
+const token = takeLinkToken('userEmailConfirm', useRoute(), router)
 
 onMounted(async () => {
-	const token = takeLinkToken('userEmailConfirm')
 	if (!token) {
 		problem.value = 'This link has no confirmation code in it.'
 		return

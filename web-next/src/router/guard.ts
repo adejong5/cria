@@ -1,7 +1,7 @@
 import type {LocationQuery, RouteLocationRaw, RouteMeta} from 'vue-router'
 import {nextQuery, safeNext} from '@/auth/next'
 import type {Ending} from '@/auth/session'
-import {findLinkToken} from '@/auth/linkTokens'
+import {findLinkToken, searchOf} from '@/auth/linkTokens'
 import {classicAddress} from '@/router/classic'
 
 /** What the guard looks at of the address someone is going to. */
@@ -21,11 +21,6 @@ export type Verdict =
 	/** A page of the classic app, or of another site: a real page load. */
 	| {go: 'away', address: string}
 
-function search(going: Going): string {
-	const at = going.fullPath.indexOf('?')
-	return at < 0 ? '' : going.fullPath.slice(at).split('#')[0] ?? ''
-}
-
 /**
  * Where a link from an email leads: such links carry a one-time token and
  * point at the server's address, whatever page that is. The token goes
@@ -33,7 +28,7 @@ function search(going: Going): string {
  */
 function forLinkToken(going: Going): RouteLocationRaw | null {
 	for (const [token, name] of [['userPasswordReset', 'reset-password'], ['userEmailConfirm', 'confirm-email']] as const) {
-		const found = findLinkToken(token, search(going), going.hash)
+		const found = findLinkToken(token, searchOf(going.fullPath), going.hash)
 		if (found !== '' && going.name !== name) {
 			return {name, hash: '#' + new URLSearchParams({[token]: found}).toString()}
 		}

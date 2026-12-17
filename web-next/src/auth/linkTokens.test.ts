@@ -1,4 +1,5 @@
-import {describe, expect, it} from 'vitest'
+import {describe, expect, it, vi} from 'vitest'
+import {createRouter, createWebHistory} from 'vue-router'
 import {findLinkToken, takeLinkToken} from '@/auth/linkTokens'
 
 describe('findLinkToken', () => {
@@ -11,10 +12,32 @@ describe('findLinkToken', () => {
 })
 
 describe('takeLinkToken', () => {
-	it('takes the token out of the address bar, keeps the rest, and still knows it', () => {
-		window.history.replaceState(null, '', '/password-reset?keep=1#userPasswordReset=tok')
-		expect(takeLinkToken('userPasswordReset')).toBe('tok')
+	const page = {render: () => null}
+
+	it('hands the token over once, takes it out of the address, and keeps it out of the history', async () => {
+		const router = createRouter({
+			history: createWebHistory(),
+			routes: [{path: '/password-reset', component: page}, {path: '/login', component: page}],
+		})
+		await router.push('/password-reset?keep=1#userPasswordReset=tok')
+
+		expect(takeLinkToken('userPasswordReset', router.currentRoute.value, router)).toBe('tok')
+		await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/password-reset?keep=1'))
 		expect(window.location.pathname + window.location.search + window.location.hash).toBe('/password-reset?keep=1')
-		expect(takeLinkToken('userPasswordReset')).toBe('tok')
+		expect(takeLinkToken('userPasswordReset', router.currentRoute.value, router)).toBe('')
+
+		// The router writes the address of the page it leaves into the
+		// history: the token must not come back with it.
+		await router.push('/login')
+		expect(JSON.stringify(window.history.state)).toContain('/password-reset?keep=1')
+		expect(JSON.stringify(window.history.state)).not.toContain('tok')
+	})
+
+	it('takes a token from the query of an older email too', async () => {
+		const router = createRouter({history: createWebHistory(), routes: [{path: '/confirm-email', component: page}]})
+		await router.push('/confirm-email?userEmailConfirm=old&keep=1#part')
+
+		expect(takeLinkToken('userEmailConfirm', router.currentRoute.value, router)).toBe('old')
+		await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/confirm-email?keep=1#part'))
 	})
 })

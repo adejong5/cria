@@ -1,3 +1,5 @@
+import type {RouteLocationNormalizedLoaded, Router} from 'vue-router'
+
 /**
  * One-time tokens that links in emails carry: after the # (so that they
  * reach no server log), or in the query in older emails.
@@ -11,23 +13,35 @@ export function findLinkToken(name: LinkToken, search: string, hash: string): st
 		|| ''
 }
 
-const taken = new Map<LinkToken, string>()
+/** The part of an address from the ? to the #, the ? with it. */
+export function searchOf(fullPath: string): string {
+	const at = fullPath.indexOf('?')
+	return at < 0 ? '' : fullPath.slice(at).split('#')[0] ?? ''
+}
 
 /**
- * Takes a token out of the address bar and the history, where it would
- * stay readable, and hands it over. Asking again gives the same token, for
- * as long as the page lives.
+ * Hands over the token in the address of the page that is open, and takes
+ * it out of the address bar and the history, where it would stay readable.
+ * Through the router: it keeps its own record of the address with the
+ * history entry, and would write the token back from it with the next
+ * navigation. The page keeps the token for as long as it needs it; asked
+ * again, there is none.
  */
-export function takeLinkToken(name: LinkToken): string {
-	const found = findLinkToken(name, window.location.search, window.location.hash)
+export function takeLinkToken(name: LinkToken, route: RouteLocationNormalizedLoaded, router: Router): string {
+	const found = findLinkToken(name, searchOf(route.fullPath), route.hash)
 	if (found !== '') {
-		taken.set(name, found)
-		const url = new URL(window.location.href)
-		url.searchParams.delete(name)
-		const hash = new URLSearchParams(url.hash.replace(/^#/, ''))
-		hash.delete(name)
-		url.hash = hash.toString()
-		window.history.replaceState(window.history.state, '', url)
+		const query = {...route.query}
+		delete query[name]
+		// The hash is rewritten only when the token is in it: any other
+		// hash stays as it was written.
+		let hash = route.hash
+		const inHash = new URLSearchParams(hash.replace(/^#/, ''))
+		if (inHash.has(name)) {
+			inHash.delete(name)
+			const rest = inHash.toString()
+			hash = rest === '' ? '' : '#' + rest
+		}
+		void router.replace({path: route.path, query, hash})
 	}
-	return taken.get(name) ?? ''
+	return found
 }

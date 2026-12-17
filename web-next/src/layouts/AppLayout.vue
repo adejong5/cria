@@ -48,16 +48,12 @@
 					{{ name }}
 				</p>
 				<RouterLink
-					:to="{name: 'about'}"
+					v-for="link in secondaryNavigation"
+					:key="link.name"
+					:to="{name: link.name}"
 					class="hover:text-text"
 				>
-					About
-				</RouterLink>
-				<RouterLink
-					:to="{name: 'look'}"
-					class="hover:text-text"
-				>
-					Look and feel
+					{{ link.label }}
 				</RouterLink>
 				<!-- Not a route of this app: the stock app, served beside it. -->
 				<a
@@ -101,7 +97,7 @@
 import {RouterLink, RouterView} from 'vue-router'
 import NavIcon from '@/components/NavIcon.vue'
 import CToasts from '@/components/ui/CToasts.vue'
-import {navigation, phoneNavigation} from '@/layouts/navigation'
+import {navigation, phoneNavigation, secondaryNavigation} from '@/layouts/navigation'
 import SignOutButton from '@/components/SignOutButton.vue'
 import {useSession} from '@/auth/session'
 import {classicScreen} from '@/router/classic'
