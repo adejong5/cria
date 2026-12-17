@@ -361,7 +361,6 @@ func criaOverdueTimeIsNow(s *xorm.Session, now time.Time, cond builder.Cond) (an
 		if !asked {
 			var loads bool
 			if tz, loads = criaOverdueZone(setting.Timezone); !loads {
-				tz = nil
 				unloadable = append(unloadable, setting.Timezone)
 			}
 			zones[setting.Timezone] = tz
