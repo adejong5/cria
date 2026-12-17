@@ -345,7 +345,7 @@ func CriaOverdueTasks(s *xorm.Session, now time.Time, users builder.Cond) ([]*Cr
 // criaOverdueTimeIsNow reports whether any user cond matches may have their
 // time of day for overdue reminders in the minute of now. It reads the few
 // different times and time zones those users have, and asks
-// criaOverdueTimeFalls about each. It also returns the time zones among
+// criaOverdueTimeFallsIn about each. It also returns the time zones among
 // them that don't load.
 func criaOverdueTimeIsNow(s *xorm.Session, now time.Time, cond builder.Cond) (anyone bool, unloadable []string, err error) {
 	var settings []*user.User
@@ -402,6 +402,9 @@ func criaOverdueZone(timezone string) (*time.Location, bool) {
 // upstream's shows. As there, a time that doesn't parse is never due. Nor
 // is a user whose time zone doesn't load: upstream's query fails on one, so
 // CriaOverdueTasks keeps them out of it.
+//
+// Only the tests call it by the zone's name, to compare it with upstream's;
+// the job loads each zone once and calls criaOverdueTimeFallsIn.
 func criaOverdueTimeFalls(now time.Time, timezone, at string) bool {
 	tz, loads := criaOverdueZone(timezone)
 	if !loads {

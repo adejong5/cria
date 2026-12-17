@@ -244,7 +244,7 @@ func overdueTask(task *models.Task, project *models.Project, lang string) *Messa
 		Title:   shorten(i18n.T(lang, "notifications.task.overdue.subject", task.Title, project.Title)),
 		URL:     taskURL(task.ID),
 		TaskID:  task.ID,
-		Actions: taskActions,
+		Actions: taskActions(),
 	}
 }
 

@@ -159,8 +159,9 @@ func reader(s *xorm.Session, userID int64) (*user.User, error) {
 	return u, nil
 }
 
-// taskActions are the buttons of a push about a task that is due.
-var taskActions = []string{"done", "snooze"}
+// taskActions are the buttons of a push about a task that is due: a new
+// slice each time, a message's own to change.
+func taskActions() []string { return []string{"done", "snooze"} }
 
 // taskURL is the link to a task, or empty without a public URL: never a
 // relative one.
@@ -254,7 +255,7 @@ func messageFor(dbn *notifications.DatabaseNotification, u *user.User) *Message 
 		m.TaskID = about.Task.ID
 		m.URL = taskURL(about.Task.ID)
 		if dbn.Name == typeReminder {
-			m.Actions = taskActions
+			m.Actions = taskActions()
 		}
 	}
 	if about.Comment != nil {
