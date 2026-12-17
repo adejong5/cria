@@ -180,7 +180,7 @@ func prepareOverdue(event *OverdueEvent) ([]*Subscription, *Message, error) {
 	if !wanted {
 		return nil, nil, nil
 	}
-	u, err := reader(s, event.UserID)
+	u, err := recipient(s, event.UserID)
 	if err != nil {
 		return nil, nil, err
 	}
