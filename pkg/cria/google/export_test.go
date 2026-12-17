@@ -68,6 +68,14 @@ const CalendarsAtOnce = calendarsAtOnce
 // MaxReadsPerUser is maxReadsPerUser.
 const MaxReadsPerUser = maxReadsPerUser
 
+// SetReadsPerMinute changes how many reads one user may start at Google in
+// a minute, and returns the way back.
+func SetReadsPerMinute(n int) (restore func()) {
+	old := readsPerMinute
+	readsPerMinute = n
+	return func() { readsPerMinute = old }
+}
+
 // SetMaxEvents changes how many events one answer holds, and returns the
 // way back.
 func SetMaxEvents(n int) (restore func()) {
