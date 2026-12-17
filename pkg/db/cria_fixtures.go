@@ -42,7 +42,7 @@ func criaEmptyTestTables() error {
 		// A table name can't be a parameter (gosec G202); these come from
 		// init() functions, not from input.
 		//nolint:gosec,noctx // test-only helper without a caller context, as upstream excludes test_fixtures.go
-		if _, err := x.DB().Exec("DELETE FROM " + x.Quote(name)); err != nil {
+		if _, err := x.DB().DB.Exec("DELETE FROM " + x.Quote(name)); err != nil {
 			return err
 		}
 	}
