@@ -31,6 +31,7 @@ import {useSession} from '@/auth/session'
 import {secondaryNavigation} from '@/layouts/navigation'
 import {classicScreen} from '@/router/classic'
 
-/** On a phone, what the sidebar has below the main screens. */
+// On a phone, what the sidebar has below the main screens.
+
 const {name} = useSession()
 </script>

@@ -128,7 +128,7 @@
 </template>
 
 <script setup lang="ts">
-import {computed, nextTick, ref} from 'vue'
+import {computed, nextTick, ref, useTemplateRef} from 'vue'
 import {RouterLink, useRoute} from 'vue-router'
 import CButton from '@/components/ui/CButton.vue'
 import CTextField from '@/components/ui/CTextField.vue'
@@ -170,7 +170,7 @@ const code = ref('')
 const needsCode = ref(false)
 const busy = ref(false)
 const problem = ref('')
-const codeField = ref<InstanceType<typeof AuthCodeStep> | null>(null)
+const codeField = useTemplateRef<InstanceType<typeof AuthCodeStep>>('codeField')
 
 const next = computed(() => safeNext(route.query.next))
 

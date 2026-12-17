@@ -33,6 +33,7 @@ import {RouterLink, useRoute, useRouter} from 'vue-router'
 import {authConfirmEmail} from '@/client/generated/sdk.gen'
 import {ApiProblem, sayProblem} from '@/client/problem'
 import {takeLinkToken} from '@/auth/linkTokens'
+import {done} from '@/pages/auth/done'
 
 const router = useRouter()
 const problem = ref('')
@@ -46,7 +47,7 @@ onMounted(async () => {
 	}
 	try {
 		await authConfirmEmail({body: {token}})
-		await router.replace({name: 'login', query: {notice: 'email-confirmed'}})
+		await done(router, 'email-confirmed', 'Your email address is confirmed.')
 	} catch (error) {
 		problem.value = error instanceof ApiProblem && error.status < 500 && error.status !== 429
 			? 'This link no longer works. It may have been used already.'

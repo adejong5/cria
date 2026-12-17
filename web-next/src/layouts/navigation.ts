@@ -6,13 +6,13 @@ export const navigation = [
 	{name: 'lists', label: 'Lists', icon: 'M8 7h12M8 12h12M8 17h12M4 7h.01M4 12h.01M4 17h.01'},
 ] as const
 
-/** On a phone, the way to everything the sidebar has below the main screens. */
 /** What the sidebar has below the main screens, and the More page on a phone. */
 export const secondaryNavigation = [
 	{name: 'about', label: 'About'},
 	{name: 'look', label: 'Look and feel'},
 ] as const
 
+/** On a phone, the way to everything the sidebar has below the main screens. */
 const more = {name: 'more', label: 'More', icon: 'M5 12h.01M12 12h.01M19 12h.01'} as const
 
 /** The navigation at the bottom of a phone's screen. */

@@ -56,6 +56,7 @@ import CTextField from '@/components/ui/CTextField.vue'
 import {authPasswordReset} from '@/client/generated/sdk.gen'
 import {sayProblem} from '@/client/problem'
 import {takeLinkToken} from '@/auth/linkTokens'
+import {done} from '@/pages/auth/done'
 
 const router = useRouter()
 
@@ -74,7 +75,7 @@ async function submit(): Promise<void> {
 	busy.value = true
 	try {
 		await authPasswordReset({body: {token, new_password: password.value}})
-		await router.replace({name: 'login', query: {notice: 'password-set'}})
+		await done(router, 'password-set', 'Your new password is set.')
 	} catch (error) {
 		problem.value = sayProblem(error)
 	} finally {

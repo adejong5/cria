@@ -11,9 +11,8 @@ import {useRoute} from 'vue-router'
 import AppLayout from '@/layouts/AppLayout.vue'
 import AuthLayout from '@/layouts/AuthLayout.vue'
 
-/**
- * The frame around a screen: the app's navigation, or for the pages that
- * need no sign-in just the logo. Each frame shows the screen itself.
- */
+// The frame around a screen: the app's navigation, or for the pages that
+// need no sign-in just the logo. Each frame shows the screen itself.
+
 const route = useRoute()
 </script>

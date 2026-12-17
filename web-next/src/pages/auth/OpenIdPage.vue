@@ -10,7 +10,10 @@
 			novalidate
 			@submit.prevent="finish"
 		>
-			<AuthCodeStep v-model="totp" />
+			<AuthCodeStep
+				ref="codeField"
+				v-model="totp"
+			/>
 			<p
 				v-if="problem"
 				class="text-sm text-danger"
@@ -55,7 +58,7 @@
 </template>
 
 <script setup lang="ts">
-import {onMounted, ref} from 'vue'
+import {nextTick, onMounted, ref, useTemplateRef} from 'vue'
 import {RouterLink, useRoute, useRouter} from 'vue-router'
 import CButton from '@/components/ui/CButton.vue'
 import AuthCodeStep from '@/components/auth/AuthCodeStep.vue'
@@ -66,7 +69,8 @@ import {safeNext} from '@/auth/next'
 import {beginOpenId, endOpenId, keepTotp, redirectUrl, takeTotp} from '@/auth/openid'
 import {CODE_NEEDED, signInWithOpenId} from '@/auth/session'
 
-/** Where an OpenID provider sends the browser back to, with a code to finish the sign-in. */
+// Where an OpenID provider sends the browser back to, with a code to finish the sign-in.
+
 const route = useRoute()
 const router = useRouter()
 const queries = useQueryClient()
@@ -78,6 +82,7 @@ const refused = typeof route.query.error === 'string'
 const busy = ref(false)
 const problem = ref('')
 const needsCode = ref(false)
+const codeField = useTemplateRef<InstanceType<typeof AuthCodeStep>>('codeField')
 const totp = ref('')
 let next = '/'
 
@@ -136,6 +141,8 @@ onMounted(async () => {
 			if (kept) {
 				problem.value = sayProblem(error)
 			}
+			await nextTick()
+			codeField.value?.focus()
 			return
 		}
 		problem.value = sayProblem(error, 'Signing in didn\'t work. Try again.')
