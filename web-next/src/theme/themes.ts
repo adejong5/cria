@@ -41,6 +41,8 @@ export interface Palette {
 	danger: string
 	/** Text on a filled `danger` button. */
 	onDanger: string
+	/** Laid over the page behind a dialog, see-through. */
+	scrim: string
 	p1: string
 	p2: string
 	p3: string
@@ -64,6 +66,7 @@ const fixedLight = {
 	warning: '#9A5B0B',
 	danger: '#B23A32',
 	onDanger: '#FFFFFF',
+	scrim: '#1B1F1D',
 	p1: '#C2453C',
 	p2: '#B8690F',
 	p3: '#3C78B5',
@@ -75,6 +78,7 @@ const fixedDark = {
 	warning: '#E7B266',
 	danger: '#F08A80',
 	onDanger: '#2A0E0B',
+	scrim: '#000000',
 	p1: '#F07A70',
 	p2: '#E9A15A',
 	p3: '#7FB0E3',
