@@ -1,0 +1,120 @@
+import {useMutation, useQuery, useQueryClient} from '@tanstack/vue-query'
+import {projectsCreate, projectsDelete, projectsList, projectsRestore, projectsUpdate} from '@/client/generated/sdk.gen'
+import type {ProjectWritable} from '@/client/generated/types.gen'
+import {everyPage} from '@/client/pages'
+import {isList, type List, type Place} from '@/lists/tree'
+
+/** The lists this person can see. The server calls them projects. */
+const LISTS = ['lists'] as const
+const ARCHIVED = ['lists', 'archived'] as const
+
+/** What a person may do with a list, as the server counts it. */
+export const CAN_WRITE = 1
+export const CAN_ADMIN = 2
+
+async function load(archived: boolean): Promise<List[]> {
+	const all = await everyPage(async page => (await projectsList({
+		query: {page, expand: 'permissions', ...(archived ? {is_archived: true} : {})},
+	})).data)
+	return all.filter(isList)
+}
+
+/** Every list and group in use. */
+export function useLists() {
+	return useQuery({queryKey: LISTS, queryFn: () => load(false)})
+}
+
+/** The archived ones, asked for only where they are shown. */
+export function useArchivedLists(wanted: () => boolean) {
+	return useQuery({
+		queryKey: ARCHIVED,
+		// The server sends the ones in use along with them.
+		queryFn: async () => (await load(true)).filter(list => list.is_archived === true),
+		enabled: wanted,
+	})
+}
+
+/** The fields of a list that can be sent back, and no others. */
+function writable(list: List): ProjectWritable {
+	return {
+		title: list.title,
+		description: list.description,
+		hex_color: list.hex_color,
+		identifier: list.identifier,
+		is_archived: list.is_archived,
+		is_favorite: list.is_favorite,
+		// The server's word for "in no group".
+		parent_project_id: list.parent_project_id ?? 0,
+		position: list.position,
+	}
+}
+
+export interface NewList {
+	title: string
+	hex_color: string
+	/** The group it goes into; null for none. */
+	parent: number | null
+}
+
+export function useCreateList() {
+	const queries = useQueryClient()
+	return useMutation({
+		mutationFn: async (list: NewList) => (await projectsCreate({
+			body: {title: list.title, hex_color: list.hex_color, parent_project_id: list.parent ?? 0},
+		})).data,
+		onSettled: () => queries.invalidateQueries({queryKey: LISTS}),
+	})
+}
+
+/**
+ * Saves a changed list. The change shows at once and is taken back if the
+ * server refuses it: a list that is dragged shouldn't jump back and forth.
+ */
+export function useSaveList() {
+	const queries = useQueryClient()
+	return useMutation({
+		mutationFn: async (list: List) => (await projectsUpdate({path: {id: list.id}, body: writable(list)})).data,
+		onMutate: async (list: List) => {
+			await queries.cancelQueries({queryKey: LISTS})
+			const before = queries.getQueryData<List[]>(LISTS)
+			if (before) {
+				queries.setQueryData<List[]>(LISTS, before
+					.map(each => each.id === list.id ? list : each)
+					.filter(each => each.is_archived !== true))
+			}
+			return {before}
+		},
+		onError: (_error, _list, context) => {
+			if (context?.before) {
+				queries.setQueryData(LISTS, context.before)
+			}
+		},
+		onSettled: () => queries.invalidateQueries({queryKey: LISTS}),
+	})
+}
+
+/** A list with a new place: in another group, or elsewhere among its neighbours. */
+export function placed(list: List, place: Place): List {
+	return {...list, parent_project_id: place.parent ?? 0, position: place.position}
+}
+
+/** Moves a list and what is inside it to the trash, from where it can come back. */
+export function useDeleteList() {
+	const queries = useQueryClient()
+	return useMutation({
+		mutationFn: async (id: number) => {
+			await projectsDelete({path: {id}})
+		},
+		onSettled: () => queries.invalidateQueries({queryKey: LISTS}),
+	})
+}
+
+export function useRestoreList() {
+	const queries = useQueryClient()
+	return useMutation({
+		mutationFn: async (id: number) => {
+			await projectsRestore({path: {id}})
+		},
+		onSettled: () => queries.invalidateQueries({queryKey: LISTS}),
+	})
+}

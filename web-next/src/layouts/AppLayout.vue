@@ -40,7 +40,11 @@
 					</RouterLink>
 				</li>
 			</ul>
-			<div class="mt-auto flex flex-col gap-1 px-3 pb-1 text-sm text-muted">
+			<!-- The lists take the room that is left, and scroll when there are many. -->
+			<div class="-mx-1 min-h-0 flex-1 overflow-y-auto px-1">
+				<ListTree />
+			</div>
+			<div class="mt-2 flex flex-col gap-1 border-t border-border px-3 pb-1 pt-3 text-sm text-muted">
 				<p
 					v-if="name"
 					class="truncate font-medium text-text"
@@ -99,6 +103,7 @@ import NavIcon from '@/components/NavIcon.vue'
 import CToasts from '@/components/ui/CToasts.vue'
 import {navigation, phoneNavigation, secondaryNavigation} from '@/layouts/navigation'
 import SignOutButton from '@/components/SignOutButton.vue'
+import ListTree from '@/components/lists/ListTree.vue'
 import {useSession} from '@/auth/session'
 import {classicScreen} from '@/router/classic'
 

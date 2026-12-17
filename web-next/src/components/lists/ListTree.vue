@@ -1,0 +1,367 @@
+<template>
+	<div class="flex flex-col gap-1">
+		<p
+			v-if="lists.isError.value"
+			class="px-3 text-sm text-danger"
+			role="alert"
+		>
+			{{ sayProblem(lists.error.value, 'The lists can\'t be loaded.') }}
+		</p>
+		<p
+			v-else-if="lists.isSuccess.value && rows.length === 0"
+			class="px-3 text-sm text-muted"
+		>
+			No lists yet.
+		</p>
+		<ul
+			v-else
+			class="flex flex-col"
+		>
+			<li
+				v-for="row in rows"
+				:key="row.node.list.id"
+				:data-list="row.node.list.id"
+				class="relative flex min-h-tap items-center rounded-card"
+				:class="dropLooks(row.node.list.id)"
+				:style="{paddingLeft: `${row.depth * 0.875}rem`}"
+				:draggable="canMove(row.node.list)"
+				@dragstart="onDragStart($event, row.node.list)"
+				@dragover="onDragOver($event, row.node.list)"
+				@drop="onDrop($event, row.node.list)"
+				@dragend="endDrag"
+			>
+				<button
+					v-if="row.node.children.length"
+					type="button"
+					class="inline-flex h-tap w-7 shrink-0 cursor-pointer items-center justify-center rounded-control text-muted hover:text-text"
+					:aria-expanded="!row.folded"
+					:aria-label="`${row.folded ? 'Open' : 'Fold'} ${row.node.list.title}`"
+					@click="setFolded(row.node.list.id, !row.folded)"
+				>
+					<svg
+						viewBox="0 0 16 16"
+						class="size-3.5 transition-transform"
+						:class="row.folded ? '' : 'rotate-90'"
+						fill="none"
+						stroke="currentColor"
+						stroke-width="2"
+						stroke-linecap="round"
+						stroke-linejoin="round"
+						aria-hidden="true"
+					>
+						<path d="M6 3l5 5-5 5" />
+					</svg>
+				</button>
+				<span
+					v-else
+					class="w-7 shrink-0"
+				/>
+				<RouterLink
+					:to="{name: 'list', params: {id: row.node.list.id}}"
+					class="flex min-h-tap min-w-0 flex-1 items-center gap-2 rounded-card px-2 text-muted hover:bg-primary-soft hover:text-text"
+					active-class="bg-primary-soft font-medium !text-primary-text"
+					draggable="false"
+				>
+					<span
+						class="size-2.5 shrink-0 rounded-full"
+						:class="cssColour(row.node.list.hex_color) ? '' : 'border border-border-strong'"
+						:style="{background: cssColour(row.node.list.hex_color)}"
+						aria-hidden="true"
+					/>
+					<span class="truncate">{{ row.node.list.title }}</span>
+				</RouterLink>
+				<CMenu
+					v-if="menuFor(row.node.list).length"
+					:label="`More for ${row.node.list.title}`"
+					:items="menuFor(row.node.list)"
+					align="end"
+					@choose="act(row.node, $event)"
+				/>
+			</li>
+		</ul>
+
+		<button
+			type="button"
+			class="flex min-h-tap cursor-pointer items-center gap-2 rounded-card px-3 text-left text-muted hover:bg-primary-soft hover:text-text"
+			@click="startNew(null)"
+		>
+			<svg
+				viewBox="0 0 16 16"
+				class="size-4"
+				fill="none"
+				stroke="currentColor"
+				stroke-width="2"
+				stroke-linecap="round"
+				aria-hidden="true"
+			>
+				<path d="M8 3v10M3 8h10" />
+			</svg>
+			New list
+		</button>
+
+		<!-- For a screen reader: where a list went when it was moved. -->
+		<p
+			class="sr-only"
+			aria-live="polite"
+		>
+			{{ said }}
+		</p>
+
+		<ListDialog
+			v-model:open="editing"
+			:list="edited"
+			:start-in="startIn"
+			:tree="tree"
+			@created="onCreated"
+		/>
+		<DeleteListDialog
+			v-model:open="deleting"
+			:node="deleted"
+			@deleted="onDeleted"
+		/>
+	</div>
+</template>
+
+<script setup lang="ts">
+import {computed, nextTick, ref, watch} from 'vue'
+import {RouterLink, useRoute, useRouter} from 'vue-router'
+import CMenu from '@/components/ui/CMenu.vue'
+import {useToasts} from '@/components/ui/toasts'
+import DeleteListDialog from '@/components/lists/DeleteListDialog.vue'
+import ListDialog from '@/components/lists/ListDialog.vue'
+import {sayProblem} from '@/client/problem'
+import {CAN_ADMIN, CAN_WRITE, placed, useLists, useSaveList} from '@/client/queries/lists'
+import {cssColour} from '@/lists/colours'
+import {useFolded} from '@/lists/folded'
+import {useSession} from '@/auth/session'
+import {buildTree, findNode, inside, type List, type ListNode, type Place, placeAfterStep, placeByDrop, rowsOf, type Step, type Zone, withoutInbox} from '@/lists/tree'
+
+// The lists and groups, as a tree that folds. A list is opened, made,
+// changed, archived and deleted from here, and moved: by dragging it, or
+// from its menu with the keyboard.
+
+const route = useRoute()
+const router = useRouter()
+const lists = useLists()
+const save = useSaveList()
+const {folded, setFolded} = useFolded()
+const {show} = useToasts()
+
+const {user} = useSession()
+const tree = computed(() => withoutInbox(buildTree(lists.data.value ?? []), user.value?.settings?.default_project_id))
+const rows = computed(() => rowsOf(tree.value, folded.value))
+
+function canMove(list: List): boolean {
+	// Into another group needs the say over the list; so does this, to keep it simple.
+	return (list.max_permission ?? 0) >= CAN_ADMIN
+}
+
+type Action = 'edit' | 'inside' | Step | 'archive' | 'delete'
+
+const steps: {id: Step, label: (tree: readonly ListNode[], id: number) => string}[] = [
+	{id: 'up', label: () => 'Move up'},
+	{id: 'down', label: () => 'Move down'},
+	{id: 'into', label: (all, id) => `Move into “${above(all, id)}”`},
+	{id: 'out', label: () => 'Move out of its group'},
+]
+
+/** The list just above `id` among its neighbours: where "move into" goes. */
+function above(all: readonly ListNode[], id: number): string {
+	const place = placeAfterStep(all, id, 'into')
+	return place?.parent ? findNode(all, place.parent)?.list.title ?? '' : ''
+}
+
+function menuFor(list: List): {id: Action, label: string, danger?: boolean}[] {
+	const may = list.max_permission ?? 0
+	const items: {id: Action, label: string, danger?: boolean}[] = []
+	if (may >= CAN_WRITE) {
+		items.push({id: 'edit', label: 'Edit…'}, {id: 'inside', label: 'New list inside…'})
+	}
+	if (canMove(list)) {
+		for (const step of steps) {
+			if (placeAfterStep(tree.value, list.id, step.id)) {
+				items.push({id: step.id, label: step.label(tree.value, list.id)})
+			}
+		}
+	}
+	if (may >= CAN_ADMIN) {
+		items.push({id: 'archive', label: 'Archive'}, {id: 'delete', label: 'Delete…', danger: true})
+	}
+	return items
+}
+
+const editing = ref(false)
+const edited = ref<List>()
+const startIn = ref<number | null>(null)
+const deleting = ref(false)
+const deleted = ref<ListNode>()
+const said = ref('')
+
+function startNew(inGroup: number | null): void {
+	edited.value = undefined
+	startIn.value = inGroup
+	editing.value = true
+}
+
+function act(node: ListNode, action: Action): void {
+	switch (action) {
+		case 'edit':
+			edited.value = node.list
+			editing.value = true
+			break
+		case 'inside':
+			startNew(node.list.id)
+			break
+		case 'archive':
+			archive(node)
+			break
+		case 'delete':
+			deleted.value = node
+			deleting.value = true
+			break
+		default:
+			step(node.list, action)
+	}
+}
+
+/** Puts a list in its new place, and says so when the server won't have it. */
+function moveTo(list: List, place: Place): void {
+	if (place.parent !== null) {
+		// What it goes into is shown open.
+		setFolded(place.parent, false)
+	}
+	save.mutate(placed(list, place), {
+		onError: error => show(sayProblem(error, `“${list.title ?? ''}” couldn't be moved.`), {problem: true}),
+	})
+}
+
+function step(list: List, by: Step): void {
+	const place = placeAfterStep(tree.value, list.id, by)
+	if (!place) {
+		return
+	}
+	const group = place.parent === null ? '' : findNode(tree.value, place.parent)?.list.title ?? ''
+	moveTo(list, place)
+	said.value = {
+		up: `${list.title} moved up.`,
+		down: `${list.title} moved down.`,
+		into: `${list.title} moved into ${group}.`,
+		out: `${list.title} moved out of its group.`,
+	}[by]
+	keepKeyboardOn.value = list.id
+}
+
+// A row that is moved goes elsewhere on the page, and the browser lets go
+// of the keyboard when it does: it is put back on the row's menu button,
+// so that the next step is one key away.
+const keepKeyboardOn = ref<number | null>(null)
+
+watch(rows, async () => {
+	const id = keepKeyboardOn.value
+	if (id === null) {
+		return
+	}
+	keepKeyboardOn.value = null
+	await nextTick()
+	document.querySelector<HTMLElement>(`[data-list="${id}"] button[aria-haspopup="menu"]`)?.focus()
+}, {flush: 'post'})
+
+function archive(node: ListNode): void {
+	const list = node.list
+	save.mutate({...list, is_archived: true}, {
+		onSuccess: () => {
+			leaveIfOpen(node)
+			show(`“${list.title ?? ''}” is archived.`, {
+				action: {
+					label: 'Undo',
+					run: () => save.mutate({...list, is_archived: false}, {
+						onError: error => show(sayProblem(error, 'The list couldn\'t be brought back.'), {problem: true}),
+					}),
+				},
+			})
+		},
+		onError: error => show(sayProblem(error, `“${list.title ?? ''}” couldn't be archived.`), {problem: true}),
+	})
+}
+
+/** A list that is gone can't stay open: on to all the lists. */
+function leaveIfOpen(node: ListNode): void {
+	const gone = [node.list.id, ...inside(node).map(list => list.id)]
+	if (route.name === 'list' && gone.includes(Number(route.params.id))) {
+		void router.replace({name: 'lists'})
+	}
+}
+
+function onDeleted(): void {
+	if (deleted.value) {
+		leaveIfOpen(deleted.value)
+	}
+}
+
+function onCreated(list: List): void {
+	if (list.parent_project_id) {
+		setFolded(list.parent_project_id, false)
+	}
+	void router.push({name: 'list', params: {id: list.id}})
+}
+
+// Dragging a list: onto the upper or lower edge of another to go before
+// or after it, onto its middle to go inside it.
+const dragged = ref<number | null>(null)
+const over = ref<{id: number, zone: Zone} | null>(null)
+
+function zoneOf(event: DragEvent): Zone {
+	const box = (event.currentTarget as HTMLElement).getBoundingClientRect()
+	const at = (event.clientY - box.top) / box.height
+	return at < 0.25 ? 'before' : at > 0.75 ? 'after' : 'into'
+}
+
+function onDragStart(event: DragEvent, list: List): void {
+	dragged.value = list.id
+	if (event.dataTransfer) {
+		event.dataTransfer.effectAllowed = 'move'
+		event.dataTransfer.setData('text/plain', list.title ?? '')
+	}
+}
+
+function onDragOver(event: DragEvent, target: List): void {
+	const zone = zoneOf(event)
+	if (dragged.value === null || !placeByDrop(tree.value, dragged.value, target.id, zone)) {
+		over.value = null
+		return
+	}
+	// Saying so is what allows the drop.
+	event.preventDefault()
+	over.value = {id: target.id, zone}
+}
+
+function onDrop(event: DragEvent, target: List): void {
+	const id = dragged.value
+	const moved = id === null ? undefined : findNode(tree.value, id)
+	const place = moved ? placeByDrop(tree.value, moved.list.id, target.id, zoneOf(event)) : null
+	endDrag()
+	if (moved && place) {
+		event.preventDefault()
+		moveTo(moved.list, place)
+	}
+}
+
+function endDrag(): void {
+	dragged.value = null
+	over.value = null
+}
+
+function dropLooks(id: number): string {
+	if (dragged.value === id) {
+		return 'opacity-50'
+	}
+	if (over.value?.id !== id) {
+		return ''
+	}
+	return {
+		before: 'shadow-[inset_0_2px_0_0_var(--cria-primary)]',
+		after: 'shadow-[inset_0_-2px_0_0_var(--cria-primary)]',
+		into: 'outline-2 -outline-offset-2 outline-primary',
+	}[over.value.zone]
+}
+</script>
