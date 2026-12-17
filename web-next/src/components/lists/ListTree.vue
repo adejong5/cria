@@ -169,9 +169,14 @@ const stepLabels: Record<Step, (into: ListNode | null) => string> = {
 	out: () => 'Move out of its group',
 }
 
-/** Whether this person may put a list into a group (null: the top, which is anyone's). */
+/**
+ * Whether this person may move a list into a group (null: the top, which
+ * is anyone's). The server wants the say over the group for that, as it
+ * does over the list that is moved; writing to it is enough only for
+ * making a new list in it.
+ */
 function mayPutInto(group: ListNode | null | undefined): boolean {
-	return group === null || (group?.list.max_permission ?? 0) >= CAN_WRITE
+	return group === null || (group?.list.max_permission ?? 0) >= CAN_ADMIN
 }
 
 interface Entry {
@@ -193,7 +198,7 @@ const menus = computed(() => {
 		}
 		if (canMove(list)) {
 			for (const {step, into} of stepsFrom(here, where)) {
-				// Only where the server will have it: the group it lands in must be theirs to write.
+				// Only where the server will have it.
 				if (mayPutInto(into)) {
 					items.push({id: step, label: stepLabels[step](into)})
 				}
@@ -235,7 +240,7 @@ function act(node: ListNode, action: Action): void {
 			startNew(node.list.id)
 			break
 		case 'archive':
-			archive(node)
+			void archive(node)
 			break
 		case 'delete':
 			deleted.value = node
@@ -252,9 +257,21 @@ function moveTo(list: List, place: Place): void {
 		// What it goes into is shown open.
 		setFolded(place.parent, false)
 	}
-	save.mutate(placed(list, place), {
-		onError: error => show(sayProblem(error, `“${list.title ?? ''}” couldn't be moved.`), {problem: true}),
-	})
+	void saved(placed(list, place), `“${list.title ?? ''}” couldn't be moved.`)
+}
+
+/**
+ * Saves a list and says so when that fails. Each call waits for its own
+ * answer: of two moves one after the other, each hears whether it worked.
+ */
+async function saved(list: List, failed: string): Promise<boolean> {
+	try {
+		await save.mutateAsync(list)
+		return true
+	} catch (error) {
+		show(sayProblem(error, failed), {problem: true})
+		return false
+	}
 }
 
 function step(list: List, by: Step): void {
@@ -289,21 +306,17 @@ watch(rows, async () => {
 	root.value?.querySelector<HTMLElement>(`[data-list="${id}"] button[aria-haspopup="menu"]`)?.focus()
 }, {flush: 'post'})
 
-function archive(node: ListNode): void {
+async function archive(node: ListNode): Promise<void> {
 	const list = node.list
-	save.mutate({...list, is_archived: true}, {
-		onSuccess: () => {
-			leaveIfOpen(node)
-			show(`“${list.title ?? ''}” is archived.`, {
-				action: {
-					label: 'Undo',
-					run: () => save.mutate({...list, is_archived: false}, {
-						onError: error => show(sayProblem(error, 'The list couldn\'t be brought back.'), {problem: true}),
-					}),
-				},
-			})
+	if (!await saved({...list, is_archived: true}, `“${list.title ?? ''}” couldn't be archived.`)) {
+		return
+	}
+	leaveIfOpen(node)
+	show(`“${list.title ?? ''}” is archived.`, {
+		action: {
+			label: 'Undo',
+			run: () => void saved({...list, is_archived: false}, 'The list couldn\'t be brought back.'),
 		},
-		onError: error => show(sayProblem(error, `“${list.title ?? ''}” couldn't be archived.`), {problem: true}),
 	})
 }
 

@@ -77,19 +77,28 @@ export function useSaveList() {
 		onMutate: async (list: List) => {
 			await queries.cancelQueries({queryKey: LISTS})
 			const before = queries.getQueryData<List[]>(LISTS)
+			// What this change touches, as it was: only that is put back if
+			// the server refuses, so that another change made meanwhile stays.
+			let touched: List[] = []
 			if (before) {
 				// An archived group takes the lists inside it along, on the server too.
 				const node = list.is_archived === true ? findNode(buildTree(before), list.id) : undefined
 				const gone = new Set(node ? [list.id, ...inside(node).map(each => each.id)] : [])
+				touched = before.filter(each => each.id === list.id || gone.has(each.id))
 				queries.setQueryData<List[]>(LISTS, before
 					.map(each => each.id === list.id ? list : each)
 					.filter(each => !gone.has(each.id)))
 			}
-			return {before}
+			return {touched}
 		},
 		onError: (_error, _list, context) => {
-			if (context?.before) {
-				queries.setQueryData(LISTS, context.before)
+			const now = queries.getQueryData<List[]>(LISTS)
+			if (now && context?.touched.length) {
+				const back = new Map(context.touched.map(each => [each.id, each]))
+				queries.setQueryData<List[]>(LISTS, [
+					...now.filter(each => !back.has(each.id)),
+					...back.values(),
+				])
 			}
 		},
 		onSettled: () => queries.invalidateQueries({queryKey: LISTS}),

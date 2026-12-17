@@ -145,7 +145,8 @@ const groups = computed(() => {
 	const self = props.list ? findNode(props.tree, props.list.id) : undefined
 	return rowsOf(props.tree, new Set())
 		.filter(row => row.node !== self && !(self && findNode(self.children, row.node.list.id)))
-		.filter(row => (row.node.list.max_permission ?? 0) >= CAN_WRITE)
+		// A new list needs the right to write to its group; moving one there needs the say over it.
+		.filter(row => (row.node.list.max_permission ?? 0) >= (props.list ? CAN_ADMIN : CAN_WRITE))
 		.map(row => ({id: row.node.list.id, label: ' '.repeat(row.depth) + (row.node.list.title ?? '')}))
 })
 

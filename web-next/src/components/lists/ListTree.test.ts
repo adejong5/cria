@@ -25,7 +25,7 @@ function list(id: number, title: string, position: number, parent = 0, may = 2):
 }
 
 /** A server with lists, that takes changes to them and remembers what it was sent. */
-function server(lists: Stored[], inbox = 1) {
+function server(lists: Stored[], inbox = 1, refuses: (path: string) => boolean = () => false) {
 	const sent: {method: string, path: string, body: unknown}[] = []
 	vi.stubGlobal('fetch', vi.fn(async (input: Request) => {
 		const path = new URL(input.url).pathname.replace('/api/v2', '')
@@ -39,6 +39,9 @@ function server(lists: Stored[], inbox = 1) {
 			return json({items: lists.filter(each => !each.is_archived), page: 1, total_pages: 1})
 		}
 		sent.push({method: input.method, path, body})
+		if (refuses(path)) {
+			return new Response(JSON.stringify({status: 403, detail: 'Forbidden'}), {status: 403, headers: {'Content-Type': 'application/problem+json'}})
+		}
 		const id = Number(path.split('/')[2])
 		if (input.method === 'PUT') {
 			const changed = lists.find(each => each.id === id)!
@@ -203,9 +206,9 @@ describe('ListTree', () => {
 		expect(rows[1]!.findAll('[role="menuitem"]').map(each => each.text())).toEqual(['Edit…', 'New list inside…'])
 	})
 
-	it('offers no move into a group the person may only read', async () => {
-		// "Theirs" is shared for reading; "Mine" is below it.
-		server([list(2, 'Theirs', 100, 0, 0), list(3, 'Mine', 200), list(4, 'Inside theirs', 100, 2, 2)])
+	it('offers no move into a group the person doesn\'t have the say over', async () => {
+		// "Theirs" is shared for writing, which isn't enough to move a list into it; "Mine" is below it.
+		server([list(2, 'Theirs', 100, 0, 1), list(3, 'Mine', 200), list(4, 'Inside theirs', 100, 2, 2)])
 		await startSession()
 		mounted = await tree()
 
@@ -217,6 +220,31 @@ describe('ListTree', () => {
 		const inside = mounted.findAll('li[data-list]').find(each => each.find('a').text() === 'Inside theirs')!
 		await inside.find('button[aria-haspopup="menu"]').trigger('click')
 		expect(inside.findAll('[role="menuitem"]').map(each => each.text())).toContain('Move out of its group')
+	})
+
+	it('lets a new list go into a group that is only shared for writing, but not an old one', async () => {
+		server([list(2, 'Theirs', 100, 0, 1), list(3, 'Mine', 200)])
+		await startSession()
+		mounted = await tree()
+		const groups = () => mounted!.findAll('dialog select option').map(each => each.text().trim())
+
+		await choose(mounted, 'Mine', 'Edit…')
+		expect(groups()).toEqual(['None'])
+		await mounted.find('dialog button[aria-label="Close"]').trigger('click')
+
+		await choose(mounted, 'Theirs', 'New list inside…')
+		expect(groups()).toEqual(['None', 'Theirs', 'Mine'])
+	})
+
+	it('tells of each failed move, and keeps a later one that worked', async () => {
+		// The server refuses to move Planning, and takes the move of Groceries.
+		server(some(), 1, path => path === '/projects/2')
+		await startSession()
+		mounted = await tree()
+
+		await choose(mounted, 'Planning', 'Move down')
+		await choose(mounted, 'Groceries', 'Move up')
+		await vi.waitFor(() => expect(shown(mounted!)).toEqual(['Planning', 'Groceries', 'Work', '  Clients', '  Admin']))
 	})
 
 	it('takes the lists inside an archived group away with it, at once', async () => {

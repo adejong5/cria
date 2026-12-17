@@ -38,8 +38,13 @@
 						class="flex min-h-tap items-center justify-between gap-3 border-b border-border"
 					>
 						<span class="truncate text-muted">{{ list.title }}</span>
+						<!-- A list inside an archived group comes back with the group, not before it. -->
+						<span
+							v-if="groupOf(list)"
+							class="shrink-0 text-sm text-muted"
+						>in “{{ groupOf(list)?.title }}”</span>
 						<CButton
-							v-if="(list.max_permission ?? 0) >= CAN_ADMIN"
+							v-else-if="(list.max_permission ?? 0) >= CAN_ADMIN"
 							look="plain"
 							@click="bringBack(list)"
 						>
@@ -67,6 +72,11 @@ const showArchived = ref(false)
 const archived = useArchivedLists(() => showArchived.value)
 const save = useSaveList()
 const {show} = useToasts()
+
+/** The archived group an archived list is in, if it is in one. */
+function groupOf(list: List): List | undefined {
+	return archived.data.value?.find(each => each.id === list.parent_project_id)
+}
 
 function bringBack(list: List): void {
 	// Saving asks for the lists again, the archived ones among them.
