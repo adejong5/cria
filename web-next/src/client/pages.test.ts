@@ -2,7 +2,7 @@ import {describe, expect, it, vi} from 'vitest'
 import {everyPage} from '@/client/pages'
 
 describe('everyPage', () => {
-	it('asks for one page after another until there are no more', async () => {
+	it('asks for the first page, then for the rest of them, and keeps their order', async () => {
 		const ask = vi.fn(async (page: number) => ({items: [page * 10, page * 10 + 1], total_pages: 3}))
 		expect(await everyPage(ask)).toEqual([10, 11, 20, 21, 30, 31])
 		expect(ask.mock.calls.map(call => call[0])).toEqual([1, 2, 3])
@@ -14,9 +14,25 @@ describe('everyPage', () => {
 		expect(await everyPage(async () => ({}))).toEqual([])
 	})
 
-	it('stops when a page comes back empty, whatever the count says', async () => {
-		const ask = vi.fn(async (page: number) => ({items: page === 1 ? ['a'] : [], total_pages: 50}))
-		expect(await everyPage(ask)).toEqual(['a'])
-		expect(ask).toHaveBeenCalledTimes(2)
+	it('asks for the rest together, not one after another', async () => {
+		let waiting = 0
+		let most = 0
+		const ask = vi.fn(async (page: number) => {
+			most = Math.max(most, ++waiting)
+			await Promise.resolve()
+			waiting--
+			return {items: [page], total_pages: 4}
+		})
+		expect(await everyPage(ask)).toEqual([1, 2, 3, 4])
+		expect(most).toBe(3)
+	})
+
+	it('asks for no more when the first page is empty, and never for more pages than a list has', async () => {
+		const empty = vi.fn(async () => ({items: [], total_pages: 50}))
+		expect(await everyPage(empty)).toEqual([])
+		expect(empty).toHaveBeenCalledTimes(1)
+
+		const endless = vi.fn(async (page: number) => ({items: [page], total_pages: 100000}))
+		expect(await everyPage(endless)).toHaveLength(200)
 	})
 })

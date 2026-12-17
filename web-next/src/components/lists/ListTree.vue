@@ -358,7 +358,8 @@ function onCreated(list: List): void {
 // Dragging a list: onto the upper or lower edge of another to go before
 // or after it, onto its middle to go inside it.
 const dragged = ref<number | null>(null)
-const over = ref<{id: number, zone: Zone} | null>(null)
+/** The place under the pointer, and whether the dragged list may be dropped there. */
+const over = ref<{id: number, zone: Zone, may: boolean} | null>(null)
 
 function zoneOf(event: DragEvent): Zone {
 	const box = (event.currentTarget as HTMLElement).getBoundingClientRect()
@@ -378,19 +379,14 @@ function onDragOver(event: DragEvent, target: List): void {
 	const zone = zoneOf(event)
 	// This comes many times a second: over the same place as before, the
 	// answer is the same, and nothing is worked out or drawn again.
-	if (over.value?.id === target.id && over.value.zone === zone) {
+	if (over.value?.id !== target.id || over.value.zone !== zone) {
+		const may = dragged.value !== null && allowed(placeByDrop(tree.value, dragged.value, target.id, zone)) !== null
+		over.value = {id: target.id, zone, may}
+	}
+	if (over.value.may) {
+		// Saying so is what allows the drop.
 		event.preventDefault()
-		return
 	}
-	if (dragged.value === null || !allowed(placeByDrop(tree.value, dragged.value, target.id, zone))) {
-		if (over.value !== null) {
-			over.value = null
-		}
-		return
-	}
-	// Saying so is what allows the drop.
-	event.preventDefault()
-	over.value = {id: target.id, zone}
 }
 
 function onDrop(event: DragEvent, target: List): void {
@@ -413,7 +409,7 @@ function dropLooks(id: number): string {
 	if (dragged.value === id) {
 		return 'opacity-50'
 	}
-	if (over.value?.id !== id) {
+	if (over.value?.id !== id || !over.value.may) {
 		return ''
 	}
 	return {

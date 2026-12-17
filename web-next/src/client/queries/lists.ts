@@ -7,6 +7,7 @@ import {buildTree, findNode, inside, isList, type List, type Place} from '@/list
 /** The lists this person can see. The server calls them projects. */
 const LISTS = ['lists'] as const
 const ARCHIVED = ['lists', 'archived'] as const
+const SAVING = ['lists', 'save'] as const
 
 /** What a person may do with a list, as the server counts it. */
 export const CAN_WRITE = 1
@@ -73,6 +74,7 @@ export function useCreateList() {
 export function useSaveList() {
 	const queries = useQueryClient()
 	return useMutation({
+		mutationKey: SAVING,
 		mutationFn: async (list: List) => (await projectsUpdate({path: {id: list.id}, body: writable(list)})).data,
 		onMutate: async (list: List) => {
 			await queries.cancelQueries({queryKey: LISTS})
@@ -101,7 +103,12 @@ export function useSaveList() {
 				])
 			}
 		},
-		onSettled: () => queries.invalidateQueries({queryKey: LISTS}),
+		// The lists are asked for again after the last of several changes:
+		// asked for while another is still on its way, they would come back
+		// without it, and that list would jump back and forth.
+		onSettled: () => queries.isMutating({mutationKey: SAVING}) === 1
+			? queries.invalidateQueries({queryKey: LISTS})
+			: undefined,
 	})
 }
 
