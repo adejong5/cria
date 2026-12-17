@@ -11,7 +11,7 @@
 			class="inline-flex min-h-tap min-w-tap cursor-pointer items-center justify-center gap-2 rounded-control px-3 text-text hover:bg-surface-alt"
 			aria-haspopup="menu"
 			:aria-expanded="open"
-			:aria-controls="id"
+			:aria-controls="open ? id : undefined"
 			:aria-label="label"
 			@click="toggle"
 		>

@@ -52,7 +52,6 @@ export function applyPalette(palette: Palette, mode: Mode, root: HTMLElement = d
 	// In place of the first paint's colour (index.html).
 	root.style.background = palette.bg
 	root.dataset.mode = mode
-	document.querySelector('meta[name="theme-color"]')?.setAttribute('content', palette.bg)
 }
 
 function read(): ThemeChoice {
@@ -71,7 +70,10 @@ let started = false
 const mode = computed<Mode>(() => choice.value.mode === 'system' ? (systemDark.value ? 'dark' : 'light') : choice.value.mode)
 
 function apply(): void {
-	applyPalette(themeOf(choice.value.theme)[mode.value], mode.value)
+	const palette = themeOf(choice.value.theme)[mode.value]
+	applyPalette(palette, mode.value)
+	// The browser's own bars, on a phone.
+	document.querySelector('meta[name="theme-color"]')?.setAttribute('content', palette.bg)
 }
 
 /** Shows the chosen theme and follows the device's light or dark. Once, before the app is mounted. */
