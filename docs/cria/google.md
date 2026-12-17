@@ -58,6 +58,8 @@ Linking has to finish within 10 minutes, in the browser it was started in.
 
 Linking also means being invited to events: when a task with a time is assigned to someone with a linked account, they are invited to its event by that account's address. The address is then visible to the task's creator, to the event's other guests and to whoever can see the creator's calendar. There is no setting for it; someone who doesn't want that doesn't link.
 
+Put plainly: anyone who can write to a project you are a member of can create a task with a time and assign it to you, and will then see the address of your linked Google account as a guest of the event in their own calendar. That address may be a different one from your Cria login's, which Cria otherwise doesn't show to other users. You are not asked for each task.
+
 To begin with, the account's own calendar is the one shown. Calendars others shared with the account are in the list to choose from.
 
 ## Events for tasks with a time

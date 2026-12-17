@@ -639,3 +639,90 @@ func TestInvitedAddressesAreNotStored(t *testing.T) {
 		assert.Empty(t, rows)
 	})
 }
+
+// The guests are written as a whole: a guest added at Google between the
+// reading of the guests and the write must not be written over.
+func TestAGuestAddedAtGoogleWhileTheGuestsAreWritten(t *testing.T) {
+	f := start(t)
+	linkAssignee(t, f)
+	id := newTask(t, "Dentist", in(48*time.Hour))
+	sync(t, id)
+	require.Empty(t, guests(own(f, id)[0]))
+
+	// Right after each of the next reads, so many times, someone adds a
+	// guest at Google.
+	added := 0
+	addGuests := func(times int) {
+		f.Set(func(f *googletest.Fake) {
+			added = 0
+			f.OnGuestRead = func(f *googletest.Fake, eventID string) {
+				if added >= times {
+					return
+				}
+				added++
+				event := f.Own[eventID]
+				list, _ := event["attendees"].([]any)
+				event["attendees"] = append(list, map[string]any{"email": "late" + strconv.Itoa(len(list)) + "@example.com"})
+				event["etag"] = `"at-google-` + strconv.Itoa(added) + `"`
+			}
+		})
+	}
+	refused := func() (n int) {
+		f.Set(func(f *googletest.Fake) { n = f.Refused })
+		return n
+	}
+
+	addGuests(1)
+	s := db.NewSession()
+	require.NoError(t, (&models.TaskAssginee{TaskID: id, UserID: assignee.ID}).Create(s, creator))
+	require.NoError(t, s.Commit())
+	s.Close()
+	sync(t, id)
+	assert.Equal(t, 1, refused(), "the write made from the first reading")
+	assert.ElementsMatch(t, []string{"late0@example.com", assigneeEmail}, guests(own(f, id)[0]))
+
+	t.Run("an event that keeps changing is tried again later", func(t *testing.T) {
+		addGuests(1000)
+		s := db.NewSession()
+		require.NoError(t, (&models.TaskAssginee{TaskID: id, UserID: assignee.ID}).Delete(s, creator))
+		require.NoError(t, s.Commit())
+		s.Close()
+		before := refused()
+		sync(t, id)
+		assert.Greater(t, refused(), before)
+		rows, err := taskevents.EventsOf(id)
+		require.NoError(t, err)
+		assert.True(t, rows[0].Pending, "noted, for another try")
+		assert.Contains(t, guests(own(f, id)[0]), assigneeEmail, "nothing was written")
+
+		f.Set(func(f *googletest.Fake) { f.OnGuestRead = nil })
+		sync(t, id)
+		event := own(f, id)[0]
+		assert.NotContains(t, guests(event), assigneeEmail)
+		assert.Contains(t, guests(event), "late0@example.com", "who was added at Google stays")
+	})
+}
+
+// A deleted user's assignments are gone before their link is: the events
+// that invited them are found by the mark of their address alone.
+func TestADeletedAssigneeIsNoLongerAGuest(t *testing.T) {
+	f := start(t)
+	linkAssignee(t, f)
+	id := newTask(t, "Dentist", in(48*time.Hour))
+	s := db.NewSession()
+	require.NoError(t, (&models.TaskAssginee{TaskID: id, UserID: assignee.ID}).Create(s, creator))
+	require.NoError(t, s.Commit())
+	s.Close()
+	sync(t, id)
+	require.Equal(t, []string{assigneeEmail}, guests(own(f, id)[0]))
+
+	s = db.NewSession()
+	require.NoError(t, models.DeleteUser(s, &user.User{ID: assignee.ID}))
+	require.NoError(t, s.Commit())
+	s.Close()
+	taskevents.Work()
+	assert.Empty(t, guests(own(f, id)[0]))
+	rows, err := taskevents.EventsOf(id)
+	require.NoError(t, err)
+	assert.Empty(t, rows[0].Invited, "their address is not kept")
+}

@@ -15,7 +15,7 @@ Pick which of your Google calendars to show, including ones others have shared w
 When a task has a due date *and* a time, Cria creates a Google Calendar event for it:
 
 - The event goes on the calendar of whoever created the task.
-- Everyone assigned to the task is invited.
+- Everyone assigned to the task who has linked a Google account is invited, by that account's address. Whoever created the task then sees that address on the event.
 - The event starts at the due time and ends at the task's end time, or 30 minutes later if there isn't one.
 - Change the task's title, time, assignees or notes, and the event follows.
 - Remove the time, or delete the task, and the event goes away.

@@ -147,6 +147,12 @@ func init() {
 		if err != nil || email == "" {
 			return nil //nolint:nilerr // see above
 		}
+		// Every event is looked at, by its marks alone, and not only
+		// those of tasks the user is assigned to now: a deleted user's
+		// assignments are gone before this runs, and an event whose
+		// rewrite gave up may still have a guest who was taken off the
+		// task since. The table has a row per timed task; the scan is
+		// what that costs.
 		return queue(s.Where("past = ?", false).And(builder.Like{"invited", mark}))
 	})
 	models.AddCriaCron("* * * * *", Work)
