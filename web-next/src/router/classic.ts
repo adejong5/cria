@@ -30,8 +30,12 @@ const handedOver = [
 	'/admin',
 ]
 
-/** Links in emails carry these, in the query or after the #, at any address. */
-const handedOverTokens = ['userEmailConfirm', 'userPasswordReset']
+/**
+ * Links in emails carry these, in the query or after the #, at any address.
+ * The same as SENSITIVE_QUERY_PARAMS in the classic app
+ * (frontend/src/helpers/sensitiveQueryParams.ts).
+ */
+const handedOverTokens = ['userPasswordReset', 'userEmailConfirm', 'accountDeletionConfirm']
 
 /**
  * The classic app's address for an address of this app that it still has to

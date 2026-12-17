@@ -22,7 +22,7 @@ FROM --platform=$BUILDPLATFORM node:26.15.0-alpine@sha256:86e5f875d14818ce8131f2
 WORKDIR /build
 ENV PNPM_CACHE_FOLDER=.cache/pnpm/
 COPY web-next/pnpm-lock.yaml web-next/package.json web-next/pnpm-workspace.yaml ./
-RUN npm install -g corepack && corepack enable && \
+RUN npm install -g corepack@0.37.0 && corepack enable && \
     pnpm install --frozen-lockfile
 COPY web-next/ ./
 RUN pnpm run build

@@ -13,6 +13,7 @@ describe('classicAddress', () => {
 	it('hands over a link from an email, with its token', () => {
 		expect(classicAddress('/', '/?userPasswordReset=tok')).toBe('/classic/?userPasswordReset=tok')
 		expect(classicAddress('/', '/#userEmailConfirm=tok')).toBe('/classic/#userEmailConfirm=tok')
+		expect(classicAddress('/', '/#accountDeletionConfirm=tok')).toBe('/classic/#accountDeletionConfirm=tok')
 		expect(classicAddress('/today', '/today?a=1&userEmailConfirm=tok')).toBe('/classic/today?a=1&userEmailConfirm=tok')
 	})
 
