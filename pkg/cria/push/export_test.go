@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"code.vikunja.io/api/pkg/notifications"
+	"code.vikunja.io/api/pkg/user"
 )
 
 // UseHTTPClient sends pushes with c for the rest of the test.
@@ -53,8 +54,8 @@ func LastSwept() time.Time {
 	return lastSwept
 }
 
-func MessageFor(dbn *notifications.DatabaseNotification, lang string) *Message {
-	return messageFor(dbn, lang)
+func MessageFor(dbn *notifications.DatabaseNotification, u *user.User) *Message {
+	return messageFor(dbn, u)
 }
 
 // Encode is the message as it is sent.

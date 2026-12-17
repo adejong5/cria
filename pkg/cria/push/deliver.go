@@ -185,11 +185,11 @@ func prepare(event *notifications.NotificationCreatedEvent) ([]*Subscription, *M
 	if !canRead {
 		return nil, nil, nil
 	}
-	return subs, messageFor(dbn, u.Lang()), nil
+	return subs, messageFor(dbn, u), nil
 }
 
-// messageFor writes the push for a stored notification.
-func messageFor(dbn *notifications.DatabaseNotification, lang string) *Message {
+// messageFor writes the push for a stored notification, sent to u.
+func messageFor(dbn *notifications.DatabaseNotification, u *user.User) *Message {
 	m := &Message{
 		Type:           dbn.Name,
 		Title:          "Cria",
@@ -200,7 +200,7 @@ func messageFor(dbn *notifications.DatabaseNotification, lang string) *Message {
 	if err != nil {
 		return m
 	}
-	if title := titleOf(dbn.Name, raw, lang); title != "" {
+	if title := titleOf(dbn.Name, raw, u); title != "" {
 		m.Title = shorten(title)
 	}
 
@@ -234,7 +234,7 @@ func messageFor(dbn *notifications.DatabaseNotification, lang string) *Message {
 // titleOf is the notification's one-line title in the user's language, as
 // its mail's subject and the notification feed have it. Empty when the type
 // has none.
-func titleOf(name string, raw []byte, lang string) (title string) {
+func titleOf(name string, raw []byte, u *user.User) (title string) {
 	typed, known := notifications.Lookup(name)
 	if !known {
 		return ""
@@ -242,6 +242,11 @@ func titleOf(name string, raw []byte, lang string) (title string) {
 	titler, has := typed.(notifications.Titler)
 	if !has || json.Unmarshal(raw, typed) != nil {
 		return ""
+	}
+	// An assignment's title depends on who reads it, and the stored row
+	// doesn't say: it was sent to u. The notification feed does the same.
+	if assigned, is := typed.(*models.TaskAssignedNotification); is {
+		assigned.Target = u
 	}
 	// A title is built from the stored payload's parts (its task, its
 	// project). A row stored without one of them must not stop the push.
@@ -251,7 +256,7 @@ func titleOf(name string, raw []byte, lang string) (title string) {
 			title = ""
 		}
 	}()
-	return titler.ToTitle(lang)
+	return titler.ToTitle(u.Lang())
 }
 
 func shorten(text string) string {
