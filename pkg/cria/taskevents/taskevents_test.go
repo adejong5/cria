@@ -269,6 +269,9 @@ func TestATimedTaskHasAnEvent(t *testing.T) {
 		change(t, id, func(task *models.Task) { task.Done = true })
 		sync(t, id)
 		assert.Equal(t, taskevents.DoneMark+"Dentist, moved", own(f, id)[0]["summary"])
+		f.Set(func(f *googletest.Fake) {
+			assert.Contains(t, f.Writes[len(f.Writes)-1], " none", "the guests are not mailed about the mark alone")
+		})
 		change(t, id, func(task *models.Task) { task.Done = false })
 		sync(t, id)
 		made := own(f, id)
@@ -609,5 +612,30 @@ func TestInvitedAddressesAreNotStored(t *testing.T) {
 		event := own(f, id)[0]
 		assert.Empty(t, guests(event), "no longer told of the task")
 		assert.Equal(t, "Dentist, moved", event["summary"])
+	})
+
+	t.Run("an event to delete waits for a link that works", func(t *testing.T) {
+		f.EndRefreshTokens()
+		f.EndAccessTokens()
+		change(t, id, func(task *models.Task) { task.Title = "Dentist, moved again" })
+		sync(t, id) // finds the link out
+		s := db.NewSession()
+		require.NoError(t, (&models.Task{ID: id}).Delete(s, creator))
+		require.NoError(t, s.Commit())
+		s.Close()
+		sync(t, id)
+		rows, err := taskevents.EventsOf(id)
+		require.NoError(t, err)
+		require.Len(t, rows, 1, "kept, to delete the event with")
+		require.Len(t, own(f, id), 1)
+
+		f.Set(func(f *googletest.Fake) { f.Code = "code-once-more" })
+		require.Equal(t, google.OutcomeLinked, f.Link(t, creator.ID))
+		hearOfLink(t, creator)
+		taskevents.Work()
+		assert.Empty(t, own(f, id))
+		rows, err = taskevents.EventsOf(id)
+		require.NoError(t, err)
+		assert.Empty(t, rows)
 	})
 }

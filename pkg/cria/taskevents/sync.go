@@ -363,7 +363,7 @@ func invitees(st *state) []string {
 // sumOf is a hash of what an event says, whatever its id.
 func sumOf(e *google.OwnEvent, invite []string) (string, error) {
 	said := *e
-	said.ID = ""
+	said.ID, said.Quiet = "", false
 	plain, err := json.Marshal(struct {
 		Event  google.OwnEvent
 		Invite []string
@@ -389,6 +389,19 @@ func write(ctx context.Context, row *Event, st *state) error {
 		}
 		row.Pending = false
 		return store(row)
+	}
+	// The same without the mark of a done task: when only that changed,
+	// the guests are not mailed.
+	unmarked := *want
+	unmarked.Title = st.task.Title
+	plain, err := sumOf(&unmarked, invite)
+	if err != nil {
+		return err
+	}
+	want.Quiet = row.Made && row.Plain == plain
+	// Tries are counted for one state of the task: a new one starts over.
+	if row.Tried != sum {
+		row.Tried, row.Tries = sum, 0
 	}
 
 	insert := func() (*google.Written, error) {
@@ -450,7 +463,7 @@ func write(ctx context.Context, row *Event, st *state) error {
 	if err != nil {
 		return failed(row, err)
 	}
-	row.Made, row.Sum, row.Invited = true, sum, strings.Join(marks, " ")
+	row.Made, row.Sum, row.Plain, row.Invited = true, sum, plain, strings.Join(marks, " ")
 	row.Etag, row.Link = written.Etag, written.Link
 	row.Synced = time.Now()
 	row.Pending, row.Tries, row.LastError = false, 0, ""
@@ -465,7 +478,7 @@ func finish(ctx context.Context, row *Event, st *state) error {
 		return drop(row)
 	}
 	err := google.RetitleEvent(ctx, row.UserID, row.EventID, DoneMark+st.task.Title)
-	if err == nil || errors.Is(err, google.ErrEventGone) || unlinked(err) {
+	if err == nil || errors.Is(err, google.ErrEventGone) || notLinked(err) {
 		return drop(row)
 	}
 	return failed(row, err)
@@ -475,8 +488,9 @@ func finish(ctx context.Context, row *Event, st *state) error {
 func remove(ctx context.Context, row *Event) error {
 	if maybeMade(row) {
 		// Without a link there is nothing to delete with: the event stays
-		// at Google.
-		if err := google.DeleteEvent(ctx, row.UserID, row.EventID); err != nil && !unlinked(err) {
+		// at Google. With one that is to be made again, the row waits for
+		// that.
+		if err := google.DeleteEvent(ctx, row.UserID, row.EventID); err != nil && !notLinked(err) {
 			return failed(row, err)
 		}
 	}
@@ -489,22 +503,21 @@ func maybeMade(row *Event) bool {
 	return row.Made || row.Tries > 0 || row.LastError != ""
 }
 
-func unlinked(err error) bool {
-	var notLinked *google.ErrNotLinked
-	var needsRelink *google.ErrNeedsRelink
-	return errors.As(err, &notLinked) || errors.As(err, &needsRelink)
+func notLinked(err error) bool {
+	var is *google.ErrNotLinked
+	return errors.As(err, &is)
 }
 
 // failed notes on the row that a write didn't work, and when to try again.
 func failed(row *Event, err error) error {
 	var unreachable *google.ErrUnreachable
-	var notLinked *google.ErrNotLinked
+	var noLink *google.ErrNotLinked
 	var needsRelink *google.ErrNeedsRelink
 	again := true
 	switch {
 	case errors.As(err, &unreachable):
 		row.LastError = FailureUnreachable
-	case errors.As(err, &notLinked):
+	case errors.As(err, &noLink):
 		row.LastError, again = FailureNotLinked, false
 	case errors.As(err, &needsRelink):
 		row.LastError, again = FailureNeedsRelink, false
@@ -638,7 +651,8 @@ func enqueue(userID int64, now time.Time) error {
 	}
 	defer s.Close()
 
-	if _, err := s.Where("user_id = ? AND past = ?", userID, false).Incr("rev").
+	// Also what waits to be marked done or deleted.
+	if _, err := s.Where("user_id = ?", userID).Incr("rev").
 		Cols("pending", "next_try", "tries", "last_error", "sum").
 		Update(&Event{Pending: true, NextTry: now}); err != nil {
 		return err

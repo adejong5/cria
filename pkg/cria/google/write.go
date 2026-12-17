@@ -59,6 +59,8 @@ type OwnEvent struct {
 	TimeZone string
 	// The task the event is for, kept in the event's TaskProperty.
 	TaskID int64
+	// A change of the event its guests are not mailed about.
+	Quiet bool
 }
 
 // Written is what Google says of an event it stored.
@@ -200,8 +202,12 @@ func UpdateEvent(ctx context.Context, userID int64, e *OwnEvent, guests *GuestCh
 		}
 		body.Attendees = &stay
 	}
+	tell := tellAll
+	if e.Quiet {
+		tell = tellNone
+	}
 	stored := &storedEvent{}
-	if err := write(ctx, userID, http.MethodPatch, "an event", path, tellAll, body, stored); err != nil {
+	if err := write(ctx, userID, http.MethodPatch, "an event", path, tell, body, stored); err != nil {
 		return nil, err
 	}
 	forgetEvents(userID)

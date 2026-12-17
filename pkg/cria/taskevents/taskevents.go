@@ -61,12 +61,16 @@ type Event struct {
 	// by spaces: enough to take those guests off again, without keeping
 	// their addresses.
 	Invited string `xorm:"text null"`
-	// A hash of what was last written, to write only changes.
-	Sum string `xorm:"varchar(64) not null default ''"`
+	// A hash of what was last written, to write only changes; the same
+	// without the mark of a done task, to tell a change of only that; and
+	// of what was last tried, to count the tries of one state.
+	Sum   string `xorm:"varchar(64) not null default ''"`
+	Plain string `xorm:"varchar(64) not null default ''"`
+	Tried string `xorm:"varchar(64) not null default ''"`
 	// Whether there is something to write, when to try (again), how often
 	// it failed in a row and how, see the Failure constants.
-	Pending   bool      `xorm:"bool not null default false index"`
-	NextTry   time.Time `xorm:"datetime null"`
+	Pending   bool      `xorm:"bool not null default false index(pending_next_try)"`
+	NextTry   time.Time `xorm:"datetime null index(pending_next_try)"`
 	Tries     int       `xorm:"int not null default 0"`
 	LastError string    `xorm:"varchar(50) not null default ''"`
 	Synced    time.Time `xorm:"datetime null"`
