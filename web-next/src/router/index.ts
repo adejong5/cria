@@ -62,14 +62,16 @@ router.beforeEach(async to => {
 	}
 })
 
-// The session ended while a screen was open. Where that leads is decided
-// here and nowhere else (afterSession).
+// A session began or ended while a screen was open, here or in another tab.
+// Where that leads is decided here and nowhere else: a sign-in page sends
+// its visitor on once they are signed in (withSession), and the end of a
+// session leads to signing in (afterSession).
 watch(signedIn, now => {
 	const at = router.currentRoute.value
-	if (now || at.matched.length === 0) {
+	if (at.matched.length === 0) {
 		return
 	}
-	const verdict = afterSession(at, ending.value, providerSignOut.value)
+	const verdict = now ? withSession(at, true) : afterSession(at, ending.value, providerSignOut.value)
 	if (verdict.go === 'to') {
 		void router.replace(verdict.to)
 	} else if (verdict.go === 'away') {

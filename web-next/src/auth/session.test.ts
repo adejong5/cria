@@ -169,6 +169,21 @@ describe('startSession', () => {
 		expect(localStorage.getItem(TOKEN_KEY)).toBe(newer)
 	})
 
+	it('still signs out after it was asked to with nobody signed in', async () => {
+		server({'/user/token/refresh': {status: 401, body: {status: 401, detail: 'No refresh token provided.'}}})
+		await startSession()
+		await signOut()
+		await signOut()
+
+		const asked = server({'/login': {body: {token: makeToken({exp: fromNow(600)})}}, '/user': {body: someone}, '/logout': {body: {}}})
+		await signIn({username: 'robin', password: 'a password'})
+		expect(useSession().signedIn.value).toBe(true)
+		await signOut()
+		expect(asked.filter(call => call.path === '/logout')).toHaveLength(1)
+		expect(useSession().signedIn.value).toBe(false)
+		expect(localStorage.getItem(TOKEN_KEY)).toBeNull()
+	})
+
 	it('says so when a session ends without a sign-out', async () => {
 		let taken = true
 		await signedIn(makeToken({exp: fromNow(600)}), {

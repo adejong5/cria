@@ -136,7 +136,7 @@
 
 <script setup lang="ts">
 import {computed, nextTick, ref} from 'vue'
-import {RouterLink, useRoute, useRouter} from 'vue-router'
+import {RouterLink, useRoute} from 'vue-router'
 import CButton from '@/components/ui/CButton.vue'
 import CTextField from '@/components/ui/CTextField.vue'
 import {useServerInfo} from '@/client/queries/info'
@@ -147,7 +147,6 @@ import {beginOpenId} from '@/auth/openid'
 import {CODE_NEEDED, signIn} from '@/auth/session'
 
 const route = useRoute()
-const router = useRouter()
 const info = useServerInfo()
 
 const local = computed(() => info.data.value?.auth?.local?.enabled ?? false)
@@ -205,7 +204,7 @@ async function submit(): Promise<void> {
 			code: needsCode.value ? code.value.trim() : undefined,
 			long: long.value,
 		})
-		await router.replace(next.value)
+		// Signed in, the router sends them on to the page first asked for.
 	} catch (error) {
 		if (error instanceof ApiProblem && error.code === CODE_NEEDED && !needsCode.value) {
 			needsCode.value = true

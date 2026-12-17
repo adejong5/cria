@@ -282,22 +282,27 @@ let leaving: Promise<void> | null = null
  * the provider wants to be told (`providerSignOut`).
  */
 export function signOut(): Promise<void> {
-	leaving ??= (async () => {
-		let provider = ''
-		try {
-			if (status.value === 'in') {
-				const {data} = await authLogout()
-				provider = webAddress(data.oidc_logout_url)
-			}
-		} catch {
-			// The token runs out by itself.
-		} finally {
-			providerSignOut.value = provider
-			drop(true)
-			leaving = null
-		}
-	})()
+	// Cleared only once it is stored: a sign-out with nobody signed in is
+	// over before this line has its value.
+	leaving ??= leave().finally(() => {
+		leaving = null
+	})
 	return leaving
+}
+
+async function leave(): Promise<void> {
+	let provider = ''
+	try {
+		if (status.value === 'in') {
+			const {data} = await authLogout()
+			provider = webAddress(data.oidc_logout_url)
+		}
+	} catch {
+		// The token runs out by itself.
+	} finally {
+		providerSignOut.value = provider
+		drop(true)
+	}
 }
 
 export function useSession() {

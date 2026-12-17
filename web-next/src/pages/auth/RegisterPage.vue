@@ -82,7 +82,6 @@ import {authRegister} from '@/client/generated/sdk.gen'
 import {useServerInfo} from '@/client/queries/info'
 import {ApiProblem, sayProblem} from '@/client/problem'
 import {useToasts} from '@/components/ui/toasts'
-import {safeNext} from '@/auth/next'
 import {CODE_EMAIL_NOT_CONFIRMED, signIn} from '@/auth/session'
 
 const route = useRoute()
@@ -132,8 +131,8 @@ async function register(): Promise<boolean> {
 /** Signs in to the account just made, and goes on to the page first asked for. */
 async function enter(): Promise<void> {
 	try {
+		// Signed in, the router sends them on to the page first asked for.
 		await signIn({username: username.value.trim(), password: password.value})
-		await router.replace(safeNext(route.query.next))
 	} catch (error) {
 		if (error instanceof ApiProblem && error.code === CODE_EMAIL_NOT_CONFIRMED) {
 			// The account is there, but it can't sign in yet.
