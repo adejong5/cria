@@ -2,7 +2,7 @@ import {useMutation, useQuery, useQueryClient} from '@tanstack/vue-query'
 import {projectsCreate, projectsDelete, projectsList, projectsRestore, projectsUpdate} from '@/client/generated/sdk.gen'
 import type {ProjectWritable} from '@/client/generated/types.gen'
 import {everyPage} from '@/client/pages'
-import {isList, type List, type Place} from '@/lists/tree'
+import {buildTree, findNode, inside, isList, type List, type Place} from '@/lists/tree'
 
 /** The lists this person can see. The server calls them projects. */
 const LISTS = ['lists'] as const
@@ -78,9 +78,12 @@ export function useSaveList() {
 			await queries.cancelQueries({queryKey: LISTS})
 			const before = queries.getQueryData<List[]>(LISTS)
 			if (before) {
+				// An archived group takes the lists inside it along, on the server too.
+				const node = list.is_archived === true ? findNode(buildTree(before), list.id) : undefined
+				const gone = new Set(node ? [list.id, ...inside(node).map(each => each.id)] : [])
 				queries.setQueryData<List[]>(LISTS, before
 					.map(each => each.id === list.id ? list : each)
-					.filter(each => each.is_archived !== true))
+					.filter(each => !gone.has(each.id)))
 			}
 			return {before}
 		},

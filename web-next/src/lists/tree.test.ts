@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest'
-import {buildTree, findNode, inside, type ListNode, placeAfterStep, placeAt, placeByDrop, positionBetween, rowsOf, withoutInbox} from '@/lists/tree'
+import {buildTree, findNode, inside, type ListNode, placeAfterStep, placeAt, placeByDrop, positionBetween, rowsOf, stepsFrom, whereAll, withoutInbox} from '@/lists/tree'
 
 function list(id: number, position: number, parent: number | null = null, title = `List ${id}`) {
 	return {id, title, position, parent_project_id: parent}
@@ -157,5 +157,30 @@ describe('placeByDrop', () => {
 		expect(placeByDrop(tree, 2, 6, 'into')).toBeNull()
 		expect(placeByDrop(tree, 2, 4, 'before')).toBeNull()
 		expect(placeByDrop(tree, 2, 77, 'after')).toBeNull()
+	})
+})
+
+describe('stepsFrom', () => {
+	const all = whereAll(tree)
+
+	function steps(id: number) {
+		return stepsFrom(all.get(id)!, all).map(each => [each.step, each.into?.list.id ?? null])
+	}
+
+	it('names the steps a list can take, and the group each lands in', () => {
+		expect(steps(1)).toEqual([['down', null]])
+		expect(steps(2)).toEqual([['up', null], ['down', null], ['into', 1]])
+		expect(steps(5)).toEqual([['up', 2], ['into', 4], ['out', null]])
+		expect(steps(6)).toEqual([['out', 2]])
+	})
+
+	it('names exactly the steps that lead somewhere', () => {
+		for (const id of [1, 2, 3, 4, 5, 6]) {
+			const possible = (['up', 'down', 'into', 'out'] as const).filter(step => placeAfterStep(tree, id, step) !== null)
+			expect(steps(id).map(each => each[0]), `list ${id}`).toEqual(possible)
+			for (const [step, into] of steps(id)) {
+				expect(placeAfterStep(tree, id, step as 'up')!.parent, `list ${id} ${step}`).toBe(into)
+			}
+		}
 	})
 })

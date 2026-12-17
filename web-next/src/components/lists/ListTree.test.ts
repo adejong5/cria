@@ -41,8 +41,16 @@ function server(lists: Stored[], inbox = 1) {
 		sent.push({method: input.method, path, body})
 		const id = Number(path.split('/')[2])
 		if (input.method === 'PUT') {
-			Object.assign(lists.find(each => each.id === id)!, body)
-			return json(lists.find(each => each.id === id))
+			const changed = lists.find(each => each.id === id)!
+			Object.assign(changed, body)
+			// As the server does: what is inside an archived group is archived with it.
+			const within = (group: number): Stored[] => lists.filter(each => each.parent_project_id === group).flatMap(each => [each, ...within(each.id)])
+			if (changed.is_archived) {
+				within(id).forEach(each => {
+					each.is_archived = true
+				})
+			}
+			return json(changed)
 		}
 		return new Response(JSON.stringify({status: 404, detail: 'Not found'}), {status: 404, headers: {'Content-Type': 'application/problem+json'}})
 	}))
@@ -193,6 +201,31 @@ describe('ListTree', () => {
 
 		await rows[1]!.find('button[aria-haspopup="menu"]').trigger('click')
 		expect(rows[1]!.findAll('[role="menuitem"]').map(each => each.text())).toEqual(['Edit…', 'New list inside…'])
+	})
+
+	it('offers no move into a group the person may only read', async () => {
+		// "Theirs" is shared for reading; "Mine" is below it.
+		server([list(2, 'Theirs', 100, 0, 0), list(3, 'Mine', 200), list(4, 'Inside theirs', 100, 2, 2)])
+		await startSession()
+		mounted = await tree()
+
+		const mine = mounted.findAll('li[data-list]').find(each => each.find('a').text() === 'Mine')!
+		await mine.find('button[aria-haspopup="menu"]').trigger('click')
+		expect(mine.findAll('[role="menuitem"]').map(each => each.text())).toEqual(['Edit…', 'New list inside…', 'Move up', 'Archive', 'Delete…'])
+
+		// Out of a group is to the top, which is anyone's.
+		const inside = mounted.findAll('li[data-list]').find(each => each.find('a').text() === 'Inside theirs')!
+		await inside.find('button[aria-haspopup="menu"]').trigger('click')
+		expect(inside.findAll('[role="menuitem"]').map(each => each.text())).toContain('Move out of its group')
+	})
+
+	it('takes the lists inside an archived group away with it, at once', async () => {
+		server(some())
+		await startSession()
+		mounted = await tree()
+
+		await choose(mounted, 'Work', 'Archive')
+		expect(shown(mounted)).toEqual(['Planning', 'Groceries'])
 	})
 
 	it('puts a moved list back when the server refuses', async () => {

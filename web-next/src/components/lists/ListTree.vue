@@ -137,7 +137,7 @@ import {CAN_ADMIN, CAN_WRITE, placed, useLists, useSaveList} from '@/client/quer
 import {cssColour} from '@/lists/colours'
 import {useFolded} from '@/lists/folded'
 import {useSession} from '@/auth/session'
-import {buildTree, findNode, inside, type List, type ListNode, type Place, placeAfterStep, placeByDrop, rowsOf, type Step, type Zone, withoutInbox} from '@/lists/tree'
+import {buildTree, findNode, inside, type List, type ListNode, type Place, placeAfterStep, placeByDrop, rowsOf, type Step, stepsFrom, whereAll, type Zone, withoutInbox} from '@/lists/tree'
 
 // The lists and groups, as a tree that folds. A list is opened, made,
 // changed, archived and deleted from here, and moved: by dragging it, or
@@ -162,17 +162,16 @@ function canMove(list: List): boolean {
 
 type Action = 'edit' | 'inside' | Step | 'archive' | 'delete'
 
-const steps: {id: Step, label: (tree: readonly ListNode[], id: number) => string}[] = [
-	{id: 'up', label: () => 'Move up'},
-	{id: 'down', label: () => 'Move down'},
-	{id: 'into', label: (all, id) => `Move into “${above(all, id)}”`},
-	{id: 'out', label: () => 'Move out of its group'},
-]
+const stepLabels: Record<Step, (into: ListNode | null) => string> = {
+	up: () => 'Move up',
+	down: () => 'Move down',
+	into: into => `Move into “${into?.list.title ?? ''}”`,
+	out: () => 'Move out of its group',
+}
 
-/** The list just above `id` among its neighbours: where "move into" goes. */
-function above(all: readonly ListNode[], id: number): string {
-	const place = placeAfterStep(all, id, 'into')
-	return place?.parent ? findNode(all, place.parent)?.list.title ?? '' : ''
+/** Whether this person may put a list into a group (null: the top, which is anyone's). */
+function mayPutInto(group: ListNode | null | undefined): boolean {
+	return group === null || (group?.list.max_permission ?? 0) >= CAN_WRITE
 }
 
 interface Entry {
@@ -181,32 +180,36 @@ interface Entry {
 	danger?: boolean
 }
 
-/** Every list's menu, worked out once for the tree as it is, not with every row drawn. */
+/** Every list's menu, worked out in one pass for the tree as it is, not with every row drawn. */
 const menus = computed(() => {
+	const where = whereAll(tree.value)
 	const all = new Map<number, Entry[]>()
-	for (const row of rowsOf(tree.value, new Set())) {
-		all.set(row.node.list.id, menuFor(row.node.list))
+	for (const [id, here] of where) {
+		const list = here.among[here.index]!.list
+		const may = list.max_permission ?? 0
+		const items: Entry[] = []
+		if (may >= CAN_WRITE) {
+			items.push({id: 'edit', label: 'Edit…'}, {id: 'inside', label: 'New list inside…'})
+		}
+		if (canMove(list)) {
+			for (const {step, into} of stepsFrom(here, where)) {
+				// Only where the server will have it: the group it lands in must be theirs to write.
+				if (mayPutInto(into)) {
+					items.push({id: step, label: stepLabels[step](into)})
+				}
+			}
+		}
+		if (may >= CAN_ADMIN) {
+			items.push({id: 'archive', label: 'Archive'}, {id: 'delete', label: 'Delete…', danger: true})
+		}
+		all.set(id, items)
 	}
 	return all
 })
 
-function menuFor(list: List): Entry[] {
-	const may = list.max_permission ?? 0
-	const items: Entry[] = []
-	if (may >= CAN_WRITE) {
-		items.push({id: 'edit', label: 'Edit…'}, {id: 'inside', label: 'New list inside…'})
-	}
-	if (canMove(list)) {
-		for (const step of steps) {
-			if (placeAfterStep(tree.value, list.id, step.id)) {
-				items.push({id: step.id, label: step.label(tree.value, list.id)})
-			}
-		}
-	}
-	if (may >= CAN_ADMIN) {
-		items.push({id: 'archive', label: 'Archive'}, {id: 'delete', label: 'Delete…', danger: true})
-	}
-	return items
+/** Where a drop or a step would put a list, when that is somewhere this person may put it. */
+function allowed(place: Place | null): Place | null {
+	return place && mayPutInto(place.parent === null ? null : findNode(tree.value, place.parent)) ? place : null
 }
 
 const editing = ref(false)
@@ -255,7 +258,7 @@ function moveTo(list: List, place: Place): void {
 }
 
 function step(list: List, by: Step): void {
-	const place = placeAfterStep(tree.value, list.id, by)
+	const place = allowed(placeAfterStep(tree.value, list.id, by))
 	if (!place) {
 		return
 	}
@@ -346,7 +349,7 @@ function onDragStart(event: DragEvent, list: List): void {
 
 function onDragOver(event: DragEvent, target: List): void {
 	const zone = zoneOf(event)
-	if (dragged.value === null || !placeByDrop(tree.value, dragged.value, target.id, zone)) {
+	if (dragged.value === null || !allowed(placeByDrop(tree.value, dragged.value, target.id, zone))) {
 		if (over.value !== null) {
 			over.value = null
 		}
@@ -364,7 +367,7 @@ function onDragOver(event: DragEvent, target: List): void {
 function onDrop(event: DragEvent, target: List): void {
 	const id = dragged.value
 	const moved = id === null ? undefined : findNode(tree.value, id)
-	const place = moved ? placeByDrop(tree.value, moved.list.id, target.id, zoneOf(event)) : null
+	const place = moved ? allowed(placeByDrop(tree.value, moved.list.id, target.id, zoneOf(event))) : null
 	endDrag()
 	if (moved && place) {
 		event.preventDefault()

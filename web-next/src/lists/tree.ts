@@ -130,6 +130,45 @@ function neighbours(tree: readonly ListNode[], id: number, parent: ListNode | nu
 	return undefined
 }
 
+/** Where a list is: its group (null: the top), its neighbours with itself among them, and its place there. */
+export interface Where {
+	parent: ListNode | null
+	among: readonly ListNode[]
+	index: number
+}
+
+/** Where every list of the tree is, found in one pass over it. */
+export function whereAll(tree: readonly ListNode[], parent: ListNode | null = null, all = new Map<number, Where>()): Map<number, Where> {
+	tree.forEach((node, index) => {
+		all.set(node.list.id, {parent, among: tree, index})
+		whereAll(node.children, node, all)
+	})
+	return all
+}
+
+/**
+ * The steps a list can take from where it is, each with the group it then
+ * lands in (null: the top). The same steps as placeAfterStep takes, without
+ * working out the positions: for menus, which are built for every list.
+ */
+export function stepsFrom(where: Where, all: ReadonlyMap<number, Where>): {step: Step, into: ListNode | null}[] {
+	const steps: {step: Step, into: ListNode | null}[] = []
+	if (where.index > 0) {
+		steps.push({step: 'up', into: where.parent})
+	}
+	if (where.index < where.among.length - 1) {
+		steps.push({step: 'down', into: where.parent})
+	}
+	const above = where.among[where.index - 1]
+	if (above) {
+		steps.push({step: 'into', into: above})
+	}
+	if (where.parent) {
+		steps.push({step: 'out', into: all.get(where.parent.list.id)?.parent ?? null})
+	}
+	return steps
+}
+
 /** A position between two neighbours; either may be missing at an end. */
 export function positionBetween(before: number | undefined, after: number | undefined): number {
 	if (before === undefined && after === undefined) {
