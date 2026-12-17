@@ -67,7 +67,7 @@
 </template>
 
 <script setup lang="ts" generic="Id extends string">
-import {nextTick, onBeforeUnmount, onMounted, ref, useId, useTemplateRef} from 'vue'
+import {nextTick, onBeforeUnmount, ref, useId, useTemplateRef} from 'vue'
 
 /**
  * A button that opens a short list of things to do. The arrow keys move
@@ -94,12 +94,15 @@ function entries(): HTMLElement[] {
 
 async function show(last = false): Promise<void> {
 	open.value = true
+	// Only while open: a long list has a menu on every row.
+	document.addEventListener('pointerdown', onPressElsewhere)
 	await nextTick()
 	entries().at(last ? -1 : 0)?.focus()
 }
 
 function hide(returnFocus: boolean): void {
 	open.value = false
+	document.removeEventListener('pointerdown', onPressElsewhere)
 	if (returnFocus) {
 		trigger.value?.focus()
 	}
@@ -174,6 +177,5 @@ function onPressElsewhere(event: PointerEvent): void {
 	}
 }
 
-onMounted(() => document.addEventListener('pointerdown', onPressElsewhere))
 onBeforeUnmount(() => document.removeEventListener('pointerdown', onPressElsewhere))
 </script>

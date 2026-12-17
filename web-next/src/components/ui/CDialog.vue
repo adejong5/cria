@@ -6,6 +6,7 @@
 		:class="{'cria-side-panel': side}"
 		@close="open = false"
 		@cancel="onCancel"
+		@pointerdown="pressedBeside = $event.target === dialog"
 		@click="onClick"
 	>
 		<div class="flex max-h-[inherit] flex-col">
@@ -92,9 +93,16 @@ function onCancel(event: Event): void {
 	}
 }
 
-// A click on the dialog element itself is one beside its content: on the backdrop.
+// A click on the dialog element itself is one beside its content: on the
+// backdrop. It closes the dialog only when the press began there too: a drag
+// that selects text in a field and ends beside the dialog is not a wish to
+// close it.
+let pressedBeside = false
+
 function onClick(event: MouseEvent): void {
-	if (event.target === dialog.value && !props.stay) {
+	const beside = pressedBeside && event.target === dialog.value
+	pressedBeside = false
+	if (beside && !props.stay) {
 		open.value = false
 	}
 }
