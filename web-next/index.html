@@ -19,8 +19,14 @@
 			mode = JSON.parse(localStorage.getItem('cria.theme') || '{}').mode
 		} catch (e) { /* the default */ }
 		var dark = mode === 'dark' || (mode !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)
+		var colour = dark ? '#161817' : '#F6F5F2'
 		document.documentElement.style.colorScheme = dark ? 'dark' : 'light'
-		document.documentElement.style.background = dark ? '#161817' : '#F6F5F2'
+		document.documentElement.style.background = colour
+		// The browser's own bars, on a phone.
+		var bars = document.querySelector('meta[name="theme-color"]')
+		if (bars) {
+			bars.setAttribute('content', colour)
+		}
 	})()
 	</script>
 	<script>
