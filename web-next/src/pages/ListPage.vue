@@ -20,7 +20,7 @@
 				The tasks of a list aren't shown here yet. Until they are, the classic app has them.
 			</p>
 			<a
-				:href="classicAddress(`/projects/${list.id}`, `/projects/${list.id}`) ?? undefined"
+				:href="`${CLASSIC_PREFIX}/projects/${list.id}`"
 				class="inline-flex min-h-tap items-center self-start rounded-card bg-primary px-5 font-medium text-on-primary"
 			>Open in the classic app</a>
 		</template>
@@ -32,7 +32,7 @@ import {computed, watchEffect} from 'vue'
 import {useRoute} from 'vue-router'
 import {useLists} from '@/client/queries/lists'
 import {cssColour} from '@/lists/colours'
-import {classicAddress} from '@/router/classic'
+import {CLASSIC_PREFIX} from '@/router/classic'
 
 // One list. Its tasks come with the task lists; until then, its name and a way to them.
 

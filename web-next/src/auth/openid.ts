@@ -1,6 +1,7 @@
 import type {Provider} from '@/client/generated/types.gen'
 import {ApiProblem, sayProblem} from '@/client/problem'
 import {safeNext} from '@/auth/next'
+import {webAddress} from '@/auth/webAddress'
 import {CODE_NEEDED} from '@/auth/session'
 
 /**
@@ -21,12 +22,29 @@ function randomState(): string {
 	return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
 }
 
-/** The provider's sign-in address for a new attempt, which is remembered by its `state`. */
-export function beginOpenId(provider: Provider, next: string, storage: Storage = sessionStorage): string {
+/**
+ * The provider's sign-in address for a new attempt, which is remembered by
+ * its `state`. Throws when the provider's address isn't a web address.
+ * `totp` is the authenticator code to send along when the
+ * browser comes back (see keepTotp). Every attempt starts clean: a code
+ * kept for an earlier one, which was given up at the provider, is gone.
+ */
+export function beginOpenId(provider: Provider, next: string, totp = '', storage: Storage = sessionStorage): string {
+	// Checked here, for every page that sends the browser there: only a web
+	// address is one to go to, never a script or anything else.
+	const address = webAddress(provider.auth_url)
+	if (address === '') {
+		throw new Error('The provider has no web address to sign in at.')
+	}
 	const state = randomState()
 	storage.setItem(STATE_KEY, state)
 	storage.setItem(NEXT_KEY, next)
-	const url = new URL(provider.auth_url ?? '')
+	if (totp === '') {
+		storage.removeItem(TOTP_KEY)
+	} else {
+		keepTotp(totp, storage)
+	}
+	const url = new URL(address)
 	url.searchParams.set('client_id', provider.client_id ?? '')
 	url.searchParams.set('redirect_uri', redirectUrl(provider.key ?? ''))
 	url.searchParams.set('response_type', 'code')

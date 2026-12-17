@@ -2,7 +2,7 @@ import {computed, readonly, ref} from 'vue'
 import {authLogin, authLogout, authOpenidCallback, authRefreshToken, userShow} from '@/client/generated/sdk.gen'
 import type {UserInfoBody} from '@/client/generated/types.gen'
 import {ApiProblem} from '@/client/problem'
-import {webAddress} from '@/auth/next'
+import {webAddress} from '@/auth/webAddress'
 import {isFresh, readToken, storedToken, storeToken, TOKEN_KEY} from '@/auth/token'
 
 /** The server's code for "confirm your email address before you sign in". */
@@ -100,12 +100,17 @@ function drop(signingOut = false): void {
 	if (stored === token || (aUsers && (signingOut || !isFresh(stored)))) {
 		storeToken(null)
 	}
+	// Whether anyone was signed in: with nobody (a start without a session,
+	// a sign-out while signed out), nothing ended and nobody's data is held.
+	const held = token !== null || status.value === 'in'
 	epoch++
 	token = null
 	user.value = null
 	status.value = 'out'
-	ending.value = signingOut ? 'signed-out' : 'ended'
-	personChanged()
+	if (held) {
+		ending.value = signingOut ? 'signed-out' : 'ended'
+		personChanged()
+	}
 }
 
 async function askForToken(startedAt: number): Promise<string | null> {

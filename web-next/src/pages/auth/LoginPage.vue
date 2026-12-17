@@ -137,6 +137,7 @@ import {useServerInfo} from '@/client/queries/info'
 import type {Provider} from '@/client/generated/types.gen'
 import {ApiProblem, sayProblem} from '@/client/problem'
 import {nextQuery, safeNext} from '@/auth/next'
+import {webAddress} from '@/auth/webAddress'
 import {beginOpenId} from '@/auth/openid'
 import {CODE_NEEDED, signIn} from '@/auth/session'
 
@@ -146,7 +147,8 @@ const info = useServerInfo()
 const local = computed(() => info.data.value?.auth?.local?.enabled ?? false)
 const registration = computed(() => info.data.value?.auth?.local?.registration_enabled ?? false)
 const providers = computed(() => info.data.value?.auth?.openid_connect?.enabled
-	? (info.data.value.auth.openid_connect.providers ?? []).filter(provider => provider.key && provider.auth_url)
+	// A provider whose address isn't one can't be gone to: it gets no button.
+	? (info.data.value.auth.openid_connect.providers ?? []).filter(provider => provider.key && webAddress(provider.auth_url) !== '')
 	: [])
 
 /** What just happened on the way here. */
@@ -213,6 +215,10 @@ async function submit(): Promise<void> {
 }
 
 function goTo(provider: Provider): void {
-	window.location.assign(beginOpenId(provider, next.value))
+	try {
+		window.location.assign(beginOpenId(provider, next.value))
+	} catch {
+		problem.value = 'Signing in there isn\'t possible right now.'
+	}
 }
 </script>

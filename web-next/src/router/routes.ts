@@ -1,0 +1,30 @@
+import type {RouteRecordRaw} from 'vue-router'
+
+/**
+ * The app's screens. Addresses that have none here yet are the classic
+ * app's (classic.ts): a task's (/tasks/12), which links and notifications
+ * open, is one of them for now.
+ *
+ * Every screen needs a sign-in, except those marked `public`, which are
+ * also the ones shown without the app's navigation around them (App.vue).
+ */
+export const routes: RouteRecordRaw[] = [
+	{path: '/login', name: 'login', component: () => import('@/pages/auth/LoginPage.vue'), meta: {public: true, title: 'Sign in'}},
+	{path: '/register', name: 'register', component: () => import('@/pages/auth/RegisterPage.vue'), meta: {public: true, title: 'Create an account'}},
+	{path: '/get-password-reset', name: 'forgot-password', component: () => import('@/pages/auth/ForgotPasswordPage.vue'), meta: {public: true, title: 'Reset your password'}},
+	{path: '/password-reset', name: 'reset-password', component: () => import('@/pages/auth/ResetPasswordPage.vue'), meta: {public: true, title: 'Set a new password'}},
+	{path: '/confirm-email', name: 'confirm-email', component: () => import('@/pages/auth/ConfirmEmailPage.vue'), meta: {public: true, title: 'Confirm your email address'}},
+	// Registered at the OpenID provider: this address never changes.
+	{path: '/auth/openid/:provider', name: 'openid', component: () => import('@/pages/auth/OpenIdPage.vue'), meta: {public: true, title: 'Signing in'}},
+
+	{path: '/', redirect: {name: 'today'}},
+	{path: '/inbox', name: 'inbox', component: () => import('@/pages/ComingSoon.vue'), meta: {title: 'Inbox'}},
+	{path: '/today', name: 'today', component: () => import('@/pages/ComingSoon.vue'), meta: {title: 'Today'}},
+	{path: '/upcoming', name: 'upcoming', component: () => import('@/pages/ComingSoon.vue'), meta: {title: 'Upcoming'}},
+	{path: '/lists', name: 'lists', component: () => import('@/pages/ListsPage.vue'), meta: {title: 'Lists'}},
+	{path: '/lists/:id(\\d+)', name: 'list', component: () => import('@/pages/ListPage.vue'), meta: {title: 'List'}},
+	{path: '/about/look', name: 'look', component: () => import('@/pages/ComponentsPage.vue'), meta: {title: 'Look and feel'}},
+	{path: '/more', name: 'more', component: () => import('@/pages/MorePage.vue'), meta: {title: 'More'}},
+	{path: '/about', name: 'about', component: () => import('@/pages/AboutPage.vue'), meta: {title: 'About'}},
+	{path: '/:rest(.*)*', name: 'not-found', component: () => import('@/pages/NotFound.vue'), meta: {title: 'Not found'}},
+]
