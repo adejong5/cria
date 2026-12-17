@@ -30,11 +30,39 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 failed = []
 
 
+class Stop(Exception):
+    """A step failed that the rest of its part needs."""
+
+
 def check(what, ok, detail=''):
     print(('ok    ' if ok else 'FAIL  ') + what + (': ' + str(detail) if detail and not ok else ''))
     if not ok:
         failed.append(what)
-    return ok
+    return bool(ok)
+
+
+def need(what, ok, detail=''):
+    """A check the following steps build on: they are skipped when it fails."""
+    if not check(what, ok, detail):
+        raise Stop(what)
+
+
+def part(name, run, *args):
+    """Runs one part of the test. A failed need ends the part, not the run."""
+    try:
+        run(*args)
+    except Stop:
+        print(f'      the rest of "{name}" is skipped')
+
+
+def has(answer, *keys):
+    """Whether the answer is an object with all of these keys set."""
+    return isinstance(answer, dict) and all(answer.get(key) for key in keys)
+
+
+class QuietHandler(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, format, *args):
+        pass
 
 
 class API:
@@ -59,7 +87,10 @@ class API:
             try:
                 return error.code, json.loads(text)
             except ValueError:
-                return error.code, text[:200]
+                # Always an object or a list, so that callers can look into it.
+                return error.code, {'not_json': text[:200].decode(errors='replace')}
+        except (urllib.error.URLError, OSError) as error:
+            sys.exit(f'Could not reach {self.base}: {error}')
 
     def new_user(self, prefix):
         """Registers a user with a random name and password, and logs in."""
@@ -71,37 +102,38 @@ class API:
             sys.exit('Could not register a user: the instance limits how often (status 429). Wait a minute.')
         if status != 200:
             sys.exit(f'Could not register a user (status {status}). Is registration enabled?')
-        _, login = self.call('POST', '/login', {'username': name, 'password': password}, 'v1')
+        status, login = self.call('POST', '/login', {'username': name, 'password': password}, 'v1')
+        if not has(login, 'token'):
+            sys.exit(f'Could not log in as the new user (status {status}).')
         self.token = login['token']
         return name
 
 
-def api_checks(api):
-
+def about(api):
     status, info = api.call('GET', '/cria/info')
-    check('the server says which Cria it is', status == 200 and info.get('version'), info)
-    print('      Cria', info.get('version'), 'on Vikunja', info.get('vikunja_version'))
+    if check('the server says which Cria it is', status == 200 and has(info, 'version'), info):
+        print('      Cria', info.get('version'), 'on Vikunja', info.get('vikunja_version'))
 
-    status, project = api.call('POST', '/projects', {'title': 'Smoke test store'})
-    if not check('a project is created', status == 201, project):
-        return
-    project_id = project['id']
 
+def recurring(api, project_id):
     # A recurring task moves to its next date when it is completed: the
     # first Thursday after its due date that is not in the past.
     due = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=1)).replace(
         hour=9, minute=0, second=0, microsecond=0)
     status, task = api.call('POST', f'/projects/{project_id}/tasks',
                             {'title': 'Bins', 'due_date': due.strftime('%Y-%m-%dT%H:%M:%SZ')})
-    check('a task is created', status == 201, task)
+    need('a task is created', status == 201 and has(task, 'id'), task)
     task_id = task['id']
     status, schedule = api.call('PUT', f'/tasks/{task_id}/schedule', {
         'rrule': 'FREQ=WEEKLY;BYDAY=TH', 'repeat_from': 'due', 'has_time': True, 'timezone': 'UTC'})
     check('a weekly schedule is saved', status == 200 and schedule.get('rrule') == 'FREQ=WEEKLY;BYDAY=TH', schedule)
-    _, task = api.call('GET', f'/tasks/{task_id}')
+    status, task = api.call('GET', f'/tasks/{task_id}')
+    need('the task is read', status == 200 and has(task, 'id'), task)
     task['done'] = True
     status, after = api.call('PUT', f'/tasks/{task_id}', task)
-    moved = datetime.datetime.fromisoformat(after['due_date'].replace('Z', '+00:00')) if status == 200 else due
+    moved = due
+    if status == 200 and has(after, 'due_date'):
+        moved = datetime.datetime.fromisoformat(after['due_date'].replace('Z', '+00:00'))
     check('completing it moves it to the next Thursday, not done',
           status == 200 and after.get('done') is False
           and due < moved <= due + datetime.timedelta(days=7)
@@ -109,46 +141,61 @@ def api_checks(api):
     status, schedules = api.call('GET', f'/tasks/schedules?task_ids={task_id}')
     check('schedules are read for several tasks at once', status == 200, schedules)
     status, snoozed = api.call('POST', f'/tasks/{task_id}/snooze', {'minutes': 30})
-    check('a task is snoozed', status == 201 and snoozed.get('reminder'), snoozed)
+    check('a task is snoozed', status == 201 and has(snoozed, 'reminder'), snoozed)
+    status, event = api.call('GET', f'/tasks/{task_id}/calendar-event')
+    check("a task's calendar event is reported", status == 200 and has(event, 'state'), event)
 
+
+def store(api, project_id):
     # A store: departments in walking order, and the memory of items.
     ids = []
     for title in ('Produce', 'Dairy', 'Bakery'):
         status, department = api.call('POST', f'/projects/{project_id}/departments', {'title': title})
-        ids.append(department.get('id') if status == 201 else None)
-    check('departments are created', all(ids), ids)
+        need(f'the department {title} is created', status == 201 and has(department, 'id'), department)
+        ids.append(department['id'])
     status, _ = api.call('PUT', f'/projects/{project_id}/departments/order', {'department_ids': [ids[1], ids[0]]})
     _, departments = api.call('GET', f'/projects/{project_id}/departments')
     check('departments are put in order',
-          status == 200 and [d['title'] for d in departments] == ['Dairy', 'Produce', 'Bakery'], departments)
-    _, eggs = api.call('POST', f'/projects/{project_id}/tasks', {'title': 'Eggs'})
-    _, before = api.call('GET', f'/projects/{project_id}/departments/suggest?title=eggs')
-    check('an item not seen before has no suggestion', before.get('item') == 'egg' and 'department' not in before, before)
+          status == 200 and isinstance(departments, list)
+          and [d.get('title') for d in departments] == ['Dairy', 'Produce', 'Bakery'], departments)
+    status, eggs = api.call('POST', f'/projects/{project_id}/tasks', {'title': 'Eggs'})
+    need('an item is added', status == 201 and has(eggs, 'id'), eggs)
+    status, before = api.call('GET', f'/projects/{project_id}/departments/suggest?title=eggs')
+    check('an item not seen before has no suggestion',
+          status == 200 and before.get('item') == 'egg' and 'department' not in before, before)
     status, _ = api.call('PUT', f'/tasks/{eggs["id"]}/department', {'department_id': ids[1]})
-    check('a task is put in a department', status == 200)
-    _, suggestion = api.call('GET', f'/projects/{project_id}/departments/suggest?title=egg')
+    check('a task is put in a department', status == 200, status)
+    status, suggestion = api.call('GET', f'/projects/{project_id}/departments/suggest?title=egg')
     check('the next "egg" is suggested the same department',
-          (suggestion.get('department') or {}).get('title') == 'Dairy', suggestion)
+          status == 200 and (suggestion.get('department') or {}).get('title') == 'Dairy', suggestion)
     status, of_tasks = api.call('GET', f'/projects/{project_id}/departments/tasks')
     check("a list's departments are read at once", status == 200 and of_tasks.get('total') == 1, of_tasks)
 
+
+def reported(api):
     # Push: what the server reports. --push sends one to a browser.
     status, key = api.call('GET', '/push/key')
-    check('the push key is read', status == 200, key)
-    if not key.get('enabled'):
+    if check('the push key is read', status == 200 and isinstance(key, dict), key) and not key.get('enabled'):
         print('      push is not set up on this instance (no VAPID keys)')
     status, settings = api.call('GET', '/push/settings')
     check('every push type can be turned off, the overdue one too',
-          status == 200 and 'task.undone.overdue' in settings.get('types', {}), settings)
+          status == 200 and 'task.undone.overdue' in (settings.get('types') or {}), settings)
 
     # Google: only that the routes answer.
     status, google = api.call('GET', '/google')
-    check('the Google link is reported', status == 200 and google.get('linked') is False, google)
-    if not google.get('configured'):
+    if check('the Google link is reported', status == 200 and google.get('linked') is False, google) \
+            and not google.get('configured'):
         status, _ = api.call('GET', '/calendar/events?from=2026-01-05T00:00:00Z&to=2026-01-12T00:00:00Z')
         check('without an OAuth client, events answer 503', status == 503, status)
-    status, event = api.call('GET', f'/tasks/{task_id}/calendar-event')
-    check("a task's calendar event is reported", status == 200 and event.get('state'), event)
+
+
+def api_checks(api):
+    part('about', about, api)
+    status, project = api.call('POST', '/projects', {'title': 'Smoke test store'})
+    if check('a project is created', status == 201 and has(project, 'id'), project):
+        part('a recurring task', recurring, api, project['id'])
+        part('a store', store, api, project['id'])
+    part('what the server reports', reported, api)
 
 
 def push_check(base, reader, name):
@@ -161,12 +208,10 @@ def push_check(base, reader, name):
 
     boss = API(base)
     _, key = reader.call('GET', '/push/key')
-    if not check('push is set up on the instance', key.get('enabled'), key):
-        return
+    need('push is set up on the instance', has(key, 'enabled', 'public_key'), key)
 
     # The page and its service worker, on localhost: a secure origin.
-    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=HERE)
-    handler.log_message = lambda *args: None
+    handler = functools.partial(QuietHandler, directory=HERE)
     server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
 
@@ -199,8 +244,7 @@ def push_check(base, reader, name):
                     done({error: String(error)});
                 }
             })();''', key['public_key'])
-        if not check('the browser subscribes with the server\'s key', 'error' not in subscription, subscription):
-            return
+        need("the browser subscribes with the server's key", has(subscription, 'endpoint', 'keys'), subscription)
         status, saved = reader.call('POST', '/push/subscriptions', {
             'endpoint': subscription['endpoint'], 'keys': subscription['keys'], 'label': 'smoke test'})
         check('the subscription is saved', status == 201, saved)
@@ -220,12 +264,16 @@ def push_check(base, reader, name):
 
         # A real notification: another user assigns a task.
         boss.new_user('boss')
-        _, me = reader.call('GET', '/user', version='v1')
-        _, project = boss.call('POST', '/projects', {'title': 'Shared'})
-        boss.call('PUT', f'/projects/{project["id"]}/users', {'username': name, 'permission': 1}, 'v1')
-        _, task = boss.call('POST', f'/projects/{project["id"]}/tasks', {'title': 'Water the plants'})
+        status, me = reader.call('GET', '/user', version='v1')
+        need('the user reads who they are', status == 200 and has(me, 'id'), me)
+        status, project = boss.call('POST', '/projects', {'title': 'Shared'})
+        need('another user creates a project', status == 201 and has(project, 'id'), project)
+        status, shared = boss.call('PUT', f'/projects/{project["id"]}/users', {'username': name, 'permission': 1}, 'v1')
+        need('and shares it', status == 201, shared)
+        status, task = boss.call('POST', f'/projects/{project["id"]}/tasks', {'title': 'Water the plants'})
+        need('and creates a task', status == 201 and has(task, 'id'), task)
         status, _ = boss.call('PUT', f'/tasks/{task["id"]}/assignees', {'user_id': me['id']}, 'v1')
-        check('a task is assigned by another user', status == 201, status)
+        need('and assigns it', status == 201, status)
         assigned = []
         for _ in range(60):
             assigned = [m for m in received(0) if m.get('type') == 'task.assigned']
@@ -249,7 +297,7 @@ def main():
     name = api.new_user('smoke')
     api_checks(api)
     if args.push:
-        push_check(args.url, api, name)
+        part('a push to a browser', push_check, args.url, api, name)
     if failed:
         sys.exit(f'{len(failed)} check(s) failed')
     print('All checks passed.')
