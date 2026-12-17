@@ -4,8 +4,9 @@
 		:aria-labelledby="id"
 		class="m-auto w-[min(32rem,calc(100vw-2rem))] rounded-card border border-border bg-surface p-0 text-text shadow-xl backdrop:bg-black/40"
 		:class="{'cria-side-panel': side}"
-		@close="open = false"
+		@close="onClose"
 		@cancel="onCancel"
+		@keydown.esc="onEscape"
 		@pointerdown="pressedBeside = $event.target === dialog"
 		@click="onClick"
 	>
@@ -91,6 +92,24 @@ function onCancel(event: Event): void {
 	if (props.stay) {
 		event.preventDefault()
 	}
+}
+
+// Refusing `cancel` is not enough: a browser lets a second Escape in a row
+// close the dialog anyway. Without the key, it never comes to that.
+function onEscape(event: KeyboardEvent): void {
+	if (props.stay) {
+		event.preventDefault()
+	}
+}
+
+// And should the browser close it all the same, it is opened again: what is
+// in it must not be lost.
+function onClose(): void {
+	if (props.stay && open.value) {
+		dialog.value?.showModal()
+		return
+	}
+	open.value = false
 }
 
 // A click on the dialog element itself is one beside its content: on the

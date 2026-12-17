@@ -17,6 +17,27 @@ const toasts = ref<Toast[]>([])
 const timers = new Map<number, ReturnType<typeof setTimeout>>()
 let last = 0
 
+function time(toast: Toast): number {
+	return toast.action ? TOAST_TIME_WITH_ACTION : TOAST_TIME
+}
+
+/**
+ * Keeps a toast for as long as the pointer or the keyboard is on it: nobody
+ * on their way to its button loses it to the clock.
+ */
+function hold(id: number): void {
+	clearTimeout(timers.get(id))
+	timers.delete(id)
+}
+
+/** Lets a held toast go away again, after its whole time. */
+function release(id: number): void {
+	const toast = toasts.value.find(candidate => candidate.id === id)
+	if (toast && !timers.has(id)) {
+		timers.set(id, setTimeout(() => dismiss(id), time(toast)))
+	}
+}
+
 function dismiss(id: number): void {
 	clearTimeout(timers.get(id))
 	timers.delete(id)
@@ -25,8 +46,9 @@ function dismiss(id: number): void {
 
 function show(text: string, options: {problem?: boolean, action?: Toast['action']} = {}): number {
 	const id = ++last
-	toasts.value = [...toasts.value, {id, text, problem: options.problem ?? false, action: options.action}]
-	timers.set(id, setTimeout(() => dismiss(id), options.action ? TOAST_TIME_WITH_ACTION : TOAST_TIME))
+	const toast: Toast = {id, text, problem: options.problem ?? false, action: options.action}
+	toasts.value = [...toasts.value, toast]
+	timers.set(id, setTimeout(() => dismiss(id), time(toast)))
 	return id
 }
 
@@ -42,5 +64,5 @@ function act(id: number): void {
  * "Task completed", with an Undo. CToasts.vue shows them, once, in the layout.
  */
 export function useToasts() {
-	return {toasts: readonly(toasts), show, dismiss, act}
+	return {toasts: readonly(toasts), show, dismiss, act, hold, release}
 }
