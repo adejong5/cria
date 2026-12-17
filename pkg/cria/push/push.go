@@ -16,7 +16,8 @@
 
 // Package push sends Cria's push notifications: every notification Vikunja
 // stores for a user also goes to the browsers that user subscribed, unless
-// they turned its type off.
+// they turned its type off. So does the daily overdue reminder, which
+// Vikunja only mails (overdue.go).
 //
 // Delivery is Web Push (RFC 8030) with the server's own VAPID keys, so no
 // third party is involved beyond the browser's push service, and the payload
@@ -28,6 +29,8 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"net/url"
+	"slices"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -328,12 +331,18 @@ func (sub *Subscription) usedAt() time.Time {
 // when all are ended (a password change), or when it runs out.
 var inLiveSession = builder.In("session_id", builder.Select("id").From("sessions"))
 
+// usable limits a query to the subscriptions a push goes to: made with the
+// server's VAPID key, in a login session that still exists.
+func usable() builder.Cond {
+	return builder.And(builder.Eq{"vapid_key": keyID()}, inLiveSession)
+}
+
 // List returns the user's subscriptions, the most recently used first. One
 // whose login session has ended, or that was made with another VAPID key
 // than the server now has, is not among them: Sweep deletes those.
 func List(s *xorm.Session, userID int64) ([]*Subscription, error) {
 	subs := []*Subscription{}
-	if err := s.Where("user_id = ? AND vapid_key = ?", userID, keyID()).And(inLiveSession).Find(&subs); err != nil {
+	if err := s.Where("user_id = ?", userID).And(usable()).Find(&subs); err != nil {
 		return nil, err
 	}
 	// Sorted here: "last used, or else created" is awkward to say the same
@@ -355,9 +364,12 @@ func Unsubscribe(s *xorm.Session, userID, id int64) error {
 }
 
 // Types are the notification types that can be pushed: every type Vikunja
-// stores for a user, so one upstream adds later is included.
+// stores for a user, so one upstream adds later is included, and the
+// overdue reminder, which it only mails. Sorted.
 func Types() []string {
-	return notifications.RegisteredNames()
+	names := append(notifications.RegisteredNames(), TypeOverdue)
+	sort.Strings(names)
+	return slices.Compact(names)
 }
 
 // Settings returns whether each type is pushed to the user. A type they

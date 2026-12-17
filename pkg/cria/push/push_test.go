@@ -40,6 +40,7 @@ import (
 	"github.com/SherClockHolmes/webpush-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"xorm.io/xorm"
 	"xorm.io/xorm/schemas"
 )
 
@@ -846,4 +847,221 @@ func TestEnabledNeedsASubject(t *testing.T) {
 		config.ServicePublicURL.Set(c.publicURL)
 		assert.Equal(t, c.enabled, push.Enabled(), "subject %q, public URL %q", c.subject, c.publicURL)
 	}
+}
+
+// In the fixtures, user 1 is due their overdue reminder at 9:00 UTC, and on
+// 1 December 2018 tasks 6 and 5 (in that order) are overdue for them.
+var overdueTime = time.Date(2018, time.December, 1, 9, 0, 0, 0, time.UTC)
+
+// overdueEvents runs the job at the time and returns what it dispatched.
+func overdueEvents(t *testing.T, now time.Time) []*push.OverdueEvent {
+	t.Helper()
+	events.ClearDispatchedEvents()
+	count, err := push.OverdueAt(now)
+	require.NoError(t, err)
+	dispatched := events.GetDispatchedEvents((&push.OverdueEvent{}).Name())
+	require.Len(t, dispatched, count)
+	out := make([]*push.OverdueEvent, 0, count)
+	for _, event := range dispatched {
+		overdue, is := event.(*push.OverdueEvent)
+		require.True(t, is)
+		out = append(out, overdue)
+	}
+	return out
+}
+
+func overdueMessage(t *testing.T, event *push.OverdueEvent) *push.Message {
+	t.Helper()
+	m, err := push.OverdueMessage(event)
+	require.NoError(t, err)
+	return m
+}
+
+func change(t *testing.T, do func(s *xorm.Session) error) {
+	t.Helper()
+	s := db.NewSession()
+	defer s.Close()
+	require.NoError(t, do(s))
+	require.NoError(t, s.Commit())
+}
+
+func TestOverdueTasksArePushed(t *testing.T) {
+	db.LoadAndAssertFixtures(t)
+	configure(t)
+	service := newPushService(t)
+	subscribe(t, owner, browser(t, service.URL+"/201/alive"))
+	subscribe(t, owner, browser(t, service.URL+"/410/gone"))
+	config.ServicePublicURL.Set("https://cria.example.com/")
+	t.Cleanup(func() { config.ServicePublicURL.Set("") })
+
+	dispatched := overdueEvents(t, overdueTime)
+	require.Len(t, dispatched, 1, "with no mailer set up")
+	event := dispatched[0]
+	assert.Equal(t, owner, event.UserID)
+	assert.Equal(t, []int64{6, 5}, event.TaskIDs, "the one overdue longest first")
+	assert.Equal(t, 2, event.Total)
+
+	t.Run("the summary", func(t *testing.T) {
+		m := overdueMessage(t, event)
+		require.NotNil(t, m)
+		assert.Equal(t, push.TypeOverdue, m.Type)
+		assert.Equal(t, "Your overdue tasks", m.Title)
+		assert.Equal(t, "task #6 lower due date, task #5 higher due date", m.Body)
+		assert.Equal(t, "https://cria.example.com/", m.URL)
+		assert.Zero(t, m.TaskID)
+		assert.Empty(t, m.Actions)
+
+		// More than it lists: the rest are counted.
+		m = overdueMessage(t, &push.OverdueEvent{UserID: owner, TaskIDs: []int64{6, 5}, Total: 40})
+		assert.Equal(t, "task #6 lower due date, task #5 higher due date +38", m.Body)
+	})
+
+	t.Run("it is sent to the user's browsers", func(t *testing.T) {
+		events.TestListener(t, event, &push.OverdueListener{})
+		requests := service.received()
+		require.Len(t, requests, 2)
+		for _, r := range requests {
+			assert.Equal(t, "normal", r.Header.Get("Urgency"), "no reminder")
+		}
+		assert.Len(t, subscriptions(t, owner), 1, "the one the service calls gone is deleted")
+	})
+
+	t.Run("one task", func(t *testing.T) {
+		// Done since the job looked.
+		change(t, func(s *xorm.Session) error {
+			_, err := s.ID(6).Cols("done").Update(&models.Task{Done: true})
+			return err
+		})
+		m := overdueMessage(t, event)
+		require.NotNil(t, m)
+		assert.Equal(t, `Task "task #5 higher due date" (Test1) is overdue`, m.Title)
+		assert.Empty(t, m.Body)
+		assert.Equal(t, int64(5), m.TaskID)
+		assert.Equal(t, "https://cria.example.com/tasks/5", m.URL)
+		assert.Equal(t, []string{"done", "snooze"}, m.Actions)
+
+		dispatched := overdueEvents(t, overdueTime)
+		require.Len(t, dispatched, 1)
+		assert.Equal(t, []int64{5}, dispatched[0].TaskIDs)
+	})
+
+	t.Run("the named ones are done, others are not", func(t *testing.T) {
+		m := overdueMessage(t, &push.OverdueEvent{UserID: owner, TaskIDs: []int64{6}, Total: 60})
+		require.NotNil(t, m)
+		assert.Equal(t, "Your overdue tasks", m.Title)
+		assert.Empty(t, m.Body)
+	})
+
+	t.Run("none left", func(t *testing.T) {
+		change(t, func(s *xorm.Session) error {
+			_, err := s.ID(5).Cols("done").Update(&models.Task{Done: true})
+			return err
+		})
+		assert.Nil(t, overdueMessage(t, event))
+		assert.Empty(t, overdueEvents(t, overdueTime))
+	})
+}
+
+func TestOverdueTasksAreNotPushed(t *testing.T) {
+	setup := func(t *testing.T) *pushService {
+		db.LoadAndAssertFixtures(t)
+		configure(t)
+		service := newPushService(t)
+		subscribe(t, owner, browser(t, service.URL+"/201/alive"))
+		return service
+	}
+	event := &push.OverdueEvent{UserID: owner, TaskIDs: []int64{6, 5}, Total: 2}
+
+	t.Run("at another time of day", func(t *testing.T) {
+		setup(t)
+		assert.Empty(t, overdueEvents(t, overdueTime.Add(-time.Minute)))
+		assert.Empty(t, overdueEvents(t, overdueTime.Add(time.Minute)))
+		assert.Len(t, overdueEvents(t, overdueTime.Add(30*time.Second)), 1, "any moment of the minute")
+	})
+
+	t.Run("to someone without a subscription", func(t *testing.T) {
+		db.LoadAndAssertFixtures(t)
+		configure(t)
+		assert.Empty(t, overdueEvents(t, overdueTime))
+		service := newPushService(t)
+		subscribe(t, stranger, browser(t, service.URL+"/201/someone-else"))
+		assert.Empty(t, overdueEvents(t, overdueTime))
+	})
+
+	t.Run("to someone whose subscriptions are no longer used", func(t *testing.T) {
+		setup(t)
+		// Made with keys the server no longer has.
+		configure(t)
+		assert.Empty(t, overdueEvents(t, overdueTime))
+
+		// Or in a login session that has ended.
+		setup(t)
+		require.Len(t, overdueEvents(t, overdueTime), 1)
+		change(t, func(s *xorm.Session) error {
+			_, err := s.Where("id = ?", sessionOf(owner)).Delete(&models.Session{})
+			return err
+		})
+		assert.Empty(t, overdueEvents(t, overdueTime))
+	})
+
+	t.Run("while push is not set up", func(t *testing.T) {
+		service := setup(t)
+		config.Key("cria.push.vapid.privatekey").Set("")
+		assert.Empty(t, overdueEvents(t, overdueTime))
+		events.TestListener(t, event, &push.OverdueListener{})
+		assert.Empty(t, service.received())
+	})
+
+	t.Run("when the type is turned off", func(t *testing.T) {
+		service := setup(t)
+		change(t, func(s *xorm.Session) error {
+			return push.SaveSettings(s, owner, map[string]bool{push.TypeOverdue: false})
+		})
+		events.TestListener(t, event, &push.OverdueListener{})
+		assert.Empty(t, service.received())
+
+		// Other types don't turn it off, and it comes back.
+		change(t, func(s *xorm.Session) error {
+			return push.SaveSettings(s, owner, map[string]bool{"task.reminder": false})
+		})
+		events.TestListener(t, event, &push.OverdueListener{})
+		assert.Len(t, service.received(), 1)
+	})
+
+	t.Run("when the user turned overdue reminders off", func(t *testing.T) {
+		service := setup(t)
+		change(t, func(s *xorm.Session) error {
+			_, err := s.ID(owner).Cols("overdue_tasks_reminders_enabled").Update(&user.User{OverdueTasksRemindersEnabled: false})
+			return err
+		})
+		assert.Empty(t, overdueEvents(t, overdueTime))
+		// Also when it was turned off after the job looked.
+		events.TestListener(t, event, &push.OverdueListener{})
+		assert.Empty(t, service.received())
+	})
+
+	t.Run("about a task the user can no longer read", func(t *testing.T) {
+		setup(t)
+		// Task 34 is in project 20, which user 1 has nothing to do with.
+		assert.Nil(t, overdueMessage(t, &push.OverdueEvent{UserID: owner, TaskIDs: []int64{34}, Total: 1}))
+		m := overdueMessage(t, &push.OverdueEvent{UserID: owner, TaskIDs: []int64{34, 5}, Total: 2})
+		require.NotNil(t, m)
+		assert.Equal(t, int64(5), m.TaskID, "only the one they can read")
+	})
+
+	t.Run("to a user who is gone", func(t *testing.T) {
+		setup(t)
+		assert.Nil(t, overdueMessage(t, &push.OverdueEvent{UserID: 999999, TaskIDs: []int64{5}, Total: 1}))
+	})
+}
+
+func TestOverdueIsATypeToTurnOff(t *testing.T) {
+	db.LoadAndAssertFixtures(t)
+	assert.Contains(t, push.Types(), push.TypeOverdue)
+	assert.IsIncreasing(t, push.Types())
+	s := db.NewSession()
+	defer s.Close()
+	settings, err := push.Settings(s, owner)
+	require.NoError(t, err)
+	assert.True(t, settings[push.TypeOverdue], "on by default")
 }

@@ -17,12 +17,19 @@
 package models
 
 import (
+	"fmt"
+	"sort"
+	"sync"
 	"time"
 
+	"code.vikunja.io/api/pkg/config"
 	"code.vikunja.io/api/pkg/cron"
 	"code.vikunja.io/api/pkg/log"
+	"code.vikunja.io/api/pkg/user"
+	"code.vikunja.io/api/pkg/utils"
 	"code.vikunja.io/api/pkg/web"
 
+	"xorm.io/builder"
 	"xorm.io/xorm"
 )
 
@@ -268,4 +275,114 @@ func CriaReadableProjects(s *xorm.Session, a web.Auth, projectIDs []int64) (map[
 		readable[id] = permission.canRead
 	}
 	return readable, nil
+}
+
+// CriaOverdue is one user's open overdue tasks.
+type CriaOverdue struct {
+	UserID int64
+	// The tasks' ids, the one overdue longest first.
+	TaskIDs []int64
+}
+
+// CriaOverdueTasks returns the users whose time of day for overdue reminders
+// falls in the minute of now, each with their overdue tasks: who upstream's
+// overdue job would mail in that minute, and what about. It runs the job's
+// own query (getUndoneOverdueTasks), so the two can't disagree. Only users
+// who have the reminders on are included, and of those only the ones users
+// matches: a condition on the users table, like builder.In("users.id", ...),
+// or nil for all. Sorted by user id.
+//
+// The job's query reads every open task that is due, whoever it is for. So
+// this first asks whether any of the users has their time of day now, and
+// in most minutes ends there.
+func CriaOverdueTasks(s *xorm.Session, now time.Time, users builder.Cond) ([]*CriaOverdue, error) {
+	var cond builder.Cond = builder.Eq{"users.overdue_tasks_reminders_enabled": true}
+	if users != nil {
+		cond = builder.And(cond, users)
+	}
+	anyone, err := criaOverdueTimeIsNow(s, now, cond)
+	if err != nil {
+		return nil, fmt.Errorf("read the users' times of day: %w", err)
+	}
+	if !anyone {
+		return nil, nil
+	}
+	uts, err := getUndoneOverdueTasks(s, now, cond)
+	if err != nil {
+		return nil, fmt.Errorf("read the overdue tasks: %w", err)
+	}
+	out := make([]*CriaOverdue, 0, len(uts))
+	for userID, ut := range uts {
+		tasks := ut.allTasks()
+		sort.Slice(tasks, func(i, j int) bool {
+			if !tasks[i].DueDate.Equal(tasks[j].DueDate) {
+				return tasks[i].DueDate.Before(tasks[j].DueDate)
+			}
+			return tasks[i].ID < tasks[j].ID
+		})
+		overdue := &CriaOverdue{UserID: userID, TaskIDs: make([]int64, 0, len(tasks))}
+		for _, task := range tasks {
+			overdue.TaskIDs = append(overdue.TaskIDs, task.ID)
+		}
+		out = append(out, overdue)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].UserID < out[j].UserID })
+	return out, nil
+}
+
+// criaOverdueTimeIsNow reports whether any user cond matches may have their
+// time of day for overdue reminders in the minute of now. It reads the few
+// different times and time zones those users have, and asks
+// criaOverdueTimeFalls about each.
+func criaOverdueTimeIsNow(s *xorm.Session, now time.Time, cond builder.Cond) (bool, error) {
+	var settings []*user.User
+	err := s.Where(cond).Distinct("timezone", "overdue_tasks_reminders_time").Find(&settings)
+	if err != nil {
+		return false, err
+	}
+	for _, setting := range settings {
+		if criaOverdueTimeFalls(now, setting.Timezone, setting.OverdueTasksRemindersTime) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// Once: the job asks every minute.
+var criaWarnTimezone sync.Once
+
+// criaOverdueTimeFalls reports whether a user with this time zone and time
+// of day for overdue reminders is due in the minute of now. It is a copy of
+// the rule in getUndoneOverdueTasks, which a test compares with the
+// original (TestCriaOverdueTimeAgreesWithUpstream), so a sync that changes
+// upstream's shows. As there, a time that doesn't parse is never due. Nor
+// is a user whose time zone doesn't load: upstream's query fails on one,
+// and must not be run every minute for it.
+func criaOverdueTimeFalls(now time.Time, timezone, at string) bool {
+	tz := config.GetTimeZone()
+	if timezone != "" {
+		var err error
+		if tz, err = time.LoadLocation(timezone); err != nil {
+			criaWarnTimezone.Do(func() {
+				log.Errorf("[Cria] Overdue reminders: a user's time zone %q does not load; users with it get no overdue push", timezone)
+			})
+			return false
+		}
+	}
+	if at == "" {
+		at = config.DefaultSettingsOverdueTaskRemindersTime.GetString()
+	}
+	if at == "" {
+		at = "09:00"
+	}
+	tm, err := time.Parse("15:04", at)
+	if err != nil {
+		if tm, err = time.Parse("3:04", at); err != nil {
+			return false
+		}
+	}
+	now = utils.GetTimeWithoutSeconds(now)
+	nowInTz := now.In(tz)
+	due := time.Date(nowInTz.Year(), nowInTz.Month(), nowInTz.Day(), tm.Hour(), tm.Minute(), 0, 0, tz)
+	return !due.Before(now) && due.Before(now.Add(time.Minute))
 }
