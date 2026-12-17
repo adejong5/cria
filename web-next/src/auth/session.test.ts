@@ -2,7 +2,7 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {setupClient} from '@/client/http'
 import {userShow} from '@/client/generated/sdk.gen'
 import {ApiProblem, Unreachable} from '@/client/problem'
-import {CODE_NEEDED, resetSession, signIn, signOut, startSession, tokenForRequest, useSession} from '@/auth/session'
+import {CODE_NEEDED, onPersonChanged, resetSession, signIn, signOut, startSession, tokenForRequest, useSession} from '@/auth/session'
 import {TOKEN_KEY} from '@/auth/token'
 import {fromNow, makeToken} from '@/auth/testToken'
 
@@ -223,6 +223,43 @@ describe('a session under way', () => {
 		await signedIn(makeToken({exp: fromNow(600)}), {'/logout': new TypeError('Failed to fetch')})
 		await signOut()
 		expect(useSession().status.value).toBe('out')
+	})
+
+	it('says when the person is no longer the same: a sign-out, a refused token, another tab', async () => {
+		const changed = vi.fn()
+		const stop = onPersonChanged(changed)
+		try {
+			let taken = true
+			await signedIn(makeToken({exp: fromNow(600)}), {
+				'/user': () => taken ? {body: someone} : {status: 401, body: {status: 401, detail: 'invalid or expired jwt'}},
+				'/logout': {body: {}},
+				'/login': {body: {token: makeToken({id: 2, exp: fromNow(600)})}},
+			})
+			expect(changed).not.toHaveBeenCalled()
+
+			// Someone else signs in over the session.
+			await signIn({username: 'sam', password: 'a password'})
+			expect(changed).toHaveBeenCalledTimes(1)
+
+			// Another tab signs in as a third person.
+			const third = makeToken({id: 3, exp: fromNow(600)})
+			localStorage.setItem(TOKEN_KEY, third)
+			window.dispatchEvent(new StorageEvent('storage', {key: TOKEN_KEY, newValue: third}))
+			expect(changed).toHaveBeenCalledTimes(2)
+
+			// The same person's new token changes nothing.
+			const renewed = makeToken({id: 3, exp: fromNow(900)})
+			localStorage.setItem(TOKEN_KEY, renewed)
+			window.dispatchEvent(new StorageEvent('storage', {key: TOKEN_KEY, newValue: renewed}))
+			expect(changed).toHaveBeenCalledTimes(2)
+
+			// The server refuses the token.
+			taken = false
+			await expect(userShow()).rejects.toMatchObject({status: 401})
+			expect(changed).toHaveBeenCalledTimes(3)
+		} finally {
+			stop()
+		}
 	})
 
 	it('follows a sign-out in another tab', async () => {

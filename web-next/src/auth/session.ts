@@ -4,6 +4,9 @@ import type {UserInfoBody} from '@/client/generated/types.gen'
 import {ApiProblem} from '@/client/problem'
 import {isFresh, readToken, storedToken, storeToken, TOKEN_KEY} from '@/auth/token'
 
+/** The server's code for "confirm your email address before you sign in". */
+export const CODE_EMAIL_NOT_CONFIRMED = 1012
+
 /** The server's code for "this account needs a code from its authenticator app". */
 export const CODE_NEEDED = 1017
 
@@ -27,9 +30,33 @@ let refreshing: Promise<string | null> | null = null
 let epoch = 0
 
 function adopt(next: string): void {
+	// Someone else than before, without a sign-out in between.
+	const before = readToken(token)?.userId
+	if (before !== undefined && before !== readToken(next)?.userId) {
+		user.value = null
+		personChanged()
+	}
 	token = next
 	storeToken(next)
 	status.value = 'in'
+}
+
+const listeners = new Set<() => void>()
+
+/**
+ * Calls `listener` whenever whoever is signed in is no longer the same
+ * person: the session ended, here or in another tab, or someone else signed
+ * in. What was loaded for the person before must not be shown after.
+ */
+export function onPersonChanged(listener: () => void): () => void {
+	listeners.add(listener)
+	return () => listeners.delete(listener)
+}
+
+function personChanged(): void {
+	for (const listener of listeners) {
+		listener()
+	}
 }
 
 /**
@@ -47,6 +74,7 @@ function drop(signingOut = false): void {
 	token = null
 	user.value = null
 	status.value = 'out'
+	personChanged()
 }
 
 async function askForToken(startedAt: number): Promise<string | null> {
@@ -145,6 +173,7 @@ export function startSession(): Promise<void> {
 				status.value = 'in'
 				if (changedUser) {
 					user.value = null
+					personChanged()
 					void loadUser().catch(() => undefined)
 				}
 			}

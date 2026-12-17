@@ -105,7 +105,6 @@
 
 <script setup lang="ts">
 import {RouterLink, RouterView, useRouter} from 'vue-router'
-import {useQueryClient} from '@tanstack/vue-query'
 import NavIcon from '@/components/NavIcon.vue'
 import CToasts from '@/components/ui/CToasts.vue'
 import {more, navigation} from '@/layouts/navigation'
@@ -115,7 +114,6 @@ import {classicScreen} from '@/router/classic'
 
 const {name} = useSession()
 const router = useRouter()
-const queries = useQueryClient()
 
-const leave = () => signOut(router, queries)
+const leave = () => signOut(router)
 </script>

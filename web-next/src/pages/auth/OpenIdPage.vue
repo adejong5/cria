@@ -68,34 +68,47 @@ import {onMounted, ref} from 'vue'
 import {RouterLink, useRoute, useRouter} from 'vue-router'
 import CButton from '@/components/ui/CButton.vue'
 import CTextField from '@/components/ui/CTextField.vue'
+import {info} from '@/client/generated/sdk.gen'
 import {ApiProblem, sayProblem} from '@/client/problem'
 import {safeNext} from '@/auth/next'
-import {endOpenId, redirectUrl} from '@/auth/openid'
+import {beginOpenId, endOpenId, keepTotp, redirectUrl, takeTotp} from '@/auth/openid'
 import {CODE_NEEDED, signInWithOpenId} from '@/auth/session'
 
 /** Where an OpenID provider sends the browser back to, with a code to finish the sign-in. */
 const route = useRoute()
 const router = useRouter()
 
+// Read now: they are taken out of the address bar below.
 const provider = String(route.params.provider)
 const code = typeof route.query.code === 'string' ? route.query.code : ''
+const refused = typeof route.query.error === 'string'
 const busy = ref(false)
 const problem = ref('')
 const needsCode = ref(false)
 const totp = ref('')
 let next = '/'
 
+/**
+ * With the authenticator code: to the provider once more. Its code from this
+ * round is used up, so the two can only be sent together after a new round.
+ */
 async function finish(): Promise<void> {
 	problem.value = ''
+	if (!totp.value.trim()) {
+		problem.value = 'Enter the code.'
+		return
+	}
 	busy.value = true
 	try {
-		await signInWithOpenId(provider, code, redirectUrl(provider), needsCode.value ? totp.value.trim() : undefined)
-		await router.replace(next)
-	} catch (error) {
-		if (error instanceof ApiProblem && error.code === CODE_NEEDED && !needsCode.value) {
-			needsCode.value = true
+		const {data} = await info()
+		const found = data.auth?.openid_connect?.providers?.find(candidate => candidate.key === provider)
+		if (!found?.auth_url) {
+			problem.value = 'Signing in didn\'t work. Try again.'
 			return
 		}
+		keepTotp(totp.value.trim())
+		window.location.assign(beginOpenId(found, next))
+	} catch (error) {
 		problem.value = sayProblem(error, 'Signing in didn\'t work. Try again.')
 	} finally {
 		busy.value = false
@@ -104,10 +117,11 @@ async function finish(): Promise<void> {
 
 onMounted(async () => {
 	const attempt = endOpenId(route.query.state)
+	const kept = takeTotp()
 	next = safeNext(attempt.next)
 	// The code and state are of no more use in the address bar.
 	await router.replace({path: route.path})
-	if (typeof route.query.error === 'string' || !code) {
+	if (refused || !code) {
 		problem.value = 'The sign-in was cancelled, or the provider refused it.'
 		return
 	}
@@ -117,6 +131,15 @@ onMounted(async () => {
 		problem.value = 'This sign-in wasn\'t started here, or it was already used. Start again.'
 		return
 	}
-	await finish()
+	try {
+		await signInWithOpenId(provider, code, redirectUrl(provider), kept || undefined)
+		await router.replace(next)
+	} catch (error) {
+		if (error instanceof ApiProblem && error.code === CODE_NEEDED && !kept) {
+			needsCode.value = true
+			return
+		}
+		problem.value = sayProblem(error, 'Signing in didn\'t work. Try again.')
+	}
 })
 </script>

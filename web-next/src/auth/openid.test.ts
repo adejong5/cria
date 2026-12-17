@@ -1,5 +1,5 @@
 import {beforeEach, describe, expect, it} from 'vitest'
-import {beginOpenId, endOpenId, redirectUrl} from '@/auth/openid'
+import {beginOpenId, endOpenId, keepTotp, redirectUrl, takeTotp} from '@/auth/openid'
 
 const provider = {key: 'example', name: 'Example', auth_url: 'https://id.example.com/authorize?tenant=a', client_id: 'cria', scope: 'openid email'}
 
@@ -49,5 +49,14 @@ describe('an attempt', () => {
 		expect(endOpenId(undefined).ours).toBe(false)
 		beginOpenId(provider, '/upcoming')
 		expect(endOpenId('').ours).toBe(false)
+	})
+})
+
+describe('the authenticator code', () => {
+	it('is kept for the next round, and handed over once', () => {
+		expect(takeTotp()).toBe('')
+		keepTotp('123456')
+		expect(takeTotp()).toBe('123456')
+		expect(takeTotp()).toBe('')
 	})
 })

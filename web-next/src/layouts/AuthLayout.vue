@@ -13,9 +13,11 @@
 		<main class="w-full max-w-sm rounded-card border border-border bg-surface p-6">
 			<RouterView />
 		</main>
+		<CToasts />
 	</div>
 </template>
 
 <script setup lang="ts">
 import {RouterView} from 'vue-router'
+import CToasts from '@/components/ui/CToasts.vue'
 </script>

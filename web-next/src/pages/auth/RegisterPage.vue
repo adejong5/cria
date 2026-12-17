@@ -80,9 +80,10 @@ import CButton from '@/components/ui/CButton.vue'
 import CTextField from '@/components/ui/CTextField.vue'
 import {authRegister} from '@/client/generated/sdk.gen'
 import {useServerInfo} from '@/client/queries/info'
-import {sayProblem} from '@/client/problem'
+import {ApiProblem, sayProblem} from '@/client/problem'
+import {useToasts} from '@/components/ui/toasts'
 import {safeNext} from '@/auth/next'
-import {signIn} from '@/auth/session'
+import {CODE_EMAIL_NOT_CONFIRMED, signIn} from '@/auth/session'
 
 const route = useRoute()
 const router = useRouter()
@@ -95,6 +96,7 @@ const password = ref('')
 const busy = ref(false)
 const problem = ref('')
 const waitForEmail = ref(false)
+const {show} = useToasts()
 
 async function submit(): Promise<void> {
 	problem.value = ''
@@ -117,10 +119,15 @@ async function submit(): Promise<void> {
 	try {
 		await signIn({username: username.value.trim(), password: password.value})
 		await router.replace(safeNext(route.query.next))
-	} catch {
-		// The account is there, but it can't sign in yet: the server wants
-		// the email address confirmed first.
-		waitForEmail.value = true
+	} catch (error) {
+		if (error instanceof ApiProblem && error.code === CODE_EMAIL_NOT_CONFIRMED) {
+			// The account is there, but it can't sign in yet.
+			waitForEmail.value = true
+		} else {
+			// The account is there. Signing in is what didn't work.
+			await router.replace({name: 'login', query: route.query.next ? {next: route.query.next} : {}})
+			show(sayProblem(error, 'Your account is made. Sign in to go on.'), {problem: true})
+		}
 	} finally {
 		busy.value = false
 	}

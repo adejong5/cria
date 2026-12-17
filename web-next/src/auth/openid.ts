@@ -6,6 +6,7 @@ import type {Provider} from '@/client/generated/types.gen'
  */
 const STATE_KEY = 'cria.openid.state'
 const NEXT_KEY = 'cria.openid.next'
+const TOTP_KEY = 'cria.openid.totp'
 
 /** The address the provider sends the browser back to. It is registered there, so it never changes. */
 export function redirectUrl(key: string, origin: string = window.location.origin): string {
@@ -42,4 +43,21 @@ export function endOpenId(state: unknown, storage: Storage = sessionStorage): {o
 	storage.removeItem(STATE_KEY)
 	storage.removeItem(NEXT_KEY)
 	return {ours: typeof state === 'string' && state !== '' && sent === state, next}
+}
+
+/**
+ * The provider's code works once, and the server uses it up before it asks
+ * for the authenticator code of an account with 2FA. So the authenticator
+ * code is kept for this tab while the browser goes to the provider a second
+ * time, and sent along with the code that comes back then.
+ */
+export function keepTotp(code: string, storage: Storage = sessionStorage): void {
+	storage.setItem(TOTP_KEY, code)
+}
+
+/** The authenticator code kept for this round, once. */
+export function takeTotp(storage: Storage = sessionStorage): string {
+	const code = storage.getItem(TOTP_KEY) ?? ''
+	storage.removeItem(TOTP_KEY)
+	return code
 }

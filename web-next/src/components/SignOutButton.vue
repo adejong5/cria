@@ -10,18 +10,16 @@
 <script setup lang="ts">
 import {ref} from 'vue'
 import {useRouter} from 'vue-router'
-import {useQueryClient} from '@tanstack/vue-query'
 import CButton from '@/components/ui/CButton.vue'
 import {leave as signOut} from '@/auth/leave'
 
 const router = useRouter()
-const queries = useQueryClient()
 const busy = ref(false)
 
 async function leave(): Promise<void> {
 	busy.value = true
 	try {
-		await signOut(router, queries)
+		await signOut(router)
 	} finally {
 		busy.value = false
 	}
