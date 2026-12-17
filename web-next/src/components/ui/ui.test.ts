@@ -1,5 +1,5 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
-import {mount} from '@vue/test-utils'
+import {enableAutoUnmount, mount} from '@vue/test-utils'
 import CButton from '@/components/ui/CButton.vue'
 import CChip from '@/components/ui/CChip.vue'
 import CDialog from '@/components/ui/CDialog.vue'
@@ -8,6 +8,10 @@ import CTextField from '@/components/ui/CTextField.vue'
 import TaskCheckbox from '@/components/ui/TaskCheckbox.vue'
 import CToasts from '@/components/ui/CToasts.vue'
 import {TOAST_TIME, TOAST_TIME_WITH_ACTION, useToasts} from '@/components/ui/toasts'
+
+// Also when a test fails half-way: nothing mounted stays on the page, with its
+// listeners, for the tests after it.
+enableAutoUnmount(afterEach)
 
 describe('CButton', () => {
 	it('is a plain button unless told to submit', () => {
@@ -86,7 +90,6 @@ describe('CMenu', () => {
 		await menu.vm.$nextTick()
 		expect(trigger.attributes('aria-expanded')).toBe('true')
 		expect(focused()).toBe('Move')
-		menu.unmount()
 	})
 
 	it('moves with the arrow keys, around the ends, and with Home and End', async () => {
@@ -104,7 +107,6 @@ describe('CMenu', () => {
 		expect(focused()).toBe('Delete')
 		await menu.trigger('keydown', {key: 'Home'})
 		expect(focused()).toBe('Move')
-		menu.unmount()
 	})
 
 	it('closes on Escape and returns to its button', async () => {
@@ -116,7 +118,6 @@ describe('CMenu', () => {
 		await menu.trigger('keydown', {key: 'Escape'})
 		expect(trigger.attributes('aria-expanded')).toBe('false')
 		expect(document.activeElement).toBe(trigger.element)
-		menu.unmount()
 	})
 
 	it('says what was chosen, and closes', async () => {
@@ -127,7 +128,6 @@ describe('CMenu', () => {
 
 		expect(menu.emitted('choose')).toEqual([['duplicate']])
 		expect(trigger.attributes('aria-expanded')).toBe('false')
-		menu.unmount()
 	})
 
 	it('closes on a press elsewhere', async () => {
@@ -138,7 +138,6 @@ describe('CMenu', () => {
 		document.body.dispatchEvent(new Event('pointerdown', {bubbles: true}))
 		await menu.vm.$nextTick()
 		expect(trigger.attributes('aria-expanded')).toBe('false')
-		menu.unmount()
 	})
 })
 
@@ -173,7 +172,6 @@ describe('CDialog', () => {
 
 		await wrapper.setProps({open: false})
 		expect(element.attributes('open')).toBeUndefined()
-		wrapper.unmount()
 	})
 
 	it('says so when the browser closes it, and when its button does', async () => {
@@ -184,8 +182,6 @@ describe('CDialog', () => {
 		const second = dialog()
 		await second.find('button[aria-label="Close"]').trigger('click')
 		expect(second.emitted('update:open')).toEqual([[false]])
-		wrapper.unmount()
-		second.unmount()
 	})
 
 	it('closes on a click beside it', async () => {
@@ -194,7 +190,6 @@ describe('CDialog', () => {
 		await element.trigger('pointerdown', outside)
 		await element.trigger('click', outside)
 		expect(wrapper.emitted('update:open')).toEqual([[false]])
-		wrapper.unmount()
 	})
 
 	it('stays open when a press that began inside it ends beside it', async () => {
@@ -202,7 +197,6 @@ describe('CDialog', () => {
 		await wrapper.find('input').trigger('pointerdown', inside)
 		await wrapper.find('dialog').trigger('click', outside)
 		expect(wrapper.emitted('update:open')).toBeUndefined()
-		wrapper.unmount()
 	})
 
 	it('stays open on a click on its own empty space', async () => {
@@ -211,7 +205,6 @@ describe('CDialog', () => {
 		await element.trigger('pointerdown', inside)
 		await element.trigger('click', inside)
 		expect(wrapper.emitted('update:open')).toBeUndefined()
-		wrapper.unmount()
 	})
 
 	it('stays open on a click inside it', async () => {
@@ -219,7 +212,6 @@ describe('CDialog', () => {
 		await wrapper.find('input').trigger('pointerdown')
 		await wrapper.find('input').trigger('click')
 		expect(wrapper.emitted('update:open')).toBeUndefined()
-		wrapper.unmount()
 	})
 
 	it('with `stay`, takes no Escape key, however often', async () => {
@@ -235,7 +227,6 @@ describe('CDialog', () => {
 		const key = new KeyboardEvent('keydown', {key: 'Escape', cancelable: true, bubbles: true})
 		plain.find('input').element.dispatchEvent(key)
 		expect(key.defaultPrevented).toBe(false)
-		plain.unmount()
 	})
 
 	it('with `stay`, opens again when the browser closes it anyway', () => {
@@ -244,14 +235,12 @@ describe('CDialog', () => {
 		element.element.close()
 		expect(element.attributes('open')).toBeDefined()
 		expect(wrapper.emitted('update:open')).toBeUndefined()
-		wrapper.unmount()
 	})
 
 	it('with `stay`, still closes by its button', async () => {
 		const wrapper = dialog({stay: true})
 		await wrapper.find('button[aria-label="Close"]').trigger('click')
 		expect(wrapper.emitted('update:open')).toEqual([[false]])
-		wrapper.unmount()
 	})
 
 	it('with `stay`, takes neither Escape nor a click beside it', async () => {
@@ -264,7 +253,6 @@ describe('CDialog', () => {
 		await element.trigger('pointerdown', outside)
 		await element.trigger('click', outside)
 		expect(wrapper.emitted('update:open')).toBeUndefined()
-		wrapper.unmount()
 	})
 })
 
