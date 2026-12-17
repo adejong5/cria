@@ -61,9 +61,29 @@ const MaxReadsPerMinute = 30
 // readsPerMinute is MaxReadsPerMinute; a variable for tests.
 var readsPerMinute = MaxReadsPerMinute
 
-// How many users' read budgets and calendar lists are kept in memory before
-// the ones no longer needed are removed.
-const maxKeptPerUserStates = 1024
+// MaxKeptBudgets is how many users' read budgets are kept in memory at
+// once: those of users who read in about the last minute. A budget is a few
+// dozen bytes. When it is reached and none can go, a user without one is
+// refused until one can.
+const MaxKeptBudgets = 100000
+
+// MaxKeptLists is how many users' calendar lists are kept in memory at
+// once. When it is reached and none has run out, a new one is not kept.
+const MaxKeptLists = 1024
+
+// maxKeptBudgets and maxKeptLists are the limits above; variables for
+// tests.
+var (
+	maxKeptBudgets = MaxKeptBudgets
+	maxKeptLists   = MaxKeptLists
+)
+
+// How long at least between two looks through all budgets, or all lists,
+// for ones that can go: a full map is not looked through for every request.
+const sweepEvery = time.Second
+
+// readEventsFn is readEvents; a variable for tests.
+var readEventsFn = readEvents
 
 // The longest calendar list that is kept in memory between reads.
 const maxCachedListCalendars = 250
@@ -203,6 +223,8 @@ var eventsState = struct {
 	// lists holds each user's calendar list, so that reading another
 	// range doesn't ask Google for it again.
 	lists map[int64]cachedList
+	// When budgets and lists were last looked through for ones to drop.
+	budgetsSwept, listsSwept time.Time
 }{
 	cache: map[int64]map[eventsKey]cachedEvents{}, epochs: map[int64]*epoch{},
 	reading: map[int64]int{}, atGoogle: map[int64]int{},
@@ -238,27 +260,32 @@ func clearEvents() {
 	clear(eventsState.atGoogle)
 	clear(eventsState.budgets)
 	clear(eventsState.lists)
+	eventsState.budgetsSwept, eventsState.listsSwept = time.Time{}, time.Time{}
 	eventsState.bytes = 0
 }
 
 // spendRead takes one read from the user's budget for this minute, and is
 // false when none is left. With eventsState locked.
+//
+// A budget in use is never dropped: that would give its user a full one.
+// When the map is full, the budgets that have filled up again go; when
+// none has, a user without a budget is refused.
 func spendRead(userID int64, now time.Time) bool {
 	full := float64(readsPerMinute)
 	budget := eventsState.budgets[userID]
 	if budget == nil {
-		if len(eventsState.budgets) >= maxKeptPerUserStates {
-			// The ones a minute old are full again, and needn't be kept.
+		if len(eventsState.budgets) >= maxKeptBudgets {
+			if now.Sub(eventsState.budgetsSwept) < sweepEvery {
+				return false
+			}
+			eventsState.budgetsSwept = now
 			for id, other := range eventsState.budgets {
-				if now.Sub(other.at) >= time.Minute {
+				if other.left+now.Sub(other.at).Minutes()*full >= full {
 					delete(eventsState.budgets, id)
 				}
 			}
-			// Still full of users who read in the last minute: everyone
-			// starts over with a full budget, so that the map stays this
-			// size and is looked through only once in so many users.
-			if len(eventsState.budgets) >= maxKeptPerUserStates {
-				clear(eventsState.budgets)
+			if len(eventsState.budgets) >= maxKeptBudgets {
+				return false
 			}
 		}
 		budget = &readBudget{left: full, at: now}
@@ -326,15 +353,20 @@ func calendarsOf(ctx context.Context, userID int64, began *epoch) ([]*Calendar, 
 	if eventsState.epochs[userID] != began {
 		return fetched, nil
 	}
-	if len(eventsState.lists) >= maxKeptPerUserStates {
+	if _, has := eventsState.lists[userID]; !has && len(eventsState.lists) >= maxKeptLists {
+		// Full: the lists whose time is up go. When none is, this one is
+		// not kept; the next read asks Google again.
+		if now.Sub(eventsState.listsSwept) < sweepEvery {
+			return fetched, nil
+		}
+		eventsState.listsSwept = now
 		for id, other := range eventsState.lists {
 			if !now.Before(other.until) {
 				delete(eventsState.lists, id)
 			}
 		}
-		// Still full of lists in use: start over. They last a minute.
-		if len(eventsState.lists) >= maxKeptPerUserStates {
-			clear(eventsState.lists)
+		if len(eventsState.lists) >= maxKeptLists {
+			return fetched, nil
 		}
 	}
 	eventsState.lists[userID] = cachedList{calendars: list, until: now.Add(EventsCacheTime)}
@@ -480,8 +512,15 @@ func EventsBetween(ctx context.Context, userID int64, from, to time.Time) (*Even
 				read, err = nil, fmt.Errorf("reading events: %v", failed)
 			}
 		}()
+		// Only a user with a link has a budget to spend: without one the
+		// read ends before Google is asked, and anyone could fill the
+		// memory for budgets.
+		linked, err := hasLink(userID)
+		if err != nil {
+			return nil, err
+		}
 		eventsState.Lock()
-		if eventsState.atGoogle[userID] >= maxReadsPerUser || !spendRead(userID, time.Now()) {
+		if eventsState.atGoogle[userID] >= maxReadsPerUser || (linked && !spendRead(userID, time.Now())) {
 			eventsState.Unlock()
 			return nil, &ErrTooManyReads{}
 		}
@@ -499,7 +538,7 @@ func EventsBetween(ctx context.Context, userID int64, from, to time.Time) (*Even
 		// answer, and it is worth keeping. Ended by time.
 		readCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), eventsReadTime)
 		defer cancel()
-		events, err := readEvents(readCtx, userID, began, from, to)
+		events, err := readEventsFn(readCtx, userID, began, from, to)
 		if err != nil {
 			return nil, err
 		}
@@ -524,6 +563,13 @@ func EventsBetween(ctx context.Context, userID int64, from, to time.Time) (*Even
 		}()
 		return nil, ctx.Err()
 	}
+}
+
+// hasLink is whether the user has a Google account linked, working or not.
+func hasLink(userID int64) (bool, error) {
+	s := db.NewReadSession()
+	defer s.Close()
+	return s.Where("user_id = ?", userID).Exist(&Account{})
 }
 
 func readEvents(ctx context.Context, userID int64, began *epoch, from, to time.Time) (*Events, error) {

@@ -751,6 +751,66 @@ func TestEventsLimits(t *testing.T) {
 	require.Equal(t, google.OutcomeLinked, link(t, f, me))
 	require.NoError(t, show(mine, family))
 
+	t.Run("the budgets in memory have a limit, and one in use is never dropped", func(t *testing.T) {
+		google.ForgetEvents()
+		t.Cleanup(google.SetReadsPerMinute(2))
+		t.Cleanup(google.SetMaxKept(3, 3))
+		now := time.Now()
+		// Users 101 to 103 fill the memory; 101 uses its budget up.
+		for _, id := range []int64{101, 101, 102, 103} {
+			require.True(t, google.SpendRead(id, now))
+		}
+		require.False(t, google.SpendRead(101, now), "used up")
+
+		assert.False(t, google.SpendRead(104, now.Add(time.Second)), "no room, and no budget is given up for one")
+		assert.False(t, google.SpendRead(101, now.Add(time.Second)), "still used up")
+		assert.True(t, google.SpendRead(102, now.Add(time.Second)), "who has a budget still spends it")
+
+		// Budgets that have filled up again make room. User 103's has, half
+		// a minute after its one read.
+		later := now.Add(31 * time.Second)
+		assert.True(t, google.SpendRead(104, later))
+		budgets, _ := google.Kept()
+		assert.LessOrEqual(t, budgets, 3)
+		assert.False(t, google.SpendRead(105, later.Add(time.Millisecond)), "not looked through again right away")
+	})
+
+	t.Run("someone without a link has no budget", func(t *testing.T) {
+		google.ForgetEvents()
+		for range 3 {
+			_, err := google.EventsBetween(ctx, other, from, to)
+			require.ErrorAs(t, err, new(*google.ErrNotLinked))
+		}
+		budgets, _ := google.Kept()
+		assert.Zero(t, budgets)
+	})
+
+	t.Run("the calendar lists in memory have a limit", func(t *testing.T) {
+		google.ForgetEvents()
+		t.Cleanup(google.SetMaxKept(100, 0))
+		lists := f.Lists
+		for i := range 2 {
+			_, err := google.EventsBetween(ctx, me, from.Add(time.Duration(i)*time.Hour), to)
+			require.NoError(t, err)
+		}
+		assert.Equal(t, lists+2, f.Lists, "no room to keep it: asked for each time")
+		_, kept := google.Kept()
+		assert.Zero(t, kept)
+	})
+
+	t.Run("a read that panics fails alone", func(t *testing.T) {
+		google.ForgetEvents()
+		restore := google.PanicInReads()
+		_, err := google.EventsBetween(ctx, me, from, to)
+		restore()
+		require.Error(t, err)
+		assert.Zero(t, google.ReadsRunning(me))
+		_, epochs := google.EventsMemory()
+		assert.Zero(t, epochs)
+		_, err = google.EventsBetween(ctx, me, from, to)
+		require.NoError(t, err, "the next one reads")
+	})
+
 	t.Run("ranges within a minute are one question", func(t *testing.T) {
 		_, err := google.EventsBetween(ctx, me, from, to)
 		require.NoError(t, err)
