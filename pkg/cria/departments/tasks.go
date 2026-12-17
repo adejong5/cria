@@ -234,11 +234,18 @@ func stem(word string) string {
 // insertAtOnce is how many rows one insert carries.
 const insertAtOnce = 500
 
-func insertRows[T any](s *xorm.Session, rows []*T) error {
+// insertRows inserts rows in parts. keepTimes stores the rows' own times.
+func insertRows[T any](s *xorm.Session, rows []*T, keepTimes bool) error {
+	insert := func(s *xorm.Session) *xorm.Session {
+		if keepTimes {
+			return s.NoAutoTime()
+		}
+		return s
+	}
 	for len(rows) > 0 {
 		part := rows[:min(len(rows), insertAtOnce)]
 		rows = rows[len(part):]
-		if _, err := s.Insert(&part); err != nil {
+		if _, err := insert(s).Insert(&part); err != nil {
 			return err
 		}
 	}
@@ -249,18 +256,21 @@ func insertRows[T any](s *xorm.Session, rows []*T) error {
 // the same department: old task id to new task id. The tasks of a
 // duplicated project are in another project, and are duplicateProject's.
 func duplicateTasks(s *xorm.Session, newTaskIDs map[int64]int64) error {
-	// One task, but for a whole project: then there is nothing to do here,
-	// and no need to ask for each of its tasks.
+	// Several tasks are a whole project's: nothing to do here, and no need
+	// to ask for each of them.
 	if len(newTaskIDs) != 1 {
 		return nil
 	}
 	for oldID, newID := range newTaskIDs {
-		task := &models.Task{}
-		has, err := s.Where("id = ?", newID).Cols("id", "project_id").Get(task)
-		if err != nil || !has {
+		var tasks []*models.Task
+		if err := s.Unscoped().In("id", oldID, newID).Cols("id", "project_id").Find(&tasks); err != nil {
 			return err
 		}
-		row, err := OfTask(s, &models.Task{ID: oldID, ProjectID: task.ProjectID})
+		// A project's only task: its copy is in the project's copy.
+		if len(tasks) != 2 || tasks[0].ProjectID != tasks[1].ProjectID {
+			return nil
+		}
+		row, err := OfTask(s, &models.Task{ID: oldID, ProjectID: tasks[0].ProjectID})
 		if err != nil || row.DepartmentID == 0 {
 			return err
 		}
@@ -298,19 +308,21 @@ func duplicateProject(s *xorm.Session, oldProjectID, newProjectID int64, newTask
 			copied = append(copied, &TaskDepartment{TaskID: newID, DepartmentID: copyOf[row.DepartmentID]})
 		}
 	}
-	if err := insertRows(s, copied); err != nil {
+	if err := insertRows(s, copied, false); err != nil {
 		return err
 	}
 
+	// Oldest first and with their times, so the copy forgets in the same
+	// order as the original would.
 	var memory []*Remembered
-	if err := s.Where("project_id = ?", oldProjectID).Find(&memory); err != nil {
+	if err := s.Where("project_id = ?", oldProjectID).Asc("updated", "id").Find(&memory); err != nil {
 		return err
 	}
 	remembered := make([]*Remembered, 0, len(memory))
 	for _, r := range memory {
 		if departmentID, known := copyOf[r.DepartmentID]; known {
-			remembered = append(remembered, &Remembered{ProjectID: newProjectID, Item: r.Item, DepartmentID: departmentID})
+			remembered = append(remembered, &Remembered{ProjectID: newProjectID, Item: r.Item, DepartmentID: departmentID, Updated: r.Updated})
 		}
 	}
-	return insertRows(s, remembered)
+	return insertRows(s, remembered, true)
 }

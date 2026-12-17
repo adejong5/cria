@@ -144,16 +144,24 @@ func (l *Listener) Handle(msg *message.Message) error {
 	if err := json.Unmarshal(msg.Payload, &event); err != nil {
 		return err
 	}
-	s := db.NewSession()
-	defer s.Close()
-	var err error
 	switch {
 	case l.On == (&models.ProjectPurgedEvent{}).Name() && event.Project != nil:
-		err = purgeProject(s, event.Project.ID)
+		return inWriteSession(func(s *xorm.Session) error { return purgeProject(s, event.Project.ID) })
 	case l.On == (&models.TaskUpdatedEvent{}).Name() && event.Task != nil:
-		err = dropMoved(s, event.Task.ID)
+		return dropMoved(event.Task.ID)
 	}
+	return nil
+}
+
+// inWriteSession runs a change in a transaction that takes its turn at
+// writing before it reads.
+func inWriteSession(change func(s *xorm.Session) error) error {
+	s, err := db.NewWriteSession()
 	if err != nil {
+		return err
+	}
+	defer s.Close()
+	if err := change(s); err != nil {
 		_ = s.Rollback()
 		return err
 	}
@@ -161,26 +169,47 @@ func (l *Listener) Handle(msg *message.Message) error {
 }
 
 // dropMoved removes a task's department when it is not one of the project
-// the task is in now. The task is read here, not taken from the event: by
-// the time the event is handled, the task may have moved again.
-func dropMoved(s *xorm.Session, taskID int64) error {
+// the task is in now. It runs for every update of every task, so it first
+// only reads, and writes for the rare task that has moved.
+func dropMoved(taskID int64) error {
+	r := db.NewReadSession()
+	stale, err := movedFrom(r, taskID)
+	r.Close()
+	if err != nil || stale == 0 {
+		return err
+	}
+	return inWriteSession(func(s *xorm.Session) error {
+		// Read again, now that no one else writes: the task may be back.
+		stale, err := movedFrom(s, taskID)
+		if err != nil || stale == 0 {
+			return err
+		}
+		_, err = s.Where("task_id = ? AND department_id = ?", taskID, stale).Delete(&TaskDepartment{})
+		return err
+	})
+}
+
+// movedFrom returns the id of the task's department when it is another
+// project's than the one the task is in, 0 otherwise. The task is read
+// here, not taken from the event: by the time the event is handled, the
+// task may have moved again.
+func movedFrom(s *xorm.Session, taskID int64) (int64, error) {
 	row := &TaskDepartment{}
 	has, err := s.Where("task_id = ?", taskID).Get(row)
 	if err != nil || !has {
-		return err
+		return 0, err
 	}
 	task := &models.Task{}
 	// Unscoped: a task in the trash keeps its department for a restore.
 	has, err = s.Unscoped().Where("id = ?", taskID).Cols("id", "project_id").Get(task)
 	if err != nil || !has {
-		return err
+		return 0, err
 	}
 	inProject, err := s.Where("id = ? AND project_id = ?", row.DepartmentID, task.ProjectID).Exist(&Department{})
 	if err != nil || inProject {
-		return err
+		return 0, err
 	}
-	_, err = s.Where("task_id = ? AND department_id = ?", taskID, row.DepartmentID).Delete(&TaskDepartment{})
-	return err
+	return row.DepartmentID, nil
 }
 
 func purgeProject(s *xorm.Session, projectID int64) error {

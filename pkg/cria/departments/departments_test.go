@@ -493,6 +493,11 @@ func TestAStoreIsDuplicatedWithItsDepartments(t *testing.T) {
 	dairy := add(t, store, "Dairy")
 	add(t, store, "Empty")
 	put(t, 1, dairy.ID)
+	// Remembered a while ago, and the copy knows since when.
+	long := time.Now().Add(-time.Hour).Truncate(time.Second)
+	write(t, func(s *xorm.Session) (any, error) {
+		return s.Where("project_id = ?", store).Cols("updated").NoAutoTime().Update(&departments.Remembered{Updated: long})
+	})
 
 	pd := &models.ProjectDuplicate{ProjectID: store}
 	write(t, func(s *xorm.Session) (any, error) {
@@ -510,6 +515,11 @@ func TestAStoreIsDuplicatedWithItsDepartments(t *testing.T) {
 
 	s := db.NewReadSession()
 	defer s.Close()
+	remembered := &departments.Remembered{}
+	has, err := s.Where("project_id = ?", copyID).Get(remembered)
+	require.NoError(t, err)
+	require.True(t, has)
+	assert.WithinDuration(t, long, remembered.Updated, time.Second)
 	rows, total, err := departments.OfProject(s, copyID, true, 1, 50)
 	require.NoError(t, err)
 	require.Equal(t, int64(1), total)
@@ -521,6 +531,34 @@ func TestAStoreIsDuplicatedWithItsDepartments(t *testing.T) {
 	// The original is as it was.
 	assert.Equal(t, dairy.ID, of(t, 1))
 	assert.Equal(t, []string{"Produce", "Dairy", "Empty"}, titles(t, store))
+}
+
+// Project 6 has one task. Whatever the hooks' order, its copy
+// gets one department: the copied project's.
+func TestAStoreWithOneTaskIsDuplicated(t *testing.T) {
+	db.LoadAndAssertFixtures(t)
+	files.InitTestFileFixtures(t)
+	owner := &user.User{ID: 6}
+	var tasks []*models.Task
+	write(t, func(s *xorm.Session) (any, error) { return nil, s.Where("project_id = ?", 6).Find(&tasks) })
+	require.Len(t, tasks, 1, "the fixtures changed: pick a project with one task")
+	dairy := add(t, 6, "Dairy")
+	put(t, tasks[0].ID, dairy.ID)
+
+	pd := &models.ProjectDuplicate{ProjectID: 6}
+	write(t, func(s *xorm.Session) (any, error) {
+		can, err := pd.CanCreate(s, owner)
+		if err != nil || !can {
+			return nil, fmt.Errorf("may not duplicate: %v %w", can, err)
+		}
+		return nil, pd.Create(s, owner)
+	})
+	s := db.NewReadSession()
+	defer s.Close()
+	rows, total, err := departments.OfProject(s, pd.Project.ID, true, 1, 50)
+	require.NoError(t, err)
+	require.Equal(t, int64(1), total)
+	assert.NotEqual(t, dairy.ID, rows[0].DepartmentID)
 }
 
 func TestAProjectDeletedForGoodLosesItsDepartments(t *testing.T) {
