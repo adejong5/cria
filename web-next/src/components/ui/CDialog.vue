@@ -24,17 +24,7 @@
 					aria-label="Close"
 					@click="open = false"
 				>
-					<svg
-						viewBox="0 0 16 16"
-						class="size-4"
-						fill="none"
-						stroke="currentColor"
-						stroke-width="2"
-						stroke-linecap="round"
-						aria-hidden="true"
-					>
-						<path d="M3 3l10 10M13 3L3 13" />
-					</svg>
+					<CloseIcon class="size-4" />
 				</button>
 			</header>
 			<div class="min-h-0 flex-1 overflow-y-auto px-5 py-4">
@@ -51,6 +41,7 @@
 </template>
 
 <script setup lang="ts">
+import CloseIcon from '@/components/ui/CloseIcon.vue'
 import {onMounted, useId, useTemplateRef, watch} from 'vue'
 
 /**

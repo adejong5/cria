@@ -13,7 +13,7 @@
 				>
 					<input
 						type="radio"
-						name="theme"
+						:name="id + '-theme'"
 						class="sr-only"
 						:value="theme.id"
 						:checked="choice.theme === theme.id"
@@ -54,7 +54,7 @@
 				>
 					<input
 						type="radio"
-						name="mode"
+						:name="id + '-mode'"
 						class="sr-only"
 						:value="option.id"
 						:checked="choice.mode === option.id"
@@ -68,11 +68,15 @@
 </template>
 
 <script setup lang="ts">
+import {useId} from 'vue'
 import {themes} from '@/theme/themes'
 import {type ModeChoice, useTheme} from '@/theme/useTheme'
 
 /** Choosing a theme, and light or dark. The choice shows at once. */
 const {choice, mode, choose} = useTheme()
+
+// For the names of the two groups of options: a second picker on a page has its own.
+const id = useId()
 
 const modes: {id: ModeChoice, label: string}[] = [
 	{id: 'system', label: 'As the device'},

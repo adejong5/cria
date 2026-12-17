@@ -11,22 +11,13 @@
 			:aria-label="removeLabel"
 			@click="emit('remove')"
 		>
-			<svg
-				viewBox="0 0 16 16"
-				class="size-3"
-				fill="none"
-				stroke="currentColor"
-				stroke-width="2"
-				stroke-linecap="round"
-				aria-hidden="true"
-			>
-				<path d="M4 4l8 8M12 4l-8 8" />
-			</svg>
+			<CloseIcon class="size-3" />
 		</button>
 	</span>
 </template>
 
 <script setup lang="ts">
+import CloseIcon from '@/components/ui/CloseIcon.vue'
 /**
  * A small label: a date, a list, a person. With `removeLabel` it has a
  * button to take it away, named for a screen reader ("Remove the date").
