@@ -34,6 +34,10 @@ class Stop(Exception):
     """A step failed that the rest of its part needs."""
 
 
+class Unusable(Exception):
+    """The instance can't be reached, or gives no user to test with."""
+
+
 def check(what, ok, detail=''):
     print(('ok    ' if ok else 'FAIL  ') + what + (': ' + str(detail) if detail and not ok else ''))
     if not ok:
@@ -53,6 +57,8 @@ def part(name, run, *args):
         run(*args)
     except Stop:
         print(f'      the rest of "{name}" is skipped')
+    except Unusable as error:
+        check(f'"{name}" runs to its end', False, error)
     except Exception as error:  # an answer of a shape no check expected
         check(f'"{name}" runs to its end', False, repr(error))
 
@@ -92,7 +98,7 @@ class API:
                 # Always an object or a list, so that callers can look into it.
                 return error.code, {'not_json': text[:200].decode(errors='replace')}
         except (urllib.error.URLError, OSError) as error:
-            sys.exit(f'Could not reach {self.base}: {error}')
+            raise Unusable(f'Could not reach {self.base}: {error}') from error
 
     def new_user(self, prefix):
         """Registers a user with a random name and password, and logs in."""
@@ -101,12 +107,12 @@ class API:
         status, _ = self.call('POST', '/register', {
             'username': name, 'email': name + '@example.com', 'password': password}, 'v1')
         if status == 429:
-            sys.exit('Could not register a user: the instance limits how often (status 429). Wait a minute.')
+            raise Unusable('Could not register a user: the instance limits how often (status 429). Wait a minute.')
         if status != 200:
-            sys.exit(f'Could not register a user (status {status}). Is registration enabled?')
+            raise Unusable(f'Could not register a user (status {status}). Is registration enabled?')
         status, login = self.call('POST', '/login', {'username': name, 'password': password}, 'v1')
         if not has(login, 'token'):
-            sys.exit(f'Could not log in as the new user (status {status}).')
+            raise Unusable(f'Could not log in as the new user (status {status}).')
         self.token = login['token']
         return name
 
@@ -128,7 +134,7 @@ def recurring(api, project_id):
     task_id = task['id']
     status, schedule = api.call('PUT', f'/tasks/{task_id}/schedule', {
         'rrule': 'FREQ=WEEKLY;BYDAY=TH', 'repeat_from': 'due', 'has_time': True, 'timezone': 'UTC'})
-    check('a weekly schedule is saved', status == 200 and schedule.get('rrule') == 'FREQ=WEEKLY;BYDAY=TH', schedule)
+    need('a weekly schedule is saved', status == 200 and schedule.get('rrule') == 'FREQ=WEEKLY;BYDAY=TH', schedule)
     status, task = api.call('GET', f'/tasks/{task_id}')
     need('the task is read', status == 200 and has(task, 'id'), task)
     task['done'] = True
@@ -228,6 +234,7 @@ def push_check(base, reader, name):
     # for one); without one, selenium finds or fetches a driver itself.
     driver = shutil.which('geckodriver')
     browser = webdriver.Firefox(options=options, service=Service(driver) if driver else None)
+    subscription_id = None
     try:
         browser.set_script_timeout(60)
         browser.get(f'http://127.0.0.1:{server.server_address[1]}/index.html')
@@ -251,6 +258,8 @@ def push_check(base, reader, name):
         status, saved = reader.call('POST', '/push/subscriptions', {
             'endpoint': subscription['endpoint'], 'keys': subscription['keys'], 'label': 'smoke test'})
         check('the subscription is saved', status == 201, saved)
+        if has(saved, 'id'):
+            subscription_id = saved['id']
 
         def received(wanted):
             """Waits up to a minute for a push that wanted is true for, and
@@ -287,6 +296,13 @@ def push_check(base, reader, name):
         check('the assignment arrives as a push, titled with the task',
               assigned is not None and 'Water the plants' in assigned.get('title', ''), assigned)
     finally:
+        # Nothing is left subscribed at the push service for the instance.
+        if subscription_id is not None:
+            try:
+                status, _ = reader.call('DELETE', f'/push/subscriptions/{subscription_id}')
+                check('the subscription is removed again', status in (200, 204), status)
+            except Unusable as error:
+                check('the subscription is removed again', False, error)
         browser.quit()
         server.shutdown()
 
@@ -298,7 +314,10 @@ def main():
     args = parser.parse_args()
     # Few users: an instance limits how often they are registered.
     api = API(args.url)
-    name = api.new_user('smoke')
+    try:
+        name = api.new_user('smoke')
+    except Unusable as error:
+        sys.exit(str(error))
     api_checks(api)
     if args.push:
         part('a push to a browser', push_check, args.url, api, name)
