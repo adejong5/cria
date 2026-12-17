@@ -100,10 +100,11 @@ async function finish(): Promise<void> {
 	try {
 		const data = await fetchServerInfo(queries)
 		const found = data.auth?.openid_connect?.providers?.find(candidate => candidate.key === provider)
-		if (!found?.auth_url) {
+		if (!found) {
 			problem.value = 'Signing in didn\'t work. Try again.'
 			return
 		}
+		// A provider without a web address is refused there, and said below.
 		window.location.assign(beginOpenId(found, next, totp.value.trim()))
 	} catch (error) {
 		problem.value = sayProblem(error, 'Signing in didn\'t work. Try again.')

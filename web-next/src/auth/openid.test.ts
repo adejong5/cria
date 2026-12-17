@@ -26,6 +26,13 @@ describe('an attempt', () => {
 		expect(url.searchParams.get('state')).toMatch(/^[0-9a-f]{48}$/)
 	})
 
+	it('goes only to a web address, and keeps nothing for an attempt it refuses', () => {
+		for (const auth_url of ['javascript:alert(1)', 'data:text/html,x', '', 'not an address', undefined]) {
+			expect(() => beginOpenId({...provider, auth_url}, '/upcoming', '123456'), String(auth_url)).toThrow('no web address')
+		}
+		expect(sessionStorage.length).toBe(0)
+	})
+
 	it('has a state of its own each time', () => {
 		const first = new URL(beginOpenId(provider, '/')).searchParams.get('state')
 		const second = new URL(beginOpenId(provider, '/')).searchParams.get('state')

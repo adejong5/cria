@@ -214,6 +214,10 @@ async function submit(): Promise<void> {
 }
 
 function goTo(provider: Provider): void {
-	window.location.assign(beginOpenId(provider, next.value))
+	try {
+		window.location.assign(beginOpenId(provider, next.value))
+	} catch {
+		problem.value = 'Signing in there isn\'t possible right now.'
+	}
 }
 </script>
