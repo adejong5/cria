@@ -50,16 +50,9 @@
 				</label>
 			</template>
 			<template v-else>
-				<p class="text-muted">
-					Enter the code from your authenticator app.
-				</p>
-				<CTextField
+				<AuthCodeStep
 					ref="codeField"
 					v-model="code"
-					label="Code"
-					autocomplete="one-time-code"
-					inputmode="numeric"
-					required
 				/>
 			</template>
 
@@ -125,7 +118,7 @@
 			</RouterLink>
 			<RouterLink
 				v-if="registration"
-				:to="{name: 'register', query: route.query.next ? {next: route.query.next} : {}}"
+				:to="{name: 'register', query: nextQuery(route.query.next)}"
 				class="text-primary-text underline"
 			>
 				Create an account
@@ -139,10 +132,11 @@ import {computed, nextTick, ref} from 'vue'
 import {RouterLink, useRoute} from 'vue-router'
 import CButton from '@/components/ui/CButton.vue'
 import CTextField from '@/components/ui/CTextField.vue'
+import AuthCodeStep from '@/components/auth/AuthCodeStep.vue'
 import {useServerInfo} from '@/client/queries/info'
 import type {Provider} from '@/client/generated/types.gen'
 import {ApiProblem, sayProblem} from '@/client/problem'
-import {safeNext} from '@/auth/next'
+import {nextQuery, safeNext} from '@/auth/next'
 import {beginOpenId} from '@/auth/openid'
 import {CODE_NEEDED, signIn} from '@/auth/session'
 
@@ -176,7 +170,7 @@ const code = ref('')
 const needsCode = ref(false)
 const busy = ref(false)
 const problem = ref('')
-const codeField = ref<InstanceType<typeof CTextField> | null>(null)
+const codeField = ref<InstanceType<typeof AuthCodeStep> | null>(null)
 
 const next = computed(() => safeNext(route.query.next))
 

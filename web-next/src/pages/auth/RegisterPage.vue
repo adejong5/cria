@@ -65,7 +65,7 @@
 		</form>
 
 		<RouterLink
-			:to="{name: 'login', query: route.query.next ? {next: route.query.next} : {}}"
+			:to="{name: 'login', query: nextQuery(route.query.next)}"
 			class="text-sm text-primary-text underline"
 		>
 			Sign in instead
@@ -82,6 +82,7 @@ import {authRegister} from '@/client/generated/sdk.gen'
 import {useServerInfo} from '@/client/queries/info'
 import {ApiProblem, sayProblem} from '@/client/problem'
 import {useToasts} from '@/components/ui/toasts'
+import {nextQuery} from '@/auth/next'
 import {CODE_EMAIL_NOT_CONFIRMED, signIn} from '@/auth/session'
 
 const route = useRoute()
@@ -139,7 +140,7 @@ async function enter(): Promise<void> {
 			waitForEmail.value = true
 		} else {
 			// The account is there. Signing in is what didn't work.
-			await router.replace({name: 'login', query: route.query.next ? {next: route.query.next} : {}})
+			await router.replace({name: 'login', query: nextQuery(route.query.next)})
 			show(sayProblem(error, 'Your account is made. Sign in to go on.'), {problem: true})
 		}
 	}

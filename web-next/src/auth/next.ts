@@ -19,6 +19,12 @@ export function safeNext(next: unknown): string {
 	return next
 }
 
+/** The same, as the `next` of a link between the sign-in pages: nothing when it is the start page. */
+export function nextQuery(next: unknown): {next?: string} {
+	const safe = safeNext(next)
+	return safe === '/' ? {} : {next: safe}
+}
+
 /**
  * An address the server names for the browser to go to, at another site:
  * taken only when it is a web address, never a script or anything else.

@@ -10,16 +10,7 @@
 			novalidate
 			@submit.prevent="finish"
 		>
-			<p class="text-muted">
-				Enter the code from your authenticator app.
-			</p>
-			<CTextField
-				v-model="totp"
-				label="Code"
-				autocomplete="one-time-code"
-				inputmode="numeric"
-				required
-			/>
+			<AuthCodeStep v-model="totp" />
 			<p
 				v-if="problem"
 				class="text-sm text-danger"
@@ -67,7 +58,7 @@
 import {onMounted, ref} from 'vue'
 import {RouterLink, useRoute, useRouter} from 'vue-router'
 import CButton from '@/components/ui/CButton.vue'
-import CTextField from '@/components/ui/CTextField.vue'
+import AuthCodeStep from '@/components/auth/AuthCodeStep.vue'
 import {useQueryClient} from '@tanstack/vue-query'
 import {fetchServerInfo} from '@/client/queries/info'
 import {ApiProblem, sayProblem} from '@/client/problem'

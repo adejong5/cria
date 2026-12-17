@@ -261,7 +261,20 @@ export async function signIn(credentials: Credentials): Promise<void> {
 	if (!data.token) {
 		throw new Error('The server sent no token.')
 	}
-	await adopt(data.token)
+	await enter(data.token)
+}
+
+/**
+ * Takes the token of a sign-in here, and waits for the person's details so
+ * that their name is there with the first screen. When those don't come,
+ * the sign-in still stands: the server gave a token. Unless the server
+ * refused that token straight away, which ends the session again.
+ */
+async function enter(next: string): Promise<void> {
+	await adopt(next).catch(() => undefined)
+	if (status.value !== 'in') {
+		throw new Error('The session ended as it began.')
+	}
 }
 
 /** Finishes a sign-in at an OpenID provider with the code it sent back. */
@@ -273,7 +286,7 @@ export async function signInWithOpenId(provider: string, code: string, redirectU
 	if (!data.token) {
 		throw new Error('The server sent no token.')
 	}
-	await adopt(data.token)
+	await enter(data.token)
 }
 
 let leaving: Promise<void> | null = null

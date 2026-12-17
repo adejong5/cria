@@ -265,6 +265,35 @@ describe('signIn', () => {
 	})
 })
 
+describe('a sign-in whose details don\'t come', () => {
+	it('stands when the server can\'t say who it is just now', async () => {
+		const token = makeToken({exp: fromNow(600)})
+		server({'/login': {body: {token}}, '/user': {status: 500, body: {status: 500, detail: 'Internal Server Error'}}})
+
+		await signIn({username: 'robin', password: 'a password'})
+
+		expect(useSession().signedIn.value).toBe(true)
+		expect(useSession().name.value).toBe('')
+		expect(localStorage.getItem(TOKEN_KEY)).toBe(token)
+	})
+
+	it('stands after an OpenID provider too', async () => {
+		server({'/auth/openid/example/callback': {body: {token: makeToken({exp: fromNow(600)})}}, '/user': new TypeError('Failed to fetch')})
+
+		await signInWithOpenId('example', 'code-from-the-provider', 'https://cria.example.com/auth/openid/example')
+
+		expect(useSession().signedIn.value).toBe(true)
+	})
+
+	it('fails when the server refuses the new token straight away', async () => {
+		server({'/login': {body: {token: makeToken({exp: fromNow(600)})}}, '/user': {status: 401, body: {status: 401, detail: 'invalid or expired jwt'}}})
+
+		await expect(signIn({username: 'robin', password: 'a password'})).rejects.toThrow()
+		expect(useSession().signedIn.value).toBe(false)
+		expect(localStorage.getItem(TOKEN_KEY)).toBeNull()
+	})
+})
+
 describe('signInWithOpenId', () => {
 	const callback = '/auth/openid/example/callback'
 	const address = 'https://cria.example.com/auth/openid/example'

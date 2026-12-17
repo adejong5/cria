@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest'
-import {safeNext, webAddress} from '@/auth/next'
+import {nextQuery, safeNext, webAddress} from '@/auth/next'
 
 describe('safeNext', () => {
 	it('is the page that was asked for', () => {
@@ -31,6 +31,18 @@ describe('webAddress', () => {
 	it('takes nothing else', () => {
 		for (const value of ['javascript:alert(1)', 'data:text/html,hello', '/logout', 'id.example.com', '', undefined, null, 7]) {
 			expect(webAddress(value), String(value)).toBe('')
+		}
+	})
+})
+
+describe('nextQuery', () => {
+	it('carries a page of this site along', () => {
+		expect(nextQuery('/lists/4?done=1')).toEqual({next: '/lists/4?done=1'})
+	})
+
+	it('carries nothing for the start page, or for what is no page of this site', () => {
+		for (const value of ['/', undefined, 'https://example.com/', '/login', ['/today']]) {
+			expect(nextQuery(value)).toEqual({})
 		}
 	})
 })
