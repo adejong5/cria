@@ -6,6 +6,7 @@ import CDialog from '@/components/ui/CDialog.vue'
 import CMenu from '@/components/ui/CMenu.vue'
 import CTextField from '@/components/ui/CTextField.vue'
 import TaskCheckbox from '@/components/ui/TaskCheckbox.vue'
+import CToasts from '@/components/ui/CToasts.vue'
 import {TOAST_TIME, TOAST_TIME_WITH_ACTION, useToasts} from '@/components/ui/toasts'
 
 describe('CButton', () => {
@@ -314,6 +315,29 @@ describe('toasts', () => {
 		release(id, 'keyboard')
 		vi.advanceTimersByTime(TOAST_TIME_WITH_ACTION)
 		expect(toasts.value).toEqual([])
+	})
+
+	it('give the keyboard back to where it was when one goes away under it', async () => {
+		const before = document.createElement('button')
+		document.body.append(before)
+		const wrapper = mount(CToasts, {attachTo: document.body})
+		const undone = vi.fn()
+		useToasts().show('Task completed', {action: {label: 'Undo', run: undone}})
+		await wrapper.vm.$nextTick()
+
+		before.focus()
+		const undo = wrapper.findAll('button').find(button => button.text() === 'Undo')!
+		undo.element.focus()
+		undo.element.dispatchEvent(new FocusEvent('focusin', {relatedTarget: before, bubbles: true}))
+		expect(document.activeElement).toBe(undo.element)
+
+		await undo.trigger('click')
+		expect(undone).toHaveBeenCalled()
+		expect(wrapper.findAll('button')).toHaveLength(0)
+		expect(document.activeElement).toBe(before)
+
+		wrapper.unmount()
+		before.remove()
 	})
 
 	it('mark a problem', () => {

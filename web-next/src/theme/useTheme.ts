@@ -1,4 +1,4 @@
-import {computed, readonly, ref} from 'vue'
+import {computed, readonly, ref, watch} from 'vue'
 import {defaultTheme, isThemeId, type Mode, type Palette, themeOf, type ThemeId, variableOf} from '@/theme/themes'
 
 /** Light, dark, or whichever the device is set to. */
@@ -84,16 +84,16 @@ export function startTheme(): void {
 	systemDark.value = query?.matches ?? false
 	query?.addEventListener('change', event => {
 		systemDark.value = event.matches
-		apply()
 	})
 	// The choice made in another tab.
 	window.addEventListener('storage', event => {
 		if (event.key === STORAGE_KEY) {
 			choice.value = parseChoice(event.newValue)
-			apply()
 		}
 	})
-	apply()
+	// The one place the page is painted: now, and whenever the theme or
+	// the mode in use is another. At once, not a moment later.
+	watch([() => choice.value.theme, mode], apply, {immediate: true, flush: 'sync'})
 }
 
 /** The theme in use, and a way to choose another. */
@@ -105,7 +105,6 @@ export function useTheme() {
 		} catch {
 			// Kept for this visit only.
 		}
-		apply()
 	}
 
 	return {choice: readonly(choice), mode, choose}
