@@ -118,6 +118,26 @@ describe('startSession', () => {
 		expect(useSession().ending.value).toBe('signed-out')
 	})
 
+	it('hands on where the OpenID provider ends its own session', async () => {
+		const address = 'https://id.example.com/end?id_token_hint=abc'
+		await signedIn(makeToken({exp: fromNow(600)}), {'/logout': {body: {message: 'Successfully logged out.', oidc_logout_url: address}}})
+		await signOut()
+		expect(useSession().providerSignOut.value).toBe(address)
+		expect(useSession().signedIn.value).toBe(false)
+	})
+
+	it('goes nowhere that isn\'t a web address, and nowhere after a plain sign-out', async () => {
+		await signedIn(makeToken({exp: fromNow(600)}), {'/logout': {body: {oidc_logout_url: 'javascript:alert(1)'}}})
+		await signOut()
+		expect(useSession().providerSignOut.value).toBe('')
+
+		resetSession()
+		localStorage.clear()
+		await signedIn(makeToken({exp: fromNow(600)}), {'/logout': {body: {message: 'Successfully logged out.'}}})
+		await signOut()
+		expect(useSession().providerSignOut.value).toBe('')
+	})
+
 	it('says so when a session ends without a sign-out', async () => {
 		let taken = true
 		await signedIn(makeToken({exp: fromNow(600)}), {

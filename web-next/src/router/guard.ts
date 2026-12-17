@@ -1,5 +1,6 @@
 import type {LocationQuery, RouteLocationRaw, RouteMeta} from 'vue-router'
 import {safeNext} from '@/auth/next'
+import type {Ending} from '@/auth/session'
 import {findLinkToken} from '@/auth/linkTokens'
 import {classicAddress} from '@/router/classic'
 
@@ -17,8 +18,8 @@ export type Verdict =
 	| {go: 'on'}
 	/** A page of this app instead. */
 	| {go: 'to', to: RouteLocationRaw}
-	/** A page of the classic app: a real page load. */
-	| {go: 'classic', address: string}
+	/** A page of the classic app, or of another site: a real page load. */
+	| {go: 'away', address: string}
 
 function search(going: Going): string {
 	const at = going.fullPath.indexOf('?')
@@ -47,7 +48,7 @@ export function beforeSession(going: Going): Verdict {
 		return {go: 'to', to: link}
 	}
 	const classic = classicAddress(going.path, going.fullPath)
-	return classic === null ? {go: 'on'} : {go: 'classic', address: classic}
+	return classic === null ? {go: 'on'} : {go: 'away', address: classic}
 }
 
 /** Decides where a navigation ends, knowing whether someone is signed in. */
@@ -62,4 +63,23 @@ export function withSession(going: Going, signedIn: boolean): Verdict {
 		return {go: 'to', to: safeNext(going.query.next)}
 	}
 	return {go: 'on'}
+}
+
+/**
+ * Decides where the end of a session leads, for the screen that is open.
+ * After a sign-out here: to the OpenID provider when it has a session of its
+ * own to end (it sends the browser back), or else to the sign-in page, which
+ * says so. After any other end, in another tab or because the server no
+ * longer takes the session: to the sign-in page, and from there back.
+ */
+export function afterSession(at: Going, how: Ending | null, providerSignOut: string): Verdict {
+	if (at.meta.public === true) {
+		return {go: 'on'}
+	}
+	if (how === 'signed-out') {
+		return providerSignOut !== ''
+			? {go: 'away', address: providerSignOut}
+			: {go: 'to', to: {name: 'login', query: {notice: 'signed-out'}}}
+	}
+	return withSession(at, false)
 }

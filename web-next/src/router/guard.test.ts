@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest'
-import {beforeSession, type Going, withSession} from '@/router/guard'
+import {afterSession, beforeSession, type Going, withSession} from '@/router/guard'
 
 function going(fullPath: string, extra: Partial<Going> = {}): Going {
 	const url = new URL(fullPath, 'https://cria.example.com')
@@ -20,8 +20,8 @@ describe('beforeSession', () => {
 	})
 
 	it('hands the classic app what is still its own', () => {
-		expect(beforeSession(going('/tasks/12'))).toEqual({go: 'classic', address: '/classic/tasks/12'})
-		expect(beforeSession(going('/#accountDeletionConfirm=tok'))).toEqual({go: 'classic', address: '/classic/#accountDeletionConfirm=tok'})
+		expect(beforeSession(going('/tasks/12'))).toEqual({go: 'away', address: '/classic/tasks/12'})
+		expect(beforeSession(going('/#accountDeletionConfirm=tok'))).toEqual({go: 'away', address: '/classic/#accountDeletionConfirm=tok'})
 	})
 
 	it('takes a password-reset link to its page, token after the #', () => {
@@ -59,5 +59,26 @@ describe('withSession', () => {
 		expect(withSession(going('/login?next=/upcoming', {name: 'login', meta: {public: true}}), true)).toEqual({go: 'to', to: '/upcoming'})
 		expect(withSession(going('/login?next=//example.com', {name: 'login', meta: {public: true}}), true)).toEqual({go: 'to', to: '/'})
 		expect(withSession(going('/register', {name: 'register', meta: {public: true}}), true)).toEqual({go: 'to', to: '/'})
+	})
+})
+
+describe('afterSession', () => {
+	it('shows the sign-in page, which says so, after a sign-out here', () => {
+		expect(afterSession(going('/today'), 'signed-out', '')).toEqual({go: 'to', to: {name: 'login', query: {notice: 'signed-out'}}})
+	})
+
+	it('goes to the OpenID provider first when it has a session to end', () => {
+		expect(afterSession(going('/today'), 'signed-out', 'https://id.example.com/end?id_token_hint=abc'))
+			.toEqual({go: 'away', address: 'https://id.example.com/end?id_token_hint=abc'})
+	})
+
+	it('leads back to the open page when the session ended in another way', () => {
+		expect(afterSession(going('/lists/4?done=1'), 'ended', '')).toEqual({go: 'to', to: {name: 'login', query: {next: '/lists/4?done=1'}}})
+		// The provider's address is only for a sign-out here.
+		expect(afterSession(going('/today'), 'ended', 'https://id.example.com/end')).toEqual({go: 'to', to: {name: 'login', query: {next: '/today'}}})
+	})
+
+	it('leaves the open pages alone', () => {
+		expect(afterSession(going('/login', {name: 'login', meta: {public: true}}), 'ended', '')).toEqual({go: 'on'})
 	})
 })

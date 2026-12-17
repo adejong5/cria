@@ -2,6 +2,7 @@ import {computed, readonly, ref} from 'vue'
 import {authLogin, authLogout, authOpenidCallback, authRefreshToken, userShow} from '@/client/generated/sdk.gen'
 import type {UserInfoBody} from '@/client/generated/types.gen'
 import {ApiProblem} from '@/client/problem'
+import {webAddress} from '@/auth/next'
 import {isFresh, readToken, storedToken, storeToken, TOKEN_KEY} from '@/auth/token'
 
 /** The server's code for "confirm your email address before you sign in". */
@@ -32,6 +33,12 @@ let epoch = 0
 /** How the last session here ended: by signing out here, or in any other way. */
 export type Ending = 'signed-out' | 'ended'
 const ending = ref<Ending | null>(null)
+/**
+ * Where the OpenID provider ends its own session, after a sign-out here of
+ * someone who signed in there. Without that step, its button on the sign-in
+ * page would sign the same person straight back in.
+ */
+const providerSignOut = ref('')
 
 /**
  * Takes a token as this tab's own, wherever it is from: a sign-in or a
@@ -267,17 +274,21 @@ let leaving: Promise<void> | null = null
 /**
  * Ends the session on the server and here. Here even when the server can't
  * be told. Asked twice, it happens once. Where the person goes next is the
- * router's business: it sees the session end, and how (`ending`).
+ * router's business: it sees the session end, and how (`ending`), and where
+ * the provider wants to be told (`providerSignOut`).
  */
 export function signOut(): Promise<void> {
 	leaving ??= (async () => {
+		let provider = ''
 		try {
 			if (status.value === 'in') {
-				await authLogout()
+				const {data} = await authLogout()
+				provider = webAddress(data.oidc_logout_url)
 			}
 		} catch {
 			// The token runs out by itself.
 		} finally {
+			providerSignOut.value = provider
 			drop(true)
 			leaving = null
 		}
@@ -292,6 +303,8 @@ export function useSession() {
 		signedIn: computed(() => status.value === 'in'),
 		/** How the last session here ended, once one has. */
 		ending: readonly(ending),
+		/** Where the OpenID provider ends its session after the last sign-out here, if it has to. */
+		providerSignOut: readonly(providerSignOut),
 		/** The name to show: the one they gave, or else the username. */
 		name: computed(() => user.value?.name || user.value?.username || ''),
 	}
@@ -304,6 +317,7 @@ export function resetSession(): void {
 	user.value = null
 	status.value = 'unknown'
 	ending.value = null
+	providerSignOut.value = ''
 	starting = null
 	refreshing = null
 	leaving = null

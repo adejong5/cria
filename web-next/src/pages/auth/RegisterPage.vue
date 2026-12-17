@@ -110,12 +110,27 @@ async function submit(): Promise<void> {
 	}
 	busy.value = true
 	try {
+		if (await register()) {
+			await enter()
+		}
+	} finally {
+		busy.value = false
+	}
+}
+
+/** Makes the account. Says what is wrong when the server won't. */
+async function register(): Promise<boolean> {
+	try {
 		await authRegister({body: {username: username.value.trim(), email: email.value.trim(), password: password.value}})
+		return true
 	} catch (error) {
 		problem.value = sayProblem(error)
-		busy.value = false
-		return
+		return false
 	}
+}
+
+/** Signs in to the account just made, and goes on to the page first asked for. */
+async function enter(): Promise<void> {
 	try {
 		await signIn({username: username.value.trim(), password: password.value})
 		await router.replace(safeNext(route.query.next))
@@ -128,8 +143,6 @@ async function submit(): Promise<void> {
 			await router.replace({name: 'login', query: route.query.next ? {next: route.query.next} : {}})
 			show(sayProblem(error, 'Your account is made. Sign in to go on.'), {problem: true})
 		}
-	} finally {
-		busy.value = false
 	}
 }
 </script>
