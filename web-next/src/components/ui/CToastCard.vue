@@ -23,22 +23,13 @@
 			aria-label="Dismiss"
 			@click="dismiss(toast.id)"
 		>
-			<svg
-				viewBox="0 0 16 16"
-				class="size-3.5"
-				fill="none"
-				stroke="currentColor"
-				stroke-width="2"
-				stroke-linecap="round"
-				aria-hidden="true"
-			>
-				<path d="M3 3l10 10M13 3L3 13" />
-			</svg>
+			<CloseIcon class="size-3.5" />
 		</button>
 	</div>
 </template>
 
 <script setup lang="ts">
+import CloseIcon from '@/components/ui/CloseIcon.vue'
 import {onBeforeUnmount, useTemplateRef} from 'vue'
 import {type Toast, useToasts} from '@/components/ui/toasts'
 
