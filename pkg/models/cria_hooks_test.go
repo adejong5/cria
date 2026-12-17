@@ -166,3 +166,11 @@ func TestCriaOverdueTimeAgreesWithUpstream(t *testing.T) {
 		})
 	}
 }
+
+func TestCriaOverdueTimeWithATimeZoneThatDoesNotLoad(t *testing.T) {
+	day := time.Date(2018, time.December, 1, 0, 0, 0, 0, time.UTC)
+	for minute := range 24 * 60 {
+		now := day.Add(time.Duration(minute) * time.Minute)
+		require.False(t, criaOverdueTimeFalls(now, "Nowhere/Land", "09:00"), "at %s", now)
+	}
+}

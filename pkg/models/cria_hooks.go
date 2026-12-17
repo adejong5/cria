@@ -17,7 +17,9 @@
 package models
 
 import (
+	"fmt"
 	"sort"
+	"sync"
 	"time"
 
 	"code.vikunja.io/api/pkg/config"
@@ -280,12 +282,15 @@ func CriaOverdueTasks(s *xorm.Session, now time.Time, users builder.Cond) ([]*Cr
 		cond = builder.And(cond, users)
 	}
 	anyone, err := criaOverdueTimeIsNow(s, now, cond)
-	if err != nil || !anyone {
-		return nil, err
+	if err != nil {
+		return nil, fmt.Errorf("read the users' times of day: %w", err)
+	}
+	if !anyone {
+		return nil, nil
 	}
 	uts, err := getUndoneOverdueTasks(s, now, cond)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("read the overdue tasks: %w", err)
 	}
 	out := make([]*CriaOverdue, 0, len(uts))
 	for userID, ut := range uts {
@@ -324,19 +329,25 @@ func criaOverdueTimeIsNow(s *xorm.Session, now time.Time, cond builder.Cond) (bo
 	return false, nil
 }
 
+// Once: the job asks every minute.
+var criaWarnTimezone sync.Once
+
 // criaOverdueTimeFalls reports whether a user with this time zone and time
 // of day for overdue reminders is due in the minute of now. It is a copy of
 // the rule in getUndoneOverdueTasks, which a test compares with the
 // original (TestCriaOverdueTimeAgreesWithUpstream), so a sync that changes
-// upstream's shows. As there, a time that doesn't parse is never due. A
-// time zone that doesn't load fails upstream's query: here it counts as
-// due, which leaves it to that query.
+// upstream's shows. As there, a time that doesn't parse is never due. Nor
+// is a user whose time zone doesn't load: upstream's query fails on one,
+// and must not be run every minute for it.
 func criaOverdueTimeFalls(now time.Time, timezone, at string) bool {
 	tz := config.GetTimeZone()
 	if timezone != "" {
 		var err error
 		if tz, err = time.LoadLocation(timezone); err != nil {
-			return true
+			criaWarnTimezone.Do(func() {
+				log.Errorf("[Cria] Overdue reminders: a user's time zone %q does not load; users with it get no overdue push", timezone)
+			})
+			return false
 		}
 	}
 	if at == "" {

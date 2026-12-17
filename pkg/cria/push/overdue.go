@@ -99,15 +99,18 @@ func overdue(ctx context.Context, now time.Time) (dispatched int, err error) {
 	// The cheap question first: without a subscription there is no one to
 	// push to, and the tasks needn't be read.
 	subscribed, err := s.Where(usable()).Exist(&Subscription{})
-	if err != nil || !subscribed {
-		return 0, err
+	if err != nil {
+		return 0, fmt.Errorf("read whether anyone is subscribed: %w", err)
+	}
+	if !subscribed {
+		return 0, nil
 	}
 	// Only users with a subscription to push to, as List would find it.
 	withSubscription := builder.In("users.id",
 		builder.Select("user_id").From((&Subscription{}).TableName()).Where(usable()))
 	due, err := models.CriaOverdueTasks(s, now, withSubscription)
 	if err != nil {
-		return 0, fmt.Errorf("read the overdue tasks: %w", err)
+		return 0, fmt.Errorf("find who is due: %w", err)
 	}
 	// One that fails doesn't stop the rest: this minute is their only one
 	// today.
@@ -219,9 +222,6 @@ func prepareOverdue(event *OverdueEvent) ([]*Subscription, *Message, error) {
 			kept = append(kept, task)
 		}
 	}
-	if len(kept) == 0 {
-		return nil, nil, nil
-	}
 	// In the event's order: the one overdue longest first.
 	place := make(map[int64]int, len(event.TaskIDs))
 	for i, id := range event.TaskIDs {
@@ -230,7 +230,12 @@ func prepareOverdue(event *OverdueEvent) ([]*Subscription, *Message, error) {
 	sort.Slice(kept, func(i, j int) bool { return place[kept[i].ID] < place[kept[j].ID] })
 	// The tasks the event didn't name are counted as they were.
 	total := event.Total - len(event.TaskIDs) + len(kept)
-	if total > 1 {
+	switch {
+	case total <= 0:
+		return nil, nil, nil
+	case total > 1 || len(kept) == 0:
+		// Also when all the named ones are done since: the others are
+		// still overdue, and are counted.
 		return subs, overdueSummary(kept, total, u.Lang()), nil
 	}
 	project, err := models.GetProjectSimpleByID(s, kept[0].ProjectID)
@@ -264,7 +269,7 @@ func overdueSummary(tasks []*models.Task, total int, lang string) *Message {
 		titles = append(titles, task.Title)
 	}
 	body := strings.Join(titles, ", ")
-	if more := total - len(shown); more > 0 {
+	if more := total - len(shown); more > 0 && len(shown) > 0 {
 		body += " +" + strconv.Itoa(more)
 	}
 	return &Message{

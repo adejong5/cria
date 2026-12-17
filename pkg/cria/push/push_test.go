@@ -945,6 +945,13 @@ func TestOverdueTasksArePushed(t *testing.T) {
 		assert.Equal(t, []int64{5}, dispatched[0].TaskIDs)
 	})
 
+	t.Run("the named ones are done, others are not", func(t *testing.T) {
+		m := overdueMessage(t, &push.OverdueEvent{UserID: owner, TaskIDs: []int64{6}, Total: 60})
+		require.NotNil(t, m)
+		assert.Equal(t, "Your overdue tasks", m.Title)
+		assert.Empty(t, m.Body)
+	})
+
 	t.Run("none left", func(t *testing.T) {
 		change(t, func(s *xorm.Session) error {
 			_, err := s.ID(5).Cols("done").Update(&models.Task{Done: true})
