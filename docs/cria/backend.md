@@ -108,6 +108,24 @@ A listener runs on upstream's queue, outside the request. Don't hold a database
 session while it waits on another server: read, close the session, make the
 calls, then open a new session to store the outcome.
 
+A feature can dispatch events of its own: `schedule.ChangedEvent` tells that a
+task's schedule changed, which upstream has no event for. Queue it on the
+session with `events.DispatchOnCommit`; the route dispatches the session's
+events after it commits (`events.DispatchPending`).
+
+`pkg/cria/taskevents` shows how to keep something at another server in step
+with a task: its listeners only say which task changed, and one function
+(`Sync`) reads the task as it is and makes the other side match. It can run
+any number of times, so a failed write is simply run again.
+
+## Cron jobs
+
+Register a job with `models.AddCriaCron` from the feature's `init()`. The server
+schedules it once its cron runs (one `// cria:` line in `pkg/initialize/init.go`).
+
+Compare stored times in Go, not in SQL: how a time is stored depends on the
+database and its time zone.
+
 ## Names in the API
 
 The schemas of the OpenAPI document are named after Go type names alone, without

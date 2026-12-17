@@ -24,6 +24,7 @@ import (
 
 	"code.vikunja.io/api/pkg/cria/schedule"
 	"code.vikunja.io/api/pkg/db"
+	"code.vikunja.io/api/pkg/events"
 	"code.vikunja.io/api/pkg/models"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -118,6 +119,7 @@ func criaTaskScheduleUpdate(ctx context.Context, in *criaScheduleUpdateInput) (*
 	}
 	s := db.NewSession()
 	defer s.Close()
+	defer events.CleanupPending(s)
 
 	can, err := (&models.Task{ID: in.TaskID}).CanUpdate(s, a)
 	if err != nil {
@@ -134,6 +136,7 @@ func criaTaskScheduleUpdate(ctx context.Context, in *criaScheduleUpdateInput) (*
 	if err := s.Commit(); err != nil {
 		return nil, translateDomainError(err)
 	}
+	events.DispatchPending(ctx, s)
 	return &singleBody[schedule.Schedule]{Body: &sch}, nil
 }
 
@@ -144,6 +147,7 @@ func criaTaskScheduleDelete(ctx context.Context, in *criaScheduleInput) (*emptyB
 	}
 	s := db.NewSession()
 	defer s.Close()
+	defer events.CleanupPending(s)
 
 	can, err := (&models.Task{ID: in.TaskID}).CanUpdate(s, a)
 	if err != nil {
@@ -158,6 +162,7 @@ func criaTaskScheduleDelete(ctx context.Context, in *criaScheduleInput) (*emptyB
 	if err := s.Commit(); err != nil {
 		return nil, translateDomainError(err)
 	}
+	events.DispatchPending(ctx, s)
 	return &emptyBody{}, nil
 }
 

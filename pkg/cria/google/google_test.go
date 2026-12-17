@@ -52,12 +52,7 @@ var ctx = context.Background()
 // link takes the user through a whole linking with the stand-in.
 func link(t *testing.T, f *googletest.Fake, userID int64) google.Outcome {
 	t.Helper()
-	begun, err := google.Begin(userID)
-	require.NoError(t, err)
-	state := f.Consent(t, begun.URL)
-	var code string
-	f.Set(func(f *googletest.Fake) { code = f.Code })
-	return google.Complete(ctx, state, begun.BrowserKey, code, "")
+	return f.Link(t, userID)
 }
 
 func account(t *testing.T, userID int64) *google.Account {
@@ -996,6 +991,6 @@ func TestEventsLimits(t *testing.T) {
 		require.NoError(t, err)
 		assert.Len(t, got.Events, 3)
 		assert.Len(t, got.Failed, google.MaxShownCalendars-1, "every calendar but the one whose events are there")
-		assert.LessOrEqual(t, f.EventReads-reads, google.CalendarsAtOnce, "only those under way before it was full")
+		assert.Equal(t, google.CalendarsAtOnce, f.EventReads-reads, "only the first round, which filled it")
 	})
 }

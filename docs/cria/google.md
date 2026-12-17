@@ -4,7 +4,7 @@
 
 Cria needs its own Google Cloud OAuth client to read calendars and create events. You set this up once, then each person links their own Google account.
 
-So far the server side is there, over the API: linking, the list of calendars, the choice of which to show, and their events for a week view. The settings page and the week view itself come with the new app, and events for timed tasks with a later backend change.
+So far the server side is there: linking, the list of calendars, the choice of which to show, their events for a week view, and events for tasks with a time. The settings page and the week view itself come with the new app.
 
 ## 1. Create a Google Cloud project
 
@@ -56,19 +56,40 @@ Each person links their own Google account. Google shows its consent screen; bot
 
 Linking has to finish within 10 minutes, in the browser it was started in.
 
+Linking also means being invited to events: when a task with a time is assigned to someone with a linked account, they are invited to its event by that account's address. The address is then visible to the task's creator, to the event's other guests and to whoever can see the creator's calendar. There is no setting for it; someone who doesn't want that doesn't link.
+
 To begin with, the account's own calendar is the one shown. Calendars others shared with the account are in the list to choose from.
+
+## Events for tasks with a time
+
+A task whose due date has a time gets an event in the Google calendar of the person who created the task, once they have linked their account. It needs no setting.
+
+- **When:** the event starts at the due date. It ends at the task's end date, or 30 minutes later without one.
+- **Who:** the task's other assignees are invited, by the address of their own linked Google account. Assignees without a linked account are not invited. Guests added in Google stay.
+- **What:** the task's title, its description as plain text, and a link back to the task.
+- **Done:** the event stays, with a ✓ before its title. Each occurrence of a repeating task gets its own event.
+- **Gone:** the event is deleted when the task is deleted, or loses its time or due date.
+
+It goes one way. Moving or editing the event in Google changes nothing in Cria, and the task's next change writes over it.
+
+Anyone who may edit the task changes the event with it, in the creator's calendar. Whoever can see that calendar at Google sees the task's title and description there. A creator who can no longer read the task (they left its project, or it moved to one they can't see) gets nothing more of it: at the task's next change the event is deleted.
+
+The server writes to Google after the task is saved, so Google being slow or down never holds up a save. A write that fails is tried again, at growing intervals, for about a day, and at the task's next change. `GET /tasks/{task}/calendar-event` says how a task's event stands.
+
+When the creator links later, their open tasks that are due from then on get events, within a minute. When they unlink, events already made stay in Google as they are, and nothing more is written until they link again.
 
 ## What is stored
 
 - The account's email address and Google's id for it.
 - A refresh token, which lets Cria act for the account until it is unlinked. It is encrypted with your key (AES-256-GCM) before it is stored, and never leaves the server. A database dump alone can't use it.
 - Which calendars to show.
+- For each task with an event: Google's id of the event, and a keyed hash of each address Cria invited to it (enough to take that guest off again, not the address itself).
 
 Calendar contents are not stored. Events are read from Google when the week view asks for them, and kept in the server's memory for up to a minute.
 
 ## Unlinking, and links that end
 
-Unlinking removes all of the above and revokes Cria's access at Google. If Google can't be reached at that moment, unlinking fails and can be tried again, so that no access is left behind.
+Unlinking removes the account's address, token and calendar choice, and revokes Cria's access at Google. The ids of the person's own tasks' events stay, so that linking again finds them. Other people's events that invited the account's address drop it as a guest; where an event's owner has no working link, that happens once they link again.
 
 A link also ends when the person removes Cria under *Third-party apps* in their Google account. Cria notices at its next call to Google and asks for the account to be linked again.
 

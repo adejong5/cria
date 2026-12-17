@@ -962,6 +962,29 @@ export type CriaSnoozeInputBody = {
     minutes: number;
 };
 
+export type CriaTaskCalendarEvent = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    /**
+     * The event in Google Calendar's web UI. Only for the task's creator; empty for everyone else and without an event.
+     */
+    link?: string;
+    /**
+     * "none": the task has no event: it has no due date with a time, it was done or due before it could get one, or its creator can no longer read it. "unlinked": the task has a time, but its creator has no working Google link, so nothing is written; an event made before stays as it was. "pending": the event is about to be written. "failed": the last write didn't work; it is tried again for about a day, and at the task's next change. "synced": the event is as the task says. Only the task's creator is told "unlinked" and "failed": everyone else gets "none" and "pending" for them. That a task has an event, and when it was last written, is told to everyone who can read the task.
+     */
+    state?: 'none' | 'unlinked' | 'pending' | 'failed' | 'synced';
+    /**
+     * When the event was last written. Zero value before the first time.
+     */
+    synced?: string;
+    /**
+     * The task's creator: the event is in their Google calendar.
+     */
+    user_id?: number;
+};
+
 export type DatabaseNotification = {
     /**
      * A timestamp when this notification was created. You cannot change this value.
@@ -5015,6 +5038,25 @@ export type CriaSnoozeInputBodyWritable = {
      * In how many minutes to remind again. At most a year.
      */
     minutes: number;
+};
+
+export type CriaTaskCalendarEventWritable = {
+    /**
+     * The event in Google Calendar's web UI. Only for the task's creator; empty for everyone else and without an event.
+     */
+    link?: string;
+    /**
+     * "none": the task has no event: it has no due date with a time, it was done or due before it could get one, or its creator can no longer read it. "unlinked": the task has a time, but its creator has no working Google link, so nothing is written; an event made before stays as it was. "pending": the event is about to be written. "failed": the last write didn't work; it is tried again for about a day, and at the task's next change. "synced": the event is as the task says. Only the task's creator is told "unlinked" and "failed": everyone else gets "none" and "pending" for them. That a task has an event, and when it was last written, is told to everyone who can read the task.
+     */
+    state?: 'none' | 'unlinked' | 'pending' | 'failed' | 'synced';
+    /**
+     * When the event was last written. Zero value before the first time.
+     */
+    synced?: string;
+    /**
+     * The task's creator: the event is in their Google calendar.
+     */
+    user_id?: number;
 };
 
 export type DatabaseNotificationsWritable = {
@@ -11740,6 +11782,36 @@ export type TaskAttachmentsPreviewResponses = {
 };
 
 export type TaskAttachmentsPreviewResponse = TaskAttachmentsPreviewResponses[keyof TaskAttachmentsPreviewResponses];
+
+export type CriaTaskCalendarEventData = {
+    body?: never;
+    path: {
+        /**
+         * The numeric id of the task.
+         */
+        task: number;
+    };
+    query?: never;
+    url: '/tasks/{task}/calendar-event';
+};
+
+export type CriaTaskCalendarEventErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type CriaTaskCalendarEventError = CriaTaskCalendarEventErrors[keyof CriaTaskCalendarEventErrors];
+
+export type CriaTaskCalendarEventResponses = {
+    /**
+     * OK
+     */
+    200: CriaTaskCalendarEvent;
+};
+
+export type CriaTaskCalendarEventResponse = CriaTaskCalendarEventResponses[keyof CriaTaskCalendarEventResponses];
 
 export type TaskCommentsListData = {
     body?: never;

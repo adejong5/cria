@@ -22,11 +22,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"html"
 	"io"
 	"net/http"
 	"net/url"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -35,6 +33,7 @@ import (
 	"unicode/utf8"
 
 	"code.vikunja.io/api/pkg/config"
+	"code.vikunja.io/api/pkg/cria"
 	"code.vikunja.io/api/pkg/db"
 	"code.vikunja.io/api/pkg/log"
 	"code.vikunja.io/api/pkg/models"
@@ -44,7 +43,6 @@ import (
 
 	"github.com/SherClockHolmes/webpush-go"
 	"github.com/ThreeDotsLabs/watermill/message"
-	"github.com/microcosm-cc/bluemonday"
 	"xorm.io/builder"
 	"xorm.io/xorm"
 )
@@ -228,7 +226,7 @@ func messageFor(dbn *notifications.DatabaseNotification, lang string) *Message {
 		}
 	}
 	if about.Comment != nil {
-		m.Body = shorten(plainText(about.Comment.Comment))
+		m.Body = shorten(cria.PlainText(about.Comment.Comment))
 	}
 	return m
 }
@@ -254,18 +252,6 @@ func titleOf(name string, raw []byte, lang string) (title string) {
 		}
 	}()
 	return titler.ToTitle(lang)
-}
-
-var (
-	stripTags = bluemonday.StrictPolicy()
-	// Where a block ends, the text goes on after a space.
-	blockEnd = regexp.MustCompile(`(?i)</(p|div|li|h[1-6]|blockquote|pre|tr|td)>|<br\s*/?>`)
-)
-
-// plainText is a comment's text without its markup, on one line.
-func plainText(markup string) string {
-	markup = blockEnd.ReplaceAllString(markup, " $0")
-	return strings.Join(strings.Fields(html.UnescapeString(stripTags.Sanitize(markup))), " ")
 }
 
 func shorten(text string) string {

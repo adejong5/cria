@@ -24,6 +24,7 @@ import (
 	"code.vikunja.io/api/pkg/config"
 	"code.vikunja.io/api/pkg/cria"
 	"code.vikunja.io/api/pkg/db"
+	"code.vikunja.io/api/pkg/events"
 	"code.vikunja.io/api/pkg/migration"
 	"code.vikunja.io/api/pkg/models"
 	"code.vikunja.io/api/pkg/web"
@@ -69,6 +70,16 @@ func init() {
 		Purged:         purge,
 	})
 }
+
+// ChangedEvent is dispatched, once the change is committed, when a task's
+// schedule was saved with a change or deleted. The caller dispatches the
+// session's pending events, as for any of upstream's.
+type ChangedEvent struct {
+	TaskID int64 `json:"task_id"`
+}
+
+// Name defines the name for ChangedEvent
+func (*ChangedEvent) Name() string { return "cria.task.schedule.changed" }
 
 // Get returns a task's schedule, or the zero schedule when it has none.
 // RuleStalled is not set: see MarkStalled.
@@ -316,6 +327,7 @@ func save(s *xorm.Session, a web.Auth, sch *Schedule, taskUpdated *time.Time) er
 		if *taskUpdated, err = touchTask(s, sch.TaskID); err != nil {
 			return err
 		}
+		events.DispatchOnCommit(s, &ChangedEvent{TaskID: sch.TaskID})
 	}
 	// Read back, not taken from sch: the database rounds the times it stores,
 	// differently per database, and the caller gets the row as stored.
@@ -338,8 +350,11 @@ func Delete(s *xorm.Session, taskID int64) error {
 	if err != nil || removed == 0 {
 		return err
 	}
-	_, err = touchTask(s, taskID)
-	return err
+	if _, err = touchTask(s, taskID); err != nil {
+		return err
+	}
+	events.DispatchOnCommit(s, &ChangedEvent{TaskID: taskID})
+	return nil
 }
 
 // purge removes the schedule of a task that is itself being deleted for

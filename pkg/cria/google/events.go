@@ -401,43 +401,43 @@ func readEvents(ctx context.Context, userID int64, from, to time.Time) (*Events,
 		out.Failed = append(out.Failed, &FailedCalendar{CalendarID: id, Reason: ReasonNotFound})
 	}
 
-	// The first error ends the other calendars' reads: it is about the
-	// link, and the whole read fails with it.
+	// A few calendars at a time. Once the answer is full the rest is not
+	// read: what is held at once is the answer and one round of reads.
+	// Whole rounds, so that the same calendars give the same answer.
 	var mu sync.Mutex
-	group, ctx := errgroup.WithContext(ctx)
-	group.SetLimit(calendarsAtOnce)
-	for _, calendar := range out.Calendars {
-		group.Go(func() error {
-			// A calendar is not read once the answer is full: what is
-			// held at once is the answer and the reads under way.
-			mu.Lock()
-			full := len(out.Events) >= maxEvents
-			if full {
+	for start := 0; start < len(out.Calendars); start += calendarsAtOnce {
+		round := out.Calendars[start:min(start+calendarsAtOnce, len(out.Calendars))]
+		if len(out.Events) >= maxEvents {
+			for _, calendar := range round {
 				out.Failed = append(out.Failed, &FailedCalendar{CalendarID: calendar.ID, Reason: ReasonTruncated})
 			}
-			mu.Unlock()
-			if full {
+			continue
+		}
+		// The first error ends the round's other reads: it is about the
+		// link, and the whole read fails with it.
+		group, ctx := errgroup.WithContext(ctx)
+		for _, calendar := range round {
+			group.Go(func() error {
+				events, reason, err := eventsOf(ctx, userID, calendar.ID, from, to)
+				if err != nil {
+					return err
+				}
+				mu.Lock()
+				defer mu.Unlock()
+				switch reason {
+				case "":
+				case reasonRefused:
+					out.Failed = append(out.Failed, &FailedCalendar{CalendarID: calendar.ID, Reason: ReasonUnavailable, refused: true})
+				default:
+					out.Failed = append(out.Failed, &FailedCalendar{CalendarID: calendar.ID, Reason: reason})
+				}
+				out.Events = append(out.Events, events...)
 				return nil
-			}
-			events, reason, err := eventsOf(ctx, userID, calendar.ID, from, to)
-			if err != nil {
-				return err
-			}
-			mu.Lock()
-			defer mu.Unlock()
-			switch reason {
-			case "":
-			case reasonRefused:
-				out.Failed = append(out.Failed, &FailedCalendar{CalendarID: calendar.ID, Reason: ReasonUnavailable, refused: true})
-			default:
-				out.Failed = append(out.Failed, &FailedCalendar{CalendarID: calendar.ID, Reason: reason})
-			}
-			out.Events = append(out.Events, events...)
-			return nil
-		})
-	}
-	if err := group.Wait(); err != nil {
-		return nil, err
+			})
+		}
+		if err := group.Wait(); err != nil {
+			return nil, err
+		}
 	}
 
 	sort.Slice(out.Events, func(i, j int) bool {

@@ -19,6 +19,8 @@ package models
 import (
 	"time"
 
+	"code.vikunja.io/api/pkg/cron"
+	"code.vikunja.io/api/pkg/log"
 	"code.vikunja.io/api/pkg/web"
 
 	"xorm.io/xorm"
@@ -47,6 +49,9 @@ type CriaTaskHooks struct {
 	Duplicated func(s *xorm.Session, newTaskIDs map[int64]int64) error
 	// Purged runs when a task is deleted for good, before its row goes.
 	Purged func(s *xorm.Session, taskID int64) error
+	// AssigneesSet runs when a task's assignees were replaced as a whole.
+	// Upstream sends no event when that only removes assignees.
+	AssigneesSet func(s *xorm.Session, taskID int64) error
 }
 
 // CriaTaskSchedule is what a task's stored Cria schedule says about its
@@ -151,6 +156,18 @@ func criaTasksDuplicated(s *xorm.Session, newTaskIDs map[int64]int64) error {
 	return nil
 }
 
+func criaTaskAssigneesSet(s *xorm.Session, taskID int64) error {
+	for _, h := range criaTaskHooks {
+		if h.AssigneesSet == nil {
+			continue
+		}
+		if err := h.AssigneesSet(s, taskID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func criaTaskPurged(s *xorm.Session, taskID int64) error {
 	for _, h := range criaTaskHooks {
 		if h.Purged == nil {
@@ -161,6 +178,28 @@ func criaTaskPurged(s *xorm.Session, taskID int64) error {
 		}
 	}
 	return nil
+}
+
+type criaCron struct {
+	schedule string
+	job      func()
+}
+
+var criaCrons []criaCron
+
+// AddCriaCron registers a job the server runs on a cron schedule, once its
+// cron has started. Call it only from an init() function.
+func AddCriaCron(schedule string, job func()) {
+	criaCrons = append(criaCrons, criaCron{schedule: schedule, job: job})
+}
+
+// RegisterCriaCrons schedules the jobs added with AddCriaCron.
+func RegisterCriaCrons() {
+	for _, c := range criaCrons {
+		if err := cron.Schedule(c.schedule, c.job); err != nil {
+			log.Fatalf("Could not register a Cria cron job: %s", err)
+		}
+	}
 }
 
 var criaUserDeleted []func(s *xorm.Session, userID int64) error

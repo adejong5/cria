@@ -151,6 +151,7 @@ func FullInit() {
 	openid.RegisterEmptyOpenIDTeamCleanupCron()
 	openid.RegisterProviderAvailabilityCron()
 	models.RegisterAPITokenExpiryCheckCron()
+	models.RegisterCriaCrons() // cria: the jobs of Cria's packages, see models/cria_hooks.go
 
 	// Initialize WebSocket hub
 	ws.InitHub()

@@ -19,6 +19,7 @@
 package googletest
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -71,6 +72,14 @@ type Fake struct {
 	Hold chan struct{}
 	// Answer every call with a 500.
 	Down bool
+	// The events written to the primary calendar, by id, as the Calendar
+	// API's JSON, and the ids of those deleted since.
+	Own  map[string]map[string]any
+	Gone map[string]bool
+	// Answer writes of events with this status instead.
+	WriteStatus int
+	// The writes asked for: "POST <id> <sendUpdates>" and the like.
+	Writes []string
 	// Hand out no refresh token.
 	NoRefreshToken bool
 
@@ -106,6 +115,8 @@ func Start(t testing.TB) *Fake {
 		},
 		Events:       map[string][]map[string]any{},
 		EventsStatus: map[string]int{},
+		Own:          map[string]map[string]any{},
+		Gone:         map[string]bool{},
 		refresh:      map[string]string{},
 		access:       map[string]string{},
 	}
@@ -129,6 +140,19 @@ func Start(t testing.TB) *Fake {
 	}
 	t.Cleanup(google.StandIn(f.Server.URL, f.Server.Client()))
 	return f
+}
+
+// Link takes the user through a whole linking with the stand-in's account.
+func (f *Fake) Link(t testing.TB, userID int64) google.Outcome {
+	t.Helper()
+	begun, err := google.Begin(userID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := f.Consent(t, begun.URL)
+	var code string
+	f.Set(func(f *Fake) { code = f.Code })
+	return google.Complete(context.Background(), state, begun.BrowserKey, code, "")
 }
 
 // Set changes the stand-in under its lock.
@@ -224,6 +248,12 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, page)
 	default:
+		if rest, own := strings.CutPrefix(r.URL.Path, "/calendar/calendars/primary/events"); own && (rest != "" || r.Method != http.MethodGet) {
+			if f.authorized(w, r) {
+				f.write(w, r, strings.TrimPrefix(rest, "/"))
+			}
+			return
+		}
 		id, isEvents := strings.CutPrefix(r.URL.Path, "/calendar/calendars/")
 		id, isEvents2 := strings.CutSuffix(id, "/events")
 		if !isEvents || !isEvents2 {
@@ -253,6 +283,50 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, page)
 	}
+}
+
+// write serves a change of one of the primary calendar's events.
+func (f *Fake) write(w http.ResponseWriter, r *http.Request, id string) {
+	sent := map[string]any{}
+	if r.Method == http.MethodPost || r.Method == http.MethodPatch {
+		if err := json.NewDecoder(r.Body).Decode(&sent); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+	}
+	if r.Method == http.MethodPost {
+		id, _ = sent["id"].(string)
+	}
+	if r.Method != http.MethodGet {
+		f.Writes = append(f.Writes, r.Method+" "+id+" "+r.URL.Query().Get("sendUpdates"))
+	}
+	if f.WriteStatus != 0 {
+		http.Error(w, `{"error":{"code":`+strconv.Itoa(f.WriteStatus)+`}}`, f.WriteStatus)
+		return
+	}
+	event, has := f.Own[id]
+	switch {
+	case r.Method == http.MethodPost && (has || f.Gone[id] || id == ""):
+		http.Error(w, `{"error":{"code":409}}`, http.StatusConflict)
+		return
+	case r.Method == http.MethodPost:
+		event = map[string]any{}
+		f.Own[id] = event
+	case !has:
+		http.Error(w, `{"error":{"code":404}}`, http.StatusNotFound)
+		return
+	case r.Method == http.MethodDelete:
+		delete(f.Own, id)
+		f.Gone[id] = true
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	for k, v := range sent {
+		event[k] = v
+	}
+	event["etag"] = `"` + strconv.Itoa(len(f.Writes)) + `"`
+	event["htmlLink"] = "https://calendar.example.com/event?eid=" + id
+	writeJSON(w, event)
 }
 
 func (f *Fake) token(w http.ResponseWriter, r *http.Request) {
