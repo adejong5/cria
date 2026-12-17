@@ -331,7 +331,7 @@ func (sub *Subscription) usedAt() time.Time {
 // when all are ended (a password change), or when it runs out.
 var inLiveSession = builder.In("session_id", builder.Select("id").From("sessions"))
 
-// usable limits a query to the subscriptions List returns: made with the
+// usable limits a query to the subscriptions a push goes to: made with the
 // server's VAPID key, in a login session that still exists.
 func usable() builder.Cond {
 	return builder.And(builder.Eq{"vapid_key": keyID()}, inLiveSession)
@@ -342,7 +342,7 @@ func usable() builder.Cond {
 // than the server now has, is not among them: Sweep deletes those.
 func List(s *xorm.Session, userID int64) ([]*Subscription, error) {
 	subs := []*Subscription{}
-	if err := s.Where("user_id = ? AND vapid_key = ?", userID, keyID()).And(inLiveSession).Find(&subs); err != nil {
+	if err := s.Where("user_id = ?", userID).And(usable()).Find(&subs); err != nil {
 		return nil, err
 	}
 	// Sorted here: "last used, or else created" is awkward to say the same

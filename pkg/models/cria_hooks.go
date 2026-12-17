@@ -309,7 +309,9 @@ func CriaOverdueTasks(s *xorm.Session, now time.Time, users builder.Cond) ([]*Cr
 // criaOverdueTimeIsNow reports whether any user cond matches may have their
 // time of day for overdue reminders in the minute of now. It reads the few
 // different times and time zones those users have, and applies the rule of
-// getUndoneOverdueTasks to each. Where it can't tell (a time or a zone that
+// getUndoneOverdueTasks to each: a copy of that rule, which a test compares
+// with the original (TestCriaOverdueTimeAgreesWithUpstream), so a sync that
+// changes upstream's shows. Where it can't tell (a time or a zone that
 // doesn't parse) it says yes, and leaves the answer to that query.
 func criaOverdueTimeIsNow(s *xorm.Session, now time.Time, cond builder.Cond) (bool, error) {
 	var settings []*user.User
