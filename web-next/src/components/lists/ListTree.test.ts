@@ -158,6 +158,22 @@ describe('ListTree', () => {
 		expect(sent[1]).toMatchObject({path: '/projects/6', body: {parent_project_id: 2}})
 	})
 
+	it('keeps the keyboard on a list that moves inside a group', async () => {
+		server(some())
+		await startSession()
+		mounted = await tree()
+		const button = (title: string) => mounted!.findAll('li[data-list]').find(each => each.find('a').text() === title)!.find('button[aria-haspopup="menu"]').element
+
+		await choose(mounted, 'Clients', 'Move down')
+		expect(shown(mounted)).toEqual(['Planning', 'Work', '  Admin', '  Clients', 'Groceries'])
+		expect(document.activeElement).toBe(button('Clients'))
+
+		// Into the list above: the same row from the top, one deeper.
+		await choose(mounted, 'Clients', 'Move into “Admin”')
+		expect(shown(mounted)).toEqual(['Planning', 'Work', '  Admin', '    Clients', 'Groceries'])
+		expect(document.activeElement).toBe(button('Clients'))
+	})
+
 	it('keeps the keyboard in the tree it was in, when the page has two', async () => {
 		server(some())
 		await startSession()

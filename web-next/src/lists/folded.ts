@@ -37,6 +37,10 @@ export function useFolded() {
 	}
 
 	function setFolded(id: number, shut: boolean): void {
+		if (folded.value.has(id) === shut) {
+			// As it is: nothing to draw again, nothing to store.
+			return
+		}
 		const next = new Set(folded.value)
 		if (shut) {
 			next.add(id)

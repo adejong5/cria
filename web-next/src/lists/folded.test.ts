@@ -21,6 +21,15 @@ describe('useFolded', () => {
 		expect([...useFolded().folded.value]).toEqual([9])
 	})
 
+	it('changes nothing when a group is already as asked', () => {
+		const {folded, setFolded} = useFolded()
+		setFolded(4, true)
+		const before = folded.value
+		setFolded(4, true)
+		setFolded(5, false)
+		expect(folded.value).toBe(before)
+	})
+
 	it('follows another tab', () => {
 		const {folded} = useFolded()
 		window.dispatchEvent(new StorageEvent('storage', {key: FOLDED_KEY, newValue: '[7]'}))

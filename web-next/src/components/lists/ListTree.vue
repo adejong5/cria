@@ -126,7 +126,7 @@
 </template>
 
 <script setup lang="ts">
-import {computed, nextTick, ref, useTemplateRef, watch} from 'vue'
+import {computed, nextTick, ref, shallowRef, useTemplateRef, watch} from 'vue'
 import {RouterLink, useRoute, useRouter} from 'vue-router'
 import CMenu from '@/components/ui/CMenu.vue'
 import {useToasts} from '@/components/ui/toasts'
@@ -252,12 +252,12 @@ function act(node: ListNode, action: Action): void {
 }
 
 /** Puts a list in its new place, and says so when the server won't have it. */
-function moveTo(list: List, place: Place): void {
+function moveTo(list: List, place: Place): Promise<boolean> {
 	if (place.parent !== null) {
 		// What it goes into is shown open.
 		setFolded(place.parent, false)
 	}
-	void saved(placed(list, place), `“${list.title ?? ''}” couldn't be moved.`)
+	return saved(placed(list, place), `“${list.title ?? ''}” couldn't be moved.`)
 }
 
 /**
@@ -280,30 +280,44 @@ function step(list: List, by: Step): void {
 		return
 	}
 	const group = place.parent === null ? '' : findNode(tree.value, place.parent)?.list.title ?? ''
-	moveTo(list, place)
+	const moving = {id: list.id, from: placeShown(list.id)}
+	keepKeyboardOn.value = moving
+	// Whatever comes of it, the keyboard isn't taken later for this move.
+	void moveTo(list, place).finally(() => {
+		if (keepKeyboardOn.value === moving) {
+			keepKeyboardOn.value = null
+		}
+	})
 	said.value = {
 		up: `${list.title} moved up.`,
 		down: `${list.title} moved down.`,
 		into: `${list.title} moved into ${group}.`,
 		out: `${list.title} moved out of its group.`,
 	}[by]
-	keepKeyboardOn.value = list.id
 }
 
 // A row that is moved goes elsewhere on the page, and the browser lets go
 // of the keyboard when it does: it is put back on the row's menu button,
 // so that the next step is one key away.
-const keepKeyboardOn = ref<number | null>(null)
+const keepKeyboardOn = shallowRef<{id: number, from: string} | null>(null)
+
+/** Where a list's row is shown: which row from the top, and how deep. */
+function placeShown(id: number): string {
+	const index = rows.value.findIndex(row => row.node.list.id === id)
+	return `${index}:${rows.value[index]?.depth ?? ''}`
+}
 
 watch(rows, async () => {
-	const id = keepKeyboardOn.value
-	if (id === null) {
+	const moving = keepKeyboardOn.value
+	// Rows are drawn again for more than the move (a group opening for it):
+	// the keyboard is put back once the row is in its new place.
+	if (moving === null || placeShown(moving.id) === moving.from) {
 		return
 	}
 	keepKeyboardOn.value = null
 	await nextTick()
 	// In this tree: the sidebar and the Lists screen each have one.
-	root.value?.querySelector<HTMLElement>(`[data-list="${id}"] button[aria-haspopup="menu"]`)?.focus()
+	root.value?.querySelector<HTMLElement>(`[data-list="${moving.id}"] button[aria-haspopup="menu"]`)?.focus()
 }, {flush: 'post'})
 
 async function archive(node: ListNode): Promise<void> {
@@ -384,7 +398,7 @@ function onDrop(event: DragEvent, target: List): void {
 	endDrag()
 	if (moved && place) {
 		event.preventDefault()
-		moveTo(moved.list, place)
+		void moveTo(moved.list, place)
 	}
 }
 

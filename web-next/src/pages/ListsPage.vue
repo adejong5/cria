@@ -58,7 +58,7 @@
 </template>
 
 <script setup lang="ts">
-import {ref} from 'vue'
+import {computed, ref} from 'vue'
 import CButton from '@/components/ui/CButton.vue'
 import {useToasts} from '@/components/ui/toasts'
 import ListTree from '@/components/lists/ListTree.vue'
@@ -73,9 +73,11 @@ const archived = useArchivedLists(() => showArchived.value)
 const save = useSaveList()
 const {show} = useToasts()
 
+const archivedById = computed(() => new Map((archived.data.value ?? []).map(each => [each.id, each])))
+
 /** The archived group an archived list is in, if it is in one. */
 function groupOf(list: List): List | undefined {
-	return archived.data.value?.find(each => each.id === list.parent_project_id)
+	return archivedById.value.get(list.parent_project_id ?? 0)
 }
 
 function bringBack(list: List): void {
