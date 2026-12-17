@@ -702,3 +702,27 @@ func TestAGuestAddedAtGoogleWhileTheGuestsAreWritten(t *testing.T) {
 		assert.Contains(t, guests(event), "late1@example.com", "who was added at Google stays")
 	})
 }
+
+// A deleted user's assignments are gone before their link is: the events
+// that invited them are found by the mark of their address alone.
+func TestADeletedAssigneeIsNoLongerAGuest(t *testing.T) {
+	f := start(t)
+	linkAssignee(t, f)
+	id := newTask(t, "Dentist", in(48*time.Hour))
+	s := db.NewSession()
+	require.NoError(t, (&models.TaskAssginee{TaskID: id, UserID: assignee.ID}).Create(s, creator))
+	require.NoError(t, s.Commit())
+	s.Close()
+	sync(t, id)
+	require.Equal(t, []string{assigneeEmail}, guests(own(f, id)[0]))
+
+	s = db.NewSession()
+	require.NoError(t, models.DeleteUser(s, &user.User{ID: assignee.ID}))
+	require.NoError(t, s.Commit())
+	s.Close()
+	taskevents.Work()
+	assert.Empty(t, guests(own(f, id)[0]))
+	rows, err := taskevents.EventsOf(id)
+	require.NoError(t, err)
+	assert.Empty(t, rows[0].Invited, "their address is not kept")
+}
