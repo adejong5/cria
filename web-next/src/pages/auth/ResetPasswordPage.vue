@@ -27,7 +27,7 @@
 				label="New password"
 				type="password"
 				autocomplete="new-password"
-				hint="At least 8 characters. You are signed out everywhere else."
+				:hint="`${PASSWORD_HINT} You are signed out everywhere else.`"
 				required
 			/>
 			<p
@@ -56,6 +56,7 @@ import CTextField from '@/components/ui/CTextField.vue'
 import {authPasswordReset} from '@/client/generated/sdk.gen'
 import {sayProblem} from '@/client/problem'
 import {takeLinkToken} from '@/auth/linkTokens'
+import {PASSWORD_HINT, PASSWORD_MIN, PASSWORD_TOO_SHORT} from '@/auth/password'
 import {done} from '@/pages/auth/done'
 
 const router = useRouter()
@@ -68,8 +69,8 @@ const problem = ref('')
 
 async function submit(): Promise<void> {
 	problem.value = ''
-	if (password.value.length < 8) {
-		problem.value = 'The password needs at least 8 characters.'
+	if (password.value.length < PASSWORD_MIN) {
+		problem.value = PASSWORD_TOO_SHORT
 		return
 	}
 	busy.value = true

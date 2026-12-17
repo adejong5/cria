@@ -43,7 +43,7 @@
 				label="Password"
 				type="password"
 				autocomplete="new-password"
-				hint="At least 8 characters."
+				:hint="PASSWORD_HINT"
 				required
 			/>
 
@@ -83,6 +83,7 @@ import {useServerInfo} from '@/client/queries/info'
 import {ApiProblem, sayProblem} from '@/client/problem'
 import {useToasts} from '@/components/ui/toasts'
 import {nextQuery} from '@/auth/next'
+import {PASSWORD_HINT, PASSWORD_MIN, PASSWORD_TOO_SHORT} from '@/auth/password'
 import {CODE_EMAIL_NOT_CONFIRMED, signIn} from '@/auth/session'
 
 const route = useRoute()
@@ -104,8 +105,8 @@ async function submit(): Promise<void> {
 		problem.value = 'Fill in all three.'
 		return
 	}
-	if (password.value.length < 8) {
-		problem.value = 'The password needs at least 8 characters.'
+	if (password.value.length < PASSWORD_MIN) {
+		problem.value = PASSWORD_TOO_SHORT
 		return
 	}
 	busy.value = true

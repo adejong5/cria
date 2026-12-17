@@ -65,7 +65,7 @@ import AuthCodeStep from '@/components/auth/AuthCodeStep.vue'
 import {useQueryClient} from '@tanstack/vue-query'
 import {fetchServerInfo} from '@/client/queries/info'
 import {sayProblem} from '@/client/problem'
-import {beginOpenId, finishOpenId, keepTotp} from '@/auth/openid'
+import {beginOpenId, finishOpenId} from '@/auth/openid'
 import {signInWithOpenId} from '@/auth/session'
 
 // Where an OpenID provider sends the browser back to, with a code to finish the sign-in.
@@ -104,8 +104,7 @@ async function finish(): Promise<void> {
 			problem.value = 'Signing in didn\'t work. Try again.'
 			return
 		}
-		keepTotp(totp.value.trim())
-		window.location.assign(beginOpenId(found, next))
+		window.location.assign(beginOpenId(found, next, totp.value.trim()))
 	} catch (error) {
 		problem.value = sayProblem(error, 'Signing in didn\'t work. Try again.')
 	} finally {

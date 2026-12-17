@@ -15,8 +15,10 @@ export function findLinkToken(name: LinkToken, search: string, hash: string): st
 
 /** The part of an address from the ? to the #, the ? with it. */
 export function searchOf(fullPath: string): string {
-	const at = fullPath.indexOf('?')
-	return at < 0 ? '' : fullPath.slice(at).split('#')[0] ?? ''
+	// A ? after the # is part of what follows the #, not the start of a query.
+	const beforeHash = fullPath.split('#')[0] ?? ''
+	const at = beforeHash.indexOf('?')
+	return at < 0 ? '' : beforeHash.slice(at)
 }
 
 /**

@@ -21,11 +21,21 @@ function randomState(): string {
 	return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
 }
 
-/** The provider's sign-in address for a new attempt, which is remembered by its `state`. */
-export function beginOpenId(provider: Provider, next: string, storage: Storage = sessionStorage): string {
+/**
+ * The provider's sign-in address for a new attempt, which is remembered by
+ * its `state`. `totp` is the authenticator code to send along when the
+ * browser comes back (see keepTotp). Every attempt starts clean: a code
+ * kept for an earlier one, which was given up at the provider, is gone.
+ */
+export function beginOpenId(provider: Provider, next: string, totp = '', storage: Storage = sessionStorage): string {
 	const state = randomState()
 	storage.setItem(STATE_KEY, state)
 	storage.setItem(NEXT_KEY, next)
+	if (totp === '') {
+		storage.removeItem(TOTP_KEY)
+	} else {
+		keepTotp(totp, storage)
+	}
 	const url = new URL(provider.auth_url ?? '')
 	url.searchParams.set('client_id', provider.client_id ?? '')
 	url.searchParams.set('redirect_uri', redirectUrl(provider.key ?? ''))

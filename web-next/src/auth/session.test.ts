@@ -407,6 +407,22 @@ describe('a session under way', () => {
 		expect(useSession().status.value).toBe('out')
 	})
 
+	it('says nothing ended, and of no changed person, when nobody was signed in', async () => {
+		const changed = vi.fn()
+		const stop = onPersonChanged(changed)
+		try {
+			// A start without a session, then a sign-out while signed out.
+			server({'/user/token/refresh': {status: 401, body: {status: 401, detail: 'no refresh token'}}, '/logout': {body: {}}})
+			await startSession()
+			expect(useSession().status.value).toBe('out')
+			await signOut()
+			expect(changed).not.toHaveBeenCalled()
+			expect(useSession().ending.value).toBeNull()
+		} finally {
+			stop()
+		}
+	})
+
 	it('says when the person is no longer the same: a sign-out, a refused token, another tab', async () => {
 		const changed = vi.fn()
 		const stop = onPersonChanged(changed)

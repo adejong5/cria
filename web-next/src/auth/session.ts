@@ -100,12 +100,17 @@ function drop(signingOut = false): void {
 	if (stored === token || (aUsers && (signingOut || !isFresh(stored)))) {
 		storeToken(null)
 	}
+	// Whether anyone was signed in: with nobody (a start without a session,
+	// a sign-out while signed out), nothing ended and nobody's data is held.
+	const held = token !== null || status.value === 'in'
 	epoch++
 	token = null
 	user.value = null
 	status.value = 'out'
-	ending.value = signingOut ? 'signed-out' : 'ended'
-	personChanged()
+	if (held) {
+		ending.value = signingOut ? 'signed-out' : 'ended'
+		personChanged()
+	}
 }
 
 async function askForToken(startedAt: number): Promise<string | null> {

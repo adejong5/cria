@@ -1,6 +1,6 @@
 import {describe, expect, it, vi} from 'vitest'
 import {createRouter, createWebHistory} from 'vue-router'
-import {findLinkToken, takeLinkToken} from '@/auth/linkTokens'
+import {findLinkToken, searchOf, takeLinkToken} from '@/auth/linkTokens'
 
 describe('findLinkToken', () => {
 	it('reads a token after the #, or from the query of an older email', () => {
@@ -8,6 +8,18 @@ describe('findLinkToken', () => {
 		expect(findLinkToken('userPasswordReset', '?userPasswordReset=old', '')).toBe('old')
 		expect(findLinkToken('userPasswordReset', '?userPasswordReset=old', '#userPasswordReset=new')).toBe('new')
 		expect(findLinkToken('userEmailConfirm', '?a=1', '#b=2')).toBe('')
+	})
+})
+
+describe('searchOf', () => {
+	it('is the part from the ? to the #', () => {
+		expect(searchOf('/password-reset?userPasswordReset=t&a=1#top')).toBe('?userPasswordReset=t&a=1')
+		expect(searchOf('/today')).toBe('')
+	})
+
+	it('takes a ? after the # for part of what follows the #', () => {
+		expect(searchOf('/a#x?userPasswordReset=t')).toBe('')
+		expect(searchOf('/a?b=1#x?userPasswordReset=t')).toBe('?b=1')
 	})
 })
 

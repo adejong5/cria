@@ -67,8 +67,8 @@ describe('finishOpenId', () => {
 	const provider = {key: 'example', name: 'Example', auth_url: 'https://id.example.com/authorize', client_id: 'cria', scope: 'openid'}
 
 	/** The state this browser sent out with an attempt that began on `next`. */
-	function begun(next: string): string {
-		return new URL(beginOpenId(provider, next)).searchParams.get('state')!
+	function begun(next: string, totp = ''): string {
+		return new URL(beginOpenId(provider, next, totp)).searchParams.get('state')!
 	}
 
 	it('signs in with the provider\'s code and says where the person was going', async () => {
@@ -108,20 +108,26 @@ describe('finishOpenId', () => {
 	})
 
 	it('sends the kept authenticator code along with the next round, once', async () => {
-		keepTotp('123456')
 		const signInWith = vi.fn(async () => undefined)
-		await finishOpenId({provider: 'example', code: 'def', refused: false, state: begun('/upcoming')}, signInWith)
+		await finishOpenId({provider: 'example', code: 'def', refused: false, state: begun('/upcoming', '123456')}, signInWith)
 		expect(signInWith).toHaveBeenCalledWith('example', 'def', redirectUrl('example'), '123456')
 		expect(takeTotp()).toBe('')
 	})
 
 	it('asks again, and says why, when the kept code wasn\'t taken', async () => {
-		keepTotp('000000')
 		const wrong = async () => {
 			throw new ApiProblem(412, 'Invalid totp passcode.', CODE_NEEDED)
 		}
-		expect(await finishOpenId({provider: 'example', code: 'def', refused: false, state: begun('/upcoming')}, wrong))
+		expect(await finishOpenId({provider: 'example', code: 'def', refused: false, state: begun('/upcoming', '000000')}, wrong))
 			.toEqual({is: 'code', next: '/upcoming', problem: 'Invalid totp passcode.'})
+	})
+
+	it('sends no code kept for an attempt that was given up at the provider', async () => {
+		// A code was entered, the browser went to the provider, and came back to the login page without one.
+		begun('/upcoming', '123456')
+		const signInWith = vi.fn(async () => undefined)
+		await finishOpenId({provider: 'example', code: 'def', refused: false, state: begun('/upcoming')}, signInWith)
+		expect(signInWith).toHaveBeenCalledWith('example', 'def', redirectUrl('example'), undefined)
 	})
 
 	it('says what went wrong otherwise', async () => {
