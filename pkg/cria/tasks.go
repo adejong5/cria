@@ -40,6 +40,20 @@ func LockTask(s *xorm.Session, taskID int64) (*models.Task, error) {
 	return task, nil
 }
 
+// LockProject holds a project's row until the transaction ends, so that two
+// changes to what hangs off one project (its departments) run one after the
+// other. It fails for a project that doesn't exist or is in the trash.
+func LockProject(s *xorm.Session, projectID int64) error {
+	has, err := locking(s.Where("id = ?", projectID)).Cols("id").Get(&models.Project{})
+	if err != nil {
+		return err
+	}
+	if !has {
+		return models.ErrProjectDoesNotExist{ID: projectID}
+	}
+	return nil
+}
+
 // LockUser holds a user's row until the transaction ends, so that two
 // changes to what hangs off one user (their settings) run one after the
 // other. It fails for a user who doesn't exist.

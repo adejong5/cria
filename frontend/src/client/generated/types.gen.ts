@@ -737,6 +737,32 @@ export type CriaCalendarFailed = {
     reason?: 'not_found' | 'unavailable' | 'truncated';
 };
 
+export type CriaDepartmentOrder = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    /**
+     * Ids of the project's departments, in walking order. Departments left out follow, in the order they had.
+     */
+    department_ids: Array<number> | null;
+};
+
+export type CriaDepartmentSuggestion = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    /**
+     * The department a task with this item name was last put in, in this project. Left out when there is none: ask a model, or the user.
+     */
+    department?: CriaStoreDepartment;
+    /**
+     * The item name the title was read as: lower case, without spaces or punctuation around its words, and without common English plural endings, so "Eggs" and "egg" are one item. A key, not a word to show: "cookies" reads as "cooky". Empty for a title that is no item name: nothing but punctuation, or over 100 characters.
+     */
+    item?: string;
+};
+
 export type CriaGoogleAuthUrlBodyBody = {
     /**
      * A URL to the JSON Schema for this object.
@@ -962,6 +988,37 @@ export type CriaSnoozeInputBody = {
     minutes: number;
 };
 
+export type CriaStoreDepartment = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    /**
+     * When the department was created.
+     */
+    readonly created?: string;
+    /**
+     * The numeric id of the department.
+     */
+    readonly id?: number;
+    /**
+     * Where the department comes when walking the store: lists are sorted by it, lowest first. A new department comes last. Change it with the order endpoint.
+     */
+    readonly position?: number;
+    /**
+     * The project the department belongs to.
+     */
+    readonly project_id?: number;
+    /**
+     * The department's name, like "Dairy". Unique in its project, whatever the case. Spaces around it are dropped.
+     */
+    title?: string;
+    /**
+     * When the department last changed.
+     */
+    readonly updated?: string;
+};
+
 export type CriaTaskCalendarEvent = {
     /**
      * A URL to the JSON Schema for this object.
@@ -983,6 +1040,21 @@ export type CriaTaskCalendarEvent = {
      * The task's creator: the event is in their Google calendar.
      */
     user_id?: number;
+};
+
+export type CriaTaskDepartment = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    /**
+     * The id of the department the task is in, one of the task's project. 0 in an answer: the task is in none.
+     */
+    department_id?: number;
+    /**
+     * The task.
+     */
+    readonly task_id?: number;
 };
 
 export type DatabaseNotification = {
@@ -1765,6 +1837,18 @@ export type PaginatedBucket = {
      */
     readonly $schema?: string;
     items?: Array<Bucket> | null;
+    page?: number;
+    per_page?: number;
+    total?: number;
+    total_pages?: number;
+};
+
+export type PaginatedCriaTaskDepartment = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    items?: Array<CriaTaskDepartment> | null;
     page?: number;
     per_page?: number;
     total?: number;
@@ -4917,6 +5001,24 @@ export type CriaCalendarEventsWritable = {
     failed?: Array<CriaCalendarFailed> | null;
 };
 
+export type CriaDepartmentOrderWritable = {
+    /**
+     * Ids of the project's departments, in walking order. Departments left out follow, in the order they had.
+     */
+    department_ids: Array<number> | null;
+};
+
+export type CriaDepartmentSuggestionWritable = {
+    /**
+     * The department a task with this item name was last put in, in this project. Left out when there is none: ask a model, or the user.
+     */
+    department?: CriaStoreDepartmentWritable;
+    /**
+     * The item name the title was read as: lower case, without spaces or punctuation around its words, and without common English plural endings, so "Eggs" and "egg" are one item. A key, not a word to show: "cookies" reads as "cooky". Empty for a title that is no item name: nothing but punctuation, or over 100 characters.
+     */
+    item?: string;
+};
+
 export type CriaGoogleAuthUrlBodyBodyWritable = {
     /**
      * Google's consent screen for this linking. Open it in the browser that made this request.
@@ -5040,6 +5142,13 @@ export type CriaSnoozeInputBodyWritable = {
     minutes: number;
 };
 
+export type CriaStoreDepartmentWritable = {
+    /**
+     * The department's name, like "Dairy". Unique in its project, whatever the case. Spaces around it are dropped.
+     */
+    title?: string;
+};
+
 export type CriaTaskCalendarEventWritable = {
     /**
      * The event in Google Calendar's web UI. Only for the task's creator; empty for everyone else and without an event.
@@ -5057,6 +5166,13 @@ export type CriaTaskCalendarEventWritable = {
      * The task's creator: the event is in their Google calendar.
      */
     user_id?: number;
+};
+
+export type CriaTaskDepartmentWritable = {
+    /**
+     * The id of the department the task is in, one of the task's project. 0 in an answer: the task is in none.
+     */
+    department_id?: number;
 };
 
 export type DatabaseNotificationsWritable = {
@@ -5351,6 +5467,14 @@ export type PaginatedBotUserWritable = {
 
 export type PaginatedBucketWritable = {
     items?: Array<BucketWritable> | null;
+    page?: number;
+    per_page?: number;
+    total?: number;
+    total_pages?: number;
+};
+
+export type PaginatedCriaTaskDepartmentWritable = {
+    items?: Array<CriaTaskDepartmentWritable> | null;
     page?: number;
     per_page?: number;
     total?: number;
@@ -9444,6 +9568,242 @@ export type ProjectsBackgroundUploadResponses = {
 
 export type ProjectsBackgroundUploadResponse = ProjectsBackgroundUploadResponses[keyof ProjectsBackgroundUploadResponses];
 
+export type CriaDepartmentsListData = {
+    body?: never;
+    path: {
+        /**
+         * The numeric id of the project.
+         */
+        project: number;
+    };
+    query?: never;
+    url: '/projects/{project}/departments';
+};
+
+export type CriaDepartmentsListErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type CriaDepartmentsListError = CriaDepartmentsListErrors[keyof CriaDepartmentsListErrors];
+
+export type CriaDepartmentsListResponses = {
+    /**
+     * OK
+     */
+    200: Array<CriaStoreDepartment> | null;
+};
+
+export type CriaDepartmentsListResponse = CriaDepartmentsListResponses[keyof CriaDepartmentsListResponses];
+
+export type CriaDepartmentsCreateData = {
+    body: CriaStoreDepartmentWritable;
+    path: {
+        /**
+         * The numeric id of the project.
+         */
+        project: number;
+    };
+    query?: never;
+    url: '/projects/{project}/departments';
+};
+
+export type CriaDepartmentsCreateErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type CriaDepartmentsCreateError = CriaDepartmentsCreateErrors[keyof CriaDepartmentsCreateErrors];
+
+export type CriaDepartmentsCreateResponses = {
+    /**
+     * Created
+     */
+    201: CriaStoreDepartment;
+};
+
+export type CriaDepartmentsCreateResponse = CriaDepartmentsCreateResponses[keyof CriaDepartmentsCreateResponses];
+
+export type CriaDepartmentsOrderData = {
+    body: CriaDepartmentOrderWritable;
+    path: {
+        /**
+         * The numeric id of the project.
+         */
+        project: number;
+    };
+    query?: never;
+    url: '/projects/{project}/departments/order';
+};
+
+export type CriaDepartmentsOrderErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type CriaDepartmentsOrderError = CriaDepartmentsOrderErrors[keyof CriaDepartmentsOrderErrors];
+
+export type CriaDepartmentsOrderResponses = {
+    /**
+     * OK
+     */
+    200: Array<CriaStoreDepartment> | null;
+};
+
+export type CriaDepartmentsOrderResponse = CriaDepartmentsOrderResponses[keyof CriaDepartmentsOrderResponses];
+
+export type CriaDepartmentsSuggestData = {
+    body?: never;
+    path: {
+        /**
+         * The numeric id of the project.
+         */
+        project: number;
+    };
+    query: {
+        /**
+         * The title of the task, like "milk".
+         */
+        title: string;
+    };
+    url: '/projects/{project}/departments/suggest';
+};
+
+export type CriaDepartmentsSuggestErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type CriaDepartmentsSuggestError = CriaDepartmentsSuggestErrors[keyof CriaDepartmentsSuggestErrors];
+
+export type CriaDepartmentsSuggestResponses = {
+    /**
+     * OK
+     */
+    200: CriaDepartmentSuggestion;
+};
+
+export type CriaDepartmentsSuggestResponse = CriaDepartmentsSuggestResponses[keyof CriaDepartmentsSuggestResponses];
+
+export type CriaDepartmentsTasksData = {
+    body?: never;
+    path: {
+        /**
+         * The numeric id of the project.
+         */
+        project: number;
+    };
+    query?: {
+        /**
+         * 1-based page number.
+         */
+        page?: number;
+        /**
+         * Items per page. Defaults to the instance's configured maximum (service.maxitemsperpage, reported as max_items_per_page by /info) and is silently capped at it; asking for more is not an error.
+         */
+        per_page?: number;
+        /**
+         * Also the departments of done tasks. Without it, only those of open tasks.
+         */
+        done?: boolean;
+    };
+    url: '/projects/{project}/departments/tasks';
+};
+
+export type CriaDepartmentsTasksErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type CriaDepartmentsTasksError = CriaDepartmentsTasksErrors[keyof CriaDepartmentsTasksErrors];
+
+export type CriaDepartmentsTasksResponses = {
+    /**
+     * OK
+     */
+    200: PaginatedCriaTaskDepartment;
+};
+
+export type CriaDepartmentsTasksResponse = CriaDepartmentsTasksResponses[keyof CriaDepartmentsTasksResponses];
+
+export type CriaDepartmentsDeleteData = {
+    body?: never;
+    path: {
+        /**
+         * The numeric id of the project.
+         */
+        project: number;
+        /**
+         * The numeric id of the department.
+         */
+        department: number;
+    };
+    query?: never;
+    url: '/projects/{project}/departments/{department}';
+};
+
+export type CriaDepartmentsDeleteErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type CriaDepartmentsDeleteError = CriaDepartmentsDeleteErrors[keyof CriaDepartmentsDeleteErrors];
+
+export type CriaDepartmentsDeleteResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type CriaDepartmentsDeleteResponse = CriaDepartmentsDeleteResponses[keyof CriaDepartmentsDeleteResponses];
+
+export type CriaDepartmentsUpdateData = {
+    body: CriaStoreDepartmentWritable;
+    path: {
+        /**
+         * The numeric id of the project.
+         */
+        project: number;
+        /**
+         * The numeric id of the department.
+         */
+        department: number;
+    };
+    query?: never;
+    url: '/projects/{project}/departments/{department}';
+};
+
+export type CriaDepartmentsUpdateErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type CriaDepartmentsUpdateError = CriaDepartmentsUpdateErrors[keyof CriaDepartmentsUpdateErrors];
+
+export type CriaDepartmentsUpdateResponses = {
+    /**
+     * OK
+     */
+    200: CriaStoreDepartment;
+};
+
+export type CriaDepartmentsUpdateResponse = CriaDepartmentsUpdateResponses[keyof CriaDepartmentsUpdateResponses];
+
 export type SharesListData = {
     body?: never;
     path: {
@@ -12037,6 +12397,126 @@ export type TaskCommentsUpdateResponses = {
 };
 
 export type TaskCommentsUpdateResponse = TaskCommentsUpdateResponses[keyof TaskCommentsUpdateResponses];
+
+export type CriaTaskDepartmentDeleteData = {
+    body?: never;
+    path: {
+        /**
+         * The numeric id of the task.
+         */
+        task: number;
+    };
+    query?: never;
+    url: '/tasks/{task}/department';
+};
+
+export type CriaTaskDepartmentDeleteErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type CriaTaskDepartmentDeleteError = CriaTaskDepartmentDeleteErrors[keyof CriaTaskDepartmentDeleteErrors];
+
+export type CriaTaskDepartmentDeleteResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type CriaTaskDepartmentDeleteResponse = CriaTaskDepartmentDeleteResponses[keyof CriaTaskDepartmentDeleteResponses];
+
+export type CriaTaskDepartmentReadData = {
+    body?: never;
+    path: {
+        /**
+         * The numeric id of the task.
+         */
+        task: number;
+    };
+    query?: never;
+    url: '/tasks/{task}/department';
+};
+
+export type CriaTaskDepartmentReadErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type CriaTaskDepartmentReadError = CriaTaskDepartmentReadErrors[keyof CriaTaskDepartmentReadErrors];
+
+export type CriaTaskDepartmentReadResponses = {
+    /**
+     * OK
+     */
+    200: CriaTaskDepartment;
+};
+
+export type CriaTaskDepartmentReadResponse = CriaTaskDepartmentReadResponses[keyof CriaTaskDepartmentReadResponses];
+
+export type PatchCriaTaskDepartmentReadData = {
+    body: Array<JsonPatchOp> | null;
+    path: {
+        /**
+         * The numeric id of the task.
+         */
+        task: number;
+    };
+    query?: never;
+    url: '/tasks/{task}/department';
+};
+
+export type PatchCriaTaskDepartmentReadErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type PatchCriaTaskDepartmentReadError = PatchCriaTaskDepartmentReadErrors[keyof PatchCriaTaskDepartmentReadErrors];
+
+export type PatchCriaTaskDepartmentReadResponses = {
+    /**
+     * OK
+     */
+    200: CriaTaskDepartment;
+};
+
+export type PatchCriaTaskDepartmentReadResponse = PatchCriaTaskDepartmentReadResponses[keyof PatchCriaTaskDepartmentReadResponses];
+
+export type CriaTaskDepartmentUpdateData = {
+    body: CriaTaskDepartmentWritable;
+    path: {
+        /**
+         * The numeric id of the task.
+         */
+        task: number;
+    };
+    query?: never;
+    url: '/tasks/{task}/department';
+};
+
+export type CriaTaskDepartmentUpdateErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type CriaTaskDepartmentUpdateError = CriaTaskDepartmentUpdateErrors[keyof CriaTaskDepartmentUpdateErrors];
+
+export type CriaTaskDepartmentUpdateResponses = {
+    /**
+     * OK
+     */
+    200: CriaTaskDepartment;
+};
+
+export type CriaTaskDepartmentUpdateResponse = CriaTaskDepartmentUpdateResponses[keyof CriaTaskDepartmentUpdateResponses];
 
 export type TasksDuplicateData = {
     body?: never;

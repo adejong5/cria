@@ -94,6 +94,10 @@ calls it where it reads tasks, because it writes a task out (GET and REPORT)
 from the task alone. Storing what a CalDAV PUT says goes through
 `pkg/cria/schedule` like any other write.
 
+A project has one hook of its own: `models.AddCriaProjectDuplicated` runs once
+a duplicated project's tasks are copied, with the old and new task IDs.
+`pkg/cria/departments` uses it to copy a store's departments.
+
 A new kind of hook needs a `// cria:` line in an upstream file. Add one only
 when an event can't do the job, and list it in CRIA.md.
 
@@ -117,6 +121,19 @@ events after it commits (`events.DispatchPending`).
 with a task: its listeners only say which task changed, and one function
 (`Sync`) reads the task as it is and makes the other side match. It can run
 any number of times, so a failed write is simply run again.
+
+Where a listener only tidies up, make reads right without it. A task that moves
+to another project loses its department, and upstream has no hook there:
+`pkg/cria/departments` only counts a department of the project the task is in,
+so the answer is right at once, and its listener removes the stale row later.
+The same listener removes a project's departments when the project is deleted
+for good.
+
+## Locks
+
+Changes that read before they write take turns by locking the row they hang
+off: `cria.LockTask`, `cria.LockProject`, `cria.LockUser`. Use
+`db.NewWriteSession` in the route, so SQLite queues the whole transaction.
 
 ## Cron jobs
 
