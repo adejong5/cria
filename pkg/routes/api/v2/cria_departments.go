@@ -40,7 +40,7 @@ type criaTaskDepartment struct {
 
 type criaDepartmentSuggestion struct {
 	Item       string               `json:"item" doc:"The item name the title was read as: lower case, without spaces or punctuation around its words, and without common English plural endings, so \"Eggs\" and \"egg\" are one item. A key, not a word to show: \"cookies\" reads as \"cooky\". Empty for a title that is no item name: nothing but punctuation, or over 100 characters."`
-	Department *criaStoreDepartment `json:"department" doc:"The department a task with this item name was last put in, in this project. Null when there is none: ask a model, or the user."`
+	Department *criaStoreDepartment `json:"department,omitempty" doc:"The department a task with this item name was last put in, in this project. Left out when there is none: ask a model, or the user."`
 }
 
 type criaDepartmentsInput struct {

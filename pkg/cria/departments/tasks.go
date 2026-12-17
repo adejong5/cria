@@ -124,7 +124,7 @@ func Clear(s *xorm.Session, taskID int64) error {
 // Suggestion is what a project remembers for a title.
 type Suggestion struct {
 	Item       string      `json:"item"`
-	Department *Department `json:"department"`
+	Department *Department `json:"department,omitempty"`
 }
 
 // Suggest returns the department the project remembers for a title.
@@ -254,28 +254,37 @@ func insertRows[T any](s *xorm.Session, rows []*T, keepTimes bool) error {
 
 // duplicateTasks gives the copy of a task duplicated within its project
 // the same department: old task id to new task id. The tasks of a
-// duplicated project are in another project, and are duplicateProject's.
+// duplicated project are in another project, where the department is not
+// one to be in: those are duplicateProject's.
 func duplicateTasks(s *xorm.Session, newTaskIDs map[int64]int64) error {
-	// Several tasks are a whole project's: nothing to do here, and no need
-	// to ask for each of them.
-	if len(newTaskIDs) != 1 {
-		return nil
+	oldIDs := make([]int64, 0, len(newTaskIDs))
+	for oldID := range newTaskIDs {
+		oldIDs = append(oldIDs, oldID)
 	}
-	for oldID, newID := range newTaskIDs {
-		var tasks []*models.Task
-		if err := s.Unscoped().In("id", oldID, newID).Cols("id", "project_id").Find(&tasks); err != nil {
+	// In parts: a project's whole task list can hold more ids than a
+	// database takes as parameters of one query.
+	for len(oldIDs) > 0 {
+		part := oldIDs[:min(len(oldIDs), insertAtOnce)]
+		oldIDs = oldIDs[len(part):]
+		var rows []*TaskDepartment
+		if err := s.In("task_id", part).Find(&rows); err != nil {
 			return err
 		}
-		// A project's only task: its copy is in the project's copy.
-		if len(tasks) != 2 || tasks[0].ProjectID != tasks[1].ProjectID {
-			return nil
-		}
-		row, err := OfTask(s, &models.Task{ID: oldID, ProjectID: tasks[0].ProjectID})
-		if err != nil || row.DepartmentID == 0 {
-			return err
-		}
-		if _, err := s.Insert(&TaskDepartment{TaskID: newID, DepartmentID: row.DepartmentID}); err != nil {
-			return err
+		// Mostly none: then the tasks needn't be asked for.
+		for _, row := range rows {
+			newID := newTaskIDs[row.TaskID]
+			inProject, err := s.Table("tasks").Where("id = ?", newID).
+				And(builder.In("project_id", builder.Select("project_id").From((&Department{}).TableName()).Where(builder.Eq{"id": row.DepartmentID}))).
+				Exist()
+			if err != nil {
+				return err
+			}
+			if !inProject {
+				continue
+			}
+			if _, err := s.Insert(&TaskDepartment{TaskID: newID, DepartmentID: row.DepartmentID}); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

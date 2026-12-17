@@ -754,7 +754,7 @@ export type CriaDepartmentSuggestion = {
      */
     readonly $schema?: string;
     /**
-     * The department a task with this item name was last put in, in this project. Null when there is none: ask a model, or the user.
+     * The department a task with this item name was last put in, in this project. Left out when there is none: ask a model, or the user.
      */
     department?: CriaStoreDepartment;
     /**
@@ -5010,7 +5010,7 @@ export type CriaDepartmentOrderWritable = {
 
 export type CriaDepartmentSuggestionWritable = {
     /**
-     * The department a task with this item name was last put in, in this project. Null when there is none: ask a model, or the user.
+     * The department a task with this item name was last put in, in this project. Left out when there is none: ask a model, or the user.
      */
     department?: CriaStoreDepartmentWritable;
     /**

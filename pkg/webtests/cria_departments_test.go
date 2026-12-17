@@ -137,6 +137,8 @@ func TestCriaDepartments(t *testing.T) {
 		do(t, http.MethodGet, base+"/suggest?title=Task%20%231", "", owner, http.StatusOK, &s)
 		assert.Equal(t, "task 1", s.Item)
 		assert.Nil(t, s.Department)
+		rec := humaRequest(t, e, http.MethodGet, base+"/suggest?title=nothing", "", owner, "")
+		assert.NotContains(t, rec.Body.String(), "department", "left out, not null")
 
 		do(t, http.MethodPut, path, fmt.Sprintf(`{"department_id":%d}`, dairy.ID), owner, http.StatusOK, &got)
 		assert.Equal(t, taskDepartment{TaskID: 1, DepartmentID: dairy.ID}, got)
