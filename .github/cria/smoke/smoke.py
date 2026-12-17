@@ -53,6 +53,8 @@ def part(name, run, *args):
         run(*args)
     except Stop:
         print(f'      the rest of "{name}" is skipped')
+    except Exception as error:  # an answer of a shape no check expected
+        check(f'"{name}" runs to its end', False, repr(error))
 
 
 def has(answer, *keys):
@@ -139,7 +141,8 @@ def recurring(api, project_id):
           and due < moved <= due + datetime.timedelta(days=7)
           and moved.astimezone(datetime.timezone.utc).weekday() == 3, after)
     status, schedules = api.call('GET', f'/tasks/schedules?task_ids={task_id}')
-    check('schedules are read for several tasks at once', status == 200, schedules)
+    check("the bulk read of schedules has the task's rule",
+          status == 200 and 'FREQ=WEEKLY;BYDAY=TH' in json.dumps(schedules), schedules)
     status, snoozed = api.call('POST', f'/tasks/{task_id}/snooze', {'minutes': 30})
     check('a task is snoozed', status == 201 and has(snoozed, 'reminder'), snoozed)
     status, event = api.call('GET', f'/tasks/{task_id}/calendar-event')
@@ -249,18 +252,24 @@ def push_check(base, reader, name):
             'endpoint': subscription['endpoint'], 'keys': subscription['keys'], 'label': 'smoke test'})
         check('the subscription is saved', status == 201, saved)
 
-        def received(count):
+        def received(wanted):
+            """Waits up to a minute for a push that wanted is true for, and
+            returns it, or None. A push that isn't a JSON object counts as
+            an empty one."""
             for _ in range(60):
-                got = browser.execute_script('return window.got')
-                if len(got) >= count:
-                    return [json.loads(text) for text in got]
+                for text in browser.execute_script('return window.got'):
+                    try:
+                        message = json.loads(text)
+                    except ValueError:
+                        message = {}
+                    if isinstance(message, dict) and wanted(message):
+                        return message
                 time.sleep(1)
-            return [json.loads(text) for text in browser.execute_script('return window.got')]
+            return None
 
         status, result = reader.call('POST', '/push/test')
         check('the test push is sent', status == 200 and result.get('sent') == 1, result)
-        got = received(1)
-        check('the browser receives it', any(m.get('type') == 'cria.test' for m in got), got)
+        check('the browser receives it', received(lambda m: m.get('type') == 'cria.test') is not None)
 
         # A real notification: another user assigns a task.
         boss.new_user('boss')
@@ -274,14 +283,9 @@ def push_check(base, reader, name):
         need('and creates a task', status == 201 and has(task, 'id'), task)
         status, _ = boss.call('PUT', f'/tasks/{task["id"]}/assignees', {'user_id': me['id']}, 'v1')
         need('and assigns it', status == 201, status)
-        assigned = []
-        for _ in range(60):
-            assigned = [m for m in received(0) if m.get('type') == 'task.assigned']
-            if assigned:
-                break
-            time.sleep(1)
+        assigned = received(lambda m: m.get('type') == 'task.assigned')
         check('the assignment arrives as a push, titled with the task',
-              bool(assigned) and 'Water the plants' in assigned[0].get('title', ''), assigned)
+              assigned is not None and 'Water the plants' in assigned.get('title', ''), assigned)
     finally:
         browser.quit()
         server.shutdown()

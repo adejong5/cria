@@ -171,8 +171,8 @@ It goes through the API: a recurring task, snooze, a store with departments, and
 what the server reports about push and Google. With `--push` it also subscribes a
 headless Firefox and waits for a test push and for the push of an assigned task;
 that needs Firefox, geckodriver and Python's `selenium`, and push keys on the
-instance. The script registers two throwaway users, so the instance needs
-registration turned on. Linking a Google account is not covered: it needs a person
+instance. The script registers a throwaway user (two with `--push`), so the
+instance needs registration turned on. Linking a Google account is not covered: it needs a person
 in a browser.
 
 Before 1.0, bump the minor version for features and the patch version for
