@@ -108,6 +108,9 @@ func (pd *ProjectDuplicate) Create(s *xorm.Session, doer web.Auth) (err error) {
 	if err != nil {
 		return
 	}
+	if err = criaProjectIsDuplicated(s, pd.ProjectID, pd.Project.ID, newTaskIDs); err != nil { // cria: Cria's rows for the project, see cria_hooks.go
+		return
+	}
 
 	log.Debugf("Duplicated all tasks from project %d into %d", pd.ProjectID, pd.Project.ID)
 

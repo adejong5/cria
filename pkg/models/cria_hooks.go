@@ -180,6 +180,25 @@ func criaTaskPurged(s *xorm.Session, taskID int64) error {
 	return nil
 }
 
+var criaProjectDuplicated []func(s *xorm.Session, oldProjectID, newProjectID int64, newTaskIDs map[int64]int64) error
+
+// AddCriaProjectDuplicated registers a function that runs, in the
+// duplication's transaction, once a project's tasks are copied: for Cria's
+// rows of the project. newTaskIDs is old task id to new task id. Call it
+// only from an init() function.
+func AddCriaProjectDuplicated(f func(s *xorm.Session, oldProjectID, newProjectID int64, newTaskIDs map[int64]int64) error) {
+	criaProjectDuplicated = append(criaProjectDuplicated, f)
+}
+
+func criaProjectIsDuplicated(s *xorm.Session, oldProjectID, newProjectID int64, newTaskIDs map[int64]int64) error {
+	for _, f := range criaProjectDuplicated {
+		if err := f(s, oldProjectID, newProjectID, newTaskIDs); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 type criaCron struct {
 	schedule string
 	job      func()
