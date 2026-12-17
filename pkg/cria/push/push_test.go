@@ -20,6 +20,7 @@ import (
 	"crypto/ecdh"
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -399,6 +400,7 @@ func TestMessage(t *testing.T) {
 	db.LoadAndAssertFixtures(t)
 	config.ServicePublicURL.Set("https://cria.example.com/")
 	t.Cleanup(func() { config.ServicePublicURL.Set("") })
+	reader := &user.User{ID: 1, Username: "user1", Language: "en"}
 
 	t.Run("a reminder", func(t *testing.T) {
 		m := push.MessageFor(&notifications.DatabaseNotification{
@@ -408,13 +410,37 @@ func TestMessage(t *testing.T) {
 				Task:    &models.Task{ID: 12, Title: "Water the plants"},
 				Project: &models.Project{ID: 1, Title: "Home"},
 			},
-		}, "en")
+		}, reader)
 		assert.Equal(t, "task.reminder", m.Type)
 		assert.Contains(t, m.Title, "Water the plants")
 		assert.Equal(t, "https://cria.example.com/tasks/12", m.URL)
 		assert.Equal(t, int64(12), m.TaskID)
 		assert.Equal(t, int64(7), m.NotificationID)
 		assert.Equal(t, []string{"done", "snooze"}, m.Actions)
+	})
+
+	// The stored row doesn't say who it was sent to, and the title needs it.
+	t.Run("an assignment, as stored", func(t *testing.T) {
+		stored := func(assignee *user.User) map[string]any {
+			raw, err := json.Marshal(&models.TaskAssignedNotification{
+				Doer:     &user.User{ID: 2, Username: "user2"},
+				Task:     &models.Task{ID: 12, Title: "Water the plants"},
+				Assignee: assignee,
+				Project:  &models.Project{ID: 1, Title: "Home"},
+			})
+			require.NoError(t, err)
+			row := map[string]any{}
+			require.NoError(t, json.Unmarshal(raw, &row))
+			return row
+		}
+		toMe := push.MessageFor(&notifications.DatabaseNotification{Name: "task.assigned", Notification: stored(reader)}, reader)
+		assert.Contains(t, toMe.Title, "Water the plants")
+		assert.Equal(t, int64(12), toMe.TaskID)
+
+		toOther := push.MessageFor(&notifications.DatabaseNotification{Name: "task.assigned", Notification: stored(&user.User{ID: 3, Username: "user3"})}, reader)
+		assert.Contains(t, toOther.Title, "Water the plants")
+		assert.Contains(t, toOther.Title, "user3")
+		assert.NotEqual(t, toMe.Title, toOther.Title)
 	})
 
 	t.Run("a comment shows its text without markup", func(t *testing.T) {
@@ -426,7 +452,7 @@ func TestMessage(t *testing.T) {
 				Comment: &models.TaskComment{Comment: "<p>Done &amp; <strong>dusted</strong>,\n see <a href=\"https://example.com\">here</a></p>" + strings.Repeat("<p>more</p>", 200)},
 				Project: &models.Project{ID: 1, Title: "Home"},
 			},
-		}, "en")
+		}, reader)
 		assert.Contains(t, m.Title, "Water the plants")
 		assert.True(t, strings.HasPrefix(m.Body, "Done & dusted, see here more"), m.Body)
 		assert.LessOrEqual(t, len([]rune(m.Body)), 300)
@@ -438,7 +464,7 @@ func TestMessage(t *testing.T) {
 		m := push.MessageFor(&notifications.DatabaseNotification{
 			Name:         "task.reminder",
 			Notification: map[string]any{"task": map[string]any{"id": 12}},
-		}, "en")
+		}, reader)
 		assert.Equal(t, "Cria", m.Title)
 		assert.Equal(t, int64(12), m.TaskID)
 	})
@@ -449,7 +475,7 @@ func TestMessage(t *testing.T) {
 		m := push.MessageFor(&notifications.DatabaseNotification{
 			Name:         "task.reminder",
 			Notification: map[string]any{"task": map[string]any{"id": 12}},
-		}, "en")
+		}, reader)
 		assert.Empty(t, m.URL, "not a relative one")
 		assert.Equal(t, int64(12), m.TaskID, "the app links by the task")
 		payload, err := push.Encode(m)
@@ -458,7 +484,7 @@ func TestMessage(t *testing.T) {
 	})
 
 	t.Run("a type without a title, about no task", func(t *testing.T) {
-		m := push.MessageFor(&notifications.DatabaseNotification{Name: "some.future.type", Notification: map[string]any{"x": 1}}, "en")
+		m := push.MessageFor(&notifications.DatabaseNotification{Name: "some.future.type", Notification: map[string]any{"x": 1}}, reader)
 		assert.Equal(t, "Cria", m.Title)
 		assert.Equal(t, "https://cria.example.com/", m.URL)
 		assert.Zero(t, m.TaskID)
