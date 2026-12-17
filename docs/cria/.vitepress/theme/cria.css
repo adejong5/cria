@@ -1,7 +1,8 @@
 /*
  * Cria theme for the docs, built from the "Sage & Vicuña Gold" tokens
  * (the app's default theme, web-next/src/theme/themes.ts: the values here
- * are the ones there, which are checked for contrast). Oat background, white surfaces, sage for
+ * are the ones there, which are checked for contrast, and a test there
+ * holds the two files to each other). Oat background, white surfaces, sage for
  * brand and links. Gold marks wins only, never status.
  */
 

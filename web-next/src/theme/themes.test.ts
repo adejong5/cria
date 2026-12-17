@@ -1,3 +1,5 @@
+/// <reference types="node" />
+import {readFileSync} from 'node:fs'
 import {describe, expect, it} from 'vitest'
 import {contrast} from '@/theme/contrast'
 import {type Palette, themes, variableOf} from '@/theme/themes'
@@ -58,5 +60,28 @@ describe('variableOf', () => {
 		expect(variableOf('surfaceAlt')).toBe('--cria-surface-alt')
 		expect(variableOf('onPrimary')).toBe('--cria-on-primary')
 		expect(variableOf('p1')).toBe('--cria-p1')
+	})
+})
+
+describe('the docs', () => {
+	// The docs site wears the default theme. Its stylesheet can't import
+	// from here, so it repeats the values: this keeps the two the same.
+	// (Tests run from web-next/.)
+	const styles = readFileSync('../docs/cria/.vitepress/theme/cria.css', 'utf8')
+
+	function tokens(block: string): Record<string, string> {
+		return Object.fromEntries([...block.matchAll(/(--cria-[a-z0-9-]+):\s*(#[0-9A-Fa-f]{6});/g)].map(found => [found[1], found[2]!.toUpperCase()]))
+	}
+	const light = tokens(styles.slice(styles.indexOf(':root {'), styles.indexOf('.dark {')))
+	const dark = tokens(styles.slice(styles.indexOf('.dark {'), styles.indexOf('/* Map the tokens')))
+	const sage = themes[0]
+
+	it.each([['light', light, sage.light], ['dark', dark, sage.dark]] as const)('have the default theme\'s %s colours', (_mode, inDocs, palette) => {
+		expect(Object.keys(inDocs).length).toBeGreaterThan(15)
+		for (const [variable, colour] of Object.entries(inDocs)) {
+			const token = (Object.keys(palette) as Token[]).find(candidate => variableOf(candidate) === variable)
+			expect(token, `${variable} is no token of the app`).toBeDefined()
+			expect(colour, variable).toBe(palette[token!].toUpperCase())
+		}
 	})
 })
