@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"runtime/debug"
 	"sort"
 	"strconv"
 	"sync"
@@ -50,6 +51,42 @@ const eventsReadTime = 45 * time.Second
 // week view asks for a few ranges; more than that waits its turn at the
 // client.
 const maxReadsPerUser = 4
+
+// MaxReadsPerMinute is how many reads of events one user may start at
+// Google in a minute. Answers from memory don't count. A week view asks for
+// a few ranges and moves a week at a time; someone asking for range after
+// range would use up the quota at Google that all users share.
+const MaxReadsPerMinute = 30
+
+// readsPerMinute is MaxReadsPerMinute; a variable for tests.
+var readsPerMinute = MaxReadsPerMinute
+
+// MaxKeptBudgets is how many users' read budgets are kept in memory at
+// once: those of users who read in about the last minute. A budget is a few
+// dozen bytes. When it is reached and none can go, a user without one is
+// refused until one can.
+const MaxKeptBudgets = 100000
+
+// MaxKeptLists is how many users' calendar lists are kept in memory at
+// once. When it is reached and none has run out, a new one is not kept.
+const MaxKeptLists = 1024
+
+// maxKeptBudgets and maxKeptLists are the limits above; variables for
+// tests.
+var (
+	maxKeptBudgets = MaxKeptBudgets
+	maxKeptLists   = MaxKeptLists
+)
+
+// How long at least between two looks through all budgets, or all lists,
+// for ones that can go: a full map is not looked through for every request.
+const sweepEvery = time.Second
+
+// readEventsFn is readEvents; a variable for tests.
+var readEventsFn = readEvents
+
+// The longest calendar list that is kept in memory between reads.
+const maxCachedListCalendars = 250
 
 // How many of a user's calendars are read at Google at once.
 const calendarsAtOnce = 4
@@ -144,6 +181,20 @@ type cachedEvents struct {
 	bytes  int
 }
 
+// readBudget is what a user has left of MaxReadsPerMinute: it fills up
+// again evenly over a minute.
+type readBudget struct {
+	left float64
+	at   time.Time
+}
+
+// cachedList is the calendar list of a user's account, kept for as long as
+// an answer is.
+type cachedList struct {
+	calendars []Calendar
+	until     time.Time
+}
+
 // epoch stands for a stretch of time in which a user's link and choice of
 // calendars didn't change. A read belongs to the one it began in.
 type epoch struct{ n uint64 }
@@ -161,12 +212,24 @@ var eventsState = struct {
 	// request made after. Only users with a read running are in it.
 	epochs map[int64]*epoch
 	epochN uint64
-	// reading counts a user's requests waiting for a read; atGoogle the
+	// reading counts, for a user, the requests whose read is not done
+	// yet, whether they still wait for it or have left; atGoogle the
 	// reads of the user that are running at Google, which several
 	// requests can share.
 	reading  map[int64]int
 	atGoogle map[int64]int
-}{cache: map[int64]map[eventsKey]cachedEvents{}, epochs: map[int64]*epoch{}, reading: map[int64]int{}, atGoogle: map[int64]int{}}
+	// budgets holds what each user has left of their reads per minute.
+	budgets map[int64]*readBudget
+	// lists holds each user's calendar list, so that reading another
+	// range doesn't ask Google for it again.
+	lists map[int64]cachedList
+	// When budgets and lists were last looked through for ones to drop.
+	budgetsSwept, listsSwept time.Time
+}{
+	cache: map[int64]map[eventsKey]cachedEvents{}, epochs: map[int64]*epoch{},
+	reading: map[int64]int{}, atGoogle: map[int64]int{},
+	budgets: map[int64]*readBudget{}, lists: map[int64]cachedList{},
+}
 
 var eventsReads singleflight.Group
 
@@ -176,6 +239,7 @@ func forgetEvents(userID int64) {
 	eventsState.Lock()
 	defer eventsState.Unlock()
 	delete(eventsState.epochs, userID)
+	delete(eventsState.lists, userID)
 	dropCached(userID)
 }
 
@@ -194,7 +258,119 @@ func clearEvents() {
 	clear(eventsState.epochs)
 	clear(eventsState.reading)
 	clear(eventsState.atGoogle)
+	clear(eventsState.budgets)
+	clear(eventsState.lists)
+	eventsState.budgetsSwept, eventsState.listsSwept = time.Time{}, time.Time{}
 	eventsState.bytes = 0
+}
+
+// spendRead takes one read from the user's budget for this minute, and is
+// false when none is left. With eventsState locked.
+//
+// A budget in use is never dropped: that would give its user a full one.
+// When the map is full, the budgets that have filled up again go; when
+// none has, a user without a budget is refused.
+func spendRead(userID int64, now time.Time) bool {
+	full := float64(readsPerMinute)
+	budget := eventsState.budgets[userID]
+	if budget == nil {
+		if len(eventsState.budgets) >= maxKeptBudgets {
+			if now.Sub(eventsState.budgetsSwept) < sweepEvery {
+				return false
+			}
+			eventsState.budgetsSwept = now
+			for id, other := range eventsState.budgets {
+				if other.left+now.Sub(other.at).Minutes()*full >= full {
+					delete(eventsState.budgets, id)
+				}
+			}
+			if len(eventsState.budgets) >= maxKeptBudgets {
+				return false
+			}
+		}
+		budget = &readBudget{left: full, at: now}
+		eventsState.budgets[userID] = budget
+	}
+	if passed := now.Sub(budget.at); passed > 0 {
+		budget.left = min(full, budget.left+passed.Minutes()*full)
+		budget.at = now
+	}
+	if budget.left < 1 {
+		return false
+	}
+	budget.left--
+	return true
+}
+
+// holdEpoch counts one more request that needs the user's current epoch, so
+// that it stays until releaseEpoch. With eventsState locked.
+func holdEpoch(userID int64) { eventsState.reading[userID]++ }
+
+// releaseEpoch ends a holdEpoch. The epoch goes with its last user. It
+// locks eventsState itself.
+func releaseEpoch(userID int64) {
+	eventsState.Lock()
+	defer eventsState.Unlock()
+	if eventsState.reading[userID]--; eventsState.reading[userID] <= 0 {
+		delete(eventsState.reading, userID)
+		delete(eventsState.epochs, userID)
+	}
+}
+
+// calendarsOf is the calendar list of the user's account: from memory when
+// it was read within the time an answer is kept, from Google otherwise. A
+// list read before the user's link or choice changed is not kept. The
+// calendars are the caller's own to change.
+func calendarsOf(ctx context.Context, userID int64, began *epoch) ([]*Calendar, error) {
+	own := func(list []Calendar) []*Calendar {
+		out := make([]*Calendar, 0, len(list))
+		for i := range list {
+			calendar := list[i]
+			out = append(out, &calendar)
+		}
+		return out
+	}
+	eventsState.Lock()
+	cached, ok := eventsState.lists[userID]
+	eventsState.Unlock()
+	if ok && time.Now().Before(cached.until) {
+		return own(cached.calendars), nil
+	}
+	fetched, err := fetchCalendars(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	if len(fetched) > maxCachedListCalendars {
+		return fetched, nil
+	}
+	list := make([]Calendar, 0, len(fetched))
+	for _, calendar := range fetched {
+		list = append(list, *calendar)
+	}
+	now := time.Now()
+	eventsState.Lock()
+	defer eventsState.Unlock()
+	if eventsState.epochs[userID] != began {
+		return fetched, nil
+	}
+	if _, has := eventsState.lists[userID]; !has && len(eventsState.lists) >= maxKeptLists {
+		// Full: the lists whose time is up go. When none is, this one is
+		// not kept; the next read asks Google again.
+		if now.Sub(eventsState.listsSwept) < sweepEvery {
+			return fetched, nil
+		}
+		eventsState.listsSwept = now
+		for id, other := range eventsState.lists {
+			if !now.Before(other.until) {
+				delete(eventsState.lists, id)
+			}
+		}
+		if len(eventsState.lists) >= maxKeptLists {
+			return fetched, nil
+		}
+	}
+	eventsState.lists[userID] = cachedList{calendars: list, until: now.Add(EventsCacheTime)}
+	return fetched, nil
 }
 
 // sizeOf is roughly how much memory an answer takes.
@@ -317,24 +493,40 @@ func EventsBetween(ctx context.Context, userID int64, from, to time.Time) (*Even
 		began = &epoch{n: eventsState.epochN}
 		eventsState.epochs[userID] = began
 	}
-	// Counted as reading from here, so that the epoch stays until this
-	// request is done with it.
-	eventsState.reading[userID]++
+	// Held from here until the read this request waits for is done, also
+	// when the request itself leaves before: the read's answer is kept
+	// only in the epoch it began in.
+	holdEpoch(userID)
 	eventsState.Unlock()
-	defer func() {
-		eventsState.Lock()
-		if eventsState.reading[userID]--; eventsState.reading[userID] <= 0 {
-			delete(eventsState.reading, userID)
-			delete(eventsState.epochs, userID)
-		}
-		eventsState.Unlock()
-	}()
 	// One read of a range for a user at a time; the others take its answer.
 	// Not one that began before the user's link or choice changed.
 	flight := fmt.Sprintf("%d %d %d %d", key.userID, began.n, key.from, key.to)
-	read, err, _ := eventsReads.Do(flight, func() (any, error) {
+	// A request whose client has gone leaves; the read goes on for the
+	// others and for the cache.
+	reading := eventsReads.DoChan(flight, func() (read any, err error) {
+		// It runs outside the request, where nothing else would catch a
+		// panic: one ends the read, not the server.
+		defer func() {
+			if failed := recover(); failed != nil {
+				log.Errorf("[Cria Google] Reading events for user %d: panic: %v\n%s", userID, failed, debug.Stack())
+				read, err = nil, fmt.Errorf("reading events: %v", failed)
+			}
+		}()
 		eventsState.Lock()
-		if eventsState.atGoogle[userID] >= maxReadsPerUser {
+		busy := eventsState.atGoogle[userID] >= maxReadsPerUser
+		eventsState.Unlock()
+		if busy {
+			return nil, &ErrTooManyReads{}
+		}
+		// Only a user with a link has a budget to spend: without one the
+		// read ends before Google is asked, and anyone could fill the
+		// memory for budgets.
+		linked, err := hasLink(userID)
+		if err != nil {
+			return nil, err
+		}
+		eventsState.Lock()
+		if eventsState.atGoogle[userID] >= maxReadsPerUser || (linked && !spendRead(userID, time.Now())) {
 			eventsState.Unlock()
 			return nil, &ErrTooManyReads{}
 		}
@@ -352,7 +544,7 @@ func EventsBetween(ctx context.Context, userID int64, from, to time.Time) (*Even
 		// answer, and it is worth keeping. Ended by time.
 		readCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), eventsReadTime)
 		defer cancel()
-		events, err := readEvents(readCtx, userID, from, to)
+		events, err := readEventsFn(readCtx, userID, began, from, to)
 		if err != nil {
 			return nil, err
 		}
@@ -361,13 +553,32 @@ func EventsBetween(ctx context.Context, userID int64, from, to time.Time) (*Even
 		}
 		return events, nil
 	})
-	if err != nil {
-		return nil, err
+	select {
+	case read := <-reading:
+		releaseEpoch(userID)
+		if read.Err != nil {
+			return nil, read.Err
+		}
+		return read.Val.(*Events), nil
+	case <-ctx.Done():
+		// The hold is given up when the read is done, which is within
+		// eventsReadTime.
+		go func() {
+			<-reading
+			releaseEpoch(userID)
+		}()
+		return nil, ctx.Err()
 	}
-	return read.(*Events), nil
 }
 
-func readEvents(ctx context.Context, userID int64, from, to time.Time) (*Events, error) {
+// hasLink is whether the user has a Google account linked, working or not.
+func hasLink(userID int64) (bool, error) {
+	s := db.NewReadSession()
+	defer s.Close()
+	return s.Where("user_id = ?", userID).Exist(&Account{})
+}
+
+func readEvents(ctx context.Context, userID int64, began *epoch, from, to time.Time) (*Events, error) {
 	out := &Events{Events: []*Event{}, Calendars: []*Calendar{}, Failed: []*FailedCalendar{}}
 
 	s := db.NewReadSession()
@@ -380,8 +591,9 @@ func readEvents(ctx context.Context, userID int64, from, to time.Time) (*Events,
 		return nil, err
 	}
 	// The list gives the names and colors, and says whether there is a link
-	// that works at all.
-	all, err := fetchCalendars(ctx, userID)
+	// that works at all. From memory when another range was just read: a
+	// link that stopped working then shows at the first calendar read.
+	all, err := calendarsOf(ctx, userID, began)
 	if err != nil {
 		return nil, err
 	}

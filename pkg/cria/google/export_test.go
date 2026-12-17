@@ -16,7 +16,10 @@
 
 package google
 
-import "time"
+import (
+	"context"
+	"time"
+)
 
 // Seal and Open are seal and open.
 func Seal(userID int64, plain string) (string, error)  { return seal(userID, plain) }
@@ -67,6 +70,44 @@ const CalendarsAtOnce = calendarsAtOnce
 
 // MaxReadsPerUser is maxReadsPerUser.
 const MaxReadsPerUser = maxReadsPerUser
+
+// SetReadsPerMinute changes how many reads one user may start at Google in
+// a minute, and returns the way back.
+func SetReadsPerMinute(n int) (restore func()) {
+	old := readsPerMinute
+	readsPerMinute = n
+	return func() { readsPerMinute = old }
+}
+
+// SetMaxKept changes how many users' budgets and calendar lists are kept in
+// memory, and returns the way back.
+func SetMaxKept(budgets, lists int) (restore func()) {
+	oldBudgets, oldLists := maxKeptBudgets, maxKeptLists
+	maxKeptBudgets, maxKeptLists = budgets, lists
+	return func() { maxKeptBudgets, maxKeptLists = oldBudgets, oldLists }
+}
+
+// Kept is how many users' budgets and calendar lists are in memory.
+func Kept() (budgets, lists int) {
+	eventsState.Lock()
+	defer eventsState.Unlock()
+	return len(eventsState.budgets), len(eventsState.lists)
+}
+
+// SpendRead is spendRead at a time of the test's.
+func SpendRead(userID int64, now time.Time) bool {
+	eventsState.Lock()
+	defer eventsState.Unlock()
+	return spendRead(userID, now)
+}
+
+// PanicInReads makes every read of events panic, and returns the way back.
+func PanicInReads() (restore func()) {
+	readEventsFn = func(context.Context, int64, *epoch, time.Time, time.Time) (*Events, error) {
+		panic("a read that panics")
+	}
+	return func() { readEventsFn = readEvents }
+}
 
 // SetMaxEvents changes how many events one answer holds, and returns the
 // way back.
