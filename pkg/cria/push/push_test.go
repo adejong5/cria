@@ -1043,6 +1043,8 @@ func TestOverdueTasksAreNotPushed(t *testing.T) {
 		change(t, func(s *xorm.Session) error {
 			return push.SaveSettings(s, owner, map[string]bool{push.TypeOverdue: false})
 		})
+		assert.Empty(t, overdueEvents(t, overdueTime), "the job doesn't ask about them")
+		// Also when it was turned off after the job looked.
 		events.TestListener(t, event, &push.OverdueListener{})
 		assert.Empty(t, service.received())
 
@@ -1050,6 +1052,7 @@ func TestOverdueTasksAreNotPushed(t *testing.T) {
 		change(t, func(s *xorm.Session) error {
 			return push.SaveSettings(s, owner, map[string]bool{"task.reminder": false})
 		})
+		assert.Len(t, overdueEvents(t, overdueTime), 1)
 		events.TestListener(t, event, &push.OverdueListener{})
 		assert.Len(t, service.received(), 1)
 	})

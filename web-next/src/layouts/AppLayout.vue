@@ -49,7 +49,7 @@
 				</RouterLink>
 				<!-- Not a route of this app: the stock app, served beside it. -->
 				<a
-					href="/classic/"
+					:href="classicScreen(undefined)"
 					class="hover:text-text"
 				>Classic app</a>
 			</div>
@@ -86,4 +86,5 @@
 import {RouterLink, RouterView} from 'vue-router'
 import NavIcon from '@/components/NavIcon.vue'
 import {navigation} from '@/layouts/navigation'
+import {classicScreen} from '@/router/classic'
 </script>

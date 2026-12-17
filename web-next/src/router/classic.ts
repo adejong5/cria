@@ -35,7 +35,7 @@ const handedOver = [
  * The same as SENSITIVE_QUERY_PARAMS in the classic app
  * (frontend/src/helpers/sensitiveQueryParams.ts).
  */
-const handedOverTokens = ['userPasswordReset', 'userEmailConfirm', 'accountDeletionConfirm']
+const handedOverToken = /[?&#](userPasswordReset|userEmailConfirm|accountDeletionConfirm)=/
 
 /**
  * The classic app's address for an address of this app that it still has to
@@ -50,7 +50,7 @@ export function classicAddress(path: string, fullPath: string): string | null {
 	}
 	const handed = handedOver.some(prefix => path === prefix || path.startsWith(prefix + '/'))
 	const rest = fullPath.slice(path.length)
-	const token = handedOverTokens.some(name => new RegExp(`[?&#]${name}=`).test(rest))
+	const token = handedOverToken.test(rest)
 	return handed || token ? CLASSIC_PREFIX + fullPath : null
 }
 

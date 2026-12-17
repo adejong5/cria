@@ -17,8 +17,9 @@
 import {computed} from 'vue'
 import {useRoute} from 'vue-router'
 import {classicScreen} from '@/router/classic'
+import {screenTitle} from '@/router'
 
 const route = useRoute()
-const title = computed(() => typeof route.meta.title === 'string' ? route.meta.title : 'Cria')
+const title = computed(() => screenTitle(route) || 'Cria')
 const classic = computed(() => classicScreen(route.name))
 </script>

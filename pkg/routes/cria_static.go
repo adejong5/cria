@@ -21,7 +21,6 @@ import (
 	"io"
 	"io/fs"
 	"net/http"
-	"os"
 	"path"
 	"strings"
 	"sync"
@@ -32,13 +31,13 @@ import (
 	"github.com/labstack/echo/v5"
 )
 
-// CriaClassicPrefix is where upstream's stock app is served: beside Cria's
+// criaClassicPrefix is where upstream's stock app is served: beside Cria's
 // own, as a fallback for what that doesn't do yet. The stock app is built for
 // this path (VIKUNJA_FRONTEND_BASE in the Dockerfile).
-const CriaClassicPrefix = "/classic"
+const criaClassicPrefix = "/classic"
 
 // criaStatic serves Cria's web app at / and upstream's stock app under
-// CriaClassicPrefix. It takes the place of upstream's static() in
+// criaClassicPrefix. It takes the place of upstream's static() in
 // setupStaticFrontendFilesHandler.
 func criaStatic() echo.MiddlewareFunc {
 	return criaStaticFrom(webnext.Files, static())
@@ -68,7 +67,7 @@ func criaStaticFrom(app fs.FS, classic echo.MiddlewareFunc) echo.MiddlewareFunc 
 			name := path.Join(rootPath, path.Clean("/"+p))
 
 			file, err := assets.Open(name)
-			if err != nil && !os.IsNotExist(err) {
+			if err != nil && !errors.Is(err, fs.ErrNotExist) {
 				return err
 			}
 			if err == nil {
@@ -151,7 +150,7 @@ func criaServeFile(c *echo.Context, file io.ReadSeeker, info fs.FileInfo, etag s
 // path there: "/classic/tasks/1" is "/tasks/1", "/classic" is "/".
 // "/classical" is not the stock app's.
 func criaClassicPath(p string) (rest string, ok bool) {
-	rest, ok = strings.CutPrefix(p, CriaClassicPrefix)
+	rest, ok = strings.CutPrefix(p, criaClassicPrefix)
 	if !ok || (rest != "" && !strings.HasPrefix(rest, "/")) {
 		return "", false
 	}
@@ -192,7 +191,7 @@ type criaIndex struct {
 func (i *criaIndex) load(assets http.FileSystem) (page string, info fs.FileInfo, has bool, err error) {
 	i.once.Do(func() {
 		file, err := assets.Open(path.Join(rootPath, indexFile))
-		if os.IsNotExist(err) {
+		if errors.Is(err, fs.ErrNotExist) {
 			return
 		}
 		if err != nil {

@@ -1,4 +1,4 @@
-# Cria CI: the checks a PR must pass (policy, go on SQLite and Postgres, web-next),
+# Cria CI: the checks a PR must pass (policy, lint, go on SQLite and Postgres, web-next),
 # plus a docs build that is not required yet.
 # See docs/cria/contributing.md.
 name: Cria CI
@@ -128,6 +128,20 @@ jobs:
           # themselves under -short, so they run without it.
           go test -timeout 45m -short ./pkg/cria/... ./pkg/migration ./pkg/models ./pkg/caldav ./pkg/routes/api/v2
           go test -timeout 45m ./pkg/caldavtests ./pkg/webtests
+
+  # golangci-lint on the whole Go module, with upstream's configuration and
+  # its composite action (which pins the linter's version).
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Placeholder for the embedded frontend
+        run: mkdir -p frontend/dist && touch frontend/dist/index.html
+
+      - uses: ./.github/actions/golangci-lint
 
   web-next:
     runs-on: ubuntu-latest

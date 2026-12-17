@@ -2,6 +2,11 @@ import {createRouter, createWebHistory, type RouteRecordRaw} from 'vue-router'
 import AppLayout from '@/layouts/AppLayout.vue'
 import {classicAddress} from '@/router/classic'
 
+/** The title of a screen, from its route. Empty when it has none. */
+export function screenTitle(route: {meta: Record<PropertyKey, unknown>}): string {
+	return typeof route.meta.title === 'string' ? route.meta.title : ''
+}
+
 /**
  * The app's screens. Addresses that have none here yet are the classic
  * app's (classic.ts): a task's (/tasks/12), which links and notifications
@@ -40,6 +45,6 @@ router.beforeEach(to => {
 })
 
 router.afterEach(to => {
-	const title = typeof to.meta.title === 'string' ? to.meta.title : ''
+	const title = screenTitle(to)
 	document.title = title === '' ? 'Cria' : `${title} · Cria`
 })

@@ -70,6 +70,8 @@ type Fake struct {
 	EventsStatus map[string]int
 	// While set, answers to event reads wait until it is closed.
 	Hold chan struct{}
+	// How many event reads are waiting on Hold now.
+	Held int
 	// Answer every call with a 500.
 	Down bool
 	// The events written to the primary calendar, by id, as the Calendar
@@ -78,6 +80,13 @@ type Fake struct {
 	Gone map[string]bool
 	// Answer writes of events with this status instead.
 	WriteStatus int
+	// Called with an event's id when its guests are read, before the
+	// answer is sent: for a change at Google between a read and a write.
+	// It runs with the fake locked, and changes Own directly.
+	OnGuestRead func(f *Fake, id string)
+	// How many writes were refused because the event changed since the
+	// state they named (If-Match).
+	Refused int
 	// The writes asked for: "POST <id> <sendUpdates>" and the like.
 	Writes []string
 	// Hand out no refresh token.
@@ -266,9 +275,11 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 		f.EventReads++
 		f.LastEventQuery = r.URL.Query()
 		if hold := f.Hold; hold != nil {
+			f.Held++
 			f.mu.Unlock()
 			<-hold
 			f.mu.Lock()
+			f.Held--
 		}
 		if status := f.EventsStatus[id]; status != 0 {
 			http.Error(w, `{"error":{"code":`+strconv.Itoa(status)+`}}`, status)
@@ -319,6 +330,22 @@ func (f *Fake) write(w http.ResponseWriter, r *http.Request, id string) {
 		delete(f.Own, id)
 		f.Gone[id] = true
 		w.WriteHeader(http.StatusNoContent)
+		return
+	case r.Method == http.MethodGet:
+		// The answer is the event as it was read; a change at Google
+		// right after it gives the event a new etag.
+		read := map[string]any{}
+		for k, v := range event {
+			read[k] = v
+		}
+		if f.OnGuestRead != nil {
+			f.OnGuestRead(f, id)
+		}
+		writeJSON(w, read)
+		return
+	case r.Header.Get("If-Match") != "" && r.Header.Get("If-Match") != event["etag"]:
+		f.Refused++
+		http.Error(w, `{"error":{"code":412}}`, http.StatusPreconditionFailed)
 		return
 	}
 	for k, v := range sent {

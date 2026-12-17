@@ -106,11 +106,12 @@ func (err *ErrInvalidRange) HTTPError() web.HTTPError {
 }
 
 // ErrTooManyReads means the user already has as many reads of events
-// running at Google as one user may.
+// running at Google as one user may, or started as many in the last minute
+// as one user may.
 type ErrTooManyReads struct{}
 
 func (*ErrTooManyReads) Error() string {
-	return "too many calendar reads at once, try again in a moment"
+	return "too many calendar reads, try again in a moment"
 }
 
 // HTTPError holds the http error description

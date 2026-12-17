@@ -48,6 +48,15 @@ var ErrEventGone = errors.New("the calendar has no such event")
 // the id of a new one.
 var ErrEventExists = errors.New("the calendar has an event with this id already")
 
+// errEventChanged is returned for a write that named the state of the
+// event it was made for, when the event changed at Google since.
+var errEventChanged = errors.New("the event changed at Google")
+
+// How often a change of guests is made again from a new reading of the
+// event, when the event changed at Google between the reading and the
+// write.
+const guestWriteTries = 3
+
 // OwnEvent is an event Cria makes.
 type OwnEvent struct {
 	// Chosen by Cria, see NewEventID.
@@ -177,13 +186,36 @@ func UpdateEvent(ctx context.Context, userID int64, e *OwnEvent, guests *GuestCh
 	ctx, cancel := context.WithTimeout(ctx, writeTime)
 	defer cancel()
 	path := ownEvents + "/" + url.PathEscape(e.ID)
-	body := e.body()
-	if guests != nil {
-		// The guests are written as a whole, so read them first.
+	tell := tellAll
+	if e.Quiet {
+		tell = tellNone
+	}
+	stored := &storedEvent{}
+	var err error
+	if guests == nil {
+		err = write(ctx, userID, http.MethodPatch, "an event", path, tell, e.body(), stored)
+	} else {
+		err = writeGuests(ctx, userID, path, tell, e, guests, stored)
+	}
+	if err != nil {
+		return nil, err
+	}
+	forgetEvents(userID)
+	return &Written{Etag: stored.Etag, Link: link(stored.HTMLLink)}, nil
+}
+
+// writeGuests writes the event with its guests changed. The guests are
+// written as a whole, so they are read first, and the write names the state
+// it was made for: a guest added in Google, or an answer to the invitation,
+// that arrives in between is not written over. The write is then made again
+// from a new reading, guestWriteTries times at most.
+func writeGuests(ctx context.Context, userID int64, path string, tell url.Values, e *OwnEvent, guests *GuestChange, stored *storedEvent) error {
+	for try := 1; ; try++ {
 		now := &storedEvent{}
-		if err := write(ctx, userID, http.MethodGet, "an event's guests", path, url.Values{"fields": {"attendees"}}, nil, now); err != nil {
-			return nil, err
+		if err := write(ctx, userID, http.MethodGet, "an event's guests", path, url.Values{"fields": {"etag,attendees"}}, nil, now); err != nil {
+			return err
 		}
+		body := e.body()
 		stay := make([]attendee, 0, len(now.Attendees)+len(guests.Invite))
 		has := map[string]bool{}
 		for _, guest := range now.Attendees {
@@ -201,17 +233,16 @@ func UpdateEvent(ctx context.Context, userID int64, e *OwnEvent, guests *GuestCh
 			}
 		}
 		body.Attendees = &stay
+		err := writeIf(ctx, userID, http.MethodPatch, "an event", path, tell, now.Etag, body, stored)
+		if !errors.Is(err, errEventChanged) {
+			return err
+		}
+		if try == guestWriteTries {
+			// Still changing: for the caller to try again later.
+			log.Errorf("[Cria Google] Writing an event for user %d: it changed at Google %d times while its guests were written", userID, try)
+			return &ErrUnreachable{}
+		}
 	}
-	tell := tellAll
-	if e.Quiet {
-		tell = tellNone
-	}
-	stored := &storedEvent{}
-	if err := write(ctx, userID, http.MethodPatch, "an event", path, tell, body, stored); err != nil {
-		return nil, err
-	}
-	forgetEvents(userID)
-	return &Written{Etag: stored.Etag, Link: link(stored.HTMLLink)}, nil
 }
 
 // AddressMark is a keyed hash of an address: enough to know the address
@@ -265,6 +296,12 @@ func link(htmlLink string) string {
 // or ErrEventExists when Google says so, and with ErrUnreachable for no
 // answer or any other refusal.
 func write(ctx context.Context, userID int64, method, what, path string, query url.Values, body, into any) error {
+	return writeIf(ctx, userID, method, what, path, query, "", body, into)
+}
+
+// writeIf is write for the event as it was when it had this etag: with
+// errEventChanged when it changed since. Without an etag it is write.
+func writeIf(ctx context.Context, userID int64, method, what, path string, query url.Values, etag string, body, into any) error {
 	var sent []byte
 	if body != nil {
 		var err error
@@ -279,7 +316,7 @@ func write(ctx context.Context, userID int64, method, what, path string, query u
 		if err != nil {
 			return err
 		}
-		status, err := writeOnce(ctx, token, method, path, query, sent, into)
+		status, err := writeOnce(ctx, token, method, path, query, etag, sent, into)
 		if err != nil {
 			log.Errorf("[Cria Google] Writing %s for user %d: %s", what, userID, describeErr(err))
 			return &ErrUnreachable{}
@@ -294,13 +331,15 @@ func write(ctx context.Context, userID int64, method, what, path string, query u
 			return ErrEventGone
 		case status == http.StatusConflict:
 			return ErrEventExists
+		case status == http.StatusPreconditionFailed && etag != "":
+			return errEventChanged
 		}
 		log.Errorf("[Cria Google] Writing %s for user %d: status %d", what, userID, status)
 		return &ErrUnreachable{}
 	}
 }
 
-func writeOnce(ctx context.Context, token, method, path string, query url.Values, body []byte, into any) (int, error) {
+func writeOnce(ctx context.Context, token, method, path string, query url.Values, etag string, body []byte, into any) (int, error) {
 	ctx, cancel := context.WithTimeout(ctx, callTime)
 	defer cancel()
 	var reader io.Reader
@@ -314,6 +353,9 @@ func writeOnce(ctx context.Context, token, method, path string, query url.Values
 	req.Header.Set("Authorization", "Bearer "+token)
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
+	}
+	if etag != "" {
+		req.Header.Set("If-Match", etag)
 	}
 	resp, err := httpClient().Do(req)
 	if err != nil {

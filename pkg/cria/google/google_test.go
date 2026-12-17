@@ -751,6 +751,71 @@ func TestEventsLimits(t *testing.T) {
 	require.Equal(t, google.OutcomeLinked, link(t, f, me))
 	require.NoError(t, show(mine, family))
 
+	t.Run("the budgets in memory have a limit, and one in use is never dropped", func(t *testing.T) {
+		google.ForgetEvents()
+		t.Cleanup(google.SetReadsPerMinute(2))
+		t.Cleanup(google.SetMaxKept(3, 3))
+		now := time.Now()
+		// Users 101 to 103 fill the memory; 101 uses its budget up.
+		for _, id := range []int64{101, 101, 102, 103} {
+			require.True(t, google.SpendRead(id, now))
+		}
+		require.False(t, google.SpendRead(101, now), "used up")
+
+		assert.False(t, google.SpendRead(104, now.Add(time.Second)), "no room, and no budget is given up for one")
+		assert.False(t, google.SpendRead(101, now.Add(time.Second)), "still used up")
+		assert.True(t, google.SpendRead(102, now.Add(time.Second)), "who has a budget still spends it")
+
+		// Budgets that have filled up again make room. User 103's has, half
+		// a minute after its one read.
+		later := now.Add(31 * time.Second)
+		assert.True(t, google.SpendRead(104, later))
+		budgets, _ := google.Kept()
+		assert.Equal(t, 3, budgets, "only the one that had filled up again went")
+		assert.False(t, google.SpendRead(105, later.Add(time.Millisecond)), "not looked through again right away")
+		// Those in use kept what they had: one read each by now, not two.
+		for _, id := range []int64{101, 102} {
+			assert.True(t, google.SpendRead(id, later), "user %d", id)
+			assert.False(t, google.SpendRead(id, later), "user %d", id)
+		}
+	})
+
+	t.Run("someone without a link has no budget", func(t *testing.T) {
+		google.ForgetEvents()
+		for range 3 {
+			_, err := google.EventsBetween(ctx, other, from, to)
+			require.ErrorAs(t, err, new(*google.ErrNotLinked))
+		}
+		budgets, _ := google.Kept()
+		assert.Zero(t, budgets)
+	})
+
+	t.Run("the calendar lists in memory have a limit", func(t *testing.T) {
+		google.ForgetEvents()
+		t.Cleanup(google.SetMaxKept(100, 0))
+		lists := f.Lists
+		for i := range 2 {
+			_, err := google.EventsBetween(ctx, me, from.Add(time.Duration(i)*time.Hour), to)
+			require.NoError(t, err)
+		}
+		assert.Equal(t, lists+2, f.Lists, "no room to keep it: asked for each time")
+		_, kept := google.Kept()
+		assert.Zero(t, kept)
+	})
+
+	t.Run("a read that panics fails alone", func(t *testing.T) {
+		google.ForgetEvents()
+		restore := google.PanicInReads()
+		_, err := google.EventsBetween(ctx, me, from, to)
+		restore()
+		require.Error(t, err)
+		assert.Zero(t, google.ReadsRunning(me))
+		_, epochs := google.EventsMemory()
+		assert.Zero(t, epochs)
+		_, err = google.EventsBetween(ctx, me, from, to)
+		require.NoError(t, err, "the next one reads")
+	})
+
 	t.Run("ranges within a minute are one question", func(t *testing.T) {
 		_, err := google.EventsBetween(ctx, me, from, to)
 		require.NoError(t, err)
@@ -774,7 +839,12 @@ func TestEventsLimits(t *testing.T) {
 			assert.NoError(t, err)
 			before <- got
 		}()
-		require.Eventually(t, func() bool { return google.ReadsRunning(me) == 1 }, 5*time.Second, 5*time.Millisecond)
+		// Not just begun: Google has been asked, so the read has its calendars.
+		require.Eventually(t, func() bool {
+			var held int
+			f.Set(func(f *googletest.Fake) { held = f.Held })
+			return held > 0
+		}, 5*time.Second, 5*time.Millisecond)
 
 		require.NoError(t, show(mine), "the choice changes while Google is being asked")
 		f.Set(func(f *googletest.Fake) { f.Hold = nil })
@@ -812,6 +882,94 @@ func TestEventsLimits(t *testing.T) {
 		assert.Zero(t, google.ReadsRunning(me))
 		_, err = google.EventsBetween(ctx, me, from, to.Add(time.Hour))
 		require.NoError(t, err, "there is room again")
+	})
+
+	t.Run("so many reads in a minute for one user, and no more", func(t *testing.T) {
+		google.ForgetEvents()
+		t.Cleanup(google.SetReadsPerMinute(3))
+		for i := range 3 {
+			_, err := google.EventsBetween(ctx, me, from.Add(time.Duration(i)*time.Hour), to)
+			require.NoError(t, err)
+		}
+		_, err := google.EventsBetween(ctx, me, from.Add(3*time.Hour), to)
+		require.ErrorAs(t, err, new(*google.ErrTooManyReads))
+
+		_, err = google.EventsBetween(ctx, me, from, to)
+		require.NoError(t, err, "an answer from memory costs nothing")
+		_, err = google.EventsBetween(ctx, other, from, to)
+		require.ErrorAs(t, err, new(*google.ErrNotLinked), "the limit is each user's own")
+	})
+
+	t.Run("the calendar list is not asked for again with each range", func(t *testing.T) {
+		google.ForgetEvents()
+		lists := f.Lists
+		for i := range 3 {
+			_, err := google.EventsBetween(ctx, me, from.Add(time.Duration(i)*time.Hour), to)
+			require.NoError(t, err)
+		}
+		assert.Equal(t, lists+1, f.Lists)
+
+		// A change of the choice asks again: the list in memory is from
+		// before it.
+		require.NoError(t, show(mine, family))
+		_, err := google.EventsBetween(ctx, me, from.Add(4*time.Hour), to)
+		require.NoError(t, err)
+		// One for the choice itself, one for the read.
+		assert.Equal(t, lists+3, f.Lists)
+	})
+
+	t.Run("a request whose client has gone leaves, and the read goes on", func(t *testing.T) {
+		google.ForgetEvents()
+		hold := make(chan struct{})
+		f.Set(func(f *googletest.Fake) { f.Hold = hold })
+		gone, leave := context.WithCancel(ctx)
+		left := make(chan error, 1)
+		go func() {
+			_, err := google.EventsBetween(gone, me, from, to)
+			left <- err
+		}()
+		require.Eventually(t, func() bool { return google.ReadsRunning(me) == 1 }, 5*time.Second, 5*time.Millisecond)
+		leave()
+		select {
+		case err := <-left:
+			require.ErrorIs(t, err, context.Canceled)
+		case <-time.After(5 * time.Second):
+			t.Fatal("the request waited for the read")
+		}
+		assert.Equal(t, 1, google.ReadsRunning(me), "the read is still running")
+
+		f.Set(func(f *googletest.Fake) { f.Hold = nil })
+		close(hold)
+		require.Eventually(t, func() bool { return google.ReadsRunning(me) == 0 }, 5*time.Second, 5*time.Millisecond)
+		reads := f.EventReads
+		got, err := google.EventsBetween(ctx, me, from, to)
+		require.NoError(t, err)
+		assert.NotEmpty(t, got.Events)
+		assert.Equal(t, reads, f.EventReads, "its answer was kept")
+	})
+
+	t.Run("also a request that had left before its read began", func(t *testing.T) {
+		google.ForgetEvents()
+		hold := make(chan struct{})
+		f.Set(func(f *googletest.Fake) { f.Hold = hold })
+		gone, leave := context.WithCancel(ctx)
+		leave()
+		_, err := google.EventsBetween(gone, me, from, to)
+		require.ErrorIs(t, err, context.Canceled)
+		require.Eventually(t, func() bool { return google.ReadsRunning(me) == 1 }, 5*time.Second, 5*time.Millisecond)
+
+		f.Set(func(f *googletest.Fake) { f.Hold = nil })
+		close(hold)
+		require.Eventually(t, func() bool { return google.ReadsRunning(me) == 0 }, 5*time.Second, 5*time.Millisecond)
+		reads := f.EventReads
+		got, err := google.EventsBetween(ctx, me, from, to)
+		require.NoError(t, err)
+		assert.NotEmpty(t, got.Events)
+		assert.Equal(t, reads, f.EventReads, "its answer was kept")
+		require.Eventually(t, func() bool {
+			_, epochs := google.EventsMemory()
+			return epochs == 0
+		}, 5*time.Second, 5*time.Millisecond, "nothing is held once the read is done")
 	})
 
 	t.Run("a calendar with more events than are read says so", func(t *testing.T) {

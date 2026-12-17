@@ -109,6 +109,60 @@ func TestCriaOverdueTasks(t *testing.T) {
 		s.Close()
 		assert.Empty(t, at(t, nine, nil))
 	})
+
+	// Upstream's query fails as a whole on such a user.
+	t.Run("someone else's time zone that doesn't load stops no one", func(t *testing.T) {
+		db.LoadAndAssertFixtures(t)
+		s := db.NewSession()
+		// Task 35, which user 2 follows, is overdue too, in a project that
+		// is no longer archived. User 2 has reminders on.
+		_, err := s.ID(35).Cols("due_date").Update(&Task{DueDate: nine.AddDate(0, -1, 0)})
+		require.NoError(t, err)
+		_, err = s.ID(21).Cols("is_archived").Update(&Project{})
+		require.NoError(t, err)
+		_, err = s.ID(2).Cols("timezone", "overdue_tasks_reminders_enabled").
+			Update(&user.User{Timezone: "Nowhere/Land", OverdueTasksRemindersEnabled: true})
+		require.NoError(t, err)
+		require.NoError(t, s.Commit())
+		s.Close()
+
+		due := at(t, nine, nil)
+		require.Len(t, due, 1)
+		assert.Equal(t, int64(1), due[0].UserID)
+
+		// What is avoided: the query as upstream's job runs it. If this
+		// stops failing, CriaOverdueTasks needn't leave those users out.
+		s = db.NewSession()
+		defer s.Close()
+		_, err = getUndoneOverdueTasks(s, nine, builder.Eq{"users.overdue_tasks_reminders_enabled": true})
+		require.Error(t, err)
+	})
+
+	t.Run("not the user whose own time zone doesn't load", func(t *testing.T) {
+		db.LoadAndAssertFixtures(t)
+		s := db.NewSession()
+		_, err := s.ID(1).Cols("timezone").Update(&user.User{Timezone: "Nowhere/Land"})
+		require.NoError(t, err)
+		require.NoError(t, s.Commit())
+		s.Close()
+		for _, minutes := range []int{-1, 0, 1} {
+			assert.Empty(t, at(t, nine.Add(time.Duration(minutes)*time.Minute), nil))
+		}
+		// Asked directly: no one is due, and the zone is named.
+		s = db.NewSession()
+		defer s.Close()
+		anyone, unloadable, err := criaOverdueTimeIsNow(s, nine, builder.Eq{"users.id": 1})
+		require.NoError(t, err)
+		assert.False(t, anyone)
+		assert.Equal(t, []string{"Nowhere/Land"}, unloadable)
+	})
+}
+
+// criaOverdueTimeFalls is criaOverdueTimeFallsIn by the time zone's name, as
+// the job asks it; false for a zone that doesn't load.
+func criaOverdueTimeFalls(now time.Time, timezone, at string) bool {
+	tz, loads := criaOverdueZone(timezone)
+	return loads && criaOverdueTimeFallsIn(now, tz, at)
 }
 
 // criaOverdueTimeFalls copies upstream's rule for a user's time of day. If
