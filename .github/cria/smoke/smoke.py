@@ -208,12 +208,9 @@ def api_checks(api):
 
 
 def push_check(base, reader, name):
-    try:
-        from selenium import webdriver
-        from selenium.webdriver.firefox.options import Options
-        from selenium.webdriver.firefox.service import Service
-    except ImportError:
-        sys.exit('--push needs the selenium package, Firefox and geckodriver.')
+    from selenium import webdriver
+    from selenium.webdriver.firefox.options import Options
+    from selenium.webdriver.firefox.service import Service
 
     boss = API(base)
     _, key = reader.call('GET', '/push/key')
@@ -257,9 +254,9 @@ def push_check(base, reader, name):
         need("the browser subscribes with the server's key", has(subscription, 'endpoint', 'keys'), subscription)
         status, saved = reader.call('POST', '/push/subscriptions', {
             'endpoint': subscription['endpoint'], 'keys': subscription['keys'], 'label': 'smoke test'})
-        check('the subscription is saved', status == 201, saved)
         if has(saved, 'id'):
             subscription_id = saved['id']
+        need('the subscription is saved', status == 201, saved)
 
         def received(wanted):
             """Waits up to a minute for a push that wanted is true for, and
@@ -312,6 +309,12 @@ def main():
     parser.add_argument('url', help="the instance's address, like http://127.0.0.1:3456")
     parser.add_argument('--push', action='store_true', help='also send a push to a headless Firefox')
     args = parser.parse_args()
+    if args.push:
+        # Before anything is done to the instance.
+        try:
+            import selenium  # noqa: F401
+        except ImportError:
+            sys.exit('--push needs the selenium package, Firefox and geckodriver.')
     # Few users: an instance limits how often they are registered.
     api = API(args.url)
     try:
