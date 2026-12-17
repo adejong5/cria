@@ -2,10 +2,10 @@
 	<div
 		class="pointer-events-auto flex min-h-tap max-w-md items-center gap-3 rounded-card border bg-surface py-1 pl-4 pr-1 text-text shadow-lg"
 		:class="toast.problem ? 'border-danger' : 'border-border'"
-		@pointerenter="hold(toast.id)"
-		@pointerleave="release(toast.id)"
-		@focusin="hold(toast.id)"
-		@focusout="release(toast.id)"
+		@pointerenter="hold(toast.id, 'pointer')"
+		@pointerleave="release(toast.id, 'pointer')"
+		@focusin="hold(toast.id, 'keyboard')"
+		@focusout="release(toast.id, 'keyboard')"
 	>
 		<span class="py-2">{{ toast.text }}</span>
 		<button

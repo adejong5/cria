@@ -39,7 +39,7 @@
 			</slot>
 		</button>
 		<ul
-			v-show="open"
+			v-if="open"
 			:id="id"
 			role="menu"
 			:aria-label="label"
