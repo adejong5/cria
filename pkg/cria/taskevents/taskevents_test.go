@@ -649,10 +649,12 @@ func TestAGuestAddedAtGoogleWhileTheGuestsAreWritten(t *testing.T) {
 	sync(t, id)
 	require.Empty(t, guests(own(f, id)[0]))
 
-	// Right after each of the next reads, someone adds a guest at Google.
+	// Right after each of the next reads, so many times, someone adds a
+	// guest at Google.
 	added := 0
 	addGuests := func(times int) {
 		f.Set(func(f *googletest.Fake) {
+			added = 0
 			f.OnGuestRead = func(f *googletest.Fake, eventID string) {
 				if added >= times {
 					return
@@ -660,7 +662,7 @@ func TestAGuestAddedAtGoogleWhileTheGuestsAreWritten(t *testing.T) {
 				added++
 				event := f.Own[eventID]
 				list, _ := event["attendees"].([]any)
-				event["attendees"] = append(list, map[string]any{"email": "late" + strconv.Itoa(added) + "@example.com"})
+				event["attendees"] = append(list, map[string]any{"email": "late" + strconv.Itoa(len(list)) + "@example.com"})
 				event["etag"] = `"at-google-` + strconv.Itoa(added) + `"`
 			}
 		})
@@ -677,10 +679,9 @@ func TestAGuestAddedAtGoogleWhileTheGuestsAreWritten(t *testing.T) {
 	s.Close()
 	sync(t, id)
 	assert.Equal(t, 1, refused(), "the write made from the first reading")
-	assert.ElementsMatch(t, []string{"late1@example.com", assigneeEmail}, guests(own(f, id)[0]))
+	assert.ElementsMatch(t, []string{"late0@example.com", assigneeEmail}, guests(own(f, id)[0]))
 
 	t.Run("an event that keeps changing is tried again later", func(t *testing.T) {
-		added = 0
 		addGuests(1000)
 		s := db.NewSession()
 		require.NoError(t, (&models.TaskAssginee{TaskID: id, UserID: assignee.ID}).Delete(s, creator))
@@ -694,12 +695,11 @@ func TestAGuestAddedAtGoogleWhileTheGuestsAreWritten(t *testing.T) {
 		assert.True(t, rows[0].Pending, "noted, for another try")
 		assert.Contains(t, guests(own(f, id)[0]), assigneeEmail, "nothing was written")
 
-		addGuests(0)
 		f.Set(func(f *googletest.Fake) { f.OnGuestRead = nil })
 		sync(t, id)
 		event := own(f, id)[0]
 		assert.NotContains(t, guests(event), assigneeEmail)
-		assert.Contains(t, guests(event), "late1@example.com", "who was added at Google stays")
+		assert.Contains(t, guests(event), "late0@example.com", "who was added at Google stays")
 	})
 }
 

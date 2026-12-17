@@ -44,6 +44,10 @@ import (
 // ErrEventGone is returned for an event the calendar doesn't have.
 var ErrEventGone = errors.New("the calendar has no such event")
 
+// ErrEventExists is returned when the calendar has, or had, an event with
+// the id of a new one.
+var ErrEventExists = errors.New("the calendar has an event with this id already")
+
 // errEventChanged is returned for a write that named the state of the
 // event it was made for, when the event changed at Google since.
 var errEventChanged = errors.New("the event changed at Google")
@@ -52,10 +56,6 @@ var errEventChanged = errors.New("the event changed at Google")
 // event, when the event changed at Google between the reading and the
 // write.
 const guestWriteTries = 3
-
-// ErrEventExists is returned when the calendar has, or had, an event with
-// the id of a new one.
-var ErrEventExists = errors.New("the calendar has an event with this id already")
 
 // OwnEvent is an event Cria makes.
 type OwnEvent struct {
@@ -195,14 +195,12 @@ func UpdateEvent(ctx context.Context, userID int64, e *OwnEvent, guests *GuestCh
 		if err := write(ctx, userID, http.MethodPatch, "an event", path, tell, e.body(), stored); err != nil {
 			return nil, err
 		}
-		forgetEvents(userID)
-		return &Written{Etag: stored.Etag, Link: link(stored.HTMLLink)}, nil
 	}
 	// The guests are written as a whole, so they are read first, and the
 	// write names the state it was made for: a guest added in Google, or
 	// an answer to the invitation, that arrives in between is not written
 	// over. The write is then made again from a new reading.
-	for try := 1; ; try++ {
+	for try := 1; guests != nil; try++ {
 		now := &storedEvent{}
 		if err := write(ctx, userID, http.MethodGet, "an event's guests", path, url.Values{"fields": {"etag,attendees"}}, nil, now); err != nil {
 			return nil, err
@@ -237,9 +235,10 @@ func UpdateEvent(ctx context.Context, userID int64, e *OwnEvent, guests *GuestCh
 		if err != nil {
 			return nil, err
 		}
-		forgetEvents(userID)
-		return &Written{Etag: stored.Etag, Link: link(stored.HTMLLink)}, nil
+		break
 	}
+	forgetEvents(userID)
+	return &Written{Etag: stored.Etag, Link: link(stored.HTMLLink)}, nil
 }
 
 // AddressMark is a keyed hash of an address: enough to know the address
