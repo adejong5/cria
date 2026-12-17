@@ -32,7 +32,6 @@ import (
 	"code.vikunja.io/api/pkg/i18n"
 	"code.vikunja.io/api/pkg/log"
 	"code.vikunja.io/api/pkg/models"
-	"code.vikunja.io/api/pkg/user"
 
 	"github.com/ThreeDotsLabs/watermill/message"
 	"xorm.io/builder"
@@ -105,10 +104,15 @@ func overdue(ctx context.Context, now time.Time) (dispatched int, err error) {
 	if !subscribed {
 		return 0, nil
 	}
-	// Only users with a subscription to push to, as List would find it.
-	withSubscription := builder.In("users.id",
-		builder.Select("user_id").From((&Subscription{}).TableName()).Where(usable()))
-	due, err := models.CriaOverdueTasks(s, now, withSubscription)
+	// Only users with a subscription to push to, as List would find it,
+	// who haven't turned this type of push off.
+	pushedTo := builder.And(
+		builder.In("users.id",
+			builder.Select("user_id").From((&Subscription{}).TableName()).Where(usable())),
+		builder.NotIn("users.id",
+			builder.Select("user_id").From((&Setting{}).TableName()).Where(builder.Eq{"name": TypeOverdue})),
+	)
+	due, err := models.CriaOverdueTasks(s, now, pushedTo)
 	if err != nil {
 		return 0, fmt.Errorf("find who is due: %w", err)
 	}
@@ -144,22 +148,13 @@ func (*OverdueListener) Handle(msg *message.Message) error {
 	if err := json.Unmarshal(msg.Payload, &event); err != nil {
 		return err
 	}
+	what := "Overdue reminder for user " + strconv.FormatInt(event.UserID, 10)
 	subs, m, err := prepareOverdue(&event)
 	if err != nil {
-		log.Errorf("[Cria push] Overdue reminder for user %d: %s", event.UserID, err)
+		log.Errorf("[Cria push] %s: %s", what, err)
 		return nil
 	}
-	if len(subs) == 0 {
-		return nil
-	}
-	outcomes, err := deliver(subs, m)
-	if err != nil {
-		log.Errorf("[Cria push] Overdue reminder for user %d: %s", event.UserID, err)
-		return nil
-	}
-	if _, err := record(outcomes); err != nil {
-		log.Errorf("[Cria push] Overdue reminder for user %d: store the outcome: %s", event.UserID, err)
-	}
+	send(subs, m, what)
 	return nil
 }
 
@@ -185,16 +180,13 @@ func prepareOverdue(event *OverdueEvent) ([]*Subscription, *Message, error) {
 	if !wanted {
 		return nil, nil, nil
 	}
-	u, err := user.GetUserByID(s, event.UserID)
-	if user.IsErrUserDoesNotExist(err) || user.IsErrAccountDisabled(err) || user.IsErrAccountLocked(err) {
-		return nil, nil, nil // no push, and nothing to fix
-	}
+	u, err := recipient(s, event.UserID)
 	if err != nil {
-		return nil, nil, fmt.Errorf("read the user: %w", err)
+		return nil, nil, err
 	}
 	// Their own setting for overdue reminders decides for the push as for
 	// the mail.
-	if !u.OverdueTasksRemindersEnabled {
+	if u == nil || !u.OverdueTasksRemindersEnabled {
 		return nil, nil, nil
 	}
 
@@ -247,17 +239,13 @@ func prepareOverdue(event *OverdueEvent) ([]*Subscription, *Message, error) {
 
 // overdueTask is the push for one overdue task, titled as its mail.
 func overdueTask(task *models.Task, project *models.Project, lang string) *Message {
-	m := &Message{
+	return &Message{
 		Type:    TypeOverdue,
 		Title:   shorten(i18n.T(lang, "notifications.task.overdue.subject", task.Title, project.Title)),
-		URL:     config.ServicePublicURL.GetString(),
+		URL:     taskURL(task.ID),
 		TaskID:  task.ID,
-		Actions: []string{"done", "snooze"},
+		Actions: taskActions(),
 	}
-	if m.URL != "" {
-		m.URL += "tasks/" + strconv.FormatInt(task.ID, 10)
-	}
-	return m
 }
 
 // overdueSummary is the push for several overdue tasks, titled as their

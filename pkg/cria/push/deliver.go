@@ -119,23 +119,58 @@ func (*Listener) Handle(msg *message.Message) error {
 	if err := json.Unmarshal(msg.Payload, &event); err != nil {
 		return err
 	}
+	what := "Notification " + strconv.FormatInt(event.NotificationID, 10)
 	subs, m, err := prepare(&event)
 	if err != nil {
-		log.Errorf("[Cria push] Notification %d: %s", event.NotificationID, err)
+		log.Errorf("[Cria push] %s: %s", what, err)
 		return nil
 	}
-	if len(subs) == 0 {
-		return nil
+	send(subs, m, what)
+	return nil
+}
+
+// send pushes a prepared message to its subscriptions and stores what came
+// of it. What fails is logged under label, never returned: the queue would
+// run the listener again and push twice to the subscriptions that worked.
+func send(subs []*Subscription, m *Message, label string) {
+	if len(subs) == 0 || m == nil {
+		return
 	}
 	outcomes, err := deliver(subs, m)
 	if err != nil {
-		log.Errorf("[Cria push] Notification %d: %s", event.NotificationID, err)
-		return nil
+		log.Errorf("[Cria push] %s: %s", label, err)
+		return
 	}
 	if _, err := record(outcomes); err != nil {
-		log.Errorf("[Cria push] Notification %d: store the outcome: %s", event.NotificationID, err)
+		log.Errorf("[Cria push] %s: store the outcome: %s", label, err)
 	}
-	return nil
+}
+
+// recipient is the user a push goes to, or nil for one who gets none: deleted,
+// disabled or locked. That is no error, and nothing to fix.
+func recipient(s *xorm.Session, userID int64) (*user.User, error) {
+	u, err := user.GetUserByID(s, userID)
+	if user.IsErrUserDoesNotExist(err) || user.IsErrAccountDisabled(err) || user.IsErrAccountLocked(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read the user: %w", err)
+	}
+	return u, nil
+}
+
+// taskActions are the buttons of a push about a task that is due: a new
+// slice each time, a message's own to change.
+func taskActions() []string { return []string{"done", "snooze"} }
+
+// taskURL is the link to a task, or empty without a public URL: never a
+// relative one.
+func taskURL(taskID int64) string {
+	base := config.ServicePublicURL.GetString()
+	if base == "" {
+		return ""
+	}
+	return base + "tasks/" + strconv.FormatInt(taskID, 10)
 }
 
 // prepare reads what to push for a stored notification and where to: nothing
@@ -169,12 +204,12 @@ func prepare(event *notifications.NotificationCreatedEvent) ([]*Subscription, *M
 	if !wanted {
 		return nil, nil, nil
 	}
-	u, err := user.GetUserByID(s, dbn.NotifiableID)
-	if user.IsErrUserDoesNotExist(err) || user.IsErrAccountDisabled(err) || user.IsErrAccountLocked(err) {
-		return nil, nil, nil // no push, and nothing to fix
-	}
+	u, err := recipient(s, dbn.NotifiableID)
 	if err != nil {
-		return nil, nil, fmt.Errorf("read the user: %w", err)
+		return nil, nil, err
+	}
+	if u == nil {
+		return nil, nil, nil
 	}
 	// As the notification list does: no push about a project the user can no
 	// longer read.
@@ -218,11 +253,9 @@ func messageFor(dbn *notifications.DatabaseNotification, u *user.User) *Message 
 	}
 	if about.Task != nil && about.Task.ID > 0 {
 		m.TaskID = about.Task.ID
-		if m.URL != "" {
-			m.URL += "tasks/" + strconv.FormatInt(about.Task.ID, 10)
-		}
+		m.URL = taskURL(about.Task.ID)
 		if dbn.Name == typeReminder {
-			m.Actions = []string{"done", "snooze"}
+			m.Actions = taskActions()
 		}
 	}
 	if about.Comment != nil {

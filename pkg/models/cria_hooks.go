@@ -295,17 +295,29 @@ type CriaOverdue struct {
 // The job's query reads every open task that is due, whoever it is for. So
 // this first asks whether any of the users has their time of day now, and
 // in most minutes ends there.
+//
+// The job's query fails as a whole on a user whose stored time zone doesn't
+// load. Those users are left out of it here, so that the others due in the
+// same minute are still found; they are never due themselves.
 func CriaOverdueTasks(s *xorm.Session, now time.Time, users builder.Cond) ([]*CriaOverdue, error) {
 	var cond builder.Cond = builder.Eq{"users.overdue_tasks_reminders_enabled": true}
 	if users != nil {
 		cond = builder.And(cond, users)
 	}
-	anyone, err := criaOverdueTimeIsNow(s, now, cond)
+	anyone, unloadable, err := criaOverdueTimeIsNow(s, now, cond)
 	if err != nil {
 		return nil, fmt.Errorf("read the users' times of day: %w", err)
 	}
 	if !anyone {
 		return nil, nil
+	}
+	if len(unloadable) > 0 {
+		// A user without a time zone has NULL there, which NOT IN alone
+		// would leave out too.
+		cond = builder.And(cond, builder.Or(
+			builder.IsNull{"users.timezone"},
+			builder.NotIn("users.timezone", unloadable),
+		))
 	}
 	uts, err := getUndoneOverdueTasks(s, now, cond)
 	if err != nil {
@@ -333,42 +345,63 @@ func CriaOverdueTasks(s *xorm.Session, now time.Time, users builder.Cond) ([]*Cr
 // criaOverdueTimeIsNow reports whether any user cond matches may have their
 // time of day for overdue reminders in the minute of now. It reads the few
 // different times and time zones those users have, and asks
-// criaOverdueTimeFalls about each.
-func criaOverdueTimeIsNow(s *xorm.Session, now time.Time, cond builder.Cond) (bool, error) {
+// criaOverdueTimeFallsIn about each. It also returns the time zones among
+// them that don't load.
+func criaOverdueTimeIsNow(s *xorm.Session, now time.Time, cond builder.Cond) (anyone bool, unloadable []string, err error) {
 	var settings []*user.User
-	err := s.Where(cond).Distinct("timezone", "overdue_tasks_reminders_time").Find(&settings)
+	err = s.Where(cond).Distinct("timezone", "overdue_tasks_reminders_time").Find(&settings)
 	if err != nil {
-		return false, err
+		return false, nil, err
 	}
+	// Each time zone is loaded once for the run, as upstream's query has it:
+	// loading reads the zone's file. nil for one that doesn't load.
+	zones := make(map[string]*time.Location)
 	for _, setting := range settings {
-		if criaOverdueTimeFalls(now, setting.Timezone, setting.OverdueTasksRemindersTime) {
-			return true, nil
+		tz, asked := zones[setting.Timezone]
+		if !asked {
+			var loads bool
+			if tz, loads = criaOverdueZone(setting.Timezone); !loads {
+				unloadable = append(unloadable, setting.Timezone)
+			}
+			zones[setting.Timezone] = tz
+		}
+		// All of them are looked at, for the zones that don't load; the
+		// time is asked about only until someone is due.
+		if tz != nil && !anyone {
+			anyone = criaOverdueTimeFallsIn(now, tz, setting.OverdueTasksRemindersTime)
 		}
 	}
-	return false, nil
+	return anyone, unloadable, nil
 }
 
-// Once: the job asks every minute.
-var criaWarnTimezone sync.Once
+// The time zones already logged as not loading. Once each: the job asks
+// every minute.
+var criaWarnedTimezones sync.Map
 
-// criaOverdueTimeFalls reports whether a user with this time zone and time
-// of day for overdue reminders is due in the minute of now. It is a copy of
-// the rule in getUndoneOverdueTasks, which a test compares with the
-// original (TestCriaOverdueTimeAgreesWithUpstream), so a sync that changes
-// upstream's shows. As there, a time that doesn't parse is never due. Nor
-// is a user whose time zone doesn't load: upstream's query fails on one,
-// and must not be run every minute for it.
-func criaOverdueTimeFalls(now time.Time, timezone, at string) bool {
-	tz := config.GetTimeZone()
-	if timezone != "" {
-		var err error
-		if tz, err = time.LoadLocation(timezone); err != nil {
-			criaWarnTimezone.Do(func() {
-				log.Errorf("[Cria] Overdue reminders: a user's time zone %q does not load; users with it get no overdue push", timezone)
-			})
-			return false
-		}
+// criaOverdueZone is the time zone a user's overdue reminders are timed in:
+// their own, or the server's without one. False when theirs doesn't load.
+func criaOverdueZone(timezone string) (*time.Location, bool) {
+	if timezone == "" {
+		return config.GetTimeZone(), true
 	}
+	tz, err := time.LoadLocation(timezone)
+	if err != nil {
+		if _, again := criaWarnedTimezones.LoadOrStore(timezone, true); !again {
+			log.Errorf("[Cria] Overdue reminders: the time zone %q of a user does not load; users with it get no overdue push", timezone)
+		}
+		return nil, false
+	}
+	return tz, true
+}
+
+// criaOverdueTimeFallsIn reports whether a user in this time zone, with this
+// time of day for overdue reminders, is due in the minute of now. It is a
+// copy of the rule in getUndoneOverdueTasks, which a test compares with the
+// original (TestCriaOverdueTimeAgreesWithUpstream), so a sync that changes
+// upstream's shows. As there, a time that doesn't parse is never due. A
+// user whose time zone doesn't load never gets here: upstream's query fails
+// on one, so CriaOverdueTasks keeps them out of it.
+func criaOverdueTimeFallsIn(now time.Time, tz *time.Location, at string) bool {
 	if at == "" {
 		at = config.DefaultSettingsOverdueTaskRemindersTime.GetString()
 	}
