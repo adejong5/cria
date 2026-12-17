@@ -15,6 +15,9 @@ export const TOAST_TIME_WITH_ACTION = 8000
 
 const toasts = ref<Toast[]>([])
 const timers = new Map<number, ReturnType<typeof setTimeout>>()
+/** What is on a toast and keeps it: the pointer, the keyboard, or both. */
+export type Holder = 'pointer' | 'keyboard'
+const holders = new Map<number, Set<Holder>>()
 let last = 0
 
 function time(toast: Toast): number {
@@ -25,13 +28,25 @@ function time(toast: Toast): number {
  * Keeps a toast for as long as the pointer or the keyboard is on it: nobody
  * on their way to its button loses it to the clock.
  */
-function hold(id: number): void {
+function hold(id: number, by: Holder): void {
+	if (!toasts.value.some(toast => toast.id === id)) {
+		return
+	}
+	holders.set(id, (holders.get(id) ?? new Set()).add(by))
 	clearTimeout(timers.get(id))
 	timers.delete(id)
 }
 
-/** Lets a held toast go away again, after its whole time. */
-function release(id: number): void {
+/**
+ * Lets a held toast go away again, after its whole time, once neither the
+ * pointer nor the keyboard is on it any more.
+ */
+function release(id: number, by: Holder): void {
+	const held = holders.get(id)
+	held?.delete(by)
+	if (held && held.size > 0) {
+		return
+	}
 	const toast = toasts.value.find(candidate => candidate.id === id)
 	if (toast && !timers.has(id)) {
 		timers.set(id, setTimeout(() => dismiss(id), time(toast)))
@@ -41,6 +56,7 @@ function release(id: number): void {
 function dismiss(id: number): void {
 	clearTimeout(timers.get(id))
 	timers.delete(id)
+	holders.delete(id)
 	toasts.value = toasts.value.filter(toast => toast.id !== id)
 }
 

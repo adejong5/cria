@@ -290,14 +290,29 @@ describe('toasts', () => {
 		const id = show('Task completed', {action: {label: 'Undo', run: () => undefined}})
 
 		vi.advanceTimersByTime(TOAST_TIME_WITH_ACTION - 1000)
-		hold(id)
+		hold(id, 'pointer')
 		vi.advanceTimersByTime(TOAST_TIME_WITH_ACTION * 10)
 		expect(toasts.value).toHaveLength(1)
 
-		release(id)
+		release(id, 'pointer')
 		vi.advanceTimersByTime(TOAST_TIME_WITH_ACTION - 1)
 		expect(toasts.value).toHaveLength(1)
 		vi.advanceTimersByTime(1)
+		expect(toasts.value).toEqual([])
+	})
+
+	it('stay under the keyboard when the pointer passes over them and leaves', () => {
+		const {toasts, show, hold, release} = useToasts()
+		const id = show('Task completed', {action: {label: 'Undo', run: () => undefined}})
+
+		hold(id, 'keyboard')
+		hold(id, 'pointer')
+		release(id, 'pointer')
+		vi.advanceTimersByTime(TOAST_TIME_WITH_ACTION * 10)
+		expect(toasts.value).toHaveLength(1)
+
+		release(id, 'keyboard')
+		vi.advanceTimersByTime(TOAST_TIME_WITH_ACTION)
 		expect(toasts.value).toEqual([])
 	})
 
