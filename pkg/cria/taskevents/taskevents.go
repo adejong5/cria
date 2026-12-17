@@ -140,14 +140,19 @@ func init() {
 	})
 	// Someone whose link goes is no longer invited: the events that
 	// invited their address are written again.
-	google.OnUnlinking(func(s *xorm.Session, _ int64, email string) error {
+	google.OnUnlinking(func(s *xorm.Session, userID int64, email string) error {
 		// Without the server's key there are no marks to find, and
 		// nothing to hold up the unlinking for.
 		mark, err := google.AddressMark(email)
 		if err != nil || email == "" {
 			return nil //nolint:nilerr // see above
 		}
-		return queue(s.Where("past = ?", false).And(builder.Like{"invited", mark}))
+		// Only among the events of tasks they are assigned to, found by
+		// index: the marks have none, and the table is everyone's. An
+		// event of a task they were taken off is written again for that
+		// already, and loses the guest then.
+		assigned := builder.Select("task_id").From("task_assignees").Where(builder.Eq{"user_id": userID})
+		return queue(s.Where("past = ?", false).And(builder.In("task_id", assigned)).And(builder.Like{"invited", mark}))
 	})
 	models.AddCriaCron("* * * * *", Work)
 }
