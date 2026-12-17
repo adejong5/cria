@@ -145,10 +145,24 @@ func TestCriaOverdueTasks(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, s.Commit())
 		s.Close()
-		for minute := range 24 * 60 {
-			require.Empty(t, at(t, nine.Truncate(24*time.Hour).Add(time.Duration(minute)*time.Minute), nil))
+		for _, minutes := range []int{-1, 0, 1} {
+			assert.Empty(t, at(t, nine.Add(time.Duration(minutes)*time.Minute), nil))
 		}
+		// Asked directly: no one is due, and the zone is named.
+		s = db.NewSession()
+		defer s.Close()
+		anyone, unloadable, err := criaOverdueTimeIsNow(s, nine, builder.Eq{"users.id": 1})
+		require.NoError(t, err)
+		assert.False(t, anyone)
+		assert.Equal(t, []string{"Nowhere/Land"}, unloadable)
 	})
+}
+
+// criaOverdueTimeFalls is criaOverdueTimeFallsIn by the time zone's name, as
+// the job asks it; false for a zone that doesn't load.
+func criaOverdueTimeFalls(now time.Time, timezone, at string) bool {
+	tz, loads := criaOverdueZone(timezone)
+	return loads && criaOverdueTimeFallsIn(now, tz, at)
 }
 
 // criaOverdueTimeFalls copies upstream's rule for a user's time of day. If

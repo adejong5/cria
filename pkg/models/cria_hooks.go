@@ -395,25 +395,13 @@ func criaOverdueZone(timezone string) (*time.Location, bool) {
 	return tz, true
 }
 
-// criaOverdueTimeFalls reports whether a user with this time zone and time
-// of day for overdue reminders is due in the minute of now. It is a copy of
-// the rule in getUndoneOverdueTasks, which a test compares with the
+// criaOverdueTimeFallsIn reports whether a user in this time zone, with this
+// time of day for overdue reminders, is due in the minute of now. It is a
+// copy of the rule in getUndoneOverdueTasks, which a test compares with the
 // original (TestCriaOverdueTimeAgreesWithUpstream), so a sync that changes
-// upstream's shows. As there, a time that doesn't parse is never due. Nor
-// is a user whose time zone doesn't load: upstream's query fails on one, so
-// CriaOverdueTasks keeps them out of it.
-//
-// Only the tests call it by the zone's name, to compare it with upstream's;
-// the job loads each zone once and calls criaOverdueTimeFallsIn.
-func criaOverdueTimeFalls(now time.Time, timezone, at string) bool {
-	tz, loads := criaOverdueZone(timezone)
-	if !loads {
-		return false
-	}
-	return criaOverdueTimeFallsIn(now, tz, at)
-}
-
-// criaOverdueTimeFallsIn is criaOverdueTimeFalls with the time zone loaded.
+// upstream's shows. As there, a time that doesn't parse is never due. A
+// user whose time zone doesn't load never gets here: upstream's query fails
+// on one, so CriaOverdueTasks keeps them out of it.
 func criaOverdueTimeFallsIn(now time.Time, tz *time.Location, at string) bool {
 	if at == "" {
 		at = config.DefaultSettingsOverdueTaskRemindersTime.GetString()
