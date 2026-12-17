@@ -148,8 +148,13 @@ func (*OverdueListener) Handle(msg *message.Message) error {
 	if err := json.Unmarshal(msg.Payload, &event); err != nil {
 		return err
 	}
+	what := "Overdue reminder for user " + strconv.FormatInt(event.UserID, 10)
 	subs, m, err := prepareOverdue(&event)
-	send(subs, m, err, "Overdue reminder for user "+strconv.FormatInt(event.UserID, 10))
+	if err != nil {
+		log.Errorf("[Cria push] %s: %s", what, err)
+		return nil
+	}
+	send(subs, m, what)
 	return nil
 }
 

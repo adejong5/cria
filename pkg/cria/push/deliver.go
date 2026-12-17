@@ -119,20 +119,20 @@ func (*Listener) Handle(msg *message.Message) error {
 	if err := json.Unmarshal(msg.Payload, &event); err != nil {
 		return err
 	}
+	what := "Notification " + strconv.FormatInt(event.NotificationID, 10)
 	subs, m, err := prepare(&event)
-	send(subs, m, err, "Notification "+strconv.FormatInt(event.NotificationID, 10))
+	if err != nil {
+		log.Errorf("[Cria push] %s: %s", what, err)
+		return nil
+	}
+	send(subs, m, what)
 	return nil
 }
 
 // send pushes a prepared message to its subscriptions and stores what came
 // of it. What fails is logged under what, never returned: the queue would
 // run the listener again and push twice to the subscriptions that worked.
-// err is what preparing the message returned.
-func send(subs []*Subscription, m *Message, err error, what string) {
-	if err != nil {
-		log.Errorf("[Cria push] %s: %s", what, err)
-		return
-	}
+func send(subs []*Subscription, m *Message, what string) {
 	if len(subs) == 0 || m == nil {
 		return
 	}

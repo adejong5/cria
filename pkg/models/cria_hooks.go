@@ -353,17 +353,23 @@ func criaOverdueTimeIsNow(s *xorm.Session, now time.Time, cond builder.Cond) (an
 	if err != nil {
 		return false, nil, err
 	}
-	seen := make(map[string]bool)
+	// Each time zone is loaded once for the run, as upstream's query has it:
+	// loading reads the zone's file. nil for one that doesn't load.
+	zones := make(map[string]*time.Location)
 	for _, setting := range settings {
-		if _, loads := criaOverdueZone(setting.Timezone); !loads {
-			if !seen[setting.Timezone] {
-				seen[setting.Timezone] = true
+		tz, asked := zones[setting.Timezone]
+		if !asked {
+			var loads bool
+			if tz, loads = criaOverdueZone(setting.Timezone); !loads {
+				tz = nil
 				unloadable = append(unloadable, setting.Timezone)
 			}
-			continue
+			zones[setting.Timezone] = tz
 		}
-		if criaOverdueTimeFalls(now, setting.Timezone, setting.OverdueTasksRemindersTime) {
-			anyone = true
+		// All of them are looked at, for the zones that don't load; the
+		// time is asked about only until someone is due.
+		if tz != nil && !anyone {
+			anyone = criaOverdueTimeFallsIn(now, tz, setting.OverdueTasksRemindersTime)
 		}
 	}
 	return anyone, unloadable, nil
@@ -401,6 +407,11 @@ func criaOverdueTimeFalls(now time.Time, timezone, at string) bool {
 	if !loads {
 		return false
 	}
+	return criaOverdueTimeFallsIn(now, tz, at)
+}
+
+// criaOverdueTimeFallsIn is criaOverdueTimeFalls with the time zone loaded.
+func criaOverdueTimeFallsIn(now time.Time, tz *time.Location, at string) bool {
 	if at == "" {
 		at = config.DefaultSettingsOverdueTaskRemindersTime.GetString()
 	}
