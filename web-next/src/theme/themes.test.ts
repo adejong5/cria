@@ -17,7 +17,7 @@ const text: [Token, Token[]][] = [
 	['onAccent', ['accent']],
 	['success', ['bg', 'surface']],
 	['warning', ['bg', 'surface']],
-	['danger', ['bg', 'surface']],
+	['danger', ['bg', 'surface', 'surfaceAlt']],
 	['onDanger', ['danger']],
 ]
 

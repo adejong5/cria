@@ -112,20 +112,31 @@ function onClose(): void {
 	open.value = false
 }
 
-// A click on the dialog element itself is one beside its content: on the
-// backdrop. It closes the dialog only when the press began there too: a drag
-// that selects text in a field and ends beside the dialog is not a wish to
-// close it.
+// A click beside the dialog, on the backdrop, closes it. The browser gives
+// such a click to the dialog element itself, but also one on the dialog's
+// own empty space (a side panel is as tall as the window, its content often
+// is not): so it is where the click lands that says it. And only when the
+// press began beside it too: a drag that selects text in a field and ends
+// beside the dialog is not a wish to close it.
 let pressedBeside = false
 
+function beside(event: MouseEvent): boolean {
+	const element = dialog.value
+	if (!element || event.target !== element) {
+		return false
+	}
+	const box = element.getBoundingClientRect()
+	return event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom
+}
+
 function onPointerDown(event: PointerEvent): void {
-	pressedBeside = event.target === dialog.value
+	pressedBeside = beside(event)
 }
 
 function onClick(event: MouseEvent): void {
-	const beside = pressedBeside && event.target === dialog.value
+	const close = pressedBeside && beside(event)
 	pressedBeside = false
-	if (beside && !props.stay) {
+	if (close && !props.stay) {
 		open.value = false
 	}
 }

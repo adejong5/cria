@@ -154,8 +154,15 @@ describe('CDialog', () => {
 		}
 	})
 
-	function dialog(props: {stay?: boolean} = {}) {
-		return mount(CDialog, {props: {title: 'Delete this list?', open: true, ...props}, slots: {default: '<input>'}, attachTo: document.body})
+	// Where the dialog is in the window, and a point beside it and one on its empty space.
+	const box = new DOMRect(100, 100, 200, 200)
+	const outside = {clientX: 10, clientY: 10}
+	const inside = {clientX: 150, clientY: 250}
+
+	function dialog(props: {stay?: boolean, side?: boolean} = {}) {
+		const wrapper = mount(CDialog, {props: {title: 'Delete this list?', open: true, ...props}, slots: {default: '<input>'}, attachTo: document.body})
+		wrapper.find('dialog').element.getBoundingClientRect = () => box
+		return wrapper
 	}
 
 	it('opens and closes with its `open`, and is named by its title', async () => {
@@ -184,16 +191,25 @@ describe('CDialog', () => {
 	it('closes on a click beside it', async () => {
 		const wrapper = dialog()
 		const element = wrapper.find('dialog')
-		await element.trigger('pointerdown')
-		await element.trigger('click')
+		await element.trigger('pointerdown', outside)
+		await element.trigger('click', outside)
 		expect(wrapper.emitted('update:open')).toEqual([[false]])
 		wrapper.unmount()
 	})
 
 	it('stays open when a press that began inside it ends beside it', async () => {
 		const wrapper = dialog()
-		await wrapper.find('input').trigger('pointerdown')
-		await wrapper.find('dialog').trigger('click')
+		await wrapper.find('input').trigger('pointerdown', inside)
+		await wrapper.find('dialog').trigger('click', outside)
+		expect(wrapper.emitted('update:open')).toBeUndefined()
+		wrapper.unmount()
+	})
+
+	it('stays open on a click on its own empty space', async () => {
+		const wrapper = dialog({side: true})
+		const element = wrapper.find('dialog')
+		await element.trigger('pointerdown', inside)
+		await element.trigger('click', inside)
 		expect(wrapper.emitted('update:open')).toBeUndefined()
 		wrapper.unmount()
 	})
@@ -245,8 +261,8 @@ describe('CDialog', () => {
 		element.element.dispatchEvent(cancel)
 		expect(cancel.defaultPrevented).toBe(true)
 
-		await element.trigger('pointerdown')
-		await element.trigger('click')
+		await element.trigger('pointerdown', outside)
+		await element.trigger('click', outside)
 		expect(wrapper.emitted('update:open')).toBeUndefined()
 		wrapper.unmount()
 	})
