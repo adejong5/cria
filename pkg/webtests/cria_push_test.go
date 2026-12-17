@@ -180,6 +180,7 @@ func TestCriaPushSettings(t *testing.T) {
 
 	types := read(me)
 	require.Contains(t, types, "task.reminder")
+	require.Contains(t, types, "task.undone.overdue", "the overdue reminder, which is not a stored notification")
 	for name, on := range types {
 		assert.True(t, on, "%s is on by default", name)
 	}

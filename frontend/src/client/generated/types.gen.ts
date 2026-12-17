@@ -883,7 +883,7 @@ export type CriaPushSettings = {
      */
     readonly $schema?: string;
     /**
-     * Whether each notification type is pushed, by its name (like "task.reminder", "task.comment", "task.assigned"). Reads list every type the server has. On PUT a type left out is turned on, the default.
+     * Whether each notification type is pushed, by its name (like "task.reminder", "task.comment", "task.assigned"; "task.undone.overdue" is the overdue reminder). Reads list every type the server has. On PUT a type left out is turned on, the default.
      */
     types: {
         [key: string]: boolean;
@@ -4997,7 +4997,7 @@ export type CriaPushNewSubscriptionWritable = {
 
 export type CriaPushSettingsWritable = {
     /**
-     * Whether each notification type is pushed, by its name (like "task.reminder", "task.comment", "task.assigned"). Reads list every type the server has. On PUT a type left out is turned on, the default.
+     * Whether each notification type is pushed, by its name (like "task.reminder", "task.comment", "task.assigned"; "task.undone.overdue" is the overdue reminder). Reads list every type the server has. On PUT a type left out is turned on, the default.
      */
     types: {
         [key: string]: boolean;

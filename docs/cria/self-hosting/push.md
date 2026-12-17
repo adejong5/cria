@@ -31,7 +31,7 @@ Every notification that shows up in the app's notification list: reminders, assi
 
 A browser's subscription lasts as long as the login it was made in. Signing out there, ending that session from the session list on another device, or changing the password stops its notifications.
 
-Overdue summaries are sent by email only for now.
+Overdue reminders are pushed too, once a day at the time each person set for them in their settings: one overdue task by name, or a summary of several. This needs no mailer. Each person's overdue-reminder setting decides for the push as it does for the email, and they can turn off the push alone with the other kinds.
 
 ### Check it
 

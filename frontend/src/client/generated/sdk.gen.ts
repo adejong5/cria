@@ -2631,7 +2631,7 @@ export const criaPushKey = <ThrowOnError extends boolean = true>(options?: Optio
 /**
  * Get your push settings
  *
- * Which notification types are pushed to you. Every type is on until you turn it off, including types added to the server later. The settings are yours, not a device's.
+ * Which notification types are pushed to you. Every type is on until you turn it off, including types added to the server later. The settings are yours, not a device's. The overdue reminder ("task.undone.overdue") is also governed by your account's own overdue-reminder setting and time of day: it is pushed when both are on, once a day at that time, as one task or a summary of several.
  */
 export const criaPushSettingsRead = <ThrowOnError extends boolean = true>(options?: Options<CriaPushSettingsReadData, ThrowOnError>): RequestResult<CriaPushSettingsReadResponses, CriaPushSettingsReadErrors, ThrowOnError> => (options?.client ?? client).get<CriaPushSettingsReadResponses, CriaPushSettingsReadErrors, ThrowOnError>({
     security: [{

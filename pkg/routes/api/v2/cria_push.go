@@ -69,7 +69,7 @@ type criaPushSubscriptionInput struct {
 // criaPushSettings is both the read and the write shape. A map, so that a
 // PATCH (JSON merge patch) changes one type and leaves the others.
 type criaPushSettings struct {
-	Types map[string]bool `json:"types" required:"true" doc:"Whether each notification type is pushed, by its name (like \"task.reminder\", \"task.comment\", \"task.assigned\"). Reads list every type the server has. On PUT a type left out is turned on, the default."`
+	Types map[string]bool `json:"types" required:"true" doc:"Whether each notification type is pushed, by its name (like \"task.reminder\", \"task.comment\", \"task.assigned\"; \"task.undone.overdue\" is the overdue reminder). Reads list every type the server has. On PUT a type left out is turned on, the default."`
 }
 
 type criaPushSettingsInput struct {
@@ -137,7 +137,7 @@ func RegisterCriaPushRoutes(api huma.API) {
 	Register(api, huma.Operation{
 		OperationID: "cria-push-settings-read",
 		Summary:     "Get your push settings",
-		Description: "Which notification types are pushed to you. Every type is on until you turn it off, including types added to the server later. The settings are yours, not a device's.",
+		Description: "Which notification types are pushed to you. Every type is on until you turn it off, including types added to the server later. The settings are yours, not a device's. The overdue reminder (\"task.undone.overdue\") is also governed by your account's own overdue-reminder setting and time of day: it is pushed when both are on, once a day at that time, as one task or a summary of several.",
 		Method:      http.MethodGet,
 		Path:        "/push/settings",
 		Tags:        tags,

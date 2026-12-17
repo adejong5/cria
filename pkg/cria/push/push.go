@@ -16,7 +16,8 @@
 
 // Package push sends Cria's push notifications: every notification Vikunja
 // stores for a user also goes to the browsers that user subscribed, unless
-// they turned its type off.
+// they turned its type off. So does the daily overdue reminder, which
+// Vikunja only mails (overdue.go).
 //
 // Delivery is Web Push (RFC 8030) with the server's own VAPID keys, so no
 // third party is involved beyond the browser's push service, and the payload
@@ -28,6 +29,8 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"net/url"
+	"slices"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -355,9 +358,12 @@ func Unsubscribe(s *xorm.Session, userID, id int64) error {
 }
 
 // Types are the notification types that can be pushed: every type Vikunja
-// stores for a user, so one upstream adds later is included.
+// stores for a user, so one upstream adds later is included, and the
+// overdue reminder, which it only mails. Sorted.
 func Types() []string {
-	return notifications.RegisteredNames()
+	names := append(notifications.RegisteredNames(), TypeOverdue)
+	sort.Strings(names)
+	return slices.Compact(names)
 }
 
 // Settings returns whether each type is pushed to the user. A type they

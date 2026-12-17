@@ -17,6 +17,7 @@
 package push
 
 import (
+	"context"
 	"net/http"
 	"testing"
 	"time"
@@ -66,4 +67,15 @@ func AllowTest() {
 	testMu.Lock()
 	clear(lastTest)
 	testMu.Unlock()
+}
+
+// OverdueAt is the overdue job at a time of the test's, and how many
+// events it dispatched.
+func OverdueAt(now time.Time) (int, error) { return overdue(context.Background(), now) }
+
+// OverdueMessage is the push the listener would send for the event, nil
+// for none.
+func OverdueMessage(event *OverdueEvent) (*Message, error) {
+	_, m, err := prepareOverdue(event)
+	return m, err
 }

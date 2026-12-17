@@ -13,6 +13,8 @@ Everything Cria would tell you about, on by default:
 - comments and mentions
 - overdue summaries
 
+The overdue summary comes once a day, at the time you chose for overdue reminders. One overdue task is named, with **Done** and **Snooze** buttons; several come as a short list.
+
 Turn each kind on or off in your settings. Email reminders keep working too, if you'd like a backup.
 
 ## Done and Snooze

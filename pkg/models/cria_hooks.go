@@ -17,12 +17,14 @@
 package models
 
 import (
+	"sort"
 	"time"
 
 	"code.vikunja.io/api/pkg/cron"
 	"code.vikunja.io/api/pkg/log"
 	"code.vikunja.io/api/pkg/web"
 
+	"xorm.io/builder"
 	"xorm.io/xorm"
 )
 
@@ -249,4 +251,40 @@ func CriaReadableProjects(s *xorm.Session, a web.Auth, projectIDs []int64) (map[
 		readable[id] = permission.canRead
 	}
 	return readable, nil
+}
+
+// CriaOverdue is one user's open overdue tasks.
+type CriaOverdue struct {
+	UserID int64
+	// The tasks' ids, the one overdue longest first.
+	TaskIDs []int64
+}
+
+// CriaOverdueTasks returns the users whose time of day for overdue reminders
+// falls in the minute of now, each with their overdue tasks: who upstream's
+// overdue job would mail in that minute, and what about. It runs the job's
+// own query, so the two can't disagree. Only users who have the reminders
+// on are included. Sorted by user id.
+func CriaOverdueTasks(s *xorm.Session, now time.Time) ([]*CriaOverdue, error) {
+	uts, err := getUndoneOverdueTasks(s, now, builder.Eq{"users.overdue_tasks_reminders_enabled": true})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*CriaOverdue, 0, len(uts))
+	for userID, ut := range uts {
+		tasks := ut.allTasks()
+		sort.Slice(tasks, func(i, j int) bool {
+			if !tasks[i].DueDate.Equal(tasks[j].DueDate) {
+				return tasks[i].DueDate.Before(tasks[j].DueDate)
+			}
+			return tasks[i].ID < tasks[j].ID
+		})
+		overdue := &CriaOverdue{UserID: userID, TaskIDs: make([]int64, 0, len(tasks))}
+		for _, task := range tasks {
+			overdue.TaskIDs = append(overdue.TaskIDs, task.ID)
+		}
+		out = append(out, overdue)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].UserID < out[j].UserID })
+	return out, nil
 }
