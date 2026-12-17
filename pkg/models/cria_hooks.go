@@ -308,44 +308,51 @@ func CriaOverdueTasks(s *xorm.Session, now time.Time, users builder.Cond) ([]*Cr
 
 // criaOverdueTimeIsNow reports whether any user cond matches may have their
 // time of day for overdue reminders in the minute of now. It reads the few
-// different times and time zones those users have, and applies the rule of
-// getUndoneOverdueTasks to each: a copy of that rule, which a test compares
-// with the original (TestCriaOverdueTimeAgreesWithUpstream), so a sync that
-// changes upstream's shows. Where it can't tell (a time or a zone that
-// doesn't parse) it says yes, and leaves the answer to that query.
+// different times and time zones those users have, and asks
+// criaOverdueTimeFalls about each.
 func criaOverdueTimeIsNow(s *xorm.Session, now time.Time, cond builder.Cond) (bool, error) {
 	var settings []*user.User
 	err := s.Where(cond).Distinct("timezone", "overdue_tasks_reminders_time").Find(&settings)
 	if err != nil {
 		return false, err
 	}
-	now = utils.GetTimeWithoutSeconds(now)
-	nextMinute := now.Add(time.Minute)
 	for _, setting := range settings {
-		tz := config.GetTimeZone()
-		if setting.Timezone != "" {
-			if tz, err = time.LoadLocation(setting.Timezone); err != nil {
-				return true, nil //nolint:nilerr // the query decides, see above
-			}
-		}
-		at := setting.OverdueTasksRemindersTime
-		if at == "" {
-			at = config.DefaultSettingsOverdueTaskRemindersTime.GetString()
-		}
-		if at == "" {
-			at = "09:00"
-		}
-		tm, err := time.Parse("15:04", at)
-		if err != nil {
-			if tm, err = time.Parse("3:04", at); err != nil {
-				return true, nil //nolint:nilerr // the query decides, see above
-			}
-		}
-		nowInTz := now.In(tz)
-		due := time.Date(nowInTz.Year(), nowInTz.Month(), nowInTz.Day(), tm.Hour(), tm.Minute(), 0, 0, tz)
-		if !due.Before(now) && due.Before(nextMinute) {
+		if criaOverdueTimeFalls(now, setting.Timezone, setting.OverdueTasksRemindersTime) {
 			return true, nil
 		}
 	}
 	return false, nil
+}
+
+// criaOverdueTimeFalls reports whether a user with this time zone and time
+// of day for overdue reminders is due in the minute of now. It is a copy of
+// the rule in getUndoneOverdueTasks, which a test compares with the
+// original (TestCriaOverdueTimeAgreesWithUpstream), so a sync that changes
+// upstream's shows. As there, a time that doesn't parse is never due. A
+// time zone that doesn't load fails upstream's query: here it counts as
+// due, which leaves it to that query.
+func criaOverdueTimeFalls(now time.Time, timezone, at string) bool {
+	tz := config.GetTimeZone()
+	if timezone != "" {
+		var err error
+		if tz, err = time.LoadLocation(timezone); err != nil {
+			return true
+		}
+	}
+	if at == "" {
+		at = config.DefaultSettingsOverdueTaskRemindersTime.GetString()
+	}
+	if at == "" {
+		at = "09:00"
+	}
+	tm, err := time.Parse("15:04", at)
+	if err != nil {
+		if tm, err = time.Parse("3:04", at); err != nil {
+			return false
+		}
+	}
+	now = utils.GetTimeWithoutSeconds(now)
+	nowInTz := now.In(tz)
+	due := time.Date(nowInTz.Year(), nowInTz.Month(), nowInTz.Day(), tm.Hour(), tm.Minute(), 0, 0, tz)
+	return !due.Before(now) && due.Before(now.Add(time.Minute))
 }

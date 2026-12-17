@@ -111,20 +111,24 @@ func TestCriaOverdueTasks(t *testing.T) {
 	})
 }
 
-// criaOverdueTimeIsNow copies upstream's rule for a user's time of day. It
-// may say yes where upstream's query finds no one, never the other way:
-// then pushes would stop without an error.
+// criaOverdueTimeFalls copies upstream's rule for a user's time of day. If
+// it said no where upstream's query finds the user, pushes would stop
+// without an error.
 func TestCriaOverdueTimeAgreesWithUpstream(t *testing.T) {
-	// User 1 alone, who has an overdue task: then the copy is exact.
+	// User 1 alone, who has an overdue task: then the two agree exactly.
 	cond := builder.And(builder.Eq{"users.overdue_tasks_reminders_enabled": true}, builder.Eq{"users.id": 1})
 	day := time.Date(2018, time.December, 1, 0, 0, 0, 0, time.UTC)
 
-	for _, setting := range []struct{ timezone, at string }{
-		{"", "09:00"},
-		{"Europe/Berlin", "10:30"},
-		{"America/New_York", "7:05"},
-		{"Asia/Kolkata", "23:59"},
-		{"Pacific/Auckland", "00:00"},
+	for _, setting := range []struct {
+		timezone, at string
+		days         int
+	}{
+		{"", "09:00", 1},
+		{"Europe/Berlin", "10:30", 1},
+		{"America/New_York", "7:05", 1},
+		{"Asia/Kolkata", "23:59", 1},
+		{"Pacific/Auckland", "00:00", 1},
+		{"", "25:99", 0}, // no time of day: never, for both
 	} {
 		t.Run(setting.timezone+" "+setting.at, func(t *testing.T) {
 			db.LoadAndAssertFixtures(t)
@@ -138,22 +142,27 @@ func TestCriaOverdueTimeAgreesWithUpstream(t *testing.T) {
 			require.NoError(t, err)
 
 			found := 0
-			for minute := range 2 * 24 * 60 {
+			for minute := range 24 * 60 {
 				now := day.Add(time.Duration(minute)*time.Minute + 17*time.Second)
-				mine, err := criaOverdueTimeIsNow(s, now, cond)
-				require.NoError(t, err)
-				if !mine && minute%30 != 0 {
-					continue // sampled: upstream's query is the slow one
+				mine := criaOverdueTimeFalls(now, setting.timezone, setting.at)
+				// Upstream's query is the slow one: it is asked where the
+				// copy says yes, and every two hours where it says no.
+				if !mine && minute%120 != 0 {
+					continue
 				}
 				uts, err := getUndoneOverdueTasks(s, now, cond)
 				require.NoError(t, err)
+				assert.Equal(t, len(uts) > 0, mine, "at %s", now)
 				if len(uts) > 0 {
 					found++
-					assert.True(t, mine, "upstream finds a user due at %s, the copy doesn't", now)
 				}
-				assert.Equal(t, len(uts) > 0, mine, "at %s", now)
 			}
-			assert.Equal(t, 2, found, "once a day")
+			assert.Equal(t, setting.days, found, "once a day")
+
+			// And with the database: the user's own settings are read.
+			due, err := CriaOverdueTasks(s, day.Add(9*time.Hour), cond)
+			require.NoError(t, err)
+			assert.Equal(t, setting.at == "09:00", len(due) == 1)
 		})
 	}
 }
