@@ -4,17 +4,20 @@ import {classicAddress, classicScreen} from '@/router/classic'
 describe('classicAddress', () => {
 	it('hands over what this app has no screen for yet', () => {
 		expect(classicAddress('/tasks/12', '/tasks/12')).toBe('/classic/tasks/12')
-		expect(classicAddress('/login', '/login')).toBe('/classic/login')
-		expect(classicAddress('/auth/openid/example', '/auth/openid/example?code=abc&state=def'))
-			.toBe('/classic/auth/openid/example?code=abc&state=def')
+		expect(classicAddress('/user/settings', '/user/settings?tab=general')).toBe('/classic/user/settings?tab=general')
 		expect(classicAddress('/share/abc/auth', '/share/abc/auth#x')).toBe('/classic/share/abc/auth#x')
 	})
 
-	it('hands over a link from an email, with its token', () => {
-		expect(classicAddress('/', '/?userPasswordReset=tok')).toBe('/classic/?userPasswordReset=tok')
-		expect(classicAddress('/', '/#userEmailConfirm=tok')).toBe('/classic/#userEmailConfirm=tok')
+	it('hands over the email link that is still the classic app\'s, with its token', () => {
 		expect(classicAddress('/', '/#accountDeletionConfirm=tok')).toBe('/classic/#accountDeletionConfirm=tok')
-		expect(classicAddress('/today', '/today?a=1&userEmailConfirm=tok')).toBe('/classic/today?a=1&userEmailConfirm=tok')
+		expect(classicAddress('/today', '/today?a=1&accountDeletionConfirm=tok')).toBe('/classic/today?a=1&accountDeletionConfirm=tok')
+	})
+
+	it('keeps signing in, and the email links for it, here', () => {
+		expect(classicAddress('/login', '/login')).toBeNull()
+		expect(classicAddress('/auth/openid/example', '/auth/openid/example?code=abc&state=def')).toBeNull()
+		expect(classicAddress('/', '/?userPasswordReset=tok')).toBeNull()
+		expect(classicAddress('/', '/#userEmailConfirm=tok')).toBeNull()
 	})
 
 	it('keeps this app\'s own addresses', () => {
@@ -27,7 +30,7 @@ describe('classicAddress', () => {
 	it('goes by whole parts of the path', () => {
 		expect(classicAddress('/username', '/username')).toBeNull()
 		expect(classicAddress('/tasksoon', '/tasksoon')).toBeNull()
-		expect(classicAddress('/today', '/today?note=userEmailConfirm')).toBeNull()
+		expect(classicAddress('/today', '/today?note=accountDeletionConfirm')).toBeNull()
 	})
 
 	it('never leaves this site', () => {

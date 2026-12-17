@@ -1,0 +1,234 @@
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
+import {setupClient} from '@/client/http'
+import {userShow} from '@/client/generated/sdk.gen'
+import {ApiProblem, Unreachable} from '@/client/problem'
+import {CODE_NEEDED, resetSession, signIn, signOut, startSession, tokenForRequest, useSession} from '@/auth/session'
+import {TOKEN_KEY} from '@/auth/token'
+import {fromNow, makeToken} from '@/auth/testToken'
+
+type Answer = {status?: number, body?: unknown} | Error
+
+/** A server that answers by path, and remembers what it was asked. */
+function server(answers: Record<string, Answer | (() => Answer)>) {
+	const asked: {path: string, authorization: string | null, body: unknown}[] = []
+	vi.stubGlobal('fetch', vi.fn(async (input: Request) => {
+		const path = new URL(input.url).pathname.replace('/api/v2', '')
+		const text = await input.clone().text()
+		asked.push({path, authorization: input.headers.get('Authorization'), body: text ? JSON.parse(text) : undefined})
+		const found = answers[path]
+		const answer = typeof found === 'function' ? found() : found
+		if (answer instanceof Error) {
+			throw answer
+		}
+		if (!answer) {
+			return new Response(JSON.stringify({status: 404, detail: 'Not found'}), {status: 404, headers: {'Content-Type': 'application/problem+json'}})
+		}
+		return new Response(JSON.stringify(answer.body ?? {}), {status: answer.status ?? 200, headers: {'Content-Type': 'application/json'}})
+	}))
+	return asked
+}
+
+const someone = {id: 1, username: 'robin', name: 'Robin'}
+const wrongPassword = {status: 412, body: {status: 412, detail: 'Wrong username or password.', code: 1011}}
+
+beforeEach(() => {
+	localStorage.clear()
+	resetSession()
+	setupClient()
+})
+
+afterEach(() => vi.unstubAllGlobals())
+
+describe('startSession', () => {
+	it('is signed in with a stored token that still works, without asking for a new one', async () => {
+		const token = makeToken({exp: fromNow(600)})
+		localStorage.setItem(TOKEN_KEY, token)
+		const asked = server({'/user': {body: someone}})
+
+		await startSession()
+		const {signedIn, name} = useSession()
+		expect(signedIn.value).toBe(true)
+		await vi.waitFor(() => expect(name.value).toBe('Robin'))
+		expect(asked.map(request => request.path)).toEqual(['/user'])
+		expect(asked[0]?.authorization).toBe('Bearer ' + token)
+	})
+
+	it('continues the session from the cookie when no token is stored', async () => {
+		const token = makeToken({exp: fromNow(600)})
+		const asked = server({'/user/token/refresh': {body: {token}}, '/user': {body: someone}})
+
+		await startSession()
+		expect(useSession().signedIn.value).toBe(true)
+		expect(localStorage.getItem(TOKEN_KEY)).toBe(token)
+		expect(asked[0]).toMatchObject({path: '/user/token/refresh', authorization: null})
+	})
+
+	it('is signed out when the server has no session to continue', async () => {
+		localStorage.setItem(TOKEN_KEY, makeToken({exp: fromNow(-60)}))
+		server({'/user/token/refresh': {status: 401, body: {status: 401, detail: 'No refresh token provided.'}}})
+
+		await startSession()
+		expect(useSession().status.value).toBe('out')
+		expect(localStorage.getItem(TOKEN_KEY)).toBeNull()
+	})
+
+	it('leaves alone a token that another tab stored while the server was saying no', async () => {
+		const theirs = makeToken({exp: fromNow(600)})
+		server({'/user/token/refresh': () => {
+			localStorage.setItem(TOKEN_KEY, theirs)
+			return {status: 401, body: {status: 401, detail: 'No refresh token provided.'}}
+		}})
+
+		await startSession()
+		expect(localStorage.getItem(TOKEN_KEY)).toBe(theirs)
+	})
+
+	it('doesn\'t take a link share\'s token for a sign-in', async () => {
+		localStorage.setItem(TOKEN_KEY, makeToken({type: 2, exp: fromNow(600)}))
+		server({'/user/token/refresh': {status: 401, body: {status: 401, detail: 'No refresh token provided.'}}})
+
+		await startSession()
+		expect(useSession().status.value).toBe('out')
+	})
+
+	it('is signed out, with the token kept, when the server is away and the token is over', async () => {
+		const old = makeToken({exp: fromNow(-60)})
+		localStorage.setItem(TOKEN_KEY, old)
+		server({'/user/token/refresh': new TypeError('Failed to fetch')})
+
+		await startSession()
+		expect(useSession().status.value).toBe('out')
+		expect(localStorage.getItem(TOKEN_KEY)).toBe(old)
+	})
+})
+
+describe('signIn', () => {
+	it('signs in and loads who it is', async () => {
+		const token = makeToken({exp: fromNow(600)})
+		const asked = server({'/login': {body: {token}}, '/user': {body: someone}})
+
+		await signIn({username: 'robin', password: 'a password', long: true})
+		expect(useSession().signedIn.value).toBe(true)
+		expect(useSession().name.value).toBe('Robin')
+		expect(asked[0]).toMatchObject({path: '/login', authorization: null, body: {username: 'robin', password: 'a password', long_token: true}})
+		expect(asked[0]?.body).not.toHaveProperty('totp_passcode')
+	})
+
+	it('says why it didn\'t, with the server\'s code', async () => {
+		server({'/login': wrongPassword})
+
+		const error = await signIn({username: 'robin', password: 'wrong'}).catch((thrown: unknown) => thrown)
+		expect(error).toBeInstanceOf(ApiProblem)
+		expect(error).toMatchObject({status: 412, code: 1011, message: 'Wrong username or password.'})
+		expect(useSession().signedIn.value).toBe(false)
+	})
+
+	it('says when a code from the authenticator app is still to come, and sends it the next time', async () => {
+		const token = makeToken({exp: fromNow(600)})
+		let tries = 0
+		const asked = server({
+			'/login': () => ++tries === 1 ? {status: 412, body: {status: 412, detail: 'Invalid totp passcode.', code: CODE_NEEDED}} : {body: {token}},
+			'/user': {body: someone},
+		})
+
+		await expect(signIn({username: 'robin', password: 'a password'})).rejects.toMatchObject({code: CODE_NEEDED})
+		await signIn({username: 'robin', password: 'a password', code: '123456'})
+		expect(asked[1]?.body).toMatchObject({totp_passcode: '123456'})
+		expect(useSession().signedIn.value).toBe(true)
+	})
+
+	it('says when the server can\'t be reached', async () => {
+		server({'/login': new TypeError('Failed to fetch')})
+		await expect(signIn({username: 'robin', password: 'a password'})).rejects.toBeInstanceOf(Unreachable)
+	})
+})
+
+describe('a session under way', () => {
+	async function signedIn(token: string, answers: Parameters<typeof server>[0]) {
+		localStorage.setItem(TOKEN_KEY, token)
+		const asked = server({'/user': {body: someone}, ...answers})
+		await startSession()
+		await vi.waitFor(() => expect(useSession().name.value).toBe('Robin'))
+		asked.length = 0
+		return asked
+	}
+
+	it('gets a new token before a request when the old one is about to end, once for requests side by side', async () => {
+		const old = makeToken({exp: fromNow(600)})
+		const next = makeToken({id: 1, exp: fromNow(1200)})
+		const asked = await signedIn(old, {'/user/token/refresh': {body: {token: next}}})
+
+		vi.useFakeTimers({now: Date.now() + 590_000, toFake: ['Date']})
+		try {
+			await Promise.all([userShow(), userShow()])
+		} finally {
+			vi.useRealTimers()
+		}
+		expect(asked.filter(request => request.path === '/user/token/refresh')).toHaveLength(1)
+		expect(asked.filter(request => request.path === '/user').map(request => request.authorization)).toEqual(['Bearer ' + next, 'Bearer ' + next])
+		expect(localStorage.getItem(TOKEN_KEY)).toBe(next)
+	})
+
+	it('takes the token another tab stored instead of asking again', async () => {
+		const asked = await signedIn(makeToken({exp: fromNow(600)}), {})
+		const theirs = makeToken({exp: fromNow(1800)})
+
+		vi.useFakeTimers({now: Date.now() + 590_000, toFake: ['Date']})
+		try {
+			localStorage.setItem(TOKEN_KEY, theirs)
+			expect(await tokenForRequest()).toBe(theirs)
+		} finally {
+			vi.useRealTimers()
+		}
+		expect(asked).toEqual([])
+	})
+
+	it('ends when the server no longer takes the token', async () => {
+		let taken = true
+		await signedIn(makeToken({exp: fromNow(600)}), {
+			'/user': () => taken ? {body: someone} : {status: 401, body: {status: 401, detail: 'invalid or expired jwt'}},
+		})
+		taken = false
+		await expect(userShow()).rejects.toMatchObject({status: 401})
+		expect(useSession().status.value).toBe('out')
+		expect(localStorage.getItem(TOKEN_KEY)).toBeNull()
+	})
+
+	it('doesn\'t end on a 401 from a route that needs no sign-in', async () => {
+		await signedIn(makeToken({exp: fromNow(600)}), {'/login': {status: 401, body: {status: 401, detail: 'no'}}})
+		await expect(signIn({username: 'x', password: 'y'})).rejects.toMatchObject({status: 401})
+		expect(useSession().status.value).toBe('in')
+	})
+
+	it('stays when a new token can\'t be fetched because the server is away', async () => {
+		const asked = await signedIn(makeToken({exp: fromNow(600)}), {'/user/token/refresh': new TypeError('Failed to fetch')})
+		vi.useFakeTimers({now: Date.now() + 590_000, toFake: ['Date']})
+		try {
+			await expect(userShow()).rejects.toBeInstanceOf(Unreachable)
+		} finally {
+			vi.useRealTimers()
+		}
+		expect(useSession().status.value).toBe('in')
+		expect(asked.map(request => request.path)).toEqual(['/user/token/refresh'])
+	})
+
+	it('signs out on the server and here, and here even when the server is away', async () => {
+		const asked = await signedIn(makeToken({exp: fromNow(600)}), {'/logout': {body: {message: 'ok'}}})
+		await signOut()
+		expect(asked.map(request => request.path)).toEqual(['/logout'])
+		expect(useSession().status.value).toBe('out')
+		expect(localStorage.getItem(TOKEN_KEY)).toBeNull()
+
+		resetSession()
+		await signedIn(makeToken({exp: fromNow(600)}), {'/logout': new TypeError('Failed to fetch')})
+		await signOut()
+		expect(useSession().status.value).toBe('out')
+	})
+
+	it('follows a sign-out in another tab', async () => {
+		await signedIn(makeToken({exp: fromNow(600)}), {})
+		localStorage.removeItem(TOKEN_KEY)
+		window.dispatchEvent(new StorageEvent('storage', {key: TOKEN_KEY, newValue: null}))
+		expect(useSession().status.value).toBe('out')
+	})
+})

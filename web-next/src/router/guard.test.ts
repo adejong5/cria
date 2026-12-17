@@ -1,0 +1,63 @@
+import {describe, expect, it} from 'vitest'
+import {beforeSession, type Going, withSession} from '@/router/guard'
+
+function going(fullPath: string, extra: Partial<Going> = {}): Going {
+	const url = new URL(fullPath, 'https://cria.example.com')
+	return {
+		path: url.pathname,
+		fullPath,
+		hash: url.hash,
+		query: Object.fromEntries(url.searchParams),
+		meta: {},
+		...extra,
+	}
+}
+
+describe('beforeSession', () => {
+	it('lets this app\'s addresses through', () => {
+		expect(beforeSession(going('/today'))).toEqual({go: 'on'})
+		expect(beforeSession(going('/login?next=/today', {name: 'login'}))).toEqual({go: 'on'})
+	})
+
+	it('hands the classic app what is still its own', () => {
+		expect(beforeSession(going('/tasks/12'))).toEqual({go: 'classic', address: '/classic/tasks/12'})
+		expect(beforeSession(going('/#accountDeletionConfirm=tok'))).toEqual({go: 'classic', address: '/classic/#accountDeletionConfirm=tok'})
+	})
+
+	it('takes a password-reset link to its page, token after the #', () => {
+		expect(beforeSession(going('/#userPasswordReset=tok'))).toEqual({go: 'to', to: {name: 'reset-password', hash: '#userPasswordReset=tok'}})
+		expect(beforeSession(going('/?userPasswordReset=a%2Bb'))).toEqual({go: 'to', to: {name: 'reset-password', hash: '#userPasswordReset=a%2Bb'}})
+		expect(beforeSession(going('/tasks/12#userPasswordReset=tok'))).toEqual({go: 'to', to: {name: 'reset-password', hash: '#userPasswordReset=tok'}})
+	})
+
+	it('takes an email-confirmation link to its page', () => {
+		expect(beforeSession(going('/#userEmailConfirm=tok'))).toEqual({go: 'to', to: {name: 'confirm-email', hash: '#userEmailConfirm=tok'}})
+	})
+
+	it('leaves a link alone once it is on its page', () => {
+		expect(beforeSession(going('/password-reset#userPasswordReset=tok', {name: 'reset-password'}))).toEqual({go: 'on'})
+		expect(beforeSession(going('/confirm-email#userEmailConfirm=tok', {name: 'confirm-email'}))).toEqual({go: 'on'})
+	})
+})
+
+describe('withSession', () => {
+	it('asks someone signed out to sign in, and remembers where they were going', () => {
+		expect(withSession(going('/upcoming?week=2'), false)).toEqual({go: 'to', to: {name: 'login', query: {next: '/upcoming?week=2'}}})
+		expect(withSession(going('/'), false)).toEqual({go: 'to', to: {name: 'login', query: {}}})
+	})
+
+	it('lets anyone onto the open pages', () => {
+		expect(withSession(going('/login', {name: 'login', meta: {public: true}}), false)).toEqual({go: 'on'})
+		expect(withSession(going('/password-reset', {name: 'reset-password', meta: {public: true}}), true)).toEqual({go: 'on'})
+	})
+
+	it('lets someone signed in through', () => {
+		expect(withSession(going('/upcoming'), true)).toEqual({go: 'on'})
+	})
+
+	it('sends someone signed in on from the sign-in pages, but never off this site', () => {
+		expect(withSession(going('/login?next=/upcoming', {name: 'login', meta: {public: true}}), true)).toEqual({go: 'to', to: '/upcoming'})
+		expect(withSession(going('/login?next=//example.com', {name: 'login', meta: {public: true}}), true)).toEqual({go: 'to', to: '/'})
+		expect(withSession(going('/register', {name: 'register', meta: {public: true}}), true)).toEqual({go: 'to', to: '/'})
+	})
+})

@@ -41,6 +41,12 @@
 				</li>
 			</ul>
 			<div class="mt-auto flex flex-col gap-1 px-3 pb-1 text-sm text-muted">
+				<p
+					v-if="name"
+					class="truncate font-medium text-text"
+				>
+					{{ name }}
+				</p>
 				<RouterLink
 					:to="{name: 'about'}"
 					class="hover:text-text"
@@ -58,6 +64,13 @@
 					:href="classicScreen(undefined)"
 					class="hover:text-text"
 				>Classic app</a>
+				<button
+					type="button"
+					class="cursor-pointer text-left hover:text-text"
+					@click="leave"
+				>
+					Sign out
+				</button>
 			</div>
 		</nav>
 
@@ -77,7 +90,7 @@
 			aria-label="Main"
 		>
 			<RouterLink
-				v-for="item in navigation"
+				v-for="item in [...navigation, more]"
 				:key="item.name"
 				:to="{name: item.name}"
 				class="flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-xs text-muted"
@@ -91,9 +104,18 @@
 </template>
 
 <script setup lang="ts">
-import {RouterLink, RouterView} from 'vue-router'
+import {RouterLink, RouterView, useRouter} from 'vue-router'
+import {useQueryClient} from '@tanstack/vue-query'
 import NavIcon from '@/components/NavIcon.vue'
 import CToasts from '@/components/ui/CToasts.vue'
-import {navigation} from '@/layouts/navigation'
+import {more, navigation} from '@/layouts/navigation'
+import {leave as signOut} from '@/auth/leave'
+import {useSession} from '@/auth/session'
 import {classicScreen} from '@/router/classic'
+
+const {name} = useSession()
+const router = useRouter()
+const queries = useQueryClient()
+
+const leave = () => signOut(router, queries)
 </script>

@@ -6,9 +6,11 @@
 		>{{ label }}</label>
 		<input
 			:id="id"
+			ref="input"
 			v-model="value"
 			:type="type"
 			:autocomplete="autocomplete"
+			:inputmode="inputmode"
 			:required="required"
 			:disabled="disabled"
 			:aria-invalid="error ? 'true' : undefined"
@@ -34,7 +36,7 @@
 </template>
 
 <script setup lang="ts">
-import {computed, useId} from 'vue'
+import {computed, useId, useTemplateRef} from 'vue'
 
 /** A line of text with its label. An error takes the hint's place. */
 const props = withDefaults(defineProps<{
@@ -43,6 +45,8 @@ const props = withDefaults(defineProps<{
 	hint?: string
 	error?: string
 	autocomplete?: string
+	/** Which keyboard a phone shows. */
+	inputmode?: 'text' | 'numeric' | 'email' | 'tel' | 'url' | 'search'
 	required?: boolean
 	disabled?: boolean
 }>(), {
@@ -52,5 +56,9 @@ const props = withDefaults(defineProps<{
 const value = defineModel<string>({default: ''})
 
 const id = useId()
+const input = useTemplateRef<HTMLInputElement>('input')
+
+defineExpose({focus: () => input.value?.focus()})
+
 const describedBy = computed(() => props.error ? id + '-error' : props.hint ? id + '-hint' : undefined)
 </script>

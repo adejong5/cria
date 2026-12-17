@@ -26,6 +26,20 @@ Each option is added to this table by the change that introduces it.
 | `cria.push.vapid.privatekey` | empty | The private half. A secret: pass it as `VIKUNJA_CRIA_PUSH_VAPID_PRIVATEKEY` from the deployment. |
 | `cria.push.vapid.subject` | `service.publicurl`, if it is `https` | Who runs this server, for the browsers' push services: a `mailto:` address or an `https:` URL. Push services refuse anything else, so push stays off (with a line in the log) when this is unset and the public URL is not `https`, or when it is set to something else. Set a `mailto:` address if your public URL is not reachable from the internet. |
 
+## Signing in with OpenID Connect
+
+Set up providers as upstream describes (`auth.openid`). The address to register
+at the provider as the redirect URI is the one upstream uses:
+
+```
+<service.publicurl>auth/openid/<provider key>
+```
+
+Cria's app signs in at that address. The classic app, which is served under
+`/classic`, uses `<service.publicurl>classic/auth/openid/<provider key>`: register
+that one as well if people link a provider to an existing account from the
+classic app's settings.
+
 ## For contributors
 
 - Read options with upstream's `config.Key`, for example
