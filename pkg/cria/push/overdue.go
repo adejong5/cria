@@ -19,6 +19,7 @@ package push
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"strconv"
@@ -108,15 +109,19 @@ func overdue(ctx context.Context, now time.Time) (dispatched int, err error) {
 	if err != nil {
 		return 0, fmt.Errorf("read the overdue tasks: %w", err)
 	}
+	// One that fails doesn't stop the rest: this minute is their only one
+	// today.
+	var failed []error
 	for _, one := range due {
 		event := &OverdueEvent{UserID: one.UserID, Total: len(one.TaskIDs)}
 		event.TaskIDs = one.TaskIDs[:min(len(one.TaskIDs), overdueInEvent)]
 		if err := events.DispatchWithContext(ctx, event); err != nil {
-			return dispatched, fmt.Errorf("dispatch for user %d: %w", one.UserID, err)
+			failed = append(failed, fmt.Errorf("dispatch for user %d: %w", one.UserID, err))
+			continue
 		}
 		dispatched++
 	}
-	return dispatched, nil
+	return dispatched, errors.Join(failed...)
 }
 
 // OverdueListener pushes a user's overdue reminder to their subscriptions.
@@ -217,12 +222,12 @@ func prepareOverdue(event *OverdueEvent) ([]*Subscription, *Message, error) {
 	if len(kept) == 0 {
 		return nil, nil, nil
 	}
-	sort.Slice(kept, func(i, j int) bool {
-		if !kept[i].DueDate.Equal(kept[j].DueDate) {
-			return kept[i].DueDate.Before(kept[j].DueDate)
-		}
-		return kept[i].ID < kept[j].ID
-	})
+	// In the event's order: the one overdue longest first.
+	place := make(map[int64]int, len(event.TaskIDs))
+	for i, id := range event.TaskIDs {
+		place[id] = i
+	}
+	sort.Slice(kept, func(i, j int) bool { return place[kept[i].ID] < place[kept[j].ID] })
 	// The tasks the event didn't name are counted as they were.
 	total := event.Total - len(event.TaskIDs) + len(kept)
 	if total > 1 {

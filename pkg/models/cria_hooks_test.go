@@ -18,12 +18,14 @@ package models
 
 import (
 	"testing"
+	"time"
 
 	"code.vikunja.io/api/pkg/db"
 	"code.vikunja.io/api/pkg/user"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"xorm.io/builder"
 )
 
 // User 1 owns project 1 and has no access to project 2 (fixtures).
@@ -51,5 +53,60 @@ func TestCriaReadableProjects(t *testing.T) {
 		require.NoError(t, err)
 		assert.True(t, readable[1])
 		assert.False(t, readable[999999])
+	})
+}
+
+// In the fixtures, user 1's time of day for overdue reminders is 9:00 UTC,
+// and on 1 December 2018 tasks 6 and 5 are overdue for them.
+func TestCriaOverdueTasks(t *testing.T) {
+	nine := time.Date(2018, time.December, 1, 9, 0, 0, 0, time.UTC)
+	at := func(t *testing.T, now time.Time, users builder.Cond) []*CriaOverdue {
+		t.Helper()
+		s := db.NewSession()
+		defer s.Close()
+		due, err := CriaOverdueTasks(s, now, users)
+		require.NoError(t, err)
+		return due
+	}
+
+	t.Run("at the user's time of day", func(t *testing.T) {
+		db.LoadAndAssertFixtures(t)
+		due := at(t, nine.Add(20*time.Second), nil)
+		require.Len(t, due, 1)
+		assert.Equal(t, int64(1), due[0].UserID)
+		assert.Equal(t, []int64{6, 5}, due[0].TaskIDs, "the one overdue longest first")
+
+		assert.Empty(t, at(t, nine.Add(-time.Minute), nil))
+		assert.Empty(t, at(t, nine.Add(time.Minute), nil))
+	})
+
+	t.Run("only the users asked about", func(t *testing.T) {
+		db.LoadAndAssertFixtures(t)
+		assert.Len(t, at(t, nine, builder.Eq{"users.id": 1}), 1)
+		assert.Empty(t, at(t, nine, builder.Eq{"users.id": 2}))
+	})
+
+	t.Run("in the user's time zone", func(t *testing.T) {
+		db.LoadAndAssertFixtures(t)
+		s := db.NewSession()
+		_, err := s.ID(1).Cols("timezone", "overdue_tasks_reminders_time").
+			Update(&user.User{Timezone: "Europe/Berlin", OverdueTasksRemindersTime: "10:30"})
+		require.NoError(t, err)
+		require.NoError(t, s.Commit())
+		s.Close()
+
+		assert.Empty(t, at(t, nine, nil))
+		// 10:30 in Berlin is 9:30 UTC in December.
+		assert.Len(t, at(t, nine.Add(30*time.Minute), nil), 1)
+	})
+
+	t.Run("not with the reminders off", func(t *testing.T) {
+		db.LoadAndAssertFixtures(t)
+		s := db.NewSession()
+		_, err := s.ID(1).Cols("overdue_tasks_reminders_enabled").Update(&user.User{})
+		require.NoError(t, err)
+		require.NoError(t, s.Commit())
+		s.Close()
+		assert.Empty(t, at(t, nine, nil))
 	})
 }
