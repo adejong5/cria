@@ -771,8 +771,13 @@ func TestEventsLimits(t *testing.T) {
 		later := now.Add(31 * time.Second)
 		assert.True(t, google.SpendRead(104, later))
 		budgets, _ := google.Kept()
-		assert.LessOrEqual(t, budgets, 3)
+		assert.Equal(t, 3, budgets, "only the one that had filled up again went")
 		assert.False(t, google.SpendRead(105, later.Add(time.Millisecond)), "not looked through again right away")
+		// Those in use kept what they had: one read each by now, not two.
+		for _, id := range []int64{101, 102} {
+			assert.True(t, google.SpendRead(id, later), "user %d", id)
+			assert.False(t, google.SpendRead(id, later), "user %d", id)
+		}
 	})
 
 	t.Run("someone without a link has no budget", func(t *testing.T) {

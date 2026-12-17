@@ -512,6 +512,12 @@ func EventsBetween(ctx context.Context, userID int64, from, to time.Time) (*Even
 				read, err = nil, fmt.Errorf("reading events: %v", failed)
 			}
 		}()
+		eventsState.Lock()
+		busy := eventsState.atGoogle[userID] >= maxReadsPerUser
+		eventsState.Unlock()
+		if busy {
+			return nil, &ErrTooManyReads{}
+		}
 		// Only a user with a link has a budget to spend: without one the
 		// read ends before Google is asked, and anyone could fill the
 		// memory for budgets.
