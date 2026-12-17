@@ -174,6 +174,31 @@ describe('ListTree', () => {
 		expect(document.activeElement).toBe(button('Clients'))
 	})
 
+	it('leaves a shared list in its owner\'s group when it is put in another order', async () => {
+		// "Shared" is in group 99, which this person can't see.
+		const sent = server([list(2, 'Mine', 100), list(3, 'Shared', 200, 99)])
+		await startSession()
+		mounted = await tree()
+
+		await choose(mounted, 'Shared', 'Move up')
+		expect(shown(mounted)).toEqual(['Shared', 'Mine'])
+		expect(sent[0]).toMatchObject({path: '/projects/3', body: {parent_project_id: 99, position: 50}})
+	})
+
+	it('puts a list at the end of the group chosen for it in the dialog', async () => {
+		const sent = server(some())
+		await startSession()
+		mounted = await tree()
+
+		await choose(mounted, 'Planning', 'Edit…')
+		await mounted.findAll('dialog select option').find(each => each.text().trim() === 'Work')!.setValue()
+		await mounted.find('dialog form').trigger('submit')
+		await flushPromises()
+		expect(sent[0]).toMatchObject({path: '/projects/2', body: {parent_project_id: 3}})
+		expect((sent[0]!.body as Stored).position).toBeGreaterThan(200)
+		expect(shown(mounted)).toEqual(['Work', '  Clients', '  Admin', '  Planning', 'Groceries'])
+	})
+
 	it('keeps the keyboard in the tree it was in, when the page has two', async () => {
 		server(some())
 		await startSession()

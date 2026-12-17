@@ -184,3 +184,25 @@ describe('stepsFrom', () => {
 		}
 	})
 })
+
+describe('a list whose group isn\'t among the lists', () => {
+	// List 7's group, 99, is someone else's and not shared: 7 stands at the top.
+	const shared = buildTree([list(1, 100), list(7, 200, 99), list(3, 300)])
+
+	it('stays in its group when it is only put in another order', () => {
+		expect(placeAfterStep(shared, 7, 'up')).toMatchObject({parent: null, stays: true})
+		expect(placeAfterStep(shared, 7, 'down')).toMatchObject({parent: null, stays: true})
+		expect(placeByDrop(shared, 7, 3, 'after')).toMatchObject({parent: null, stays: true})
+	})
+
+	it('leaves it when it is put into a group', () => {
+		expect(placeAfterStep(shared, 7, 'into')).toMatchObject({parent: 1, stays: false})
+		expect(placeByDrop(shared, 7, 3, 'into')).toMatchObject({parent: 3, stays: false})
+	})
+
+	it('says of every other move whether the group changes', () => {
+		expect(placeAfterStep(tree, 5, 'up')).toMatchObject({parent: 2, stays: true})
+		expect(placeAfterStep(tree, 5, 'out')).toMatchObject({parent: null, stays: false})
+		expect(placeByDrop(tree, 6, 3, 'before')).toMatchObject({parent: null, stays: false})
+	})
+})

@@ -107,7 +107,12 @@ export function useSaveList() {
 
 /** A list with a new place: in another group, or elsewhere among its neighbours. */
 export function placed(list: List, place: Place): List {
-	return {...list, parent_project_id: place.parent ?? 0, position: place.position}
+	return {
+		...list,
+		// In another order only: the group is left as it is, seen or not.
+		parent_project_id: place.stays ? list.parent_project_id : place.parent ?? 0,
+		position: place.position,
+	}
 }
 
 /** Moves a list and what is inside it to the trash, from where it can come back. */

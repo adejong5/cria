@@ -25,8 +25,15 @@ export interface ListRow {
 
 /** Where a list goes: into which group (null: none), and where among the lists there. */
 export interface Place {
+	/** The group it is shown in (null: the top). */
 	parent: number | null
 	position: number
+	/**
+	 * It stays in the group it is in. That matters at the top, where a
+	 * shared list stands whose group this person can't see: put in another
+	 * order there, it must not be taken out of its owner's group.
+	 */
+	stays: boolean
 }
 
 /** The room left between two neighbours when a list goes to an end. */
@@ -206,6 +213,7 @@ export function placeAt(tree: readonly ListNode[], id: number, parent: number | 
 	return {
 		parent,
 		position: positionBetween(others[at - 1]?.list.position, others[at]?.list.position),
+		stays: others.length < among.length,
 	}
 }
 

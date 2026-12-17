@@ -99,9 +99,9 @@ import CButton from '@/components/ui/CButton.vue'
 import CDialog from '@/components/ui/CDialog.vue'
 import CTextField from '@/components/ui/CTextField.vue'
 import {sayProblem} from '@/client/problem'
-import {CAN_ADMIN, CAN_WRITE, useCreateList, useSaveList} from '@/client/queries/lists'
+import {CAN_ADMIN, CAN_WRITE, placed, useCreateList, useSaveList} from '@/client/queries/lists'
 import {colourName, cssColour, listColours} from '@/lists/colours'
-import {findNode, type List, type ListNode, rowsOf} from '@/lists/tree'
+import {findNode, type List, type ListNode, placeAt, rowsOf} from '@/lists/tree'
 
 // Making a list, or changing one: its name, its colour and the group it is in.
 
@@ -122,6 +122,8 @@ const name = useTemplateRef<InstanceType<typeof CTextField>>('name')
 const title = ref('')
 const hex = ref('')
 const parent = ref<number | null>(null)
+/** The group it was in when the dialog opened. */
+const before = ref<number | null>(null)
 const problem = ref('')
 
 const create = useCreateList()
@@ -158,6 +160,7 @@ watch(open, async now => {
 	title.value = props.list?.title ?? ''
 	hex.value = (props.list?.hex_color ?? '').replace(/^#/, '').toUpperCase()
 	parent.value = (props.list ? props.list.parent_project_id : props.startIn) || null
+	before.value = parent.value
 	problem.value = ''
 	await nextTick()
 	name.value?.focus()
@@ -171,7 +174,11 @@ async function save(): Promise<void> {
 	}
 	try {
 		if (props.list) {
-			await change.mutateAsync({...props.list, title: title.value.trim(), hex_color: hex.value, parent_project_id: parent.value ?? 0})
+			// Put into another group, it goes to the end of it, as a list moved there any other way does.
+			const place = parent.value === before.value ? null : placeAt(props.tree, props.list.id, parent.value, Infinity)
+			// The group is the one chosen here, also for a list whose own group this person can't see.
+			const moved = place ? {...placed(props.list, place), parent_project_id: parent.value ?? 0} : props.list
+			await change.mutateAsync({...moved, title: title.value.trim(), hex_color: hex.value})
 		} else {
 			const made = await create.mutateAsync({title: title.value.trim(), hex_color: hex.value, parent: parent.value})
 			if (typeof made.id === 'number') {

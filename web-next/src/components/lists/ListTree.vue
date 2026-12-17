@@ -376,6 +376,12 @@ function onDragStart(event: DragEvent, list: List): void {
 
 function onDragOver(event: DragEvent, target: List): void {
 	const zone = zoneOf(event)
+	// This comes many times a second: over the same place as before, the
+	// answer is the same, and nothing is worked out or drawn again.
+	if (over.value?.id === target.id && over.value.zone === zone) {
+		event.preventDefault()
+		return
+	}
 	if (dragged.value === null || !allowed(placeByDrop(tree.value, dragged.value, target.id, zone))) {
 		if (over.value !== null) {
 			over.value = null
@@ -384,11 +390,7 @@ function onDragOver(event: DragEvent, target: List): void {
 	}
 	// Saying so is what allows the drop.
 	event.preventDefault()
-	// This comes many times a second: the rows are drawn again only when
-	// the place under the pointer is another.
-	if (over.value?.id !== target.id || over.value.zone !== zone) {
-		over.value = {id: target.id, zone}
-	}
+	over.value = {id: target.id, zone}
 }
 
 function onDrop(event: DragEvent, target: List): void {
