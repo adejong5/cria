@@ -16,3 +16,7 @@ docker-manifest-unstable.tmpl
 /frontend/node_modules/
 /frontend/.direnv
 /frontend/dist
+
+# cria: Cria's web app
+/web-next/node_modules/
+/web-next/dist

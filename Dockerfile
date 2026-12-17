@@ -12,7 +12,17 @@ RUN npm install -g corepack && corepack enable && \
     pnpm install --frozen-lockfile
 COPY frontend/ ./
 ARG RELEASE_VERSION=dev
+# cria: the stock app is served under /classic (pkg/routes/cria_static.go).
+ENV VIKUNJA_FRONTEND_BASE=/classic/
 RUN echo "{\"VERSION\": \"${RELEASE_VERSION/-g/-}\"}" > src/version.json && pnpm run build
+
+# cria: Cria's web app, served at /. On the stage above for its Node and pnpm.
+FROM frontendbuilder AS criawebbuilder
+WORKDIR /cria-web
+COPY web-next/pnpm-lock.yaml web-next/package.json web-next/pnpm-workspace.yaml ./
+RUN pnpm install --frozen-lockfile
+COPY web-next/ ./
+RUN pnpm run build
 
 FROM --platform=$BUILDPLATFORM ghcr.io/techknowlogick/xgo:go-1.27.x@sha256:7d5cab968132bf21285686bde17e902e0af080a16d08b439deb7265b276ac6f9 AS apibuilder
 
@@ -22,6 +32,8 @@ RUN go install github.com/magefile/mage@latest && \
 WORKDIR /go/src/code.vikunja.io/api
 COPY . ./
 COPY --from=frontendbuilder /build/dist ./frontend/dist
+# cria: see criawebbuilder.
+COPY --from=criawebbuilder /cria-web/dist ./web-next/dist
 
 ARG TARGETOS TARGETARCH TARGETVARIANT RELEASE_VERSION
 ENV RELEASE_VERSION=$RELEASE_VERSION

@@ -1,0 +1,7 @@
+node_modules/
+# The build. dist/.gitkeep stays, so that the Go embed has a directory
+# before the first build; public/.gitkeep puts it back after one.
+dist/*
+!dist/.gitkeep
+*.tsbuildinfo
+openapi.json
