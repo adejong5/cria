@@ -1,48 +1,55 @@
-import {createRouter, createWebHistory, type RouteRecordRaw} from 'vue-router'
-import AppLayout from '@/layouts/AppLayout.vue'
-import {classicAddress} from '@/router/classic'
+import {watch} from 'vue'
+import {createRouter, createWebHistory, type RouteMeta} from 'vue-router'
+import {startSession, useSession} from '@/auth/session'
+import {afterSession, beforeSession, type Verdict, withSession} from '@/router/guard'
+import {routes} from '@/router/routes'
 
 /** The title of a screen, from its route. Empty when it has none. */
-export function screenTitle(route: {meta: Record<PropertyKey, unknown>}): string {
-	return typeof route.meta.title === 'string' ? route.meta.title : ''
+export function screenTitle(route: {meta: RouteMeta}): string {
+	return route.meta.title ?? ''
 }
-
-/**
- * The app's screens. Addresses that have none here yet are the classic
- * app's (classic.ts): a task's (/tasks/12), which links and notifications
- * open, is one of them for now.
- */
-export const routes: RouteRecordRaw[] = [
-	{
-		path: '/',
-		component: AppLayout,
-		children: [
-			{path: '', redirect: {name: 'today'}},
-			{path: 'inbox', name: 'inbox', component: () => import('@/pages/ComingSoon.vue'), meta: {title: 'Inbox'}},
-			{path: 'today', name: 'today', component: () => import('@/pages/ComingSoon.vue'), meta: {title: 'Today'}},
-			{path: 'upcoming', name: 'upcoming', component: () => import('@/pages/ComingSoon.vue'), meta: {title: 'Upcoming'}},
-			{path: 'lists', name: 'lists', component: () => import('@/pages/ComingSoon.vue'), meta: {title: 'Lists'}},
-			{path: 'about/look', name: 'look', component: () => import('@/pages/ComponentsPage.vue'), meta: {title: 'Look and feel'}},
-			{path: 'about', name: 'about', component: () => import('@/pages/AboutPage.vue'), meta: {title: 'About'}},
-			{path: ':rest(.*)*', name: 'not-found', component: () => import('@/pages/NotFound.vue'), meta: {title: 'Not found'}},
-		],
-	},
-]
 
 export const router = createRouter({
 	history: createWebHistory(),
 	routes,
 })
 
-router.beforeEach(to => {
-	const classic = classicAddress(to.path, to.fullPath)
-	if (classic === null) {
-		return true
+const {signedIn, ending, providerSignOut} = useSession()
+
+router.beforeEach(async to => {
+	let verdict: Verdict = beforeSession(to)
+	if (verdict.go === 'on') {
+		await startSession()
+		verdict = withSession(to, signedIn.value)
 	}
-	// Another app on this site, so a real page load. Replacing keeps "back"
-	// from leading here again.
-	window.location.replace(classic)
-	return false
+	switch (verdict.go) {
+		case 'on':
+			return true
+		case 'to':
+			return verdict.to
+		case 'away':
+			// Another app on this site, so a real page load. Replacing
+			// keeps "back" from leading here again.
+			window.location.replace(verdict.address)
+			return false
+	}
+})
+
+// A session began or ended while a screen was open, here or in another tab.
+// Where that leads is decided here and nowhere else: a sign-in page sends
+// its visitor on once they are signed in (withSession), and the end of a
+// session leads to signing in (afterSession).
+watch(signedIn, now => {
+	const at = router.currentRoute.value
+	if (at.matched.length === 0) {
+		return
+	}
+	const verdict = now ? withSession(at, true) : afterSession(at, ending.value, providerSignOut.value)
+	if (verdict.go === 'to') {
+		void router.replace(verdict.to)
+	} else if (verdict.go === 'away') {
+		window.location.replace(verdict.address)
+	}
 })
 
 router.afterEach(to => {

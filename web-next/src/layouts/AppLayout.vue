@@ -41,23 +41,26 @@
 				</li>
 			</ul>
 			<div class="mt-auto flex flex-col gap-1 px-3 pb-1 text-sm text-muted">
+				<p
+					v-if="name"
+					class="truncate font-medium text-text"
+				>
+					{{ name }}
+				</p>
 				<RouterLink
-					:to="{name: 'about'}"
+					v-for="link in secondaryNavigation"
+					:key="link.name"
+					:to="{name: link.name}"
 					class="hover:text-text"
 				>
-					About
-				</RouterLink>
-				<RouterLink
-					:to="{name: 'look'}"
-					class="hover:text-text"
-				>
-					Look and feel
+					{{ link.label }}
 				</RouterLink>
 				<!-- Not a route of this app: the stock app, served beside it. -->
 				<a
 					:href="classicScreen(undefined)"
 					class="hover:text-text"
 				>Classic app</a>
+				<SignOutButton plain />
 			</div>
 		</nav>
 
@@ -77,7 +80,7 @@
 			aria-label="Main"
 		>
 			<RouterLink
-				v-for="item in navigation"
+				v-for="item in phoneNavigation"
 				:key="item.name"
 				:to="{name: item.name}"
 				class="flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-xs text-muted"
@@ -94,6 +97,11 @@
 import {RouterLink, RouterView} from 'vue-router'
 import NavIcon from '@/components/NavIcon.vue'
 import CToasts from '@/components/ui/CToasts.vue'
-import {navigation} from '@/layouts/navigation'
+import {navigation, phoneNavigation, secondaryNavigation} from '@/layouts/navigation'
+import SignOutButton from '@/components/SignOutButton.vue'
+import {useSession} from '@/auth/session'
 import {classicScreen} from '@/router/classic'
+
+const {name} = useSession()
+
 </script>

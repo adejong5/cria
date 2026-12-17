@@ -11,11 +11,6 @@
 export const CLASSIC_PREFIX = '/classic'
 
 const handedOver = [
-	'/login',
-	'/register',
-	'/password-reset',
-	'/get-password-reset',
-	'/auth',
 	'/oauth',
 	'/share',
 	'/user',
@@ -32,10 +27,11 @@ const handedOver = [
 
 /**
  * Links in emails carry these, in the query or after the #, at any address.
- * The same as SENSITIVE_QUERY_PARAMS in the classic app
- * (frontend/src/helpers/sensitiveQueryParams.ts).
+ * The classic app's are SENSITIVE_QUERY_PARAMS
+ * (frontend/src/helpers/sensitiveQueryParams.ts). The ones for a password
+ * reset and an email confirmation are this app's now (auth/linkTokens.ts).
  */
-const handedOverToken = /[?&#](userPasswordReset|userEmailConfirm|accountDeletionConfirm)=/
+const handedOverToken = /[?&#](accountDeletionConfirm)=/
 
 /**
  * The classic app's address for an address of this app that it still has to

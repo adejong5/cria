@@ -1,7 +1,18 @@
 <template>
-	<RouterView />
+	<!-- Nothing until the first address is settled: not a flash of the wrong frame. -->
+	<component
+		:is="route.meta.public === true ? AuthLayout : AppLayout"
+		v-if="route.matched.length > 0"
+	/>
 </template>
 
 <script setup lang="ts">
-import {RouterView} from 'vue-router'
+import {useRoute} from 'vue-router'
+import AppLayout from '@/layouts/AppLayout.vue'
+import AuthLayout from '@/layouts/AuthLayout.vue'
+
+// The frame around a screen: the app's navigation, or for the pages that
+// need no sign-in just the logo. Each frame shows the screen itself.
+
+const route = useRoute()
 </script>
