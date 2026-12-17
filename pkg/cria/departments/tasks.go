@@ -270,21 +270,42 @@ func duplicateTasks(s *xorm.Session, newTaskIDs map[int64]int64) error {
 		if err := s.In("task_id", part).Find(&rows); err != nil {
 			return err
 		}
-		// Mostly none: then the tasks needn't be asked for.
+		if len(rows) == 0 {
+			continue
+		}
+		// One query for the copies' projects and one for the departments',
+		// however many tasks there are.
+		newIDs := make([]int64, 0, len(rows))
+		departmentIDs := make([]int64, 0, len(rows))
+		for _, row := range rows {
+			newIDs = append(newIDs, newTaskIDs[row.TaskID])
+			departmentIDs = append(departmentIDs, row.DepartmentID)
+		}
+		var copies []*models.Task
+		if err := s.In("id", newIDs).Cols("id", "project_id").Find(&copies); err != nil {
+			return err
+		}
+		projectOfTask := make(map[int64]int64, len(copies))
+		for _, task := range copies {
+			projectOfTask[task.ID] = task.ProjectID
+		}
+		var list []*Department
+		if err := s.In("id", departmentIDs).Cols("id", "project_id").Find(&list); err != nil {
+			return err
+		}
+		projectOfDepartment := make(map[int64]int64, len(list))
+		for _, d := range list {
+			projectOfDepartment[d.ID] = d.ProjectID
+		}
+		copied := make([]*TaskDepartment, 0, len(rows))
 		for _, row := range rows {
 			newID := newTaskIDs[row.TaskID]
-			inProject, err := s.Table("tasks").Where("id = ?", newID).
-				And(builder.In("project_id", builder.Select("project_id").From((&Department{}).TableName()).Where(builder.Eq{"id": row.DepartmentID}))).
-				Exist()
-			if err != nil {
-				return err
+			if project, found := projectOfTask[newID]; found && project == projectOfDepartment[row.DepartmentID] {
+				copied = append(copied, &TaskDepartment{TaskID: newID, DepartmentID: row.DepartmentID})
 			}
-			if !inProject {
-				continue
-			}
-			if _, err := s.Insert(&TaskDepartment{TaskID: newID, DepartmentID: row.DepartmentID}); err != nil {
-				return err
-			}
+		}
+		if err := insertRows(s, copied, false); err != nil {
+			return err
 		}
 	}
 	return nil

@@ -598,11 +598,15 @@ func TestTheMemoryForgetsWhatWasSetLongestAgo(t *testing.T) {
 	})
 	require.Equal(t, "Dairy", suggested(t, store, "item 0"))
 
+	// The oldest is set again, to the department it has: it is no longer
+	// the one to go.
+	put(t, item(t, "Item 0"), dairy.ID)
 	put(t, item(t, "Milk"), dairy.ID)
 
 	assert.Equal(t, "Dairy", suggested(t, store, "milk"))
-	assert.Empty(t, suggested(t, store, "item 0"), "the oldest made room")
-	assert.Equal(t, "Dairy", suggested(t, store, "item 1"))
+	assert.Equal(t, "Dairy", suggested(t, store, "item 0"), "set again just now")
+	assert.Empty(t, suggested(t, store, "item 1"), "the one set longest ago made room")
+	assert.Equal(t, "Dairy", suggested(t, store, "item 2"))
 	s := db.NewReadSession()
 	defer s.Close()
 	count, err := s.Where("project_id = ?", store).Count(&departments.Remembered{})
