@@ -2,7 +2,7 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {setupClient} from '@/client/http'
 import {userShow} from '@/client/generated/sdk.gen'
 import {ApiProblem, Unreachable} from '@/client/problem'
-import {CODE_NEEDED, onPersonChanged, resetSession, signIn, signOut, startSession, tokenForRequest, useSession} from '@/auth/session'
+import {CODE_NEEDED, onPersonChanged, resetSession, signIn, signInWithOpenId, signOut, startSession, tokenForRequest, useSession} from '@/auth/session'
 import {TOKEN_KEY} from '@/auth/token'
 import {fromNow, makeToken} from '@/auth/testToken'
 
@@ -262,6 +262,46 @@ describe('signIn', () => {
 	it('says when the server can\'t be reached', async () => {
 		server({'/login': new TypeError('Failed to fetch')})
 		await expect(signIn({username: 'robin', password: 'a password'})).rejects.toBeInstanceOf(Unreachable)
+	})
+})
+
+describe('signInWithOpenId', () => {
+	const callback = '/auth/openid/example/callback'
+	const address = 'https://cria.example.com/auth/openid/example'
+
+	it('sends the provider\'s code and where it came back to, and takes the token', async () => {
+		const token = makeToken({exp: fromNow(600)})
+		const asked = server({[callback]: {body: {token}}, '/user': {body: someone}})
+
+		await signInWithOpenId('example', 'code-from-the-provider', address)
+
+		expect(asked[0]).toMatchObject({path: callback, body: {code: 'code-from-the-provider', redirect_url: address}})
+		expect(asked[0]!.body).not.toHaveProperty('totp_passcode')
+		expect(useSession().signedIn.value).toBe(true)
+		expect(useSession().name.value).toBe('Robin')
+		expect(localStorage.getItem(TOKEN_KEY)).toBe(token)
+	})
+
+	it('sends the authenticator code along when there is one', async () => {
+		const asked = server({[callback]: {body: {token: makeToken({exp: fromNow(600)})}}, '/user': {body: someone}})
+
+		await signInWithOpenId('example', 'code-from-the-provider', address, '123456')
+
+		expect(asked[0]!.body).toMatchObject({totp_passcode: '123456'})
+	})
+
+	it('says when a code from the authenticator app is still to come, and signs nobody in', async () => {
+		server({[callback]: {status: 412, body: {status: 412, detail: 'Invalid totp passcode.', code: CODE_NEEDED}}})
+
+		await expect(signInWithOpenId('example', 'code-from-the-provider', address)).rejects.toMatchObject({code: CODE_NEEDED})
+		expect(useSession().signedIn.value).toBe(false)
+		expect(localStorage.getItem(TOKEN_KEY)).toBeNull()
+	})
+
+	it('fails when the server sends no token', async () => {
+		server({[callback]: {body: {}}})
+		await expect(signInWithOpenId('example', 'code-from-the-provider', address)).rejects.toThrow('The server sent no token.')
+		expect(useSession().signedIn.value).toBe(false)
 	})
 })
 

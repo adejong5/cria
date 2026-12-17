@@ -8,7 +8,10 @@ import {isFresh, readToken, storedToken, storeToken, TOKEN_KEY} from '@/auth/tok
 /** The server's code for "confirm your email address before you sign in". */
 export const CODE_EMAIL_NOT_CONFIRMED = 1012
 
-/** The server's code for "this account needs a code from its authenticator app". */
+/**
+ * The server's code for "this account needs a code from its authenticator
+ * app". It answers the same to no code and to a wrong one.
+ */
 export const CODE_NEEDED = 1017
 
 /** A token is replaced this long before it stops working, in seconds. */

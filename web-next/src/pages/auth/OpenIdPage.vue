@@ -137,8 +137,14 @@ onMounted(async () => {
 		await signInWithOpenId(provider, code, redirectUrl(provider), kept || undefined)
 		await router.replace(next)
 	} catch (error) {
-		if (error instanceof ApiProblem && error.code === CODE_NEEDED && !kept) {
+		if (error instanceof ApiProblem && error.code === CODE_NEEDED) {
+			// The account has 2FA: ask for the code. When one was sent
+			// along and the server didn't take it (mistyped, or run out
+			// while at the provider), say so and ask again.
 			needsCode.value = true
+			if (kept) {
+				problem.value = sayProblem(error)
+			}
 			return
 		}
 		problem.value = sayProblem(error, 'Signing in didn\'t work. Try again.')
