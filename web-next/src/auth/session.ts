@@ -2,7 +2,7 @@ import {computed, readonly, ref} from 'vue'
 import {authLogin, authLogout, authOpenidCallback, authRefreshToken, userShow} from '@/client/generated/sdk.gen'
 import type {UserInfoBody} from '@/client/generated/types.gen'
 import {ApiProblem} from '@/client/problem'
-import {webAddress} from '@/auth/next'
+import {webAddress} from '@/auth/webAddress'
 import {isFresh, readToken, storedToken, storeToken, TOKEN_KEY} from '@/auth/token'
 
 /** The server's code for "confirm your email address before you sign in". */

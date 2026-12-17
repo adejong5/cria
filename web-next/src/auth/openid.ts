@@ -1,6 +1,7 @@
 import type {Provider} from '@/client/generated/types.gen'
 import {ApiProblem, sayProblem} from '@/client/problem'
-import {safeNext, webAddress} from '@/auth/next'
+import {safeNext} from '@/auth/next'
+import {webAddress} from '@/auth/webAddress'
 import {CODE_NEEDED} from '@/auth/session'
 
 /**

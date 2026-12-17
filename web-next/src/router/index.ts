@@ -9,8 +9,6 @@ export function screenTitle(route: {meta: RouteMeta}): string {
 	return route.meta.title ?? ''
 }
 
-export {routes}
-
 export const router = createRouter({
 	history: createWebHistory(),
 	routes,
