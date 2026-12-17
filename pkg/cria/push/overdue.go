@@ -23,7 +23,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"code.vikunja.io/api/pkg/config"
@@ -49,8 +48,6 @@ const (
 	overdueInEvent = 50
 	// overdueShown is how many task titles the summary lists.
 	overdueShown = 5
-	// overdueUsersAtOnce is how many users one query asks about.
-	overdueUsersAtOnce = 500
 )
 
 // OverdueEvent says a user is due their overdue reminder. The job
@@ -78,67 +75,46 @@ func init() {
 	})
 }
 
-var overdueRunning sync.Mutex
-
 // Overdue dispatches an OverdueEvent for each user who is due their overdue
 // reminder in the minute of now and has a subscription. Who is due, and
 // which tasks, is upstream's to say (models.CriaOverdueTasks): the same
 // people its job mails, at the same time, whether or not a mailer is set
-// up. It reports how many events it dispatched.
+// up.
+//
+// Each run covers its own minute, so runs never take turns: one that
+// waited for another would find its minute's users no more.
 func Overdue(ctx context.Context, now time.Time) error {
 	_, err := overdue(ctx, now)
 	return err
 }
 
+// overdue is Overdue, and reports how many events it dispatched.
 func overdue(ctx context.Context, now time.Time) (dispatched int, err error) {
 	if !Enabled() {
 		return 0, nil
 	}
-	// One run at a time: a slow one is not joined by the next minute's.
-	if !overdueRunning.TryLock() {
-		return 0, nil
-	}
-	defer overdueRunning.Unlock()
-
 	s := db.NewReadSession()
 	defer s.Close()
 	// The cheap question first: without a subscription there is no one to
 	// push to, and the tasks needn't be read.
-	subscribed, err := s.Exist(&Subscription{})
+	subscribed, err := s.Where(usable()).Exist(&Subscription{})
 	if err != nil || !subscribed {
 		return 0, err
 	}
-	due, err := models.CriaOverdueTasks(s, now)
+	// Only users with a subscription to push to, as List would find it.
+	withSubscription := builder.In("users.id",
+		builder.Select("user_id").From((&Subscription{}).TableName()).Where(usable()))
+	due, err := models.CriaOverdueTasks(s, now, withSubscription)
 	if err != nil {
 		return 0, fmt.Errorf("read the overdue tasks: %w", err)
 	}
-	for len(due) > 0 {
-		part := due[:min(len(due), overdueUsersAtOnce)]
-		due = due[len(part):]
-		userIDs := make([]int64, 0, len(part))
-		for _, one := range part {
-			userIDs = append(userIDs, one.UserID)
+	for _, one := range due {
+		event := &OverdueEvent{UserID: one.UserID, Total: len(one.TaskIDs)}
+		event.TaskIDs = one.TaskIDs[:min(len(one.TaskIDs), overdueInEvent)]
+		if err := events.DispatchWithContext(ctx, event); err != nil {
+			return dispatched, fmt.Errorf("dispatch for user %d: %w", one.UserID, err)
 		}
-		var with []int64
-		err := s.Table(&Subscription{}).Where(builder.In("user_id", userIDs)).Distinct("user_id").Find(&with)
-		if err != nil {
-			return dispatched, fmt.Errorf("read who has a subscription: %w", err)
-		}
-		has := make(map[int64]bool, len(with))
-		for _, userID := range with {
-			has[userID] = true
-		}
-		for _, one := range part {
-			if !has[one.UserID] {
-				continue
-			}
-			event := &OverdueEvent{UserID: one.UserID, Total: len(one.TaskIDs)}
-			event.TaskIDs = one.TaskIDs[:min(len(one.TaskIDs), overdueInEvent)]
-			if err := events.DispatchWithContext(ctx, event); err != nil {
-				return dispatched, fmt.Errorf("dispatch for user %d: %w", one.UserID, err)
-			}
-			dispatched++
-		}
+		dispatched++
 	}
 	return dispatched, nil
 }

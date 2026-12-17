@@ -264,9 +264,15 @@ type CriaOverdue struct {
 // falls in the minute of now, each with their overdue tasks: who upstream's
 // overdue job would mail in that minute, and what about. It runs the job's
 // own query, so the two can't disagree. Only users who have the reminders
-// on are included. Sorted by user id.
-func CriaOverdueTasks(s *xorm.Session, now time.Time) ([]*CriaOverdue, error) {
-	uts, err := getUndoneOverdueTasks(s, now, builder.Eq{"users.overdue_tasks_reminders_enabled": true})
+// on are included, and of those only the ones users matches: a condition on
+// the users table, like builder.In("users.id", ...), or nil for all. Sorted
+// by user id.
+func CriaOverdueTasks(s *xorm.Session, now time.Time, users builder.Cond) ([]*CriaOverdue, error) {
+	var cond builder.Cond = builder.Eq{"users.overdue_tasks_reminders_enabled": true}
+	if users != nil {
+		cond = builder.And(cond, users)
+	}
+	uts, err := getUndoneOverdueTasks(s, now, cond)
 	if err != nil {
 		return nil, err
 	}

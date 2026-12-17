@@ -981,6 +981,22 @@ func TestOverdueTasksAreNotPushed(t *testing.T) {
 		assert.Empty(t, overdueEvents(t, overdueTime))
 	})
 
+	t.Run("to someone whose subscriptions are no longer used", func(t *testing.T) {
+		setup(t)
+		// Made with keys the server no longer has.
+		configure(t)
+		assert.Empty(t, overdueEvents(t, overdueTime))
+
+		// Or in a login session that has ended.
+		setup(t)
+		require.Len(t, overdueEvents(t, overdueTime), 1)
+		change(t, func(s *xorm.Session) error {
+			_, err := s.Where("id = ?", sessionOf(owner)).Delete(&models.Session{})
+			return err
+		})
+		assert.Empty(t, overdueEvents(t, overdueTime))
+	})
+
 	t.Run("while push is not set up", func(t *testing.T) {
 		service := setup(t)
 		config.Key("cria.push.vapid.privatekey").Set("")

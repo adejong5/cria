@@ -331,6 +331,12 @@ func (sub *Subscription) usedAt() time.Time {
 // when all are ended (a password change), or when it runs out.
 var inLiveSession = builder.In("session_id", builder.Select("id").From("sessions"))
 
+// usable limits a query to the subscriptions List returns: made with the
+// server's VAPID key, in a login session that still exists.
+func usable() builder.Cond {
+	return builder.And(builder.Eq{"vapid_key": keyID()}, inLiveSession)
+}
+
 // List returns the user's subscriptions, the most recently used first. One
 // whose login session has ended, or that was made with another VAPID key
 // than the server now has, is not among them: Sweep deletes those.
