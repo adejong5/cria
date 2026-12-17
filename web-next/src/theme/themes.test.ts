@@ -1,5 +1,6 @@
 /// <reference types="node" />
 import {readFileSync} from 'node:fs'
+import {resolve} from 'node:path'
 import {describe, expect, it} from 'vitest'
 import {contrast} from '@/theme/contrast'
 import {type Palette, themes, variableOf} from '@/theme/themes'
@@ -66,8 +67,7 @@ describe('variableOf', () => {
 describe('the docs', () => {
 	// The docs site wears the default theme. Its stylesheet can't import
 	// from here, so it repeats the values: this keeps the two the same.
-	// (Tests run from web-next/.)
-	const styles = readFileSync('../docs/cria/.vitepress/theme/cria.css', 'utf8')
+	const styles = readFileSync(resolve(import.meta.dirname, '../../../docs/cria/.vitepress/theme/cria.css'), 'utf8')
 
 	function tokens(block: string): Record<string, string> {
 		return Object.fromEntries([...block.matchAll(/(--cria-[a-z0-9-]+):\s*(#[0-9A-Fa-f]{6});/g)].map(found => [found[1], found[2]!.toUpperCase()]))

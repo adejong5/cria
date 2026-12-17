@@ -7,7 +7,7 @@
 		<button
 			v-if="removeLabel"
 			type="button"
-			class="-mr-1.5 inline-flex size-6 cursor-pointer items-center justify-center rounded-full hover:bg-surface"
+			class="relative -mr-1.5 inline-flex size-6 cursor-pointer items-center justify-center rounded-full after:absolute after:left-1/2 after:top-1/2 after:size-tap after:-translate-x-1/2 after:-translate-y-1/2 after:content-[''] hover:bg-surface"
 			:aria-label="removeLabel"
 			@click="emit('remove')"
 		>

@@ -49,7 +49,7 @@
 				<label
 					v-for="option in modes"
 					:key="option.id"
-					class="inline-flex min-h-10 cursor-pointer items-center rounded-control px-4 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-primary-text"
+					class="inline-flex min-h-tap cursor-pointer items-center rounded-control px-4 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-primary-text"
 					:class="choice.mode === option.id ? 'bg-primary-soft font-medium text-primary-text' : 'text-text'"
 				>
 					<input
