@@ -16,6 +16,9 @@ export default [
 			'quotes': ['error', 'single', {avoidEscape: true}],
 			'semi': ['error', 'never'],
 			'comma-dangle': ['error', 'always-multiline'],
+			// An optional prop without a default is undefined, which is what
+			// TypeScript says it is.
+			'vue/require-default-prop': 'off',
 			// API access goes through the generated client and the query
 			// modules on top of it, never a request written by hand.
 			'no-restricted-globals': ['error', {

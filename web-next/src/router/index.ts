@@ -22,6 +22,7 @@ export const routes: RouteRecordRaw[] = [
 			{path: 'today', name: 'today', component: () => import('@/pages/ComingSoon.vue'), meta: {title: 'Today'}},
 			{path: 'upcoming', name: 'upcoming', component: () => import('@/pages/ComingSoon.vue'), meta: {title: 'Upcoming'}},
 			{path: 'lists', name: 'lists', component: () => import('@/pages/ComingSoon.vue'), meta: {title: 'Lists'}},
+			{path: 'about/look', name: 'look', component: () => import('@/pages/ComponentsPage.vue'), meta: {title: 'Look and feel'}},
 			{path: 'about', name: 'about', component: () => import('@/pages/AboutPage.vue'), meta: {title: 'About'}},
 			{path: ':rest(.*)*', name: 'not-found', component: () => import('@/pages/NotFound.vue'), meta: {title: 'Not found'}},
 		],
