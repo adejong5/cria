@@ -22,12 +22,19 @@ export function setupClient(): void {
 	}
 	ready = true
 	// Every failed request throws one kind of error.
-	client.interceptors.error.use((error, response, _request, options) => {
+	client.interceptors.error.use((error, response, request, options) => {
 		const problem = toProblem(error, response)
-		// A token the server no longer takes: the session is over.
+		// A token the server no longer takes: the session it belongs to
+		// is over. Which one that is, the request itself says.
 		if (response?.status === 401 && options.security?.length) {
-			sessionRefused()
+			sessionRefused(sentToken(request))
 		}
 		return problem
 	})
+}
+
+/** The token a request went out with. */
+function sentToken(request: Request | undefined): string | null {
+	const sent = request?.headers.get('Authorization') ?? ''
+	return sent.startsWith('Bearer ') ? sent.slice('Bearer '.length) : null
 }

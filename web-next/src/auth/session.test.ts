@@ -9,14 +9,14 @@ import {fromNow, makeToken} from '@/auth/testToken'
 type Answer = {status?: number, body?: unknown} | Error
 
 /** A server that answers by path, and remembers what it was asked. */
-function server(answers: Record<string, Answer | (() => Answer)>) {
+function server(answers: Record<string, Answer | (() => Answer | Promise<Answer>)>) {
 	const asked: {path: string, authorization: string | null, body: unknown}[] = []
 	vi.stubGlobal('fetch', vi.fn(async (input: Request) => {
 		const path = new URL(input.url).pathname.replace('/api/v2', '')
 		const text = await input.clone().text()
 		asked.push({path, authorization: input.headers.get('Authorization'), body: text ? JSON.parse(text) : undefined})
 		const found = answers[path]
-		const answer = typeof found === 'function' ? found() : found
+		const answer = typeof found === 'function' ? await found() : found
 		if (answer instanceof Error) {
 			throw answer
 		}
@@ -136,6 +136,37 @@ describe('startSession', () => {
 		await signedIn(makeToken({exp: fromNow(600)}), {'/logout': {body: {message: 'Successfully logged out.'}}})
 		await signOut()
 		expect(useSession().providerSignOut.value).toBe('')
+	})
+
+	it('keeps a newer session when the server refuses a token from before it', async () => {
+		const newer = makeToken({exp: fromNow(900)})
+		// The answer to a request with the old token arrives only after the new sign-in.
+		let answerLate: (() => void) | undefined
+		const late = new Promise<void>(resolve => {
+			answerLate = resolve
+		})
+		let holdNext = false
+		const asked = await signedIn(makeToken({exp: fromNow(600)}), {
+			'/login': {body: {token: newer}},
+			'/user': async () => {
+				if (!holdNext) {
+					return {body: someone}
+				}
+				holdNext = false
+				await late
+				return {status: 401, body: {status: 401, detail: 'invalid or expired jwt'}}
+			},
+		})
+		holdNext = true
+
+		const stale = userShow()
+		await vi.waitFor(() => expect(asked.some(call => call.path === '/user')).toBe(true))
+		await signIn({username: 'robin', password: 'a password'})
+		answerLate!()
+		await expect(stale).rejects.toMatchObject({status: 401})
+
+		expect(useSession().signedIn.value).toBe(true)
+		expect(localStorage.getItem(TOKEN_KEY)).toBe(newer)
 	})
 
 	it('says so when a session ends without a sign-out', async () => {

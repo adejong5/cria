@@ -162,9 +162,13 @@ export async function tokenForRequest(): Promise<string | undefined> {
 	return await refresh() ?? undefined
 }
 
-/** The server refused the token: the session is over. */
-export function sessionRefused(): void {
-	if (status.value === 'in') {
+/**
+ * The server refused the token a request went out with: the session that
+ * token belongs to is over. An answer that comes late, for a token from
+ * before a newer sign-in here or in another tab, ends nothing.
+ */
+export function sessionRefused(sent: string | null): void {
+	if (status.value === 'in' && sent === token) {
 		drop()
 	}
 }
