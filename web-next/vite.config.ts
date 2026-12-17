@@ -24,7 +24,6 @@ export default defineConfig(({mode}) => {
 		},
 		build: {
 			outDir: 'dist',
-			sourcemap: true,
 		},
 		test: {
 			environment: 'happy-dom',

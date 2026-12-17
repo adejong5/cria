@@ -22,6 +22,13 @@ export default [
 				name: 'fetch',
 				message: 'Use the generated client (src/client).',
 			}],
+			'no-restricted-properties': ['error',
+				...['window', 'globalThis', 'self'].map(object => ({
+					object,
+					property: 'fetch',
+					message: 'Use the generated client (src/client).',
+				})),
+			],
 			'no-restricted-syntax': ['error', {
 				selector: "NewExpression[callee.name='XMLHttpRequest']",
 				message: 'Use the generated client (src/client).',

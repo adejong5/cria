@@ -90,6 +90,13 @@ func TestCriaStatic(t *testing.T) {
 		assert.Equal(t, cacheControlNone, rec.Header().Get("Cache-Control"))
 	})
 
+	t.Run("the page asked for by its file name has the public URL too", func(t *testing.T) {
+		rec := criaStaticGet(e, "/index.html")
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.Equal(t, criaStaticGet(e, "/").Body.String(), rec.Body.String())
+		assert.Equal(t, cacheControlNone, rec.Header().Get("Cache-Control"))
+	})
+
 	t.Run("the app for an address of its own", func(t *testing.T) {
 		for _, target := range []string{"/today", "/tasks/12", "/lists/3?sort=due", "/classical"} {
 			rec := criaStaticGet(e, target)
@@ -203,9 +210,11 @@ func TestCriaStaticHasThePublicURL(t *testing.T) {
 
 	e := newCriaStaticEcho(fstest.MapFS{"dist/index.html": {Data: []byte(criaTestIndex)}})
 
-	rec := criaStaticGet(e, "/today")
-	require.Equal(t, http.StatusOK, rec.Code)
-	assert.Contains(t, rec.Body.String(), "window.API_URL = 'https://todo.example.com'")
+	for _, target := range []string{"/", "/today", "/index.html"} {
+		rec := criaStaticGet(e, target)
+		require.Equal(t, http.StatusOK, rec.Code, target)
+		assert.Contains(t, rec.Body.String(), "window.API_URL = 'https://todo.example.com'", target)
+	}
 }
 
 // A server built without the app (dist/ holds only .gitkeep) has no page

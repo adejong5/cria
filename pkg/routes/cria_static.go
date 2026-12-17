@@ -78,7 +78,9 @@ func criaStaticFrom(app fs.FS, classic echo.MiddlewareFunc) echo.MiddlewareFunc 
 				if err != nil {
 					return err
 				}
-				if !info.IsDir() {
+				// The page is never sent as the file it is: it gets the
+				// server's public URL first, below.
+				if !info.IsDir() && name != path.Join(rootPath, indexFile) {
 					// The stock app's files are cached under the same names.
 					etag, err := generateEtag(file, "cria/"+name)
 					if err != nil {
@@ -90,7 +92,8 @@ func criaStaticFrom(app fs.FS, classic echo.MiddlewareFunc) echo.MiddlewareFunc 
 				}
 			}
 
-			// No such file: a route of the server, or else one of the app's.
+			// Not a file to send: a route of the server, or else one of the
+			// app's.
 			err = next(c)
 			if err == nil {
 				return nil

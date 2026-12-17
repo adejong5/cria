@@ -16,11 +16,14 @@ ARG RELEASE_VERSION=dev
 ENV VIKUNJA_FRONTEND_BASE=/classic/
 RUN echo "{\"VERSION\": \"${RELEASE_VERSION/-g/-}\"}" > src/version.json && pnpm run build
 
-# cria: Cria's web app, served at /. On the stage above for its Node and pnpm.
-FROM frontendbuilder AS criawebbuilder
-WORKDIR /cria-web
+# cria: Cria's web app, served at /. The same Node image as frontendbuilder:
+# CI fails when the two lines differ.
+FROM --platform=$BUILDPLATFORM node:26.15.0-alpine@sha256:86e5f875d14818ce8131f24a3e8936c20694140045b8f03b645e60534852424e AS criawebbuilder
+WORKDIR /build
+ENV PNPM_CACHE_FOLDER=.cache/pnpm/
 COPY web-next/pnpm-lock.yaml web-next/package.json web-next/pnpm-workspace.yaml ./
-RUN pnpm install --frozen-lockfile
+RUN npm install -g corepack && corepack enable && \
+    pnpm install --frozen-lockfile
 COPY web-next/ ./
 RUN pnpm run build
 
@@ -33,7 +36,7 @@ WORKDIR /go/src/code.vikunja.io/api
 COPY . ./
 COPY --from=frontendbuilder /build/dist ./frontend/dist
 # cria: see criawebbuilder.
-COPY --from=criawebbuilder /cria-web/dist ./web-next/dist
+COPY --from=criawebbuilder /build/dist ./web-next/dist
 
 ARG TARGETOS TARGETARCH TARGETVARIANT RELEASE_VERSION
 ENV RELEASE_VERSION=$RELEASE_VERSION

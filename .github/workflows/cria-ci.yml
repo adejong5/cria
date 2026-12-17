@@ -156,6 +156,17 @@ jobs:
           pnpm run test
           pnpm run build
 
+      # The image builds upstream's app and Cria's in a stage each. An upstream
+      # sync that moves one to a newer Node must move the other.
+      - name: One Node image for both apps
+        if: steps.present.outputs.present == 'true'
+        run: |
+          images=$(grep -E '^FROM .* AS (frontendbuilder|criawebbuilder)$' Dockerfile | sed -E 's/ AS [a-z]+$//')
+          [ "$(echo "$images" | wc -l)" = 2 ] && [ "$(echo "$images" | sort -u | wc -l)" = 1 ] || {
+            echo "::error file=Dockerfile::frontendbuilder and criawebbuilder must start FROM the same image."
+            exit 1
+          }
+
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         if: steps.present.outputs.present == 'true'
         with:
