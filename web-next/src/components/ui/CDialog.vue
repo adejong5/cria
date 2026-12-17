@@ -7,7 +7,7 @@
 		@close="onClose"
 		@cancel="onCancel"
 		@keydown.esc="onEscape"
-		@pointerdown="pressedBeside = $event.target === dialog"
+		@pointerdown="onPointerDown"
 		@click="onClick"
 	>
 		<div class="flex max-h-[inherit] flex-col">
@@ -117,6 +117,10 @@ function onClose(): void {
 // that selects text in a field and ends beside the dialog is not a wish to
 // close it.
 let pressedBeside = false
+
+function onPointerDown(event: PointerEvent): void {
+	pressedBeside = event.target === dialog.value
+}
 
 function onClick(event: MouseEvent): void {
 	const beside = pressedBeside && event.target === dialog.value
