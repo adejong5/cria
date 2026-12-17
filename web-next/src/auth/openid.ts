@@ -1,4 +1,7 @@
 import type {Provider} from '@/client/generated/types.gen'
+import {ApiProblem, sayProblem} from '@/client/problem'
+import {safeNext} from '@/auth/next'
+import {CODE_NEEDED} from '@/auth/session'
 
 /**
  * Signing in at an OpenID Connect provider: this app sends the browser
@@ -60,4 +63,56 @@ export function takeTotp(storage: Storage = sessionStorage): string {
 	const code = storage.getItem(TOTP_KEY) ?? ''
 	storage.removeItem(TOTP_KEY)
 	return code
+}
+
+/** What the provider sent the browser back with. */
+export interface Return {
+	provider: string
+	/** The provider's code, empty when it sent none. */
+	code: string
+	/** The provider said no, or the person did there. */
+	refused: boolean
+	state: unknown
+}
+
+/** How a return from the provider ends. `next` is where the person was going. */
+export type Outcome = {next: string} & (
+	| {is: 'in'}
+	/** The account has 2FA: ask for the authenticator code, then go to the provider again. */
+	| {is: 'code', problem: string}
+	| {is: 'failed', problem: string}
+)
+
+/**
+ * Finishes the sign-in that the provider sent the browser back for. A
+ * return this browser didn't ask for is refused, and each attempt ends
+ * once. The authenticator code kept from the round before goes along.
+ */
+export async function finishOpenId(
+	back: Return,
+	signInWith: (provider: string, code: string, redirectUrl: string, totp?: string) => Promise<void>,
+	storage: Storage = sessionStorage,
+): Promise<Outcome> {
+	const attempt = endOpenId(back.state, storage)
+	const kept = takeTotp(storage)
+	const next = safeNext(attempt.next)
+	if (back.refused || back.code === '') {
+		return {is: 'failed', next, problem: 'The sign-in was cancelled, or the provider refused it.'}
+	}
+	if (!attempt.ours) {
+		// Not an answer to a question this browser asked: someone else's
+		// link, or a page loaded twice.
+		return {is: 'failed', next, problem: 'This sign-in wasn\'t started here, or it was already used. Start again.'}
+	}
+	try {
+		await signInWith(back.provider, back.code, redirectUrl(back.provider), kept || undefined)
+		return {is: 'in', next}
+	} catch (error) {
+		if (error instanceof ApiProblem && error.code === CODE_NEEDED) {
+			// When a code was sent along and the server didn't take it
+			// (mistyped, or run out while at the provider), say so.
+			return {is: 'code', next, problem: kept ? sayProblem(error) : ''}
+		}
+		return {is: 'failed', next, problem: sayProblem(error, 'Signing in didn\'t work. Try again.')}
+	}
 }

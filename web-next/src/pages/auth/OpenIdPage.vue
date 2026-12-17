@@ -64,10 +64,9 @@ import CButton from '@/components/ui/CButton.vue'
 import AuthCodeStep from '@/components/auth/AuthCodeStep.vue'
 import {useQueryClient} from '@tanstack/vue-query'
 import {fetchServerInfo} from '@/client/queries/info'
-import {ApiProblem, sayProblem} from '@/client/problem'
-import {safeNext} from '@/auth/next'
-import {beginOpenId, endOpenId, keepTotp, redirectUrl, takeTotp} from '@/auth/openid'
-import {CODE_NEEDED, signInWithOpenId} from '@/auth/session'
+import {sayProblem} from '@/client/problem'
+import {beginOpenId, finishOpenId, keepTotp} from '@/auth/openid'
+import {signInWithOpenId} from '@/auth/session'
 
 // Where an OpenID provider sends the browser back to, with a code to finish the sign-in.
 
@@ -79,6 +78,7 @@ const queries = useQueryClient()
 const provider = String(route.params.provider)
 const code = typeof route.query.code === 'string' ? route.query.code : ''
 const refused = typeof route.query.error === 'string'
+const state = route.query.state
 const busy = ref(false)
 const problem = ref('')
 const needsCode = ref(false)
@@ -114,38 +114,22 @@ async function finish(): Promise<void> {
 }
 
 onMounted(async () => {
-	const attempt = endOpenId(route.query.state)
-	const kept = takeTotp()
-	next = safeNext(attempt.next)
 	// The code and state are of no more use in the address bar.
 	await router.replace({path: route.path})
-	if (refused || !code) {
-		problem.value = 'The sign-in was cancelled, or the provider refused it.'
-		return
-	}
-	if (!attempt.ours) {
-		// Not an answer to a question this browser asked: someone else's
-		// link, or a page loaded twice.
-		problem.value = 'This sign-in wasn\'t started here, or it was already used. Start again.'
-		return
-	}
-	try {
-		await signInWithOpenId(provider, code, redirectUrl(provider), kept || undefined)
-		await router.replace(next)
-	} catch (error) {
-		if (error instanceof ApiProblem && error.code === CODE_NEEDED) {
-			// The account has 2FA: ask for the code. When one was sent
-			// along and the server didn't take it (mistyped, or run out
-			// while at the provider), say so and ask again.
+	const outcome = await finishOpenId({provider, code, refused, state}, signInWithOpenId)
+	next = outcome.next
+	switch (outcome.is) {
+		case 'in':
+			await router.replace(next)
+			break
+		case 'code':
 			needsCode.value = true
-			if (kept) {
-				problem.value = sayProblem(error)
-			}
+			problem.value = outcome.problem
 			await nextTick()
 			codeField.value?.focus()
-			return
-		}
-		problem.value = sayProblem(error, 'Signing in didn\'t work. Try again.')
+			break
+		case 'failed':
+			problem.value = outcome.problem
 	}
 })
 </script>

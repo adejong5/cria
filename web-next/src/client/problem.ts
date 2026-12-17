@@ -32,14 +32,24 @@ function text(value: unknown): string | undefined {
 /**
  * Makes one kind of error of everything a failed request can throw: the
  * API's problem document, an older `{message}` body from before the router,
- * a proxy's plain text, or a dropped connection.
+ * a proxy's plain text, or a dropped connection. `request` is the request
+ * that went out, when one did.
  */
-export function toProblem(error: unknown, response: Response | undefined): Error {
+export function toProblem(error: unknown, response: Response | undefined, request?: Request): Error {
 	if (error instanceof ApiProblem || error instanceof Unreachable) {
 		return error
 	}
 	if (!response) {
-		return new Unreachable(error)
+		// No answer. The server can't be reached when the request went
+		// out and nothing came back, which is also what the TypeError of
+		// `fetch` says. Anything else is not the network's doing (a
+		// request given up on purpose, a mistake of ours before it was
+		// sent) and stays what it is, so that it can be found.
+		const givenUp = error instanceof Error && error.name === 'AbortError'
+		if (!givenUp && (request !== undefined || error instanceof TypeError)) {
+			return new Unreachable(error)
+		}
+		return error instanceof Error ? error : new Error(String(error))
 	}
 	const body: Record<string, unknown> = typeof error === 'object' && error !== null ? error as Record<string, unknown> : {}
 	const fields = Array.isArray(body.errors)

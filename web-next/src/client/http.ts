@@ -23,7 +23,7 @@ export function setupClient(): void {
 	ready = true
 	// Every failed request throws one kind of error.
 	client.interceptors.error.use((error, response, request, options) => {
-		const problem = toProblem(error, response)
+		const problem = toProblem(error, response, request)
 		// A token the server no longer takes: the session it belongs to
 		// is over. Which one that is, the request itself says.
 		if (response?.status === 401 && options.security?.length) {

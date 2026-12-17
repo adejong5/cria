@@ -321,17 +321,20 @@ async function leave(): Promise<void> {
 	}
 }
 
+const signedIn = computed(() => status.value === 'in')
+/** The name to show: the one they gave, or else the username. */
+const name = computed(() => user.value?.name || user.value?.username || '')
+
 export function useSession() {
 	return {
 		status: readonly(status),
 		user: readonly(user),
-		signedIn: computed(() => status.value === 'in'),
+		signedIn,
 		/** How the last session here ended, once one has. */
 		ending: readonly(ending),
 		/** Where the OpenID provider ends its session after the last sign-out here, if it has to. */
 		providerSignOut: readonly(providerSignOut),
-		/** The name to show: the one they gave, or else the username. */
-		name: computed(() => user.value?.name || user.value?.username || ''),
+		name,
 	}
 }
 

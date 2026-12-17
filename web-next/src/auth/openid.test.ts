@@ -1,5 +1,7 @@
-import {beforeEach, describe, expect, it} from 'vitest'
-import {beginOpenId, endOpenId, keepTotp, redirectUrl, takeTotp} from '@/auth/openid'
+import {beforeEach, describe, expect, it, vi} from 'vitest'
+import {ApiProblem, Unreachable} from '@/client/problem'
+import {CODE_NEEDED} from '@/auth/session'
+import {beginOpenId, endOpenId, finishOpenId, keepTotp, redirectUrl, takeTotp} from '@/auth/openid'
 
 const provider = {key: 'example', name: 'Example', auth_url: 'https://id.example.com/authorize?tenant=a', client_id: 'cria', scope: 'openid email'}
 
@@ -58,5 +60,80 @@ describe('the authenticator code', () => {
 		keepTotp('123456')
 		expect(takeTotp()).toBe('123456')
 		expect(takeTotp()).toBe('')
+	})
+})
+
+describe('finishOpenId', () => {
+	const provider = {key: 'example', name: 'Example', auth_url: 'https://id.example.com/authorize', client_id: 'cria', scope: 'openid'}
+
+	/** The state this browser sent out with an attempt that began on `next`. */
+	function begun(next: string): string {
+		return new URL(beginOpenId(provider, next)).searchParams.get('state')!
+	}
+
+	it('signs in with the provider\'s code and says where the person was going', async () => {
+		const state = begun('/lists/4')
+		const signInWith = vi.fn(async () => undefined)
+
+		expect(await finishOpenId({provider: 'example', code: 'abc', refused: false, state}, signInWith)).toEqual({is: 'in', next: '/lists/4'})
+		expect(signInWith).toHaveBeenCalledWith('example', 'abc', redirectUrl('example'), undefined)
+	})
+
+	it('refuses a return this browser didn\'t ask for, and one used before', async () => {
+		const signInWith = vi.fn(async () => undefined)
+		begun('/today')
+		expect(await finishOpenId({provider: 'example', code: 'abc', refused: false, state: 'someone-elses'}, signInWith))
+			.toMatchObject({is: 'failed', problem: expect.stringContaining('wasn\'t started here')})
+
+		const state = begun('/today')
+		await finishOpenId({provider: 'example', code: 'abc', refused: false, state}, signInWith)
+		expect(await finishOpenId({provider: 'example', code: 'abc', refused: false, state}, signInWith)).toMatchObject({is: 'failed'})
+		expect(signInWith).toHaveBeenCalledTimes(1)
+	})
+
+	it('says so when the provider refused, or sent no code', async () => {
+		const signInWith = vi.fn(async () => undefined)
+		expect(await finishOpenId({provider: 'example', code: 'abc', refused: true, state: begun('/today')}, signInWith))
+			.toMatchObject({is: 'failed', problem: 'The sign-in was cancelled, or the provider refused it.'})
+		expect(await finishOpenId({provider: 'example', code: '', refused: false, state: begun('/today')}, signInWith)).toMatchObject({is: 'failed'})
+		expect(signInWith).not.toHaveBeenCalled()
+	})
+
+	it('asks for the authenticator code, and keeps where the person was going', async () => {
+		const needed = async () => {
+			throw new ApiProblem(412, 'Invalid totp passcode.', CODE_NEEDED)
+		}
+		expect(await finishOpenId({provider: 'example', code: 'abc', refused: false, state: begun('/upcoming')}, needed))
+			.toEqual({is: 'code', next: '/upcoming', problem: ''})
+	})
+
+	it('sends the kept authenticator code along with the next round, once', async () => {
+		keepTotp('123456')
+		const signInWith = vi.fn(async () => undefined)
+		await finishOpenId({provider: 'example', code: 'def', refused: false, state: begun('/upcoming')}, signInWith)
+		expect(signInWith).toHaveBeenCalledWith('example', 'def', redirectUrl('example'), '123456')
+		expect(takeTotp()).toBe('')
+	})
+
+	it('asks again, and says why, when the kept code wasn\'t taken', async () => {
+		keepTotp('000000')
+		const wrong = async () => {
+			throw new ApiProblem(412, 'Invalid totp passcode.', CODE_NEEDED)
+		}
+		expect(await finishOpenId({provider: 'example', code: 'def', refused: false, state: begun('/upcoming')}, wrong))
+			.toEqual({is: 'code', next: '/upcoming', problem: 'Invalid totp passcode.'})
+	})
+
+	it('says what went wrong otherwise', async () => {
+		const away = async () => {
+			throw new Unreachable(null)
+		}
+		expect(await finishOpenId({provider: 'example', code: 'abc', refused: false, state: begun('/today')}, away))
+			.toMatchObject({is: 'failed', problem: 'The server can\'t be reached. Check your connection and try again.'})
+	})
+
+	it('never leads off this site afterwards', async () => {
+		const state = begun('https://example.com/')
+		expect(await finishOpenId({provider: 'example', code: 'abc', refused: false, state}, async () => undefined)).toEqual({is: 'in', next: '/'})
 	})
 })

@@ -46,6 +46,22 @@ describe('toProblem', () => {
 		expect(problem.cause).toBe(cause)
 	})
 
+	it('says the same for anything that comes of a request that went out', () => {
+		const sent = new Request('https://cria.example.com/api/v2/user')
+		expect(toProblem(new Error('socket hang up'), undefined, sent)).toBeInstanceOf(Unreachable)
+	})
+
+	it('leaves a mistake of ours what it is, and a request given up on purpose', () => {
+		const mistake = new RangeError('Invalid time value')
+		expect(toProblem(mistake, undefined)).toBe(mistake)
+
+		const givenUp = new DOMException('The operation was aborted.', 'AbortError')
+		expect(toProblem(givenUp, undefined, new Request('https://cria.example.com/api/v2/user'))).toBe(givenUp)
+
+		expect(toProblem('thrown as text', undefined)).toMatchObject({message: 'thrown as text'})
+		expect(toProblem('thrown as text', undefined)).not.toBeInstanceOf(Unreachable)
+	})
+
 	it('leaves alone what is a problem already', () => {
 		const known = new ApiProblem(412, 'Wrong username or password.', 1011)
 		expect(toProblem(known, answer(500))).toBe(known)
