@@ -2,7 +2,7 @@
 	<dialog
 		ref="dialog"
 		:aria-labelledby="id"
-		class="m-auto w-[min(32rem,calc(100vw-2rem))] rounded-card border border-border bg-surface p-0 text-text shadow-xl backdrop:bg-black/40"
+		class="m-auto w-[min(32rem,calc(100vw-2rem))] rounded-card border border-border bg-surface p-0 text-text shadow-xl backdrop:bg-scrim/45"
 		:class="{'cria-side-panel': side}"
 		@close="onClose"
 		@cancel="onCancel"
