@@ -2,6 +2,10 @@
 	<div
 		class="pointer-events-auto flex min-h-tap max-w-md items-center gap-3 rounded-card border bg-surface py-1 pl-4 pr-1 text-text shadow-lg"
 		:class="toast.problem ? 'border-danger' : 'border-border'"
+		@pointerenter="hold(toast.id)"
+		@pointerleave="release(toast.id)"
+		@focusin="hold(toast.id)"
+		@focusout="release(toast.id)"
 	>
 		<span class="py-2">{{ toast.text }}</span>
 		<button
@@ -38,5 +42,5 @@ import {type Toast, useToasts} from '@/components/ui/toasts'
 
 defineProps<{toast: Readonly<Toast>}>()
 
-const {act, dismiss} = useToasts()
+const {act, dismiss, hold, release} = useToasts()
 </script>

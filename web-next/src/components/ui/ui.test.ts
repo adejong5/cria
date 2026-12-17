@@ -205,6 +205,38 @@ describe('CDialog', () => {
 		wrapper.unmount()
 	})
 
+	it('with `stay`, takes no Escape key, however often', async () => {
+		const wrapper = dialog({stay: true})
+		for (let press = 0; press < 2; press++) {
+			const key = new KeyboardEvent('keydown', {key: 'Escape', cancelable: true, bubbles: true})
+			wrapper.find('input').element.dispatchEvent(key)
+			expect(key.defaultPrevented).toBe(true)
+		}
+		wrapper.unmount()
+
+		const plain = dialog()
+		const key = new KeyboardEvent('keydown', {key: 'Escape', cancelable: true, bubbles: true})
+		plain.find('input').element.dispatchEvent(key)
+		expect(key.defaultPrevented).toBe(false)
+		plain.unmount()
+	})
+
+	it('with `stay`, opens again when the browser closes it anyway', () => {
+		const wrapper = dialog({stay: true})
+		const element = wrapper.find('dialog')
+		element.element.close()
+		expect(element.attributes('open')).toBeDefined()
+		expect(wrapper.emitted('update:open')).toBeUndefined()
+		wrapper.unmount()
+	})
+
+	it('with `stay`, still closes by its button', async () => {
+		const wrapper = dialog({stay: true})
+		await wrapper.find('button[aria-label="Close"]').trigger('click')
+		expect(wrapper.emitted('update:open')).toEqual([[false]])
+		wrapper.unmount()
+	})
+
 	it('with `stay`, takes neither Escape nor a click beside it', async () => {
 		const wrapper = dialog({stay: true})
 		const element = wrapper.find('dialog')
@@ -251,6 +283,22 @@ describe('toasts', () => {
 
 		vi.advanceTimersByTime(TOAST_TIME_WITH_ACTION)
 		expect(undo).toHaveBeenCalledTimes(1)
+	})
+
+	it('stay while the pointer or the keyboard is on them, then take their whole time again', () => {
+		const {toasts, show, hold, release} = useToasts()
+		const id = show('Task completed', {action: {label: 'Undo', run: () => undefined}})
+
+		vi.advanceTimersByTime(TOAST_TIME_WITH_ACTION - 1000)
+		hold(id)
+		vi.advanceTimersByTime(TOAST_TIME_WITH_ACTION * 10)
+		expect(toasts.value).toHaveLength(1)
+
+		release(id)
+		vi.advanceTimersByTime(TOAST_TIME_WITH_ACTION - 1)
+		expect(toasts.value).toHaveLength(1)
+		vi.advanceTimersByTime(1)
+		expect(toasts.value).toEqual([])
 	})
 
 	it('mark a problem', () => {
