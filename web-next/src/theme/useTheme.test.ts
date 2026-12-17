@@ -2,7 +2,7 @@
 import {readFileSync} from 'node:fs'
 import {resolve} from 'node:path'
 import {beforeEach, describe, expect, it} from 'vitest'
-import {themeOf} from '@/theme/themes'
+import {defaultTheme, themeOf} from '@/theme/themes'
 import {applyPalette, parseChoice, STORAGE_KEY, startTheme, useTheme} from '@/theme/useTheme'
 
 describe('parseChoice', () => {
@@ -78,5 +78,14 @@ describe('the first paint', () => {
 		const stored = JSON.stringify({theme: 'heather', mode: 'dark'})
 		expect(parseChoice(stored).mode).toBe('dark')
 		expect(page).toContain("|| '{}').mode")
+	})
+
+	it('has the same colour for the browser\'s bars in the page and in the installed app', () => {
+		// Until the script runs, an installed app shows the manifest's colour.
+		const manifest = JSON.parse(readFileSync(resolve(import.meta.dirname, '../../public/manifest.webmanifest'), 'utf8')) as {theme_color: string, background_color: string}
+		const light = themeOf(defaultTheme).light.bg
+		expect(page).toContain(`<meta name="theme-color" content="${light}">`)
+		expect(manifest.theme_color).toBe(light)
+		expect(manifest.background_color).toBe(light)
 	})
 })
