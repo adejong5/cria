@@ -9,11 +9,20 @@
 	<link rel="apple-touch-icon" href="/icons/icon-192.png">
 	<link rel="manifest" href="/manifest.webmanifest">
 	<title>Cria</title>
-	<style>
-	/* Until the theme is on the page: no white flash in the dark. */
-	html { background: #F7F5F0; }
-	@media (prefers-color-scheme: dark) { html { background: #151816; } }
-	</style>
+	<script>
+	// Until the theme is on the page (src/theme): dark or light as chosen,
+	// or else as the device, so that the page doesn't flash the other one.
+	// The colour is a neutral near every theme's own background.
+	(function () {
+		var mode = 'system'
+		try {
+			mode = JSON.parse(localStorage.getItem('cria.theme') || '{}').mode
+		} catch (e) { /* the default */ }
+		var dark = mode === 'dark' || (mode !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)
+		document.documentElement.style.colorScheme = dark ? 'dark' : 'light'
+		document.documentElement.style.background = dark ? '#161817' : '#F6F5F2'
+	})()
+	</script>
 	<script>
 	// The server fills in its public URL here. Empty means this page's own origin.
 	window.API_URL = ''

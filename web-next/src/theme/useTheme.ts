@@ -10,8 +10,8 @@ export interface ThemeChoice {
 }
 
 /**
- * Where the choice is kept on this device. A signed-in user's choice is
- * also kept with their settings on the server, and wins when it arrives.
+ * Where the choice is kept on this device. index.html reads it too, for the
+ * first paint: keep the key and the shape the same there.
  */
 export const STORAGE_KEY = 'cria.theme'
 
@@ -49,6 +49,8 @@ export function applyPalette(palette: Palette, mode: Mode, root: HTMLElement = d
 	}
 	// Form controls and scrollbars of the browser follow.
 	root.style.colorScheme = mode
+	// In place of the first paint's colour (index.html).
+	root.style.background = palette.bg
 	root.dataset.mode = mode
 	document.querySelector('meta[name="theme-color"]')?.setAttribute('content', palette.bg)
 }

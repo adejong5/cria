@@ -2,6 +2,7 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {mount} from '@vue/test-utils'
 import CButton from '@/components/ui/CButton.vue'
 import CChip from '@/components/ui/CChip.vue'
+import CDialog from '@/components/ui/CDialog.vue'
 import CMenu from '@/components/ui/CMenu.vue'
 import CTextField from '@/components/ui/CTextField.vue'
 import TaskCheckbox from '@/components/ui/TaskCheckbox.vue'
@@ -137,6 +138,84 @@ describe('CMenu', () => {
 		await menu.vm.$nextTick()
 		expect(trigger.attributes('aria-expanded')).toBe('false')
 		menu.unmount()
+	})
+})
+
+describe('CDialog', () => {
+	// The test page has no modal dialogs of its own: these stand in for the browser's.
+	beforeEach(() => {
+		HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
+			this.setAttribute('open', '')
+		}
+		HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
+			this.removeAttribute('open')
+			this.dispatchEvent(new Event('close'))
+		}
+	})
+
+	function dialog(props: {stay?: boolean} = {}) {
+		return mount(CDialog, {props: {title: 'Delete this list?', open: true, ...props}, slots: {default: '<input>'}, attachTo: document.body})
+	}
+
+	it('opens and closes with its `open`, and is named by its title', async () => {
+		const wrapper = dialog()
+		const element = wrapper.find('dialog')
+		expect(element.attributes('open')).toBeDefined()
+		expect(wrapper.find('#' + CSS.escape(element.attributes('aria-labelledby')!)).text()).toBe('Delete this list?')
+
+		await wrapper.setProps({open: false})
+		expect(element.attributes('open')).toBeUndefined()
+		wrapper.unmount()
+	})
+
+	it('says so when the browser closes it, and when its button does', async () => {
+		const wrapper = dialog()
+		wrapper.find('dialog').element.close()
+		expect(wrapper.emitted('update:open')).toEqual([[false]])
+
+		const second = dialog()
+		await second.find('button[aria-label="Close"]').trigger('click')
+		expect(second.emitted('update:open')).toEqual([[false]])
+		wrapper.unmount()
+		second.unmount()
+	})
+
+	it('closes on a click beside it', async () => {
+		const wrapper = dialog()
+		const element = wrapper.find('dialog')
+		await element.trigger('pointerdown')
+		await element.trigger('click')
+		expect(wrapper.emitted('update:open')).toEqual([[false]])
+		wrapper.unmount()
+	})
+
+	it('stays open when a press that began inside it ends beside it', async () => {
+		const wrapper = dialog()
+		await wrapper.find('input').trigger('pointerdown')
+		await wrapper.find('dialog').trigger('click')
+		expect(wrapper.emitted('update:open')).toBeUndefined()
+		wrapper.unmount()
+	})
+
+	it('stays open on a click inside it', async () => {
+		const wrapper = dialog()
+		await wrapper.find('input').trigger('pointerdown')
+		await wrapper.find('input').trigger('click')
+		expect(wrapper.emitted('update:open')).toBeUndefined()
+		wrapper.unmount()
+	})
+
+	it('with `stay`, takes neither Escape nor a click beside it', async () => {
+		const wrapper = dialog({stay: true})
+		const element = wrapper.find('dialog')
+		const cancel = new Event('cancel', {cancelable: true})
+		element.element.dispatchEvent(cancel)
+		expect(cancel.defaultPrevented).toBe(true)
+
+		await element.trigger('pointerdown')
+		await element.trigger('click')
+		expect(wrapper.emitted('update:open')).toBeUndefined()
+		wrapper.unmount()
 	})
 })
 
