@@ -165,17 +165,17 @@ export interface One {
 }
 
 /** The key of everything held of one task by itself. */
+export function oneKey(id: number | undefined): readonly ['task', number | undefined] {
+	return ['task', id]
+}
+
 /** The key of a task's event in the calendar, as its panel holds it: under the task's own. */
 export function eventKey(id: number | undefined) {
 	return [...oneKey(id), 'event'] as const
 }
 
-export function oneKey(id: number | undefined): readonly ['task', number | undefined] {
-	return ['task', id]
-}
-
 /** Changes a task where it is held by itself. */
-export function inOne(queries: QueryClient, id: number, change: (one: One) => One): void {
+function inOne(queries: QueryClient, id: number, change: (one: One) => One): void {
 	queries.setQueryData<One>(oneKey(id), held => held && change(held))
 }
 
