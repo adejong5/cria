@@ -6,6 +6,7 @@ import {ApiProblem} from '@/client/problem'
 import {isKnownLabel, type KnownLabel, LABELS} from '@/client/queries/labels'
 import type {Person} from '@/client/queries/people'
 import {began, ended, inEveryPage, ofList, type One, oneKey, outOfEveryPage, scheduleEverywhere, TASKS} from '@/client/queries/tasks'
+import {inItsTurn, turnsLeft} from '@/client/queries/turns'
 import {isTask, type Task} from '@/tasks/task'
 
 // One task by itself, for its panel: read with its schedule, and changed
@@ -71,30 +72,13 @@ export function useTaskEvent(id: MaybeRefOrGetter<number | undefined>, wanted: M
 	})
 }
 
-// The changes to one task go to the server one after the other, in the
-// order they were made: two fields changed in a row each arrive, and the
-// second isn't written from a task that hasn't the first yet. The task is
-// asked for again after the last of them, which also puts back what the
-// server refused.
-
-interface Turns {
-	last: Promise<unknown>
-	waiting: number
-}
-
-const turns = new WeakMap<QueryClient, Map<number, Turns>>()
-
-function turnsOf(queries: QueryClient, id: number): Turns {
-	const all = turns.get(queries) ?? new Map<number, Turns>()
-	turns.set(queries, all)
-	const mine = all.get(id) ?? {last: Promise.resolve(), waiting: 0}
-	all.set(id, mine)
-	return mine
-}
-
 /**
- * Makes a change to a task in its turn. `show` puts it on screen ahead of
- * the server's answer; `send` takes it there.
+ * Makes a change to a task in its turn (turns.ts): two fields changed in
+ * a row each arrive, and the second isn't written from a task that
+ * hasn't the first yet. `show` puts the change on screen ahead of the
+ * server's answer; `send` takes it there. The task is asked for again
+ * after the last of its changes, which also puts back what the server
+ * refused.
  *
  * `touched` is the key of the lists of tasks that are asked for again
  * after it: the ones the change can put the task into or out of, or
@@ -104,8 +88,6 @@ function turnsOf(queries: QueryClient, id: number): Turns {
  * again here, after the last of its changes.
  */
 async function inTurn<Answer>(queries: QueryClient, id: number, touched: readonly unknown[] | null, show: () => void, send: () => Promise<Answer>): Promise<Answer> {
-	const mine = turnsOf(queries, id)
-	mine.waiting++
 	began(queries)
 	// An answer that is on its way was asked before this change: it mustn't
 	// undo what is shown. A list that was being loaded is given up, and so
@@ -116,18 +98,14 @@ async function inTurn<Answer>(queries: QueryClient, id: number, touched: readonl
 		void queries.cancelQueries({queryKey: TASKS})
 	}
 	show()
-	const answer = mine.last.then(send)
-	mine.last = answer.catch(() => undefined)
 	let refused = false
 	try {
-		return await answer
+		return await inItsTurn(queries, id, send)
 	} catch (error) {
 		refused = true
 		throw error
 	} finally {
-		mine.waiting--
-		if (mine.waiting === 0) {
-			turns.get(queries)?.delete(id)
+		if (turnsLeft(queries, id) === 0) {
 			void queries.invalidateQueries({queryKey: oneKey(id)})
 		}
 		// A change that was refused shows in every list that has the task: all

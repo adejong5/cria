@@ -195,11 +195,18 @@
 					@save="save(() => changes.set(id, {reminders: $event}))"
 				/>
 
-				<details data-more>
+				<details
+					data-more
+					@toggle="more = ($event.target as HTMLDetailsElement).open"
+				>
 					<summary class="inline-flex min-h-9 cursor-pointer list-none items-center rounded-control px-2 text-sm text-primary-text hover:bg-primary-soft [&::-webkit-details-marker]:hidden">
 						Start, end and time zone
 					</summary>
-					<div class="mt-2 flex flex-col gap-4">
+					<!-- Made when it is folded out: the time zones alone are some four hundred choices. -->
+					<div
+						v-if="more"
+						class="mt-2 flex flex-col gap-4"
+					>
 						<WhenField
 							label="Starts"
 							:model-value="start"
@@ -329,6 +336,7 @@ import {type Anchor, dateOf, levels, priorityOf, type When, whenOf} from '@/task
 import {useNow} from '@/tasks/now'
 import {rowsFrom} from '@/tasks/rows'
 import {dueOf, instantOf, type Level, levelOf} from '@/tasks/task'
+import {ZONES} from '@/tasks/zones'
 
 /**
  * Everything about one task: beside the list on a wide screen, over the
@@ -434,10 +442,12 @@ function setZone(to: string): void {
 	void save(() => changes.set(props.id, fields, {has_time: hasTime.value, timezone: to}))
 }
 
-const zones = computed(() => {
-	const known = typeof Intl.supportedValuesOf === 'function' ? Intl.supportedValuesOf('timeZone') : []
-	return [...new Set([zone.value, mine.value, 'UTC', ...known])].sort()
-})
+/** Whether "Start, end and time zone" is folded out. */
+const more = ref(false)
+// The task's zone and the person's are among the choices, whatever the browser's own list has.
+const zones = computed(() => [zone.value, mine.value].every(each => ZONES.includes(each))
+	? ZONES
+	: [...new Set([zone.value, mine.value, ...ZONES])].sort())
 
 /** A time meant somewhere else, said where the person is. */
 const dueHint = computed(() => {
@@ -451,11 +461,12 @@ const dueHint = computed(() => {
 		: `A day in ${there}.`
 })
 
-// The task's event in Google Calendar, when it has one.
-const event = useTaskEvent(() => props.id, () => task.value !== undefined, () => task.value?.updated)
+// The task's event in Google Calendar: only a task with a time has one.
+const event = useTaskEvent(() => props.id, hasTime, () => task.value?.updated)
 const eventSays = computed(() => {
 	const own = event.data.value?.user_id === user.value?.id
-	switch (event.data.value?.state) {
+	// What was held of the event of a task that has no time any more says nothing.
+	switch (hasTime.value ? event.data.value?.state : undefined) {
 		case 'synced':
 			return own ? 'In your Google Calendar.' : 'In the Google Calendar of whoever made the task.'
 		case 'pending':
@@ -469,7 +480,7 @@ const eventSays = computed(() => {
 	}
 })
 const eventLink = computed(() => {
-	const link = event.data.value?.link ?? ''
+	const link = hasTime.value ? event.data.value?.link ?? '' : ''
 	return link.startsWith('https://') ? link : ''
 })
 

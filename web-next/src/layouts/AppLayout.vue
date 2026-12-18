@@ -94,9 +94,16 @@
 			needed
 			quiet
 		>
-			<TaskPanel
+			<component
+				:is="TaskPanel"
+				v-if="TaskPanel"
 				:id="task"
 				:key="task"
+				@close="closeTask"
+			/>
+			<TaskPanelFailed
+				v-else-if="panelFailed"
+				:id="task"
 				@close="closeTask"
 			/>
 		</PersonGate>
@@ -126,11 +133,12 @@
 </template>
 
 <script setup lang="ts">
-import {computed, defineAsyncComponent, nextTick, onScopeDispose, ref, shallowRef} from 'vue'
+import {type Component, computed, nextTick, onScopeDispose, ref, shallowRef, watch} from 'vue'
 import {type RouteLocationNormalizedLoaded, RouterLink, RouterView, useRoute, useRouter} from 'vue-router'
 import NavIcon from '@/components/NavIcon.vue'
 import PersonGate from '@/components/PersonGate.vue'
 import QuickAddBar from '@/components/tasks/QuickAddBar.vue'
+import TaskPanelFailed from '@/components/tasks/TaskPanelFailed.vue'
 import CButton from '@/components/ui/CButton.vue'
 import CToasts from '@/components/ui/CToasts.vue'
 import {navigation, phoneNavigation, secondaryNavigation} from '@/layouts/navigation'
@@ -141,8 +149,12 @@ import {CLASSIC_HOME} from '@/router/classic'
 import {provideScreen} from '@/layouts/screen'
 import {useWide} from '@/layouts/wide'
 
-// Loaded when a task is first opened: its editor is the largest part of the app.
-const TaskPanel = defineAsyncComponent(() => import('@/components/tasks/TaskPanel.vue'))
+// The panel's code is loaded when a task is first opened: its editor is
+// the largest part of the app. When that fails (an update took the file
+// away, the connection dropped) it is said in the panel's place, and
+// tried again with the next task.
+const TaskPanel = shallowRef<Component>()
+const panelFailed = ref(false)
 
 const {name} = useSession()
 const route = useRoute()
@@ -157,6 +169,17 @@ const wide = useWide()
 const router = useRouter()
 const task = computed(() => route.name === 'task' ? Number(route.params.id) : undefined)
 const behind = shallowRef<RouteLocationNormalizedLoaded>()
+watch(task, async id => {
+	if (id === undefined || TaskPanel.value) {
+		return
+	}
+	panelFailed.value = false
+	try {
+		TaskPanel.value = (await import('@/components/tasks/TaskPanel.vue')).default
+	} catch {
+		panelFailed.value = true
+	}
+}, {immediate: true})
 onScopeDispose(router.afterEach((to, from, failure) => {
 	if (failure) {
 		return

@@ -63,6 +63,8 @@ export interface World {
 	holds?: (path: string, filter: string) => Promise<void> | undefined
 	/** How many tasks a page has. */
 	perPage?: number
+	/** Holds back the answer to a change (never a GET) for as long as the promise it gives takes. */
+	holdsChange?: (path: string, body: unknown) => Promise<void> | undefined
 	/** Whether a change (never a GET) to this path is refused. Asked once for each change. */
 	refuses?: (path: string, method: string) => boolean
 	/** Whether asking for this path, with this filter, fails on the server's side. */
@@ -217,6 +219,7 @@ export function server(world: World) {
 			return problem(404, 'Not found')
 		}
 
+		await world.holdsChange?.(path, body)
 		sent.push({method: input.method, path, body})
 		if (world.refuses?.(path, input.method)) {
 			return problem(403, 'Forbidden')

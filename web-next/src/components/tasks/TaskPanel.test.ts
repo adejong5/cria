@@ -159,6 +159,8 @@ describe('the task panel', () => {
 		const world = home({due_date: '2026-12-24T23:30:00Z', end_date: '2026-12-25T01:00:00Z'})
 		world.schedules = {5: {has_time: true, timezone: 'America/Chicago'}}
 		const {wrapper, sent} = await open(world)
+		expect(wrapper.find('[data-field="zone"]').exists()).toBe(false)
+		await fold(wrapper, '[data-more]')
 		await set(wrapper, '[data-field="zone"]', 'Europe/Paris')
 		expect(changes(sent)).toEqual([
 			'PATCH /tasks/5/schedule [{"op":"add","path":"/has_time","value":true},{"op":"add","path":"/timezone","value":"Europe/Paris"}]',
@@ -168,6 +170,7 @@ describe('the task panel', () => {
 
 	it('saves a start date as a day for a task without a time', async () => {
 		const {wrapper, sent} = await open(home({due_date: '2026-12-24T06:00:00Z'}))
+		await fold(wrapper, '[data-more]')
 		await set(wrapper, '[data-more] [data-when="day"]', '2026-12-20')
 		expect(changes(sent)).toEqual(['PATCH /tasks/5 [{"op":"add","path":"/start_date","value":"2026-12-20T06:00:00.000Z"}]'])
 		expect(wrapper.findAll('[data-more] [data-when="time"]')).toHaveLength(0)
@@ -303,11 +306,14 @@ describe('the task panel', () => {
 	})
 
 	it('says nothing of a calendar event the task hasn\'t got, and links to nothing that isn\'t a web address', async () => {
-		const none = await open(home())
+		const none = await open(home({due_date: '2026-12-24T23:30:00Z'}))
 		expect(none.wrapper.find('[data-event]').exists()).toBe(false)
+		// A task without a time has no event: none is asked for.
+		expect(none.sent.asked).not.toContain('/tasks/5/calendar-event')
 		none.wrapper.unmount()
 
-		const world = home()
+		const world = home({due_date: '2026-12-24T23:30:00Z'})
+		world.schedules = {5: {has_time: true, timezone: 'America/Chicago'}}
 		world.events = {5: {state: 'synced', link: 'javascript:alert(1)', user_id: 2}}
 		const {wrapper} = await open(world)
 		expect(wrapper.find('[data-event]').text()).toBe('In the Google Calendar of whoever made the task.')
@@ -347,6 +353,29 @@ describe('the task panel', () => {
 		expect(changes(sent)).toEqual(['PATCH /tasks/5 [{"op":"replace","path":"/done","value":true}]'])
 		expect(toasts()).toEqual(['Task completed'])
 		expect(wrapper.find('textarea').classes()).toContain('line-through')
+	})
+
+	it('sends a check after a title that is on its way, not beside it', async () => {
+		const world = home()
+		let letGo!: () => void
+		const until = new Promise<void>(resolve => {
+			letGo = resolve
+		})
+		// The server takes its time over the title.
+		world.holdsChange = (_path, body) => JSON.stringify(body).includes('/title') ? until : undefined
+		const {wrapper, sent} = await open(world)
+		await wrapper.find('textarea').setValue('Water the fern')
+		await wrapper.find('textarea').trigger('blur')
+		await wrapper.find('input[type="checkbox"]').setValue(true)
+		await flushPromises()
+		// The check hasn't set out: the server would write it from a task that hasn't the new title.
+		expect(changes(sent)).toEqual([])
+		letGo()
+		await flushPromises()
+		expect(changes(sent)).toEqual([
+			'PATCH /tasks/5 [{"op":"add","path":"/title","value":"Water the fern"}]',
+			'PATCH /tasks/5 [{"op":"replace","path":"/done","value":true}]',
+		])
 	})
 
 	it('shows a change made to the task elsewhere in the app, as a check in its list', async () => {

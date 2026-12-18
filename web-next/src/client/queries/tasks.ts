@@ -4,6 +4,7 @@ import {criaTaskSchedulesList, criaTaskScheduleUpdate, labelsCreate, patchTasksR
 import {changesTo} from '@/client/changes'
 import type {Task as ApiTask, JsonPatchOp, LabelWritable, PaginatedTask, Schedule, UserWritable} from '@/client/generated/types.gen'
 import {isKnownLabel, type KnownLabel, LABELS} from '@/client/queries/labels'
+import {inItsTurn} from '@/client/queries/turns'
 import {addDays, type Day, instantAt, startOfDay} from '@/tasks/days'
 import {moved} from '@/tasks/rows'
 import {type Sort, sortParams} from '@/tasks/sorts'
@@ -253,7 +254,9 @@ export function useCheck() {
 					body.push({op: 'add', path: `/${field}`, value: backTo[field] ?? null})
 				}
 			}
-			return afterCheck(task, (await patchTasksRead({path: {task: task.id}, body})).data)
+			// In its turn among the task's other changes (turns.ts): a title that
+			// is on its way from the task's panel isn't written over by the check.
+			return afterCheck(task, (await inItsTurn(queries, task.id, () => patchTasksRead({path: {task: task.id}, body}))).data)
 		},
 		onMutate: async ({task, done, backTo}: Check) => {
 			began(queries)
