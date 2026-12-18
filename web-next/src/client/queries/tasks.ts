@@ -4,7 +4,7 @@ import {criaTaskSchedulesList, criaTaskScheduleUpdate, labelsCreate, patchTasksR
 import {changesTo} from '@/client/changes'
 import type {Task as ApiTask, JsonPatchOp, LabelWritable, PaginatedTask, Schedule, UserWritable} from '@/client/generated/types.gen'
 import {isKnownLabel, type KnownLabel, LABELS} from '@/client/queries/labels'
-import {inItsTurn} from '@/client/queries/turns'
+import {inItsTurn, turnsLeft} from '@/client/queries/turns'
 import {addDays, type Day, instantAt, startOfDay} from '@/tasks/days'
 import {moved} from '@/tasks/rows'
 import {type Sort, sortParams} from '@/tasks/sorts'
@@ -256,7 +256,12 @@ export function useCheck() {
 		},
 		onMutate: async ({task, done, backTo}: Check) => {
 			began(queries)
-			await queries.cancelQueries({queryKey: TASKS})
+			// An answer on its way was read before the check: it mustn't put the
+			// task back, in a list or in the task's panel.
+			await Promise.all([
+				queries.cancelQueries({queryKey: TASKS}),
+				queries.cancelQueries({queryKey: oneKey(task.id), exact: true}),
+			])
 			// Only what a check changes goes from one copy of the task to the others:
 			// the copy at hand may be Today's, which has no place in a manual order.
 			taskEverywhere(queries, task.id, held => ({...held, ...(backTo ? checkFields(backTo) : {}), done}))
@@ -264,7 +269,14 @@ export function useCheck() {
 		onSuccess: answer => taskEverywhere(queries, answer.id, held => afterCheck(held, answer)),
 		// Refused: back to the task as it was when it was checked.
 		onError: (_error, {task}) => taskEverywhere(queries, task.id, held => afterCheck(held, task)),
-		onSettled: () => ended(queries),
+		onSettled: (_answer, _error, {task}) => {
+			// The task by itself (its panel) is asked for again after the last of
+			// its changes, as after any other change to it (task.ts).
+			if (turnsLeft(queries, task.id) === 0) {
+				void queries.invalidateQueries({queryKey: oneKey(task.id)})
+			}
+			ended(queries)
+		},
 	})
 }
 

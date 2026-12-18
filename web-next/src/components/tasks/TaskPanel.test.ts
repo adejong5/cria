@@ -409,6 +409,30 @@ describe('the task panel', () => {
 		expect((wrapper.find('[data-field="priority"]').element as HTMLSelectElement).value).toBe('1')
 	})
 
+	it('keeps a check that is made while the task is being asked for again, and asks again after it', async () => {
+		const world = home()
+		let letGo!: () => void
+		const until = new Promise<void>(resolve => {
+			letGo = resolve
+		})
+		let asking = false
+		world.holds = path => asking && path === '/tasks/5' ? until : undefined
+		const {wrapper, sent} = await open(world)
+		asking = true
+		await set(wrapper, '[data-field="priority"]', '1')
+		// A whole reading of the task ends with its schedule.
+		const readings = () => sent.asked.filter(address => address === '/tasks/5/schedule').length
+		const before = readings()
+		await wrapper.find('input[type="checkbox"]').setValue(true)
+		await flushPromises()
+		asking = false
+		letGo()
+		await flushPromises()
+		expect((wrapper.find('input[type="checkbox"]').element as HTMLInputElement).checked).toBe(true)
+		// The asking that was under way was given up; the task was read again after the check.
+		expect(readings()).toBe(before + 1)
+	})
+
 	it('sends a check after a title that is on its way, not beside it', async () => {
 		const world = home()
 		let letGo!: () => void
