@@ -327,6 +327,8 @@ describe('the task panel', () => {
 		await wrapper.findAll('[role="menuitem"]').find(item => item.text() === 'Delete')!.trigger('click')
 		await flushPromises()
 		expect(changes(sent)).toEqual(['DELETE /tasks/5 undefined'])
+		// A task in the trash isn't asked for again: it was read once, with its schedule, when the panel opened.
+		expect(sent.asked.filter(address => address === '/tasks/5/schedule')).toHaveLength(1)
 		expect(wrapper.emitted('close')).toHaveLength(1)
 		expect(toasts()).toEqual(['Task deleted'])
 		useToasts().act(useToasts().toasts.value[0]!.id)
@@ -353,6 +355,23 @@ describe('the task panel', () => {
 		expect(changes(sent)).toEqual(['PATCH /tasks/5 [{"op":"replace","path":"/done","value":true}]'])
 		expect(toasts()).toEqual(['Task completed'])
 		expect(wrapper.find('textarea').classes()).toContain('line-through')
+	})
+
+	it('keeps a change on screen that is made while the task is being asked for again', async () => {
+		const world = home()
+		let asking = false
+		const never = new Promise<void>(() => undefined)
+		// The task's own answer never comes, once it is asked for after a change.
+		world.holds = path => asking && path === '/tasks/5' ? never : undefined
+		world.holdsChange = (_path, body) => JSON.stringify(body).includes('/project_id') ? never : undefined
+		const {wrapper} = await open(world)
+		asking = true
+		await set(wrapper, '[data-field="priority"]', '1')
+		await set(wrapper, '[data-field="list"]', '1')
+		// The asking was given up for the change; giving it up didn't put the old list back over it.
+		expect((wrapper.find('[data-field="list"]').element as HTMLSelectElement).value).toBe('1')
+		expect(wrapper.find('header span').text()).toBe('Inbox')
+		expect((wrapper.find('[data-field="priority"]').element as HTMLSelectElement).value).toBe('1')
 	})
 
 	it('sends a check after a title that is on its way, not beside it', async () => {
@@ -397,6 +416,17 @@ describe('the task panel', () => {
 		const {wrapper} = await open(home(), 99)
 		expect(wrapper.find('[role="alert"]').text()).toBe('This task does not exist')
 		expect(wrapper.findAll('button').map(button => button.attributes('aria-label') ?? button.text())).toEqual(['Close the task'])
+	})
+
+	it('says so when a task it had open is gone, and shows nothing of what it held', async () => {
+		const world = home()
+		const {wrapper, queryClient} = await open(world)
+		world.tasks[0]!.deleted = true
+		await queryClient.invalidateQueries({queryKey: oneKey(5)})
+		await flushPromises()
+		expect(wrapper.find('[role="alert"]').text()).toBe('This task is in the trash.')
+		expect(wrapper.find('textarea').exists()).toBe(false)
+		expect(wrapper.find('[aria-haspopup="menu"]').exists()).toBe(false)
 	})
 
 	it('offers to try again when the server has a problem', async () => {

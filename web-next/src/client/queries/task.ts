@@ -85,27 +85,32 @@ export function useTaskEvent(id: MaybeRefOrGetter<number | undefined>, wanted: M
  * order it differently in; null for none. What a list shows of the task
  * itself is changed where it is held (`show`), and needs no asking,
  * unless the server refuses the change. The task by itself is asked for
- * again here, after the last of its changes.
+ * again here, after the last of its changes, unless `again` says not to.
  */
-async function inTurn<Answer>(queries: QueryClient, id: number, touched: readonly unknown[] | null, show: () => void, send: () => Promise<Answer>): Promise<Answer> {
+async function inTurn<Answer>(queries: QueryClient, id: number, touched: readonly unknown[] | null, show: () => void, send: () => Promise<Answer>, again = true): Promise<Answer> {
 	began(queries)
 	// An answer that is on its way was asked before this change: it mustn't
 	// undo what is shown. A list that was being loaded is given up, and so
 	// every list is asked for again after the change, whatever it touched.
-	void queries.cancelQueries({queryKey: oneKey(id), exact: true})
 	const loading = queries.isFetching({queryKey: TASKS}) > 0
-	if (loading) {
-		void queries.cancelQueries({queryKey: TASKS})
-	}
-	show()
+	// Giving up puts back what was held before the asking, a moment later:
+	// the change is shown after that, not under it.
+	const shown = Promise.all([
+		queries.cancelQueries({queryKey: oneKey(id), exact: true}),
+		loading ? queries.cancelQueries({queryKey: TASKS}) : undefined,
+	]).then(show)
 	let refused = false
 	try {
-		return await inItsTurn(queries, id, send)
+		// Its turn is taken now, in the order the changes were made.
+		return await inItsTurn(queries, id, async () => {
+			await shown
+			return send()
+		})
 	} catch (error) {
 		refused = true
 		throw error
 	} finally {
-		if (turnsLeft(queries, id) === 0) {
+		if (again && turnsLeft(queries, id) === 0) {
 			void queries.invalidateQueries({queryKey: oneKey(id)})
 		}
 		// A change that was refused shows in every list that has the task: all
@@ -248,11 +253,15 @@ export function useChangeTask() {
 		}
 	}
 
-	/** Moves the task to the trash, from where it can come back. */
+	/**
+	 * Moves the task to the trash, from where it can come back. The task by
+	 * itself isn't asked for again: the answer would be that it is in the
+	 * trash.
+	 */
 	function remove(id: number): Promise<void> {
 		return inTurn(queries, id, TASKS, () => outOfEveryPage(queries, id), async () => {
 			await tasksDelete({path: {task: id}})
-		})
+		}, false)
 	}
 
 	/** Takes the task back out of the trash. */

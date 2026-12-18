@@ -76,11 +76,17 @@ describe('what is asked for again after a change to a task', () => {
 		expect(stale()).toEqual(['house', 'task'])
 	})
 
-	it('is every list for its dates, its list, and the trash: those say which screens it is on', async () => {
+	it('is every list, and not the task, for the trash: the task would only be said to be there', async () => {
+		const {changes, stale} = setup()
+		await changes.remove(5)
+		await flushPromises()
+		expect(stale()).toEqual(['house', 'inbox', 'today'])
+	})
+
+	it('is every list for its dates and its list: those say which screens it is on', async () => {
 		for (const change of [
 			(changes: ReturnType<typeof useChangeTask>) => changes.set(5, {due_date: '2026-12-18T00:00:00Z'}, {has_time: false, timezone: 'UTC'}),
 			(changes: ReturnType<typeof useChangeTask>) => changes.set(5, {project_id: 1}),
-			(changes: ReturnType<typeof useChangeTask>) => changes.remove(5),
 		]) {
 			const {changes, stale} = setup()
 			await change(changes)

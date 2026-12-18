@@ -41,8 +41,8 @@
 					<RouterLink
 						:to="{name: item.name}"
 						class="flex min-h-tap items-center gap-3 rounded-card px-3 text-muted hover:bg-primary-soft hover:text-text"
-						:class="screen.name === item.name ? 'bg-primary-soft font-medium !text-primary-text' : ''"
-						:aria-current="screen.name === item.name ? 'page' : undefined"
+						:class="marked === item.name ? 'bg-primary-soft font-medium !text-primary-text' : ''"
+						:aria-current="marked === item.name ? 'page' : undefined"
 					>
 						<NavIcon :path="item.icon" />
 						{{ item.label }}
@@ -122,8 +122,8 @@
 				:key="item.name"
 				:to="{name: item.name}"
 				class="flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-xs text-muted"
-				:class="screen.name === item.name ? 'font-medium !text-primary-text' : ''"
-				:aria-current="screen.name === item.name ? 'page' : undefined"
+				:class="marked === item.name ? 'font-medium !text-primary-text' : ''"
+				:aria-current="marked === item.name ? 'page' : undefined"
 			>
 				<NavIcon :path="item.icon" />
 				{{ item.label }}
@@ -197,6 +197,8 @@ onScopeDispose(router.afterEach((to, from, failure) => {
 // that is looked at.
 const screen = computed(() => behind.value ?? route)
 provideScreen(screen)
+// A task opened by its address alone has Today behind it.
+const marked = computed(() => screen.value.name === 'task' ? 'today' : screen.value.name)
 
 /**
  * Closes the panel: back to the screen it was opened from. That is one

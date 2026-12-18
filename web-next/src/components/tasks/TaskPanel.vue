@@ -359,11 +359,13 @@ const changes = useChangeTask()
 const checking = useChecking()
 
 const one = useTask(() => props.id)
-const task = computed(() => one.data.value?.task)
-const schedule = computed(() => one.data.value?.schedule)
-const mayWrite = computed(() => (one.data.value?.may ?? 0) >= CAN_WRITE)
 /** The server said no, or that there is no such task: asking again won't change that. */
 const refused = computed(() => one.error.value instanceof ApiProblem && one.error.value.status < 500)
+// What was held of a task that the server now refuses (it was deleted, or
+// the list isn't shared any more) isn't shown: what the server says is.
+const task = computed(() => refused.value ? undefined : one.data.value?.task)
+const schedule = computed(() => one.data.value?.schedule)
+const mayWrite = computed(() => (one.data.value?.may ?? 0) >= CAN_WRITE)
 
 const classic = computed(() => `${CLASSIC_PREFIX}/tasks/${props.id}`)
 const level = computed(() => levelOf(task.value?.priority))

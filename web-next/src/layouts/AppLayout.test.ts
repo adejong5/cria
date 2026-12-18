@@ -133,6 +133,7 @@ describe('a task\'s panel in the layout', () => {
 		const {wrapper, router} = await open('/tasks/5')
 		expect(panelTitle(wrapper)).toBe('Water the plants')
 		expect(screen(wrapper)).toBe('task /tasks/5')
+		expect(wrapper.findAll('nav a[aria-current="page"]').map(link => link.text())).toEqual(['Today', 'Today'])
 		await wrapper.find('[data-task-panel] [data-close]').trigger('click')
 		await flushPromises()
 		expect(router.currentRoute.value.fullPath).toBe('/today')
