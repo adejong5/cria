@@ -1,4 +1,5 @@
 import {vi} from 'vitest'
+import {json, problem} from '@/client/testAnswers'
 
 // For tests: a server with lists that takes changes to them, to who they
 // are shared with, and remembers what it was sent.
@@ -44,14 +45,6 @@ export interface World {
 
 export function list(id: number, title: string, position: number, parent = 0, may = 2): Stored {
 	return {id, title, position, parent_project_id: parent, max_permission: may}
-}
-
-function json(value: unknown, status = 200): Response {
-	return new Response(JSON.stringify(value), {status, headers: {'Content-Type': 'application/json'}})
-}
-
-function problem(status: number, detail: string): Response {
-	return new Response(JSON.stringify({status, detail}), {status, headers: {'Content-Type': 'application/problem+json'}})
 }
 
 function page(items: unknown[]): Response {

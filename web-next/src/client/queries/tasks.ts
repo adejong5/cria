@@ -20,18 +20,34 @@ const TASKS = ['tasks'] as const
 // Counted here and not asked of the query client (`isMutating`): two
 // answers that arrive together each still see the other as on its way
 // there, and then neither would ask.
-const underway = new WeakMap<QueryClient, number>()
+const underway = new WeakMap<QueryClient, {count: number, touched: readonly unknown[] | null}>()
 
 /** A change sets out. Called first thing, before anything is waited for. */
 function began(queries: QueryClient): void {
-	underway.set(queries, (underway.get(queries) ?? 0) + 1)
+	const now = underway.get(queries) ?? {count: 0, touched: null}
+	underway.set(queries, {...now, count: now.count + 1})
 }
 
-/** A change has its answer: the last one asks for the tasks again. */
-function ended(queries: QueryClient): Promise<void> | undefined {
-	const left = Math.max(0, (underway.get(queries) ?? 1) - 1)
-	underway.set(queries, left)
-	return left === 0 ? queries.invalidateQueries({queryKey: TASKS}) : undefined
+/**
+ * A change has its answer: the last one asks again for what the changes
+ * touched. `touched` is the key of the tasks this one could have changed:
+ * one list's for a move, every list's for a check (a task is in its list
+ * and in Today). Not waited for by the change: what it did shows already.
+ */
+function ended(queries: QueryClient, touched: readonly unknown[] = TASKS): void {
+	const now = underway.get(queries) ?? {count: 1, touched: null}
+	// Changes to different lists: together they touched more than either key says.
+	const all = now.touched === null || JSON.stringify(now.touched) === JSON.stringify(touched) ? touched : TASKS
+	const left = Math.max(0, now.count - 1)
+	underway.set(queries, {count: left, touched: left === 0 ? null : all})
+	if (left === 0) {
+		void queries.invalidateQueries({queryKey: all})
+	}
+}
+
+/** The key of everything that is held of one list's tasks. */
+function ofList(list: number | undefined): readonly unknown[] {
+	return [...TASKS, 'list', list]
 }
 
 /** One page of tasks. */
@@ -258,7 +274,8 @@ export function useAddTask() {
 			}
 			return {task: made, pinned}
 		},
-		onSettled: () => ended(queries),
+		// A task with a date is on Today or Upcoming too.
+		onSettled: (_made, _error, {list, due}) => ended(queries, due ? TASKS : ofList(list)),
 	})
 }
 
@@ -278,6 +295,6 @@ export function useMoveTask(list: MaybeRefOrGetter<number | undefined>, view: Ma
 			await queries.cancelQueries({queryKey: key()})
 			queries.setQueriesData<Pages>({queryKey: key()}, held => held && {...held, pages: moved(held.pages, task, position)})
 		},
-		onSettled: () => ended(queries),
+		onSettled: () => ended(queries, ofList(toValue(list))),
 	})
 }

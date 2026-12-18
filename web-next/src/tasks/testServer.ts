@@ -1,4 +1,5 @@
 import {vi} from 'vitest'
+import {json, problem} from '@/client/testAnswers'
 
 // For tests: a server with tasks in lists, that filters, orders and pages
 // them the way the real one does for what the app asks, takes changes, and
@@ -61,14 +62,6 @@ const NO_DATE = '0001-01-01T00:00:00Z'
 /** A list with a list view, whose id is the list's plus 100. */
 export function taskList(id: number, title: string, may = 2): StoredList {
 	return {id, title, max_permission: may, views: [{id: id + 100, view_kind: 'list'}, {id: id + 200, view_kind: 'kanban'}]}
-}
-
-function json(value: unknown, status = 200): Response {
-	return new Response(JSON.stringify(value), {status, headers: {'Content-Type': 'application/json'}})
-}
-
-function problem(status: number, detail: string): Response {
-	return new Response(JSON.stringify({status, detail}), {status, headers: {'Content-Type': 'application/problem+json'}})
 }
 
 /** The parts of the filter language that the app uses. */

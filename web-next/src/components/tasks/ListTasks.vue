@@ -260,7 +260,11 @@ function onDragOver(event: DragEvent, row: Row): void {
 	// Saying so is what allows the drop.
 	event.preventDefault()
 	const box = (event.currentTarget as HTMLElement).getBoundingClientRect()
-	over.value = {task: row.task.id, after: event.clientY > box.top + box.height / 2}
+	const after = event.clientY > box.top + box.height / 2
+	// The browser says "over" many times a second: the list is drawn again only when the place changes.
+	if (over.value?.task !== row.task.id || over.value.after !== after) {
+		over.value = {task: row.task.id, after}
+	}
 }
 
 function onDrop(event: DragEvent): void {
