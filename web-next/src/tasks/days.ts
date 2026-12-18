@@ -9,8 +9,8 @@ const dayFormats = new Map<string, Intl.DateTimeFormat>()
 function dayFormat(zone: string): Intl.DateTimeFormat {
 	let format = dayFormats.get(zone)
 	if (!format) {
-		// en-CA writes a date as YYYY-MM-DD.
-		format = new Intl.DateTimeFormat('en-CA', {timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit'})
+		// Asked for its parts, never for its text: how a language writes a date can change.
+		format = new Intl.DateTimeFormat('en-US', {timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit'})
 		dayFormats.set(zone, format)
 	}
 	return format
@@ -31,7 +31,9 @@ export function knownZone(zone: string | undefined | null): string {
 
 /** The day it is at an instant, in a time zone. */
 export function dayIn(instant: Date, zone: string): Day {
-	return dayFormat(zone).format(instant)
+	const parts = dayFormat(zone).formatToParts(instant)
+	const part = (type: 'year' | 'month' | 'day') => parts.find(each => each.type === type)?.value ?? ''
+	return `${part('year').padStart(4, '0')}-${part('month')}-${part('day')}`
 }
 
 /** A day so many days after another (before it, for a negative number). */
