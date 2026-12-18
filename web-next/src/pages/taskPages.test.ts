@@ -452,6 +452,9 @@ describe('Today', () => {
 		world.tasks = world.tasks.filter(each => each.id !== 4)
 		const {wrapper} = await open('/today', world)
 		expect(wrapper.findAll('h2')).toHaveLength(0)
+		// With no heading, nothing points at one: the list names itself.
+		expect(wrapper.find('section section').attributes('aria-labelledby')).toBeUndefined()
+		expect(wrapper.find('section section ul').attributes('aria-label')).toBe('Due today')
 		expect((row(wrapper, 'Mine in a shared list').find('input').element as HTMLInputElement).disabled).toBe(true)
 		expect((row(wrapper, 'All day today').find('input').element as HTMLInputElement).disabled).toBe(false)
 	})

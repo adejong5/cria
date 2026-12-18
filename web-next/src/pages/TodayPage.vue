@@ -87,9 +87,10 @@
 			>
 				Loading what is due today…
 			</p>
+			<!-- Its heading is there only when "Overdue" is above it: without one, the list names itself. -->
 			<section
 				v-if="groups.today.length"
-				:aria-labelledby="id + '-today'"
+				:aria-labelledby="groups.late.length || late.hasNextPage.value ? id + '-today' : undefined"
 			>
 				<h2
 					v-if="groups.late.length || late.hasNextPage.value"
