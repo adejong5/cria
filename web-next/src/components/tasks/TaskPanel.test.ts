@@ -687,6 +687,25 @@ describe('notes', () => {
 		expect(world.tasks[0]!.description).toBe('<p>And Theirs</p>')
 	})
 
+	it('say so when what was written here isn\'t saved, because they became notes this editor can\'t hold', async () => {
+		const {wrapper, sent, queryClient} = await open(home({description: '<p>Old</p>'}))
+		const editor = wrapper.findComponent({name: 'EditorContent'}).props('editor') as {commands: {insertContentAt: (at: number, html: string) => void}}
+		const field = wrapper.find('.tiptap')
+		;(field.element as HTMLElement).focus()
+		await field.trigger('focus')
+		editor.commands.insertContentAt(1, 'Mine and ')
+		// Someone gives the notes a table meanwhile: the editor is taken away with what was typed in it.
+		queryClient.setQueryData<One>(oneKey(5), one => one && {...one, task: {...one.task, description: '<table><tr><td>Theirs</td></tr></table>'}})
+		await flushPromises()
+		expect(wrapper.find('[data-notes="foreign"]').exists()).toBe(true)
+		expect(sent).toEqual([])
+		expect(toasts()).toEqual(['The notes were changed elsewhere, so what you wrote wasn\'t saved.'])
+		const copied = vi.fn(() => Promise.resolve())
+		vi.stubGlobal('navigator', {clipboard: {writeText: copied}})
+		useToasts().act(useToasts().toasts.value[0]!.id)
+		expect(copied).toHaveBeenCalledWith('Mine and Old')
+	})
+
 	it('take a change back to what was last saved from here as the change it is', async () => {
 		const {wrapper, queryClient} = await open(home())
 		const editor = wrapper.findComponent({name: 'EditorContent'}).props('editor') as {commands: {setContent: (html: string, options: {emitUpdate: boolean}) => void}}

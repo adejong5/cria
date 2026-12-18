@@ -61,7 +61,11 @@ const props = defineProps<{
 	classic: string
 }>()
 
-const emit = defineEmits<{save: [html: string]}>()
+const emit = defineEmits<{
+	save: [html: string]
+	/** What was written here and not saved, because the notes became ones the editor can't hold. */
+	lost: [html: string]
+}>()
 
 const id = useId()
 
@@ -73,6 +77,9 @@ const id = useId()
 function save(html: string): void {
 	if (writes.value) {
 		emit('save', html)
+	} else {
+		// Not thrown away without a word: the panel says so.
+		emit('lost', html)
 	}
 }
 

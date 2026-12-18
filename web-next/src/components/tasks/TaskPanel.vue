@@ -83,6 +83,7 @@
 					may-write
 					:classic="classic"
 					@save="save(() => changes.set(id, {description: $event}))"
+					@lost="notesLost"
 				/>
 
 				<div class="flex flex-col gap-1">
@@ -202,14 +203,14 @@
 							label="Starts"
 							:model-value="start"
 							:timed="hasTime"
-							@update:model-value="save(() => changes.set(id, {start_date: dateOf($event, zone)}))"
+							@update:model-value="setOther('start_date', $event)"
 						/>
 						<WhenField
 							label="Ends"
 							:model-value="end"
 							:timed="hasTime"
 							:hint="hasTime ? 'With a time, the task\'s calendar event lasts until then.' : ''"
-							@update:model-value="save(() => changes.set(id, {end_date: dateOf($event, zone)}))"
+							@update:model-value="setOther('end_date', $event)"
 						/>
 						<div class="flex flex-col gap-1">
 							<label
@@ -269,13 +270,14 @@ import {computed, onBeforeUnmount, onMounted, ref, useId, useTemplateRef, watch}
 import {useRouter} from 'vue-router'
 import {useSession} from '@/auth/session'
 import {ApiProblem, sayProblem} from '@/client/problem'
-import {useLabels} from '@/client/queries/labels'
+import {isKnownLabel, useLabels} from '@/client/queries/labels'
 import {CAN_WRITE, takesTasks, useLists} from '@/client/queries/lists'
 import {useListPeople} from '@/client/queries/people'
-import {type Fields, useChangeTask, useTask} from '@/client/queries/task'
+import {useChangeTask, useTask} from '@/client/queries/task'
 import EventLine from '@/components/tasks/panel/EventLine.vue'
 import TaskFacts from '@/components/tasks/panel/TaskFacts.vue'
 import TaskNotes from '@/components/tasks/panel/TaskNotes.vue'
+import {useTaskDates} from '@/components/tasks/panel/dates'
 import {PANEL_FRAME} from '@/components/tasks/panelFrame'
 import PickMany, {type Option} from '@/components/tasks/panel/PickMany.vue'
 import RemindersField from '@/components/tasks/panel/RemindersField.vue'
@@ -289,12 +291,11 @@ import {composing} from '@/keys'
 import {cssColour} from '@/lists/colours'
 import {CLASSIC_PREFIX} from '@/router/classic'
 import {useChecking} from '@/tasks/checking'
-import {dateLabel, dayIn, dayLabel, knownZone, timeIn} from '@/tasks/days'
-import {type Anchor, dateOf, levels, priorityOf, type When, whenOf} from '@/tasks/edit'
+import {dateLabel, dayIn, dayLabel, timeIn} from '@/tasks/days'
+import {dateOf, levels, priorityOf, type When} from '@/tasks/edit'
 import {useNow} from '@/tasks/now'
 import {rowsFrom} from '@/tasks/rows'
-import {dueOf, instantOf, type Level, levelOf} from '@/tasks/task'
-import {ZONES} from '@/tasks/zones'
+import {instantOf, type Level, levelOf} from '@/tasks/task'
 
 /**
  * Everything about one task: beside the list on a wide screen, over the
@@ -335,6 +336,19 @@ async function save(change: () => Promise<unknown>, failed = 'That couldn\'t be 
 	} catch (error) {
 		toasts.show(sayProblem(error, failed), {problem: true})
 	}
+}
+
+/**
+ * Notes written here weren't saved: they were changed elsewhere meanwhile
+ * into something this editor can't hold. Theirs are kept; what was
+ * written is offered to be taken along.
+ */
+function notesLost(html: string): void {
+	const text = new DOMParser().parseFromString(html, 'text/html').body.textContent ?? ''
+	toasts.show('The notes were changed elsewhere, so what you wrote wasn\'t saved.', {
+		problem: true,
+		action: {label: 'Copy what I wrote', run: () => void navigator.clipboard?.writeText(text)},
+	})
 }
 
 // The title is written here and saved when the keyboard leaves it.
@@ -388,57 +402,11 @@ function check(done: boolean): void {
 	}
 }
 
-// Dates. A task's dates are meant in its own time zone, which is the
-// person's until another is chosen: the fields show them there.
-const zone = computed(() => schedule.value?.timezone ? knownZone(schedule.value.timezone) : mine.value)
-const hasTime = computed(() => schedule.value?.has_time === true && instantOf(task.value?.due_date) !== null)
-const due = computed(() => whenOf(task.value?.due_date, hasTime.value, zone.value))
-const start = computed(() => whenOf(task.value?.start_date, hasTime.value, zone.value))
-const end = computed(() => whenOf(task.value?.end_date, hasTime.value, zone.value))
-const dated = computed<Anchor[]>(() => (['due_date', 'start_date', 'end_date'] as const).filter(field => instantOf(task.value?.[field]) !== null))
-
-/** Whether the due date has a time is said with it: a time field left empty is none. */
-function setDue(when: When): void {
-	const timed = when.day !== '' && when.minutes !== null
-	// The schedule is written only when it changes: another day at the same
-	// kind of time, in the same zone, is the task's date and nothing else.
-	const same = timed === (schedule.value?.has_time === true) && schedule.value?.timezone === zone.value
-	void save(() => changes.set(props.id, {due_date: dateOf(when, zone.value)}, same ? undefined : {has_time: timed, timezone: zone.value}))
-}
-
-/** Another time zone: the dates stay what the fields say, there. */
-function setZone(to: string): void {
-	const fields: Fields = {}
-	if (due.value.day) {
-		fields.due_date = dateOf(due.value, to)
-	}
-	if (start.value.day) {
-		fields.start_date = dateOf(start.value, to)
-	}
-	if (end.value.day) {
-		fields.end_date = dateOf(end.value, to)
-	}
-	void save(() => changes.set(props.id, fields, {has_time: hasTime.value, timezone: to}))
-}
-
+// Its dates, in the task's own time zone.
+const {zone, hasTime, due, start, end, dated, setDue, setOther, setZone, zones, dueHint} = useTaskDates(task, schedule, mine, today,
+	(fields, timing) => void save(() => changes.set(props.id, fields, timing)))
 /** Whether "Start, end and time zone" is folded out. */
 const more = ref(false)
-// The task's zone and the person's are among the choices, whatever the browser's own list has.
-const zones = computed(() => [zone.value, mine.value].every(each => ZONES.includes(each))
-	? ZONES
-	: [...new Set([zone.value, mine.value, ...ZONES])].sort())
-
-/** A time meant somewhere else, said where the person is. */
-const dueHint = computed(() => {
-	if (!task.value || !due.value.day || zone.value === mine.value) {
-		return ''
-	}
-	const there = zone.value.replaceAll('_', ' ')
-	const here = dueOf(task.value, schedule.value, mine.value)
-	return hasTime.value && here
-		? `In ${there} time. Where you are, that is ${dayLabel(here.day, today.value)} ${here.time}.`
-		: `A day in ${there}.`
-})
 
 // The list. Moving a task is choosing another.
 const lists = useLists()
@@ -471,8 +439,8 @@ const labelIds = computed(() => ownLabels.value.map(label => label.id))
 
 function toggleLabel(label: number, on: boolean): void {
 	const which = labels.data.value?.find(each => each.id === label) ?? task.value?.labels?.find(each => each.id === label)
-	if (which?.id !== undefined && which.title !== undefined) {
-		void save(() => changes.label(props.id, {...which, id: which.id!, title: which.title!}, on))
+	if (which && isKnownLabel(which)) {
+		void save(() => changes.label(props.id, which, on))
 	}
 }
 
