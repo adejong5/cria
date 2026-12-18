@@ -149,6 +149,13 @@
 					</li>
 				</ul>
 				<p
+					v-else-if="findProblem"
+					class="text-sm text-danger"
+					role="alert"
+				>
+					{{ findProblem }}
+				</p>
+				<p
 					v-else-if="searched"
 					class="text-sm text-muted"
 					role="status"
@@ -156,8 +163,15 @@
 					No one found. Someone who isn't shown by name is found by their whole username or email address.
 				</p>
 
+				<p
+					v-if="teamsProblem"
+					class="text-sm text-danger"
+					role="alert"
+				>
+					{{ teamsProblem }}
+				</p>
 				<div
-					v-if="otherTeams.length"
+					v-else-if="otherTeams.length"
 					class="flex flex-col gap-1"
 				>
 					<label
@@ -309,6 +323,10 @@ const found = computed(() => {
 	])
 	return (finding.data.value ?? []).filter(person => person.username && !have.has(person.username))
 })
+
+// A search or the teams that couldn't be loaded aren't "no one" and "no teams": each says so.
+const findProblem = computed(() => asked.value !== '' && finding.error.value ? sayProblem(finding.error.value, 'People couldn\'t be searched for.') : '')
+const teamsProblem = computed(() => myTeams.error.value ? sayProblem(myTeams.error.value, 'Your teams couldn\'t be loaded.') : '')
 
 const searched = computed(() => asked.value !== '' && asked.value === letters.value && finding.isSuccess.value && !found.value.length)
 

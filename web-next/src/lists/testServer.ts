@@ -32,6 +32,8 @@ export interface World {
 	inbox?: number
 	/** Whether a change (never a GET) to this path is refused. */
 	refuses?: (path: string, method: string) => boolean
+	/** Whether asking for this path fails on the server's side. */
+	fails?: (path: string) => boolean
 	/** Who each list is shared with, by the list's id. */
 	shares?: Record<number, Shares>
 	/** Everyone who can be found. */
@@ -76,6 +78,9 @@ export function server(world: World) {
 
 		if (path === '/user') {
 			return json({id: 1, username: 'robin', settings: {default_project_id: world.inbox ?? 1}})
+		}
+		if (get && world.fails?.(path)) {
+			return problem(500, 'Internal server error')
 		}
 		if (get && path === '/projects') {
 			const archived = url.searchParams.get('is_archived') === 'true'

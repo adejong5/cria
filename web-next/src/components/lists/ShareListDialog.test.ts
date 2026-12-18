@@ -214,6 +214,19 @@ describe('ShareListDialog', () => {
 		expect(rows(wrapper)).toEqual(['Robin Example (robin): Owner', 'Sam Example (sam): Can edit'])
 	})
 
+	it('says so when people can\'t be searched for, or the teams can\'t be loaded', async () => {
+		const groceries = mine()
+		server(world(groceries, {teams: [{id: 9, name: 'Household'}], fails: path => path === '/users' || path === '/teams'}))
+		const wrapper = await dialog(groceries)
+		await wrapper.find('input[type="search"]').setValue('sam')
+		await vi.waitFor(() => expect(wrapper.findAll('[role="alert"]').map(each => each.text())).toEqual([
+			'The server has a problem. Try again in a moment.',
+			'The server has a problem. Try again in a moment.',
+		]))
+		expect(wrapper.find('p[role="status"]').exists()).toBe(false)
+		expect(wrapper.find('select[id$="-team"]').exists()).toBe(false)
+	})
+
 	it('only shows who has the list to someone who can\'t manage it', async () => {
 		const theirs: Stored = {...list(4, 'Groceries', 100, 0, 1), owner: sam, is_shared: true}
 		// The server keeps a team's name from someone who isn't in it.
