@@ -148,7 +148,8 @@ describe('ListTree', () => {
 
 		await choose(mounted, 'Planning', 'Move down')
 		expect(shown(mounted)).toEqual(['Work', '  Clients', '  Admin', 'Planning', 'Groceries'])
-		expect(sent).toEqual([{method: 'PUT', path: '/projects/2', body: expect.objectContaining({title: 'Planning', parent_project_id: 0, position: 250})}])
+		expect(sent).toEqual([{method: 'PUT', path: '/projects/2', body: expect.objectContaining({title: 'Planning', position: 250})}])
+		expect(sent[0]!.body).not.toHaveProperty('parent_project_id')
 		expect(mounted.find('[aria-live="polite"]').text()).toBe('Planning moved down.')
 		// The keyboard stays with the row that moved.
 		expect(document.activeElement?.getAttribute('aria-label')).toBe('More for Planning')
@@ -200,7 +201,9 @@ describe('ListTree', () => {
 
 		await choose(mounted, 'Shared', 'Move up')
 		expect(shown(mounted)).toEqual(['Shared', 'Mine'])
-		expect(sent[0]).toMatchObject({path: '/projects/3', body: {parent_project_id: 99, position: 50}})
+		expect(sent[0]).toMatchObject({path: '/projects/3', body: {position: 50}})
+		// Its group isn't sent at all: the server keeps the one it has.
+		expect(sent[0]!.body).not.toHaveProperty('parent_project_id')
 	})
 
 	it('puts a list at the end of the group chosen for it in the dialog', async () => {
@@ -279,6 +282,42 @@ describe('ListTree', () => {
 		const inside = mounted.findAll('li[data-list]').find(each => each.find('a').text() === 'Inside theirs')!
 		await inside.find('button[aria-haspopup="menu"]').trigger('click')
 		expect(inside.findAll('[role="menuitem"]').map(each => each.text())).toContain('Move out of its group')
+	})
+
+	it('lets a list move up and down inside a group that is only shared for writing', async () => {
+		const sent = server([list(2, 'Theirs', 100, 0, 1), list(3, 'First', 100, 2), list(4, 'Second', 200, 2)])
+		await startSession()
+		mounted = await tree()
+
+		const row = mounted.findAll('li[data-list]').find(each => each.find('a').text() === 'Second')!
+		await row.find('button[aria-haspopup="menu"]').trigger('click')
+		expect(row.findAll('[role="menuitem"]').map(each => each.text())).toEqual(['Edit…', 'New list inside…', 'Move up', 'Move into “First”', 'Move out of its group', 'Archive', 'Delete…'])
+		await row.find('button[aria-haspopup="menu"]').trigger('click')
+
+		await choose(mounted, 'Second', 'Move up')
+		expect(shown(mounted)).toEqual(['Theirs', '  Second', '  First'])
+		// In another order only: the group isn't sent, and the server keeps it.
+		expect(sent[0]!.body).not.toHaveProperty('parent_project_id')
+	})
+
+	it('sends a list\'s group only when it changes', async () => {
+		const sent = server(some())
+		await startSession()
+		mounted = await tree()
+
+		// A new name, written from what this tab last saw: a move made elsewhere meanwhile stays.
+		await choose(mounted, 'Clients', 'Edit…')
+		await mounted.find('dialog input').setValue('Customers')
+		await mounted.find('dialog form').trigger('submit')
+		await flushPromises()
+		expect(sent[0]).toMatchObject({path: '/projects/4', body: {title: 'Customers', position: 100}})
+		expect(sent[0]!.body).not.toHaveProperty('parent_project_id')
+
+		await choose(mounted, 'Work', 'Archive')
+		expect(sent[1]!.body).not.toHaveProperty('parent_project_id')
+
+		await choose(mounted, 'Groceries', 'Move into “Planning”')
+		expect(sent[2]).toMatchObject({path: '/projects/6', body: {parent_project_id: 2}})
 	})
 
 	it('lets a new list go into a group that is only shared for writing, but not an old one', async () => {

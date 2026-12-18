@@ -10,7 +10,14 @@
 			{{ list?.title ?? (lists.isSuccess.value ? 'This list isn\'t here' : '') }}
 		</h1>
 		<p
-			v-if="lists.isSuccess.value && !list"
+			v-if="lists.isError.value && !list"
+			role="alert"
+			class="text-danger"
+		>
+			{{ sayProblem(lists.error.value, 'The list couldn\'t be loaded.') }}
+		</p>
+		<p
+			v-else-if="lists.isSuccess.value && !list"
 			class="text-muted"
 		>
 			It may have been deleted or archived, or it isn't shared with you.
@@ -30,6 +37,7 @@
 <script setup lang="ts">
 import {computed, watchEffect} from 'vue'
 import {useRoute} from 'vue-router'
+import {sayProblem} from '@/client/problem'
 import {useLists} from '@/client/queries/lists'
 import {cssColour} from '@/lists/colours'
 import {CLASSIC_PREFIX} from '@/router/classic'

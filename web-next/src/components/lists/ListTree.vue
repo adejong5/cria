@@ -198,8 +198,9 @@ const menus = computed(() => {
 		}
 		if (canMove(list)) {
 			for (const {step, into} of stepsFrom(here, where)) {
-				// Only where the server will have it.
-				if (mayPutInto(into)) {
+				// Only where the server will have it: it asks about the
+				// group when a list comes into it, not when one moves within it.
+				if (step === 'up' || step === 'down' || mayPutInto(into)) {
 					items.push({id: step, label: stepLabels[step](into)})
 				}
 			}
@@ -214,7 +215,7 @@ const menus = computed(() => {
 
 /** Where a drop or a step would put a list, when that is somewhere this person may put it. */
 function allowed(place: Place | null): Place | null {
-	return place && mayPutInto(place.parent === null ? null : findNode(tree.value, place.parent)) ? place : null
+	return place && (place.stays || mayPutInto(place.parent === null ? null : findNode(tree.value, place.parent))) ? place : null
 }
 
 const editing = ref(false)

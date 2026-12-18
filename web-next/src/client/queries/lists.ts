@@ -45,8 +45,14 @@ export function useArchivedLists(wanted: () => boolean) {
 	})
 }
 
-/** The fields of a list that can be sent back, and no others. */
-function writable(list: List): ProjectWritable {
+/**
+ * The fields of a list that can be sent back, and no others. Its group is
+ * sent only with a change of group: left out, the server keeps the one it
+ * has, so that a new name written from what this tab last saw doesn't undo
+ * a move made elsewhere meanwhile. (The position can't be left out: the
+ * server writes it with every change.)
+ */
+function writable(list: List, regroups: boolean): ProjectWritable {
 	return {
 		title: list.title,
 		description: list.description,
@@ -54,8 +60,8 @@ function writable(list: List): ProjectWritable {
 		identifier: list.identifier,
 		is_archived: list.is_archived,
 		is_favorite: list.is_favorite,
-		// The server's word for "in no group".
-		parent_project_id: list.parent_project_id ?? 0,
+		// 0 is the server's word for "in no group".
+		...(regroups ? {parent_project_id: list.parent_project_id ?? 0} : {}),
 		position: list.position,
 	}
 }
@@ -81,12 +87,18 @@ export function useCreateList() {
  * Saves a changed list. The change shows at once and is taken back if the
  * server refuses it: a list that is dragged shouldn't jump back and forth.
  */
+/** Whether a save puts its list into another group than the one it was last seen in. */
+const regrouping = new WeakMap<List, boolean>()
+
 export function useSaveList() {
 	const queries = useQueryClient()
 	return useMutation({
 		mutationKey: SAVING,
-		mutationFn: async (list: List) => (await projectsUpdate({path: {id: list.id}, body: writable(list)})).data,
+		mutationFn: async (list: List) => (await projectsUpdate({path: {id: list.id}, body: writable(list, regrouping.get(list) ?? false)})).data,
 		onMutate: async (list: List) => {
+			// Before anything is waited for: what is sent goes by this.
+			const was = queries.getQueryData<List[]>(LISTS)?.find(each => each.id === list.id)
+			regrouping.set(list, was !== undefined && (was.parent_project_id ?? 0) !== (list.parent_project_id ?? 0))
 			await queries.cancelQueries({queryKey: LISTS})
 			const before = queries.getQueryData<List[]>(LISTS)
 			// What this change touches, as it was: only that is put back if

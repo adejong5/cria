@@ -106,10 +106,14 @@ async function remove(): Promise<void> {
 	show(`“${node.list.title ?? ''}” is in the trash.`, {
 		action: {
 			label: 'Undo',
-			run: () => {
-				restore.mutate(node.list.id, {
-					onError: error => show(sayProblem(error, 'The list couldn\'t be brought back.'), {problem: true}),
-				})
+			// Waited for here: the toast outlives this dialog, and what is
+			// handed to `mutate` is no longer called once the dialog is gone.
+			run: async () => {
+				try {
+					await restore.mutateAsync(node.list.id)
+				} catch (error) {
+					show(sayProblem(error, 'The list couldn\'t be brought back.'), {problem: true})
+				}
 			},
 		},
 	})
