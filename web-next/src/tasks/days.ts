@@ -71,7 +71,7 @@ export function startOfDay(day: Day, zone: string): Date {
 const clockFormats = new Map<string, Intl.DateTimeFormat>()
 
 /** How many minutes after midnight the clocks of a time zone show at an instant. */
-function minutesIn(instant: Date, zone: string): number {
+export function minutesIn(instant: Date, zone: string): number {
 	let format = clockFormats.get(zone)
 	if (!format) {
 		format = new Intl.DateTimeFormat('en-US', {timeZone: zone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23'})

@@ -152,6 +152,58 @@ describe('the quick-add line', () => {
 		expect(toasts()).toEqual(['The task was added, but not its labels.'])
 	})
 
+	it('counts "in two hours" from now, wherever the device and the person are', async () => {
+		// The person is half a world from this device's clock.
+		const {wrapper, sent} = await line({...home(), zone: 'Pacific/Auckland'})
+		setNow(new Date())
+		await type(wrapper, 'Call back in 2 hours')
+		const there = new Intl.DateTimeFormat('en-US', {timeZone: 'Pacific/Auckland', hour: 'numeric', minute: '2-digit'}).format(new Date(Date.now() + 2 * 3_600_000)).replace(/\s/g, ' ')
+		expect(chips(wrapper).map(chip => chip.replace(/\s/g, ' '))).toEqual([expect.stringContaining(there)])
+		await add(wrapper)
+		expect(sent[0]).toEqual({method: 'POST', path: '/projects/2/tasks', body: {title: 'Call back', due_date: new Date(Date.now() + 2 * 3_600_000).toISOString()}})
+		expect(sent[1]).toMatchObject({body: {has_time: true, timezone: 'Pacific/Auckland'}})
+	})
+
+	it('waits for the labels before it saves one, and doesn\'t make a label that is there again', async () => {
+		let let_go = () => {}
+		const held = new Promise<void>(done => {
+			let_go = done
+		})
+		const {wrapper, sent} = await line({...home(), holds: path => path === '/labels' ? held : undefined})
+		await type(wrapper, 'Milk @errands')
+		// Not called new while that isn't known.
+		expect(chips(wrapper)).toEqual(['label: errands'])
+		await wrapper.find('form').trigger('submit')
+		await flushPromises()
+		expect(sent).toEqual([])
+		let_go()
+		await flushPromises()
+		expect(sent.map(each => `${each.method} ${each.path}`)).toEqual(['POST /projects/2/tasks', 'PUT /tasks/1/labels/bulk'])
+		expect(sent[1]!.body).toEqual({labels: [{id: 7}]})
+	})
+
+	it('doesn\'t save a task with labels when the labels can\'t be loaded', async () => {
+		const {wrapper, sent} = await line({...home(), fails: path => path === '/labels'})
+		await type(wrapper, 'Milk @errands')
+		await add(wrapper)
+		expect(sent).toEqual([])
+		expect(wrapper.find('[role="alert"]').text()).toBe('Your labels couldn\'t be loaded, so the task wasn\'t added. Try again, or take the labels out.')
+		expect((wrapper.find('form input').element as HTMLInputElement).value).toBe('Milk @errands')
+		await type(wrapper, 'Milk')
+		await add(wrapper)
+		expect(sent.map(each => each.path)).toEqual(['/projects/2/tasks'])
+	})
+
+	it('puts a label on once, however often and in whatever case it is written', async () => {
+		const {wrapper, sent} = await line(home())
+		await type(wrapper, 'Milk @Errands @errands @fresh @Fresh')
+		expect(chips(wrapper)).toEqual(['label: Errands', 'label: fresh (new label)'])
+		await add(wrapper)
+		expect(sent.map(each => `${each.method} ${each.path}`)).toEqual(['POST /projects/2/tasks', 'POST /labels', 'PUT /tasks/1/labels/bulk'])
+		expect(sent[0]!.body).toEqual({title: 'Milk'})
+		expect(sent[2]!.body).toEqual({labels: [{id: 7}, {id: 8}]})
+	})
+
 	it('asks for a list when there is none to add to', async () => {
 		const {wrapper} = await line(home(), {})
 		await type(wrapper, 'Milk')

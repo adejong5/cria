@@ -18,10 +18,16 @@ import type {Day} from '@/tasks/days'
 /** The two sets of shortcuts: upstream's own, and the ones Todoist uses. */
 export type Style = 'vikunja' | 'todoist'
 
-/** A day, and a time on it when one was said: minutes after midnight. */
+/**
+ * A day, and a time on it when one was said: minutes after midnight. Both
+ * are as they would be written down, wherever they are meant. "In two
+ * hours" is not that: it is a moment (`instant`), the same everywhere,
+ * and its day and time are whatever the clocks show then where it is read.
+ */
 export interface ReadDue {
 	day: Day
 	minutes: number | null
+	instant: Date | null
 }
 
 export interface Read {
@@ -58,11 +64,9 @@ export function sameName(a: string, b: string): boolean {
 
 // Upstream's parser gives a date and doesn't say whether a time was meant.
 // These are its three ways to say one: "at 5pm", "tonight", "in 2 hours".
-const TIMED = [
-	/ (at|@) [0-9]/i,
-	/(^| )tonight(?![a-z0-9_])/i,
-	/(^| )in \S+ (minutes?|hours?)(?=$| )/i,
-]
+const AT = / (at|@) [0-9]/i
+const TONIGHT = /(^| )tonight(?![a-z0-9_])/i
+const FROM_NOW = /(^| )in \S+ (minutes?|hours?)(?=$| )/i
 
 const two = (number: number) => String(number).padStart(2, '0')
 
@@ -74,10 +78,14 @@ function dueFrom(text: string, now: Date): {due: ReadDue, rest: string} | null {
 	}
 	// The parser counts in this device's clock. What it found is read as it
 	// would be written down: a day and a time, wherever they are meant.
+	const clock = AT.test(text) || TONIGHT.test(text)
+	// So long from now, and no time of day said besides: a moment.
+	const fromNow = !clock && FROM_NOW.test(text)
 	return {
 		due: {
 			day: `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`,
-			minutes: TIMED.some(said => said.test(text)) ? date.getHours() * 60 + date.getMinutes() : null,
+			minutes: clock || fromNow ? date.getHours() * 60 + date.getMinutes() : null,
+			instant: fromNow ? date : null,
 		},
 		rest: newText,
 	}
@@ -99,9 +107,12 @@ export function read(line: string, style: Style, known: Known, skipped: Skipped 
 		return plain
 	}
 	const kept = (names: readonly string[]) => (name: string) => !names.some(each => sameName(each, name))
+	// Upstream's parser takes "Errands" and "errands" for two: here they are one, the first.
+	const once = (name: string, index: number, all: string[]) => all.findIndex(each => sameName(each, name)) === index
 	let text = whole
 
-	const labels = getItemsFromPrefix(text, prefixes.label).filter(kept(skipped.labels))
+	const labels = getItemsFromPrefix(text, prefixes.label).filter(kept(skipped.labels)).filter(once)
+	// Every spelling of a label is taken out of the title: upstream's cleanup doesn't mind case.
 	text = cleanupItemText(text, labels, prefixes.label)
 
 	const named = getItemsFromPrefix(text, prefixes.project)[0]
@@ -117,7 +128,7 @@ export function read(line: string, style: Style, known: Known, skipped: Skipped 
 		text = cleanupItemText(text, [String(priority)], prefixes.priority)
 	}
 
-	const people = getItemsFromPrefix(text, prefixes.assignee).filter(kept(skipped.people)).filter(known.person)
+	const people = getItemsFromPrefix(text, prefixes.assignee).filter(kept(skipped.people)).filter(known.person).filter(once)
 	text = cleanupItemText(text, people, prefixes.assignee)
 
 	const dated = skipped.due ? null : dueFrom(text, now)

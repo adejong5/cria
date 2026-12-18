@@ -33,7 +33,7 @@ import {computed, onBeforeUnmount, onMounted} from 'vue'
 import {useRoute} from 'vue-router'
 import {PREFIXES, type PrefixMode} from '@upstream/modules/quickAddMagic/prefixes'
 import {useSession} from '@/auth/session'
-import {CAN_WRITE, useLists} from '@/client/queries/lists'
+import {takesTasks, useLists} from '@/client/queries/lists'
 import NavIcon from '@/components/NavIcon.vue'
 import QuickAdd from '@/components/tasks/QuickAdd.vue'
 import CDialog from '@/components/ui/CDialog.vue'
@@ -58,7 +58,7 @@ const inbox = computed(() => user.value?.settings?.default_project_id || undefin
 // The list on screen, when tasks can be added to it.
 const shown = computed(() => {
 	const id = route.name === 'list' ? Number(route.params.id) : undefined
-	return (lists.data.value ?? []).find(list => list.id === id && list.is_archived !== true && (list.max_permission ?? 0) >= CAN_WRITE)
+	return (lists.data.value ?? []).find(list => list.id === id && takesTasks(list))
 })
 const list = computed(() => shown.value?.id ?? inbox.value)
 const label = computed(() => shown.value && shown.value.id !== inbox.value ? `Add a task to ${shown.value.title}` : 'Add a task to your inbox')
@@ -71,7 +71,8 @@ const example = computed(() => {
 
 // Q opens it, from anywhere but a place that is typed in or a dialog.
 function onKey(event: KeyboardEvent): void {
-	if (event.key.toLowerCase() !== 'q' || event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented || !ready.value) {
+	// A browser that fills a field in sends a key press without a key.
+	if (event.key?.toLowerCase() !== 'q' || event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented || !ready.value) {
 		return
 	}
 	const at = event.target instanceof Element ? event.target : null

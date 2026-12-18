@@ -72,7 +72,7 @@ import {PREFIXES, type PrefixMode} from '@upstream/modules/quickAddMagic/prefixe
 import {useSession} from '@/auth/session'
 import {sayProblem} from '@/client/problem'
 import {useLabels} from '@/client/queries/labels'
-import {CAN_WRITE, useLists} from '@/client/queries/lists'
+import {takesTasks, useLists} from '@/client/queries/lists'
 import {useListPeople} from '@/client/queries/people'
 import {useAddTask} from '@/client/queries/tasks'
 import CButton from '@/components/ui/CButton.vue'
@@ -80,7 +80,7 @@ import CChip from '@/components/ui/CChip.vue'
 import {useToasts} from '@/components/ui/toasts'
 import {type Known, NOTHING_SKIPPED, read, type Read, sameName, type Skipped} from '@/quickadd/read'
 import {styleOf} from '@/quickadd/style'
-import {type Day, dayLabel, instantAt, timeIn} from '@/tasks/days'
+import {type Day, dayIn, dayLabel, instantAt, minutesIn, timeIn} from '@/tasks/days'
 import {useNow} from '@/tasks/now'
 import {levelOf} from '@/tasks/task'
 
@@ -132,13 +132,19 @@ const listPrefix = computed(() => style.value === 'off' ? '' : PREFIXES[style.va
 
 // A list that tasks can be added to, by its name: the first of that name.
 function listNamed(name: string) {
-	return (lists.data.value ?? []).find(list => sameName(list.title ?? '', name) && list.is_archived !== true && (list.max_permission ?? 0) >= CAN_WRITE)
+	return (lists.data.value ?? []).find(list => sameName(list.title ?? '', name) && takesTasks(list))
 }
 
 function reading(known: Known): Read {
 	return style.value === 'off'
 		? {title: line.value.trim(), due: null, list: null, priority: null, labels: [], people: []}
-		: read(line.value, style.value, known, skipped.value)
+		: inZone(read(line.value, style.value, known, skipped.value))
+}
+
+// "In two hours" is a moment: its day and time are what the clocks show then where the person is.
+function inZone(read: Read): Read {
+	const at = read.due?.instant
+	return at ? {...read, due: {day: dayIn(at, zone.value), minutes: minutesIn(at, zone.value), instant: at}} : read
 }
 
 // Who a task can be given to depends on its list: the list is read first.
@@ -215,11 +221,16 @@ async function submit(): Promise<void> {
 	busy.value = true
 	problem.value = ''
 	try {
+		// Which labels there are has to be known: saved before that, one that exists would be made again.
+		if (read.labels.length && !labels.isSuccess.value && !(await labels.refetch({cancelRefetch: false})).isSuccess) {
+			problem.value = 'Your labels couldn\'t be loaded, so the task wasn\'t added. Try again, or take the labels out.'
+			return
+		}
 		const due = read.due ?? (props.due === undefined ? null : {day: props.due, minutes: null})
 		const {missed} = await adding.mutateAsync({
 			list,
 			title: read.title,
-			...(due ? {due: {...due, zone: zone.value}} : {}),
+			...(due ? {due: {day: due.day, minutes: due.minutes, zone: zone.value}} : {}),
 			...(read.priority !== null ? {priority: read.priority} : {}),
 			people: read.people.map(name => personNamed(name)?.id).filter(each => each !== undefined),
 			labels: read.labels.map(name => labelNamed(name)?.id ?? name),

@@ -17,7 +17,7 @@ afterEach(() => vi.useRealTimers())
 
 describe('reading a line', () => {
 	it('reads the guide\'s example in both sets of shortcuts', () => {
-		const expected = {title: 'Pick up the dry cleaning', due: {day: '2026-12-19', minutes: 17 * 60}, list: 'House', priority: 3, labels: ['errands'], people: []}
+		const expected = {title: 'Pick up the dry cleaning', due: {day: '2026-12-19', minutes: 17 * 60, instant: null}, list: 'House', priority: 3, labels: ['errands'], people: []}
 		expect(read('Pick up the dry cleaning tomorrow at 5pm *errands +House !3', 'vikunja', known, NOTHING_SKIPPED, NOW)).toEqual(expected)
 		expect(read('Pick up the dry cleaning tomorrow at 5pm @errands #House !3', 'todoist', known, NOTHING_SKIPPED, NOW)).toEqual(expected)
 	})
@@ -46,10 +46,20 @@ describe('reading a line', () => {
 		['monday at 12am', '2026-12-21', 0],
 		['at 5pm', '2026-12-18', 17 * 60],
 		['tonight', '2026-12-18', 21 * 60],
-		['in 2 hours', '2026-12-18', 14 * 60 + 10],
-		['in 30 minutes', '2026-12-18', 12 * 60 + 40],
 	])('reads "%s" as a day with a time', (words, day, minutes) => {
 		expect(due(`Call the plumber ${words}`)).toMatchObject({title: 'Call the plumber', due: {day, minutes}})
+	})
+
+	it('reads "in two hours" as a moment, the same wherever it is read', () => {
+		expect(due('Call the plumber in 2 hours').due).toEqual({day: '2026-12-18', minutes: 14 * 60 + 10, instant: new Date(2026, 11, 18, 14, 10)})
+		expect(due('Call the plumber in 30 minutes').due?.instant).toEqual(new Date(2026, 11, 18, 12, 40))
+		// So many days from now is a day, and a time of day that is said is that time.
+		expect(due('Call the plumber in 3 days').due?.instant).toBeNull()
+		expect(due('Call the plumber in 2 hours at 5pm').due).toMatchObject({minutes: 17 * 60, instant: null})
+	})
+
+	it('takes a label or a person written twice, in whatever case, for one', () => {
+		expect(read('Plan @Errands @errands @ERRANDS +sam +Sam', 'todoist', known)).toEqual({title: 'Plan', due: null, list: null, priority: null, labels: ['Errands'], people: ['sam']})
 	})
 
 	it('reads lists, labels, people and priority in each set of shortcuts', () => {
