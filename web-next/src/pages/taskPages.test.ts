@@ -318,13 +318,15 @@ describe('a list\'s tasks', () => {
 			attachments: [{}],
 			related_tasks: {subtask: [{done: true}, {done: false}]},
 			labels: [{id: 1, title: 'errands', hex_color: 'ff0000'}],
-			assignees: [{id: 1, username: 'robin'}, {id: 2, username: 'sam', name: 'Sam'}],
+			// Two people can have the same name.
+			assignees: [{id: 1, username: 'robin'}, {id: 2, username: 'sam', name: 'Sam'}, {id: 3, username: 'sam2', name: 'Sam'}],
 		})
 		const {wrapper} = await open('/lists/2', world)
 		const milk = row(wrapper, 'Milk')
 		expect(milk.findAll('[data-mark]').map(mark => mark.attributes('aria-label'))).toEqual(['1 of 2 subtasks done', 'Has notes', '2 comments', '1 attachment'])
 		expect(milk.find('[data-label]').text()).toBe('errands')
-		expect(milk.find('[data-people]').attributes('aria-label')).toBe('Assigned to robin, Sam')
+		expect(milk.find('[data-people]').attributes('aria-label')).toBe('Assigned to robin, Sam, Sam')
+		expect(milk.findAll('[data-people] span').map(each => each.text())).toEqual(['R', 'S', 'S'])
 		expect(row(wrapper, 'Bread').findAll('[data-mark], [data-label], [data-people]')).toHaveLength(0)
 	})
 })
@@ -376,6 +378,16 @@ describe('Today', () => {
 		// The server is asked for a day's worth more than the day, so that no task without a time is missed.
 		const asked = decodeURIComponent(sent.asked.find(address => address.startsWith('/tasks?'))!).replaceAll('+', ' ')
 		expect(asked).toContain('filter=done = false && due_date < \'2026-12-19T12:00:00.000Z\'')
+	})
+
+	it('marks a task late: on a past day, or from the minute its time has passed', async () => {
+		const {wrapper} = await open('/today', honolulu())
+		const late = (title: string) => row(wrapper, title).find('[data-due]').classes().includes('text-danger')
+		expect(late('Two days late')).toBe(true)
+		expect(late('At half past nine')).toBe(false)
+		setNow(new Date('2026-12-18T07:31:00Z'))
+		await flushPromises()
+		expect(late('At half past nine')).toBe(true)
 	})
 
 	it('has no headings on a day with nothing late, and can\'t check off what the person may only read', async () => {

@@ -164,8 +164,7 @@ const props = defineProps<{
 
 const id = useId()
 const {user} = useSession()
-const {now, zone, today} = useNow()
-const when = computed(() => ({now: now.value, today: today.value, zone: zone.value}))
+const {zone, today} = useNow()
 
 const mayWrite = computed(() => (props.list.max_permission ?? 0) >= CAN_WRITE)
 // The manual order is the order of the list's own list view.
@@ -181,7 +180,7 @@ const open = useListTasks(listId, sort, view)
 const doneShown = useDoneShown()
 const done = useDoneTasks(listId, doneShown.shown)
 
-const allOpen = computed(() => rowsFrom(open.data.value?.pages, when.value))
+const allOpen = computed(() => rowsFrom(open.data.value?.pages, zone.value))
 const openRows = computed(() => {
 	const rows = allOpen.value.filter(row => !row.task.done)
 	return sort.value === 'due' ? byDue(rows) : rows
@@ -190,7 +189,7 @@ const openRows = computed(() => {
 const justDone = computed(() => allOpen.value.filter(row => row.task.done))
 const doneRows = computed(() => {
 	const just = new Set(justDone.value.map(row => row.task.id))
-	return [...justDone.value, ...rowsFrom(done.data.value?.pages, when.value).filter(row => row.task.done && !just.has(row.task.id))]
+	return [...justDone.value, ...rowsFrom(done.data.value?.pages, zone.value).filter(row => row.task.done && !just.has(row.task.id))]
 })
 
 const checking = useChecking()

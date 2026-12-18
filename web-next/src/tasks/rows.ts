@@ -1,7 +1,7 @@
 import type {Schedule} from '@/client/generated/types.gen'
 import {positionBetween} from '@/lists/tree'
 import type {Day} from '@/tasks/days'
-import {type Due, dueOf, isOverdue, type Level, levelOf, type Marks, marksOf, type Task} from '@/tasks/task'
+import {type Due, dueOf, type Level, levelOf, type Marks, marksOf, type Task} from '@/tasks/task'
 
 /** A page of tasks, as the server sent it, with the schedules of its tasks. */
 export interface Loaded {
@@ -9,29 +9,24 @@ export interface Loaded {
 	schedules: Schedule[]
 }
 
-/** A task as a row shows it. */
+/**
+ * A task as a row shows it. Nothing here depends on the time of day: rows
+ * are made again when tasks or the time zone change, not as the clock
+ * moves. Whether a task is late is the row's own to work out (TaskRow).
+ */
 export interface Row {
 	task: Task
 	schedule: Schedule | undefined
 	due: Due | null
-	overdue: boolean
 	level: Level
 	marks: Marks
 }
 
-/** When rows are read: the time, the day it is, where the person is, and how their language writes a time. */
-export interface When {
-	now: Date
-	today: Day
-	zone: string
-	locale?: string
-}
-
 /**
- * The tasks of the pages held, each once, as rows. A task can be on two
+ * The tasks of the pages held, each once, as rows, read in a time zone. A task can be on two
  * pages for a moment, when one before it was checked off between them.
  */
-export function rowsFrom(pages: readonly Loaded[] | undefined, when: When): Row[] {
+export function rowsFrom(pages: readonly Loaded[] | undefined, zone: string, locale?: string): Row[] {
 	const schedules = new Map<number, Schedule>()
 	const seen = new Set<number>()
 	const rows: Row[] = []
@@ -49,12 +44,10 @@ export function rowsFrom(pages: readonly Loaded[] | undefined, when: When): Row[
 			}
 			seen.add(task.id)
 			const schedule = schedules.get(task.id)
-			const due = dueOf(task, schedule, when.zone, when.locale)
 			rows.push({
 				task,
 				schedule,
-				due,
-				overdue: due !== null && !task.done && isOverdue(due, when.today, when.now),
+				due: dueOf(task, schedule, zone, locale),
 				level: levelOf(task.priority),
 				marks: marksOf(task, schedule),
 			})

@@ -78,9 +78,9 @@ import {forUpcoming, ownOnly, rowsFrom} from '@/tasks/rows'
 
 const id = useId()
 const {user} = useSession()
-const {now, zone, today} = useNow()
+const {zone, today} = useNow()
 const tasks = useDueTasks('after', today, zone)
-const days = computed(() => forUpcoming(ownOnly(rowsFrom(tasks.data.value?.pages, {now: now.value, today: today.value, zone: zone.value}), user.value?.id), today.value))
+const days = computed(() => forUpcoming(ownOnly(rowsFrom(tasks.data.value?.pages, zone.value), user.value?.id), today.value))
 const {names, mayCheck} = useListNames()
 const checking = useChecking()
 </script>

@@ -43,7 +43,7 @@
 				<span
 					v-if="dueText"
 					data-due
-					:class="row.overdue ? 'font-medium text-danger' : ''"
+					:class="late ? 'font-medium text-danger' : ''"
 				>{{ dueText }}</span>
 				<span
 					v-if="listName"
@@ -91,15 +91,15 @@
 					v-if="people.length"
 					class="inline-flex items-center gap-1"
 					role="img"
-					:aria-label="`Assigned to ${people.join(', ')}`"
+					:aria-label="`Assigned to ${people.map(person => person.name).join(', ')}`"
 					data-people
 				>
 					<span
 						v-for="person in people.slice(0, 3)"
-						:key="person"
+						:key="person.id"
 						class="inline-flex size-5 items-center justify-center rounded-full bg-primary-soft text-xs font-medium text-primary-text"
 						aria-hidden="true"
-					>{{ person.slice(0, 1).toUpperCase() }}</span>
+					>{{ person.name.slice(0, 1).toUpperCase() }}</span>
 					<span
 						v-if="people.length > 3"
 						aria-hidden="true"
@@ -116,7 +116,9 @@ import TaskCheckbox from '@/components/ui/TaskCheckbox.vue'
 import {cssColour} from '@/lists/colours'
 import {CLASSIC_PREFIX} from '@/router/classic'
 import {dayLabel} from '@/tasks/days'
+import {useNow} from '@/tasks/now'
 import type {Row} from '@/tasks/rows'
+import {isOverdue} from '@/tasks/task'
 
 /**
  * One task in a list: its checkbox, in the colour of its priority, its
@@ -141,6 +143,10 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{check: [done: boolean], move: [step: -1 | 1]}>()
 
 const title = computed(() => props.row.task.title ?? '')
+
+// The one thing a row has from the clock: a task with a time is late from that minute on.
+const {now} = useNow()
+const late = computed(() => props.row.due !== null && !props.row.task.done && isOverdue(props.row.due, props.today, now.value))
 
 const dueText = computed(() => {
 	const due = props.row.due
@@ -187,7 +193,9 @@ const marks = computed(() => {
 	return all
 })
 
-const people = computed(() => (props.row.task.assignees ?? []).map(person => person.name || person.username || '').filter(Boolean))
+const people = computed(() => (props.row.task.assignees ?? [])
+	.map((person, index) => ({id: person.id ?? -index, name: person.name || person.username || ''}))
+	.filter(person => person.name))
 
 const hasDetails = computed(() => Boolean(dueText.value || props.listName || marks.value.length || props.row.task.labels?.length || people.value.length))
 </script>

@@ -117,9 +117,9 @@ import {forToday, ownOnly, rowsFrom} from '@/tasks/rows'
 
 const id = useId()
 const {user} = useSession()
-const {now, zone, today} = useNow()
+const {zone, today} = useNow()
 const tasks = useDueTasks('until', today, zone)
-const groups = computed(() => forToday(ownOnly(rowsFrom(tasks.data.value?.pages, {now: now.value, today: today.value, zone: zone.value}), user.value?.id), today.value))
+const groups = computed(() => forToday(ownOnly(rowsFrom(tasks.data.value?.pages, zone.value), user.value?.id), today.value))
 const {names, mayCheck} = useListNames()
 const checking = useChecking()
 
