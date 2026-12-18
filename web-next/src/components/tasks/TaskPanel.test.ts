@@ -4,7 +4,7 @@ import {enableAutoUnmount, flushPromises, mount, type VueWrapper} from '@vue/tes
 import {QueryClient, VueQueryPlugin} from '@tanstack/vue-query'
 import {createMemoryHistory, createRouter} from 'vue-router'
 import {setupClient} from '@/client/http'
-import {inEveryPage, type One, oneKey} from '@/client/queries/tasks'
+import {taskEverywhere, type One, oneKey} from '@/client/queries/tasks'
 import {resetSession, startSession} from '@/auth/session'
 import {makeToken} from '@/auth/testToken'
 import {TOKEN_KEY} from '@/auth/token'
@@ -104,6 +104,21 @@ describe('the task panel', () => {
 		await flushPromises()
 		expect((wrapper.find('textarea').element as HTMLTextAreaElement).value).toBe('Water the plants')
 		expect(sent).toEqual([])
+	})
+
+	it('doesn\'t undo a title that someone else changed while the keyboard was in the field', async () => {
+		const {wrapper, sent, queryClient} = await open(home())
+		const field = wrapper.find('textarea')
+		;(field.element as HTMLTextAreaElement).focus()
+		taskEverywhere(queryClient, 5, task => ({...task, title: 'Water the fern'}))
+		await flushPromises()
+		// Nothing was typed: the field still says the old title, and leaving it saves nothing.
+		expect((field.element as HTMLTextAreaElement).value).toBe('Water the plants')
+		;(field.element as HTMLTextAreaElement).blur()
+		await field.trigger('blur')
+		await flushPromises()
+		expect(sent).toEqual([])
+		expect((field.element as HTMLTextAreaElement).value).toBe('Water the fern')
 	})
 
 	it('saves a title still being written when the panel closes', async () => {
@@ -419,7 +434,7 @@ describe('the task panel', () => {
 
 	it('shows a change made to the task elsewhere in the app, as a check in its list', async () => {
 		const {wrapper, queryClient} = await open(home())
-		inEveryPage(queryClient, 5, task => ({...task, done: true, title: 'Watered'}))
+		taskEverywhere(queryClient, 5, task => ({...task, done: true, title: 'Watered'}))
 		await flushPromises()
 		expect((wrapper.find('input[type="checkbox"]').element as HTMLInputElement).checked).toBe(true)
 		expect((wrapper.find('textarea').element as HTMLTextAreaElement).value).toBe('Watered')

@@ -5,7 +5,7 @@ import type {Task as ApiTask, JsonPatchOp, Schedule} from '@/client/generated/ty
 import {ApiProblem} from '@/client/problem'
 import {isKnownLabel, type KnownLabel, LABELS} from '@/client/queries/labels'
 import type {Person} from '@/client/queries/people'
-import {began, ended, inEveryPage, ofList, type One, oneKey, outOfEveryPage, scheduleEverywhere, TASKS} from '@/client/queries/tasks'
+import {began, ended, taskEverywhere, ofList, type One, oneKey, outOfEveryPage, scheduleEverywhere, TASKS} from '@/client/queries/tasks'
 import {inItsTurn, turnsLeft} from '@/client/queries/turns'
 import {isTask, type Task} from '@/tasks/task'
 
@@ -173,7 +173,7 @@ export function useChangeTask() {
 	 */
 	function set(id: number, fields: Fields, timing?: Timing): Promise<void> {
 		return inTurn(queries, id, touchedBy(queries, id, fields, timing), () => {
-			inEveryPage(queries, id, task => ({...task, ...held(fields)}))
+			taskEverywhere(queries, id, task => ({...task, ...held(fields)}))
 			if (timing) {
 				scheduleEverywhere(queries, id, schedule => ({...schedule, ...timing}))
 			}
@@ -194,14 +194,14 @@ export function useChangeTask() {
 					Object.assign(now, {[field]: answer[field]})
 				}
 			}
-			inEveryPage(queries, id, task => ({...task, ...now}))
+			taskEverywhere(queries, id, task => ({...task, ...now}))
 		})
 	}
 
 	/** Puts a label on the task, or takes it off. */
 	function label(id: number, which: KnownLabel, on: boolean): Promise<void> {
 		return inTurn(queries, id, null, () => {
-			inEveryPage(queries, id, task => ({
+			taskEverywhere(queries, id, task => ({
 				...task,
 				labels: [...(task.labels ?? []).filter(each => each.id !== which.id), ...(on ? [which] : [])],
 			}))
@@ -229,7 +229,7 @@ export function useChangeTask() {
 	/** Gives the task to someone, or takes it from them. */
 	function person(id: number, who: Person, on: boolean): Promise<void> {
 		return inTurn(queries, id, null, () => {
-			inEveryPage(queries, id, task => ({
+			taskEverywhere(queries, id, task => ({
 				...task,
 				assignees: [...(task.assignees ?? []).filter(each => each.id !== who.id), ...(on ? [who] : [])],
 			}))

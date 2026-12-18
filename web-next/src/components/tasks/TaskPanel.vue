@@ -383,12 +383,20 @@ async function save(change: () => Promise<unknown>, failed = 'That couldn\'t be 
 // The title is written here and saved when the keyboard leaves it.
 const title = ref('')
 const titleField = useTemplateRef<HTMLTextAreaElement>('titleField')
+/** The title the field was given: only text that differs from it was written here. */
+let given = ''
 /** The task was deleted from here: nothing more is saved to it. */
 let gone = false
 
+// The task's title, wherever it comes from: in the tab, and in the field
+// unless that is being written in.
 watch(() => task.value?.title, now => {
+	if (now) {
+		document.title = `${now} · Cria`
+	}
 	if (document.activeElement !== titleField.value) {
-		title.value = now ?? ''
+		given = now ?? ''
+		title.value = given
 	}
 }, {immediate: true})
 
@@ -398,9 +406,17 @@ function saveTitle(): void {
 		return
 	}
 	const text = title.value.replace(/\s+/g, ' ').trim()
-	// A task has a title: an emptied one is put back.
-	title.value = text || (held.title ?? '')
-	if (text && text !== held.title) {
+	// Nothing was written (or it was emptied: a task has a title): the field
+	// shows the title as it is now, which someone else may have changed while
+	// the keyboard was in it. That change is not undone.
+	if (!text || text === given) {
+		given = held.title ?? ''
+		title.value = given
+		return
+	}
+	given = text
+	title.value = text
+	if (text !== held.title) {
 		void save(() => changes.set(props.id, {title: text}))
 	}
 }
@@ -612,12 +628,6 @@ function onEscape(event: KeyboardEvent): void {
 		emit('close')
 	}
 }
-
-watch(() => task.value?.title, now => {
-	if (now) {
-		document.title = `${now} · Cria`
-	}
-}, {immediate: true})
 
 const panel = useTemplateRef<HTMLElement>('panel')
 // The keyboard goes to the panel when it opens: what is read next is the task.

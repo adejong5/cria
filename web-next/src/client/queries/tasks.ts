@@ -182,8 +182,8 @@ function inPagesWith(queries: QueryClient, id: number, change: (page: TaskPage) 
 	})
 }
 
-/** Changes a task wherever it is held: in every page that lists it, and by itself. */
-export function inEveryPage(queries: QueryClient, id: number, change: (task: Task) => Task): void {
+/** Changes a task wherever it is held: in every page that lists it, and by itself (its panel). */
+export function taskEverywhere(queries: QueryClient, id: number, change: (task: Task) => Task): void {
 	inPagesWith(queries, id, page => ({...page, tasks: page.tasks.map(task => task.id === id ? change(task) : task)}))
 	inOne(queries, id, one => ({...one, task: change(one.task)}))
 }
@@ -259,11 +259,11 @@ export function useCheck() {
 			await queries.cancelQueries({queryKey: TASKS})
 			// Only what a check changes goes from one copy of the task to the others:
 			// the copy at hand may be Today's, which has no place in a manual order.
-			inEveryPage(queries, task.id, held => ({...held, ...(backTo ? checkFields(backTo) : {}), done}))
+			taskEverywhere(queries, task.id, held => ({...held, ...(backTo ? checkFields(backTo) : {}), done}))
 		},
-		onSuccess: answer => inEveryPage(queries, answer.id, held => afterCheck(held, answer)),
+		onSuccess: answer => taskEverywhere(queries, answer.id, held => afterCheck(held, answer)),
 		// Refused: back to the task as it was when it was checked.
-		onError: (_error, {task}) => inEveryPage(queries, task.id, held => afterCheck(held, task)),
+		onError: (_error, {task}) => taskEverywhere(queries, task.id, held => afterCheck(held, task)),
 		onSettled: () => ended(queries),
 	})
 }
