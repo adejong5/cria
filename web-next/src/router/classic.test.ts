@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest'
-import {classicAddress, classicScreen} from '@/router/classic'
+import {classicAddress} from '@/router/classic'
 
 describe('classicAddress', () => {
 	it('hands over what this app has no screen for yet', () => {
@@ -47,14 +47,5 @@ describe('classicAddress', () => {
 		}
 		expect(classicAddress('tasks/1', 'tasks/1')).toBeNull()
 		expect(classicAddress('/tasks/1', 'https://example.com/tasks/1')).toBeNull()
-	})
-})
-
-describe('classicScreen', () => {
-	it('knows the screens that have a counterpart', () => {
-		expect(classicScreen('upcoming')).toBe('/classic/tasks/by/upcoming')
-		expect(classicScreen('lists')).toBe('/classic/projects')
-		expect(classicScreen('today')).toBe('/classic/')
-		expect(classicScreen(undefined)).toBe('/classic/')
 	})
 })

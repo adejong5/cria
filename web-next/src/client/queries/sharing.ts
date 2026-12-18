@@ -77,7 +77,7 @@ function useAfterChange({lists}: {lists: boolean}) {
 	return async (list: number): Promise<void> => {
 		await Promise.all([
 			queries.invalidateQueries({queryKey: shares(list)}),
-			lists ? again(queries, 0) : undefined,
+			lists ? again(queries) : undefined,
 		])
 	}
 }

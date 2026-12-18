@@ -1,22 +1,24 @@
 import {type QueryClient, useMutation, useQuery, useQueryClient} from '@tanstack/vue-query'
 import {projectsCreate, projectsDelete, projectsList, projectsRestore, projectsUpdate} from '@/client/generated/sdk.gen'
 import type {ProjectWritable} from '@/client/generated/types.gen'
+import {changesTo} from '@/client/changes'
 import {everyPage} from '@/client/pages'
 import {buildTree, findNode, inside, isList, type List, type Place} from '@/lists/tree'
 
 /** The lists this person can see. The server calls them projects. */
 const LISTS = ['lists'] as const
 const ARCHIVED = ['lists', 'archived'] as const
-const SAVING = ['lists', 'save'] as const
+
+const changes = changesTo(LISTS)
 
 /**
- * Asks for the lists again, unless a change to one is still on its way to
- * the server: asked for then, they would come back without it, and that
- * list would jump back and forth. The last change to arrive asks.
- * `own` is 1 when the caller is itself such a change.
+ * Asks for the lists again, unless a change that shows ahead of its answer
+ * (a save) is still on its way to the server: asked for then, they would
+ * come back without it, and that list would jump back and forth. The last
+ * such change to have its answer asks.
  */
-export function again(queries: QueryClient, own: 0 | 1): Promise<void> | undefined {
-	return queries.isMutating({mutationKey: SAVING}) === own ? queries.invalidateQueries({queryKey: LISTS}) : undefined
+export function again(queries: QueryClient): Promise<void> | undefined {
+	return changes.again(queries)
 }
 
 /** What a person may do with a list, as the server counts it. */
@@ -79,7 +81,7 @@ export function useCreateList() {
 		mutationFn: async (list: NewList) => (await projectsCreate({
 			body: {title: list.title, hex_color: list.hex_color, parent_project_id: list.parent ?? 0},
 		})).data,
-		onSettled: () => again(queries, 0),
+		onSettled: () => again(queries),
 	})
 }
 
@@ -99,9 +101,9 @@ export interface Save {
 export function useSaveList() {
 	const queries = useQueryClient()
 	return useMutation({
-		mutationKey: SAVING,
 		mutationFn: async ({list, regroups}: Save) => (await projectsUpdate({path: {id: list.id}, body: writable(list, regroups === true)})).data,
 		onMutate: async ({list}: Save) => {
+			changes.began(queries)
 			await queries.cancelQueries({queryKey: LISTS})
 			const before = queries.getQueryData<List[]>(LISTS)
 			// What this change touches, as it was: only that is put back if
@@ -131,7 +133,7 @@ export function useSaveList() {
 		// The lists are asked for again after the last of several changes:
 		// asked for while another is still on its way, they would come back
 		// without it, and that list would jump back and forth.
-		onSettled: () => again(queries, 1),
+		onSettled: () => changes.ended(queries),
 	})
 }
 
@@ -155,7 +157,7 @@ export function useDeleteList() {
 		mutationFn: async (id: number) => {
 			await projectsDelete({path: {id}})
 		},
-		onSettled: () => again(queries, 0),
+		onSettled: () => again(queries),
 	})
 }
 
@@ -165,6 +167,6 @@ export function useRestoreList() {
 		mutationFn: async (id: number) => {
 			await projectsRestore({path: {id}})
 		},
-		onSettled: () => again(queries, 0),
+		onSettled: () => again(queries),
 	})
 }

@@ -28,6 +28,7 @@ type Status = 'unknown' | 'in' | 'out'
 
 const status = ref<Status>('unknown')
 const user = ref<UserInfoBody | null>(null)
+const userFailed = ref(false)
 let token: string | null = null
 let refreshing: Promise<string | null> | null = null
 /** Goes up with every sign-out, so that a refresh under way doesn't sign back in. */
@@ -106,6 +107,7 @@ function drop(signingOut = false): void {
 	epoch++
 	token = null
 	user.value = null
+	userFailed.value = false
 	status.value = 'out'
 	if (held) {
 		ending.value = signingOut ? 'signed-out' : 'ended'
@@ -184,11 +186,28 @@ export function sessionRefused(sent: string | null): void {
 async function loadUser(): Promise<void> {
 	const startedAt = epoch
 	const who = readToken(token)?.userId
-	const {data} = await userShow()
 	// Still the same session, of the same person, as when it was asked.
-	if (epoch === startedAt && readToken(token)?.userId === who) {
-		user.value = data
+	const still = () => epoch === startedAt && readToken(token)?.userId === who
+	userFailed.value = false
+	try {
+		const {data} = await userShow()
+		if (still()) {
+			user.value = data
+		}
+	} catch (error) {
+		if (still()) {
+			userFailed.value = true
+		}
+		throw error
 	}
+}
+
+/**
+ * Asks who is signed in once more, after that couldn't be loaded. The
+ * screens that need the person's settings offer it (PersonGate.vue).
+ */
+export function retryUser(): Promise<void> {
+	return status.value === 'in' && user.value === null ? loadUser().catch(() => undefined) : Promise.resolve()
 }
 
 let starting: Promise<void> | null = null
@@ -334,6 +353,8 @@ export function useSession() {
 	return {
 		status: readonly(status),
 		user: readonly(user),
+		/** Signed in, but who it is couldn't be loaded: their name and settings are missing. */
+		userFailed: readonly(userFailed),
 		signedIn,
 		/** How the last session here ended, once one has. */
 		ending: readonly(ending),
@@ -348,6 +369,7 @@ export function resetSession(): void {
 	epoch++
 	token = null
 	user.value = null
+	userFailed.value = false
 	status.value = 'unknown'
 	ending.value = null
 	providerSignOut.value = ''

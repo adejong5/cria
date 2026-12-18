@@ -21,16 +21,41 @@ The same menu makes a new list inside a list, edits its name, colour and group, 
 
 The Inbox isn't among the lists: it is the first entry of the navigation.
 
+## Inbox, Today and Upcoming
+
+<Status milestone="frontend" />
+
+Three screens in the new app show tasks without you picking a list:
+
+- **Inbox** is the list a task goes to when you don't name another.
+- **Today** has what is due today in every list, and above it what is overdue, the longest overdue first.
+- **Upcoming** has what is due after today, under a heading for each day.
+
+"Today" is today where you are: the time zone of your account. A task with a time shows that time in your time zone. A task without one is due on its day wherever you read it, and shows no time.
+
+Today and Upcoming show your own tasks: the ones assigned to you, and the ones assigned to nobody. A task in a shared list that is assigned to someone else alone stays out of them, and is still in its list.
+
+On Today, the line at the top adds a task that is due today, to your inbox.
+
+## Checking tasks off
+
+<Status milestone="frontend" />
+
+Tap a task's circle to check it off. A message confirms it, with **Undo**. A repeating task isn't finished by this: it moves on to its next date, and the message says which. **Undo** puts it back.
+
+Checked-off tasks leave the open ones. In a list, **Show completed** lists them below, the last finished first, and each can be reopened there. The app remembers the choice on that device.
+
+Under its title, a task shows when it is due (in red when it is late), and small marks for what it has: a repeat, subtasks, notes, comments, attachments, labels and the people it is assigned to. The colour of its circle is its priority.
+
 ## Sorting
 
 <Status milestone="frontend" />
 
-Every list has a sort picker, and each list remembers its own choice:
+Every list has a sort picker, and each list remembers its own choice on that device:
 
-- **Manual**: drag tasks into your own order
+- **Manual**: your own order. Drag a task, or move to its handle (the six dots) with the keyboard and press the up or down arrow key.
 - **A to Z**
-- **Due date**
+- **Due date**: tasks without a date come last
 - **Priority**
-- **Department**: for grocery lists, in the department order you saved for that store (see [Grocery lists](/guide/grocery-lists))
 
-Checked-off tasks drop to the bottom whichever order you pick.
+A fifth order, **Department**, comes with grocery lists: the department order you saved for that store (see [Grocery lists](/guide/grocery-lists)).
