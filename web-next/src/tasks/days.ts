@@ -69,11 +69,21 @@ export function startOfDay(day: Day, zone: string): Date {
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
-/** A day by its date: Fri 25 Dec, and with the year when it isn't today's: 3 Jan 2028. */
-export function dateLabel(day: Day, today: Day): string {
+function parts(day: Day): {weekday: string, month: string, date: number} {
 	const date = new Date(`${day}T00:00:00Z`)
-	const short = `${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]}`
-	return day.slice(0, 4) === today.slice(0, 4) ? `${WEEKDAYS[date.getUTCDay()]!.slice(0, 3)} ${short}` : `${short} ${day.slice(0, 4)}`
+	return {weekday: WEEKDAYS[date.getUTCDay()]!, month: MONTHS[date.getUTCMonth()]!, date: date.getUTCDate()}
+}
+
+/** The day of the month, with the year when it isn't today's: 25 Dec, 3 Jan 2028. */
+function monthDay(day: Day, today: Day): string {
+	const {month, date} = parts(day)
+	return day.slice(0, 4) === today.slice(0, 4) ? `${date} ${month}` : `${date} ${month} ${day.slice(0, 4)}`
+}
+
+/** A day by its date: Fri 25 Dec, and without the weekday when the year isn't today's: 3 Jan 2028. */
+export function dateLabel(day: Day, today: Day): string {
+	const short = monthDay(day, today)
+	return day.slice(0, 4) === today.slice(0, 4) ? `${parts(day).weekday.slice(0, 3)} ${short}` : short
 }
 
 /** A day as a row says it: Today, Tomorrow, Friday, Fri 25 Dec, 3 Jan 2028. */
@@ -88,23 +98,15 @@ export function dayLabel(day: Day, today: Day): string {
 	if (away === -1) {
 		return 'Yesterday'
 	}
-	if (away > 1 && away < 7) {
-		return WEEKDAYS[new Date(`${day}T00:00:00Z`).getUTCDay()]!
-	}
-	return dateLabel(day, today)
+	return away > 1 && away < 7 ? parts(day).weekday : dateLabel(day, today)
 }
 
 /** A day as a heading says it: "Today · Fri 18 Dec", "Monday · 21 Dec". */
 export function dayHeading(day: Day, today: Day): string {
-	const date = new Date(`${day}T00:00:00Z`)
-	const short = `${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]}`
-	const weekday = WEEKDAYS[date.getUTCDay()]!
-	const year = day.slice(0, 4) === today.slice(0, 4) ? '' : ` ${day.slice(0, 4)}`
 	const away = daysBetween(today, day)
-	if (away === 0 || away === 1) {
-		return `${away === 0 ? 'Today' : 'Tomorrow'} · ${dateLabel(day, today)}`
-	}
-	return `${weekday} · ${short}${year}`
+	return away === 0 || away === 1
+		? `${dayLabel(day, today)} · ${dateLabel(day, today)}`
+		: `${parts(day).weekday} · ${monthDay(day, today)}`
 }
 
 // Made once for each zone and language: a list asks for the time of every row.

@@ -116,7 +116,7 @@ import TaskCheckbox from '@/components/ui/TaskCheckbox.vue'
 import {cssColour} from '@/lists/colours'
 import {CLASSIC_PREFIX} from '@/router/classic'
 import {dayLabel} from '@/tasks/days'
-import {useNow} from '@/tasks/now'
+import {useClock} from '@/tasks/now'
 import type {Row} from '@/tasks/rows'
 import {isOverdue} from '@/tasks/task'
 
@@ -145,7 +145,7 @@ const emit = defineEmits<{check: [done: boolean], move: [step: -1 | 1]}>()
 const title = computed(() => props.row.task.title ?? '')
 
 // The one thing a row has from the clock: a task with a time is late from that minute on.
-const {now} = useNow()
+const now = useClock()
 const late = computed(() => props.row.due !== null && !props.row.task.done && isOverdue(props.row.due, props.today, now.value))
 
 const dueText = computed(() => {

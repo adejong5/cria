@@ -17,8 +17,10 @@ export function useChecking() {
 	const {zone, today} = useNow()
 
 	function undo(task: Task, backTo?: Task): void {
-		check.mutate({task, done: false, backTo}, {
-			onError: error => toasts.show(sayProblem(error, 'That couldn\'t be undone.'), {problem: true}),
+		// Its own answer, whatever else is checked off meanwhile: what is passed
+		// to `mutate` is only told about the last of several.
+		check.mutateAsync({task, done: false, backTo}).catch((error: unknown) => {
+			toasts.show(sayProblem(error, 'That couldn\'t be undone.'), {problem: true})
 		})
 	}
 

@@ -271,6 +271,32 @@ describe('a list\'s tasks', () => {
 		expect(toasts()).toEqual(['Forbidden'])
 	})
 
+	it('says so for each of several quick moves, not only the last', async () => {
+		// The server refuses the first move and takes the second.
+		let moves = 0
+		const {wrapper} = await open('/lists/2', {...groceries(), refuses: path => path.endsWith('/position') && ++moves === 1})
+		const handle = row(wrapper, 'Milk').find('[data-handle]')
+		void handle.trigger('keydown', {key: 'ArrowDown'})
+		await handle.trigger('keydown', {key: 'ArrowDown'})
+		await flushPromises()
+		expect(moves).toBe(2)
+		expect(toasts()).toEqual(['Forbidden'])
+		// Both presses came before the page had moved, so both asked for the same place: the second got it.
+		expect(shown(wrapper).map(each => each.split(' {')[0])).toEqual(['Bread', 'Milk', 'Apples'])
+	})
+
+	it('says so when an undo doesn\'t work, while another task is checked off', async () => {
+		let changes = 0
+		// Checked off, then the undo refused, then another checked off.
+		const {wrapper} = await open('/lists/2', {...groceries(), refuses: () => ++changes === 2})
+		await check(wrapper, 'Bread')
+		const toast = useToasts().toasts.value.find(each => each.action?.label === 'Undo')!
+		useToasts().act(toast.id)
+		await check(wrapper, 'Milk')
+		expect(toasts()).toContain('Forbidden')
+		expect(shown(wrapper)).toEqual(['Apples {Tomorrow 5:00 PM}'])
+	})
+
 	it('adds a task, and keeps what was typed when the server won\'t take it', async () => {
 		const {wrapper, sent} = await open('/lists/2', groceries())
 		await wrapper.find('form input').setValue('  Eggs ')

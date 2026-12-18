@@ -48,7 +48,7 @@ export interface World {
 	schedules?: Record<number, StoredSchedule>
 	/** How many tasks a page has. */
 	perPage?: number
-	/** Whether a change (never a GET) to this path is refused. */
+	/** Whether a change (never a GET) to this path is refused. Asked once for each change. */
 	refuses?: (path: string, method: string) => boolean
 	/** Whether asking for this path fails on the server's side. */
 	fails?: (path: string) => boolean

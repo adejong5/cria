@@ -12,8 +12,8 @@ function tick(): void {
 	now.value = new Date()
 }
 
-/** The time now, the person's time zone, and the day it is there. */
-export function useNow(): {now: Readonly<typeof now>, zone: ComputedRef<string>, today: ComputedRef<Day>} {
+/** The time now, and nothing else: for what is asked of every row. */
+export function useClock(): Readonly<typeof now> {
 	if (ticking === undefined) {
 		ticking = setInterval(tick, 60_000)
 		// A tab that was asleep is behind: it catches up when it is looked at again.
@@ -23,10 +23,16 @@ export function useNow(): {now: Readonly<typeof now>, zone: ComputedRef<string>,
 			}
 		})
 	}
+	return readonly(now)
+}
+
+/** The time now, the person's time zone, and the day it is there. */
+export function useNow(): {now: Readonly<typeof now>, zone: ComputedRef<string>, today: ComputedRef<Day>} {
+	const clock = useClock()
 	const {user} = useSession()
 	const zone = computed(() => knownZone(user.value?.settings?.timezone))
-	const today = computed(() => dayIn(now.value, zone.value))
-	return {now: readonly(now), zone, today}
+	const today = computed(() => dayIn(clock.value, zone.value))
+	return {now: clock, zone, today}
 }
 
 /** For tests: the time is what they say. */
