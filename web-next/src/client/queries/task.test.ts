@@ -6,8 +6,8 @@ import {setupClient} from '@/client/http'
 import {resetSession} from '@/auth/session'
 import {makeToken} from '@/auth/testToken'
 import {TOKEN_KEY} from '@/auth/token'
-import {useChangeTask} from '@/client/queries/task'
-import {type One, oneKey} from '@/client/queries/tasks'
+import {type Fields, useChangeTask} from '@/client/queries/task'
+import {eventKey, type One, oneKey} from '@/client/queries/tasks'
 import {server, taskList, type World} from '@/tasks/testServer'
 
 enableAutoUnmount(afterEach)
@@ -56,6 +56,22 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('what is asked for again after a change to a task', () => {
+	it('is its event in the calendar after a change that shows there, and not after its notes', async () => {
+		for (const [change, asked] of [
+			[(changes: ReturnType<typeof useChangeTask>) => changes.set(5, {description: '<p>The fern too</p>'}), false],
+			[(changes: ReturnType<typeof useChangeTask>) => changes.set(5, {priority: 3}), false],
+			[(changes: ReturnType<typeof useChangeTask>) => changes.set(5, {title: 'Water the fern'}), true],
+			[(changes: ReturnType<typeof useChangeTask>) => changes.set(5, {due_date: '2026-12-18T15:00:00Z'}, {has_time: true, timezone: 'UTC'}), true],
+		] as const) {
+			const {changes, queries} = setup()
+			queries.setQueryData(eventKey(5), {state: 'synced'})
+			await change(changes)
+			await flushPromises()
+			expect(queries.getQueryState(eventKey(5))?.isInvalidated).toBe(asked)
+			expect(queries.getQueryState(oneKey(5))?.isInvalidated).toBe(true)
+		}
+	})
+
 	it('is the task alone for its notes, a label, or who has it: no list orders tasks by those', async () => {
 		const {changes, stale, queries} = setup()
 		const asked = vi.spyOn(queries, 'invalidateQueries')
@@ -111,8 +127,8 @@ describe('what is asked for again after a change to a task', () => {
 	})
 
 	it('doesn\'t type-check a field that isn\'t the task\'s kind', () => {
-		const {changes} = setup()
 		// @ts-expect-error a title is text, with a date beside it or not
-		void changes.set(5, {title: 42, due_date: null}).catch(() => undefined)
+		const wrong: Fields = {title: 42, due_date: null}
+		expect(wrong).toBeDefined()
 	})
 })

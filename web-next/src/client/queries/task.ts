@@ -1,11 +1,11 @@
 import {computed, type MaybeRefOrGetter, toValue, watch} from 'vue'
 import {type QueryClient, useQuery, useQueryClient} from '@tanstack/vue-query'
-import {criaTaskCalendarEvent, criaTaskScheduleRead, labelsCreate, patchCriaTaskScheduleRead, patchTasksRead, taskAssigneesCreate, taskAssigneesDelete, taskLabelsCreate, taskLabelsDelete, tasksDelete, tasksDuplicate, tasksRead, tasksRestore} from '@/client/generated/sdk.gen'
+import {criaTaskCalendarEvent, criaTaskScheduleRead, patchCriaTaskScheduleRead, patchTasksRead, taskAssigneesCreate, taskAssigneesDelete, taskLabelsCreate, taskLabelsDelete, tasksDelete, tasksDuplicate, tasksRead, tasksRestore} from '@/client/generated/sdk.gen'
 import type {Task as ApiTask, JsonPatchOp, Schedule} from '@/client/generated/types.gen'
 import {ApiProblem} from '@/client/problem'
-import {isKnownLabel, type KnownLabel, LABELS} from '@/client/queries/labels'
+import {type KnownLabel, LABELS, makeLabel} from '@/client/queries/labels'
 import type {Person} from '@/client/queries/people'
-import {began, ended, taskEverywhere, ofList, type One, oneKey, outOfEveryPage, scheduleEverywhere, TASKS} from '@/client/queries/tasks'
+import {began, ended, eventKey, taskEverywhere, ofList, type One, oneKey, outOfEveryPage, scheduleEverywhere, TASKS} from '@/client/queries/tasks'
 import {inItsTurn, turnsLeft} from '@/client/queries/turns'
 import {isTask, type Task} from '@/tasks/task'
 
@@ -57,7 +57,7 @@ export function useTaskEvent(id: MaybeRefOrGetter<number | undefined>, wanted: M
 		since = undefined
 	})
 	return useQuery({
-		queryKey: computed(() => [...oneKey(toValue(id)), 'event'] as const),
+		queryKey: computed(() => eventKey(toValue(id))),
 		queryFn: async ({queryKey: [, task]}) => (await criaTaskCalendarEvent({path: {task: task!}})).data,
 		enabled: computed(() => toValue(id) !== undefined && toValue(wanted)),
 		refetchInterval: query => {
@@ -85,9 +85,11 @@ export function useTaskEvent(id: MaybeRefOrGetter<number | undefined>, wanted: M
  * order it differently in; null for none. What a list shows of the task
  * itself is changed where it is held (`show`), and needs no asking,
  * unless the server refuses the change. The task by itself is asked for
- * again here, after the last of its changes, unless `again` says not to.
+ * again here, after the last of its changes, unless `again` says not to;
+ * its event in the calendar only after a change that `event` says shows
+ * there.
  */
-async function inTurn<Answer>(queries: QueryClient, id: number, touched: readonly unknown[] | null, show: () => void, send: () => Promise<Answer>, {again = true}: {again?: boolean} = {}): Promise<Answer> {
+async function inTurn<Answer>(queries: QueryClient, id: number, touched: readonly unknown[] | null, show: () => void, send: () => Promise<Answer>, {again = true, event = false}: {again?: boolean, event?: boolean} = {}): Promise<Answer> {
 	began(queries)
 	// An answer that is on its way was asked before this change: it mustn't
 	// undo what is shown. A list that was being loaded is given up, and so
@@ -111,12 +113,26 @@ async function inTurn<Answer>(queries: QueryClient, id: number, touched: readonl
 		throw error
 	} finally {
 		if (again && turnsLeft(queries, id) === 0) {
-			void queries.invalidateQueries({queryKey: oneKey(id)})
+			void queries.invalidateQueries({queryKey: oneKey(id), exact: true})
+		}
+		if (event) {
+			void queries.invalidateQueries({queryKey: eventKey(id)})
 		}
 		// A change that was refused shows in every list that has the task: all
 		// of them are asked for again, which puts it back.
 		ended(queries, loading || refused ? TASKS : touched)
 	}
+}
+
+/**
+ * Whether a change shows in the task's event in the calendar, so that the
+ * event is asked for again: its title, when it is, and the list it is in
+ * (an event is kept only while its owner can read the task). Notes are in
+ * the event too, but they are saved at every pause in the writing, and
+ * the panel shows of the event only that it is there.
+ */
+function inEvent(fields: Fields, timing?: Timing): boolean {
+	return timing !== undefined || (['title', 'due_date', 'end_date', 'project_id'] as const).some(field => field in fields)
 }
 
 /** The list a task is in, as far as is held of it. */
@@ -195,7 +211,7 @@ export function useChangeTask() {
 				}
 			}
 			taskEverywhere(queries, id, task => ({...task, ...now}))
-		})
+		}, {event: inEvent(fields, timing)})
 	}
 
 	/** Puts a label on the task, or takes it off. */
@@ -216,12 +232,7 @@ export function useChangeTask() {
 
 	/** Makes a label and puts it on the task. */
 	async function newLabel(id: number, title: string): Promise<void> {
-		const made = (await labelsCreate({body: {title}})).data
-		if (!isKnownLabel(made)) {
-			throw new Error('the answer is no label')
-		}
-		// Known at once, not when the labels have been asked for again.
-		queries.setQueryData<KnownLabel[]>(LABELS, known => known ? [...known, made] : known)
+		const made = await makeLabel(queries, title)
 		void queries.invalidateQueries({queryKey: LABELS})
 		await label(id, made, true)
 	}

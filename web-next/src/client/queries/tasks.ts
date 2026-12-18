@@ -1,9 +1,9 @@
 import {computed, type MaybeRefOrGetter, toValue} from 'vue'
 import {type InfiniteData, keepPreviousData, type QueryClient, useInfiniteQuery, useMutation, useQueryClient} from '@tanstack/vue-query'
-import {criaTaskSchedulesList, criaTaskScheduleUpdate, labelsCreate, patchTasksRead, projectTasksList, projectViewTasksList, taskLabelsBulkReplace, tasksCreate, tasksList, tasksPositionUpdate} from '@/client/generated/sdk.gen'
+import {criaTaskSchedulesList, criaTaskScheduleUpdate, patchTasksRead, projectTasksList, projectViewTasksList, taskLabelsBulkReplace, tasksCreate, tasksList, tasksPositionUpdate} from '@/client/generated/sdk.gen'
 import {changesTo} from '@/client/changes'
 import type {Task as ApiTask, JsonPatchOp, LabelWritable, PaginatedTask, Schedule, UserWritable} from '@/client/generated/types.gen'
-import {isKnownLabel, type KnownLabel, LABELS} from '@/client/queries/labels'
+import {LABELS, makeLabel} from '@/client/queries/labels'
 import {inItsTurn, turnsLeft} from '@/client/queries/turns'
 import {addDays, type Day, instantAt, startOfDay} from '@/tasks/days'
 import {moved} from '@/tasks/rows'
@@ -165,6 +165,11 @@ export interface One {
 }
 
 /** The key of everything held of one task by itself. */
+/** The key of a task's event in the calendar, as its panel holds it: under the task's own. */
+export function eventKey(id: number | undefined) {
+	return [...oneKey(id), 'event'] as const
+}
+
 export function oneKey(id: number | undefined): readonly ['task', number | undefined] {
 	return ['task', id]
 }
@@ -271,7 +276,8 @@ export function useCheck() {
 		onError: (_error, {task}) => taskEverywhere(queries, task.id, held => afterCheck(held, task)),
 		onSettled: (_answer, _error, {task}) => {
 			// The task by itself (its panel) is asked for again after the last of
-			// its changes, as after any other change to it (task.ts).
+			// its changes, as after any other change to it (task.ts), and its
+			// event in the calendar with it: a task that is done is marked there.
 			if (turnsLeft(queries, task.id) === 0) {
 				void queries.invalidateQueries({queryKey: oneKey(task.id)})
 			}
@@ -318,11 +324,7 @@ async function label(queries: QueryClient, task: number, wanted: (number | strin
 		if (typeof each === 'number') {
 			return each
 		}
-		const label = (await labelsCreate({body: {title: each}})).data
-		// Known at once, not when the labels have been asked for again: the
-		// next task with this label, added right after, mustn't make it anew.
-		queries.setQueryData<KnownLabel[]>(LABELS, held => held && isKnownLabel(label) ? [...held, label] : held)
-		return label.id
+		return (await makeLabel(queries, each)).id
 	}))
 	const ids = made.map(each => each.status === 'fulfilled' ? each.value : undefined).filter(id => id !== undefined)
 	if (ids.length) {
