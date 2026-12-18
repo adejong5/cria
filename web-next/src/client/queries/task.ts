@@ -1,11 +1,11 @@
-import {computed, type MaybeRefOrGetter, toValue} from 'vue'
+import {computed, type MaybeRefOrGetter, toValue, watch} from 'vue'
 import {type QueryClient, useQuery, useQueryClient} from '@tanstack/vue-query'
 import {criaTaskCalendarEvent, criaTaskScheduleRead, labelsCreate, patchCriaTaskScheduleRead, patchTasksRead, taskAssigneesCreate, taskAssigneesDelete, taskLabelsCreate, taskLabelsDelete, tasksDelete, tasksDuplicate, tasksRead, tasksRestore} from '@/client/generated/sdk.gen'
 import type {Task as ApiTask, JsonPatchOp, Schedule} from '@/client/generated/types.gen'
 import {ApiProblem} from '@/client/problem'
 import {isKnownLabel, type KnownLabel, LABELS} from '@/client/queries/labels'
 import type {Person} from '@/client/queries/people'
-import {began, ended, inEveryPage, type One, oneKey, outOfEveryPage, scheduleEverywhere, TASKS} from '@/client/queries/tasks'
+import {began, ended, inEveryPage, ofList, type One, oneKey, outOfEveryPage, scheduleEverywhere, TASKS} from '@/client/queries/tasks'
 import {isTask, type Task} from '@/tasks/task'
 
 // One task by itself, for its panel: read with its schedule, and changed
@@ -35,22 +35,35 @@ export function useTask(id: MaybeRefOrGetter<number | undefined>) {
 	})
 }
 
-/** How often a task's event is asked for again while it is about to be written, and how many times. */
+/** How often a task's event is asked for again while it is about to be written, and for how long. */
 const EVENT_EVERY = 5000
-const EVENT_TRIES = 12
+const EVENT_FOR = 60_000
 
 /**
  * The state of a task's event in Google Calendar. While the event is
- * about to be written, it is asked for again until it is: for a minute,
- * not for as long as the panel is open. (To everyone but the task's
- * maker, an event that can't be written reads as about to be.)
+ * about to be written, it is asked for again until it is: for a minute
+ * from when the task last changed (`changed` is anything that is another
+ * value then), not for as long as the panel is open. (To everyone but the
+ * task's maker, an event that can't be written reads as about to be.)
  */
-export function useTaskEvent(id: MaybeRefOrGetter<number | undefined>, wanted: MaybeRefOrGetter<boolean>) {
+export function useTaskEvent(id: MaybeRefOrGetter<number | undefined>, wanted: MaybeRefOrGetter<boolean>, changed: MaybeRefOrGetter<unknown>) {
+	/** When the event was first seen about to be written, since the task last changed. */
+	let since: number | undefined
+	watch([() => toValue(id), () => toValue(changed)], () => {
+		since = undefined
+	})
 	return useQuery({
 		queryKey: computed(() => [...oneKey(toValue(id)), 'event'] as const),
 		queryFn: async ({queryKey: [, task]}) => (await criaTaskCalendarEvent({path: {task: task!}})).data,
 		enabled: computed(() => toValue(id) !== undefined && toValue(wanted)),
-		refetchInterval: query => query.state.data?.state === 'pending' && query.state.dataUpdateCount <= EVENT_TRIES ? EVENT_EVERY : false,
+		refetchInterval: query => {
+			if (query.state.data?.state !== 'pending') {
+				since = undefined
+				return false
+			}
+			since ??= Date.now()
+			return Date.now() - since < EVENT_FOR ? EVENT_EVERY : false
+		},
 		retry: false,
 	})
 }
@@ -79,14 +92,24 @@ function turnsOf(queries: QueryClient, id: number): Turns {
 /**
  * Makes a change to a task in its turn. `show` puts it on screen ahead of
  * the server's answer; `send` takes it there.
+ *
+ * `touched` is the key of the lists of tasks that are asked for again
+ * after it: the ones the change can put the task into or out of, or
+ * order it differently in. What a list shows of the task itself is
+ * changed where it is held (`show`), and needs no asking.
  */
-async function inTurn<Answer>(queries: QueryClient, id: number, show: () => void, send: () => Promise<Answer>): Promise<Answer> {
+async function inTurn<Answer>(queries: QueryClient, id: number, touched: readonly unknown[], show: () => void, send: () => Promise<Answer>): Promise<Answer> {
 	const mine = turnsOf(queries, id)
 	mine.waiting++
 	began(queries)
-	// An answer that is on its way was asked before this change: it mustn't undo what is shown.
+	// An answer that is on its way was asked before this change: it mustn't
+	// undo what is shown. A list that was being loaded is given up, and so
+	// every list is asked for again after the change, whatever it touched.
 	void queries.cancelQueries({queryKey: oneKey(id), exact: true})
-	void queries.cancelQueries({queryKey: TASKS})
+	const loading = queries.isFetching({queryKey: TASKS}) > 0
+	if (loading) {
+		void queries.cancelQueries({queryKey: TASKS})
+	}
 	show()
 	const answer = mine.last.then(send)
 	mine.last = answer.catch(() => undefined)
@@ -95,16 +118,35 @@ async function inTurn<Answer>(queries: QueryClient, id: number, show: () => void
 	} finally {
 		mine.waiting--
 		if (mine.waiting === 0) {
+			turns.get(queries)?.delete(id)
 			void queries.invalidateQueries({queryKey: oneKey(id)})
 		}
-		ended(queries)
+		ended(queries, loading ? TASKS : touched)
 	}
 }
 
-/** The fields of a task that its panel changes with a patch. */
-export type Fields = Partial<Pick<ApiTask, 'title' | 'description' | 'priority' | 'project_id' | 'due_date' | 'start_date' | 'end_date' | 'reminders'>>
-	// A date that is taken away is sent as null.
-	| {due_date?: string | null, start_date?: string | null, end_date?: string | null}
+/** The list a task is in, as far as is held of it. */
+function listOf(queries: QueryClient, id: number): number | undefined {
+	return queries.getQueryData<One>(oneKey(id))?.task.project_id
+}
+
+/** The fields of a task that its panel changes with a patch. A date that is taken away is sent as null. */
+export type Fields = Partial<Pick<ApiTask, 'title' | 'description' | 'priority' | 'project_id' | 'reminders'>>
+	& {due_date?: string | null, start_date?: string | null, end_date?: string | null}
+
+/**
+ * The lists of tasks to ask for again after fields were set. Its list and
+ * its dates say which screens a task is on; its title and priority, where
+ * it comes in its list when that is sorted by them. Nothing lists a task
+ * by the rest.
+ */
+function touchedBy(queries: QueryClient, id: number, fields: Fields, timing: Timing | undefined): readonly unknown[] {
+	const set = Object.keys(fields)
+	if (timing || set.some(field => field === 'project_id' || field.endsWith('_date'))) {
+		return TASKS
+	}
+	return set.includes('title') || set.includes('priority') ? ofList(listOf(queries, id)) : oneKey(id)
+}
 
 /** What of a task's schedule its panel changes: whether the due date has a time, and its time zone. */
 export type Timing = Pick<Schedule, 'has_time' | 'timezone'>
@@ -136,7 +178,7 @@ export function useChangeTask() {
 	 * and the task shows as the server then has it.
 	 */
 	function set(id: number, fields: Fields, timing?: Timing): Promise<void> {
-		return inTurn(queries, id, () => {
+		return inTurn(queries, id, touchedBy(queries, id, fields, timing), () => {
 			inEveryPage(queries, id, task => ({...task, ...held(fields)}))
 			if (timing) {
 				scheduleEverywhere(queries, id, schedule => ({...schedule, ...timing}))
@@ -164,7 +206,7 @@ export function useChangeTask() {
 
 	/** Puts a label on the task, or takes it off. */
 	function label(id: number, which: KnownLabel, on: boolean): Promise<void> {
-		return inTurn(queries, id, () => {
+		return inTurn(queries, id, oneKey(id), () => {
 			inEveryPage(queries, id, task => ({
 				...task,
 				labels: [...(task.labels ?? []).filter(each => each.id !== which.id), ...(on ? [which] : [])],
@@ -192,7 +234,7 @@ export function useChangeTask() {
 
 	/** Gives the task to someone, or takes it from them. */
 	function person(id: number, who: Person, on: boolean): Promise<void> {
-		return inTurn(queries, id, () => {
+		return inTurn(queries, id, oneKey(id), () => {
 			inEveryPage(queries, id, task => ({
 				...task,
 				assignees: [...(task.assignees ?? []).filter(each => each.id !== who.id), ...(on ? [who] : [])],
@@ -219,14 +261,14 @@ export function useChangeTask() {
 
 	/** Moves the task to the trash, from where it can come back. */
 	function remove(id: number): Promise<void> {
-		return inTurn(queries, id, () => outOfEveryPage(queries, id), async () => {
+		return inTurn(queries, id, TASKS, () => outOfEveryPage(queries, id), async () => {
 			await tasksDelete({path: {task: id}})
 		})
 	}
 
 	/** Takes the task back out of the trash. */
 	function restore(id: number): Promise<void> {
-		return inTurn(queries, id, () => undefined, async () => {
+		return inTurn(queries, id, TASKS, () => undefined, async () => {
 			await tasksRestore({path: {task: id}})
 		})
 	}

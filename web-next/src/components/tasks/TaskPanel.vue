@@ -78,7 +78,7 @@
 					/>
 				</div>
 
-				<NotesEditor
+				<TaskNotes
 					:model-value="task.description ?? ''"
 					may-write
 					:classic="classic"
@@ -270,7 +270,7 @@
 						{{ task.done ? 'Completed. ' : '' }}You can view this task, not change it.
 					</p>
 				</div>
-				<NotesEditor
+				<TaskNotes
 					:model-value="task.description ?? ''"
 					:may-write="false"
 					:classic="classic"
@@ -312,7 +312,7 @@ import {useLabels} from '@/client/queries/labels'
 import {CAN_WRITE, takesTasks, useLists} from '@/client/queries/lists'
 import {useListPeople} from '@/client/queries/people'
 import {type Fields, useChangeTask, useTask, useTaskEvent} from '@/client/queries/task'
-import NotesEditor from '@/components/tasks/panel/NotesEditor.vue'
+import TaskNotes from '@/components/tasks/panel/TaskNotes.vue'
 import PickMany, {type Option} from '@/components/tasks/panel/PickMany.vue'
 import RemindersField from '@/components/tasks/panel/RemindersField.vue'
 import WhenField from '@/components/tasks/panel/WhenField.vue'
@@ -452,7 +452,7 @@ const dueHint = computed(() => {
 })
 
 // The task's event in Google Calendar, when it has one.
-const event = useTaskEvent(() => props.id, () => task.value !== undefined)
+const event = useTaskEvent(() => props.id, () => task.value !== undefined, () => task.value?.updated)
 const eventSays = computed(() => {
 	const own = event.data.value?.user_id === user.value?.id
 	switch (event.data.value?.state) {

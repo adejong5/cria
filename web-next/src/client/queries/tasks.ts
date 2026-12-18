@@ -34,7 +34,7 @@ export function ended(queries: QueryClient, touched: readonly unknown[] = TASKS)
 }
 
 /** The key of everything that is held of one list's tasks. */
-function ofList(list: number | undefined): readonly unknown[] {
+export function ofList(list: number | undefined): readonly unknown[] {
 	return [...TASKS, 'list', list]
 }
 

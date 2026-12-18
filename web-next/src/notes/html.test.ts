@@ -45,6 +45,12 @@ describe('notes made safe to show', () => {
 		expect(safe).toContain('[image: A chart]')
 	})
 
+	it('load nothing through a field that is an image, or any address but a link\'s', () => {
+		const safe = safeHtml('<p>a<input type="image" src="https://example.com/pixel.png"><input src="https://example.com/2"><input type="checkbox" src="https://example.com/3" checked></p>')
+		expect(safe).not.toContain('example.com')
+		expect(safe).toBe('<p>a<input type="checkbox" checked="" disabled=""></p>')
+	})
+
 	it('open links in a tab of their own', () => {
 		expect(safeHtml('<a href="https://example.com/">x</a>')).toContain('target="_blank" rel="noopener noreferrer nofollow"')
 	})

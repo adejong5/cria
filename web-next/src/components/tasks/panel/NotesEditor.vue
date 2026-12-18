@@ -1,100 +1,55 @@
 <template>
-	<div class="flex flex-col gap-1">
-		<span
-			:id="id"
-			class="text-sm font-medium"
-		>Notes</span>
-		<template v-if="writes">
-			<div
-				class="rounded-control border border-border-strong bg-surface focus-within:outline-2 focus-within:outline-primary-text"
-				data-notes="editor"
+	<div
+		class="rounded-control border border-border-strong bg-surface focus-within:outline-2 focus-within:outline-primary-text"
+		data-notes="editor"
+	>
+		<div
+			class="flex flex-wrap gap-0.5 border-b border-border p-1"
+			role="toolbar"
+			aria-label="Format the notes"
+		>
+			<button
+				v-for="tool in tools"
+				:key="tool.id"
+				type="button"
+				class="inline-flex size-9 cursor-pointer items-center justify-center rounded-control text-sm text-muted hover:bg-surface-alt aria-pressed:bg-primary-soft aria-pressed:text-primary-text"
+				:class="tool.look"
+				:aria-label="tool.label"
+				:title="tool.label"
+				:aria-pressed="editor?.isActive(tool.active) ?? false"
+				@mousedown.prevent
+				@click="tool.run()"
 			>
-				<div
-					class="flex flex-wrap gap-0.5 border-b border-border p-1"
-					role="toolbar"
-					aria-label="Format the notes"
-				>
-					<button
-						v-for="tool in tools"
-						:key="tool.id"
-						type="button"
-						class="inline-flex size-9 cursor-pointer items-center justify-center rounded-control text-sm text-muted hover:bg-surface-alt aria-pressed:bg-primary-soft aria-pressed:text-primary-text"
-						:class="tool.look"
-						:aria-label="tool.label"
-						:title="tool.label"
-						:aria-pressed="editor?.isActive(tool.active) ?? false"
-						@mousedown.prevent
-						@click="tool.run()"
-					>
-						{{ tool.text }}
-					</button>
-				</div>
-				<EditorContent
-					:editor="editor"
-					class="cria-notes"
-				/>
-			</div>
-		</template>
-		<template v-else>
-			<!-- eslint-disable vue/no-v-html -- made safe by safeHtml: see notes/html.ts -->
-			<div
-				v-if="hasText(modelValue)"
-				class="cria-notes cria-notes-shown"
-				:aria-labelledby="id"
-				data-notes="shown"
-				v-html="safe"
-			/>
-			<!-- eslint-enable vue/no-v-html -->
-			<p
-				v-else
-				class="text-muted"
-			>
-				None
-			</p>
-			<p
-				v-if="mayWrite"
-				class="text-sm text-muted"
-				data-notes="foreign"
-			>
-				These notes have something in them that Cria's editor can't hold, like a table or an image.
-				<a
-					:href="classic"
-					class="text-primary-text underline"
-				>Change them in the classic app</a>.
-			</p>
-		</template>
+				{{ tool.text }}
+			</button>
+		</div>
+		<EditorContent
+			:editor="editor"
+			class="cria-notes"
+		/>
 	</div>
 </template>
 
 <script setup lang="ts">
-import {computed, onBeforeUnmount, useId, watch} from 'vue'
+import {computed, onBeforeUnmount, watch} from 'vue'
 import {TaskItem, TaskList} from '@tiptap/extension-list'
 import StarterKit from '@tiptap/starter-kit'
 import {EditorContent, useEditor} from '@tiptap/vue-3'
-import {editable, hasText, safeHtml} from '@/notes/html'
 
 /**
- * A task's notes: rich text, stored as the classic app stores it. Saved
- * when the keyboard leaves them, a moment after the last key, and when the
- * panel closes.
- *
- * Notes with something this editor can't hold (a table, an image, a
- * mention, written in the classic app) are shown, not edited: saved from
- * here, they would lose it.
+ * The editor of a task's notes: rich text, stored as the classic app
+ * stores it. Saved when the keyboard leaves them, a moment after the last
+ * key, and when the panel closes. Made only for notes it can hold
+ * (TaskNotes).
  */
 const props = defineProps<{
 	/** The notes as the server has them. */
 	modelValue: string
-	mayWrite: boolean
-	/** The task in the classic app, for notes that can only be changed there. */
-	classic: string
+	/** The id of what names the notes, for a screen reader. */
+	labelledBy: string
 }>()
 
 const emit = defineEmits<{save: [html: string]}>()
-
-const id = useId()
-const writes = computed(() => props.mayWrite && editable(props.modelValue))
-const safe = computed(() => safeHtml(props.modelValue))
 
 /**
  * The notes as the server has them, the way the editor writes them: what
@@ -139,7 +94,7 @@ const editor = useEditor({
 		attributes: {
 			'role': 'textbox',
 			'aria-multiline': 'true',
-			'aria-labelledby': id,
+			'aria-labelledby': props.labelledBy,
 		},
 	},
 	onUpdate: () => {

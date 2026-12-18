@@ -1,0 +1,100 @@
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
+import {enableAutoUnmount, flushPromises, mount} from '@vue/test-utils'
+import {QueryClient, VueQueryPlugin} from '@tanstack/vue-query'
+import {defineComponent, h} from 'vue'
+import {setupClient} from '@/client/http'
+import {resetSession} from '@/auth/session'
+import {makeToken} from '@/auth/testToken'
+import {TOKEN_KEY} from '@/auth/token'
+import {useChangeTask} from '@/client/queries/task'
+import {type One, oneKey} from '@/client/queries/tasks'
+import {server, taskList, type World} from '@/tasks/testServer'
+
+enableAutoUnmount(afterEach)
+
+const world = (): World => ({
+	inbox: 1,
+	lists: [taskList(1, 'Inbox'), taskList(2, 'House')],
+	tasks: [{id: 5, title: 'Water the plants', project_id: 2}],
+	labels: [{id: 7, title: 'Errands'}],
+})
+
+// What is held of tasks: the task's list, another list, Today, and the task by itself.
+const HOUSE = ['tasks', 'list', 2, 'open', 'manual', 102]
+const INBOX = ['tasks', 'list', 1, 'open', 'manual', 101]
+const TODAY = ['tasks', 'due', 'on', '2026-12-18', 'UTC']
+
+function setup() {
+	const sent = server(world())
+	const queries = new QueryClient({defaultOptions: {queries: {retry: false}}})
+	const page = (tasks: {id: number, title: string, project_id: number}[]) => ({pages: [{tasks, schedules: [], page: 1, pages: 1}], pageParams: [1]})
+	queries.setQueryData(HOUSE, page([{id: 5, title: 'Water the plants', project_id: 2}]))
+	queries.setQueryData(INBOX, page([]))
+	queries.setQueryData(TODAY, page([]))
+	queries.setQueryData<One>(oneKey(5), {task: {id: 5, title: 'Water the plants', project_id: 2}, schedule: {task_id: 5}, may: 2})
+	let changes!: ReturnType<typeof useChangeTask>
+	mount(defineComponent({
+		setup() {
+			changes = useChangeTask()
+			return () => h('i')
+		},
+	}), {global: {plugins: [[VueQueryPlugin, {queryClient: queries}]]}})
+	/** Which of what is held is to be asked for again. */
+	const stale = () => [['house', HOUSE], ['inbox', INBOX], ['today', TODAY], ['task', oneKey(5)]]
+		.filter(([, key]) => queries.getQueryState(key as unknown[])?.isInvalidated)
+		.map(([name]) => name)
+	return {sent, queries, changes, stale}
+}
+
+beforeEach(() => {
+	localStorage.clear()
+	resetSession()
+	setupClient()
+	localStorage.setItem(TOKEN_KEY, makeToken({exp: Math.floor(Date.now() / 1000) + 600}))
+})
+
+afterEach(() => vi.unstubAllGlobals())
+
+describe('what is asked for again after a change to a task', () => {
+	it('is the task alone for its notes, a label, or who has it: no list orders tasks by those', async () => {
+		const {changes, stale} = setup()
+		await changes.set(5, {description: '<p>The fern too</p>'})
+		await changes.label(5, {id: 7, title: 'Errands'}, true)
+		await changes.person(5, {id: 1, username: 'robin'}, true)
+		await changes.set(5, {reminders: []})
+		await flushPromises()
+		expect(stale()).toEqual(['task'])
+	})
+
+	it('is the task\'s list too for its title or priority: a list can be sorted by those', async () => {
+		const {changes, stale} = setup()
+		await changes.set(5, {title: 'Water the fern'})
+		await flushPromises()
+		expect(stale()).toEqual(['house', 'task'])
+	})
+
+	it('is every list for its dates, its list, and the trash: those say which screens it is on', async () => {
+		for (const change of [
+			(changes: ReturnType<typeof useChangeTask>) => changes.set(5, {due_date: '2026-12-18T00:00:00Z'}, {has_time: false, timezone: 'UTC'}),
+			(changes: ReturnType<typeof useChangeTask>) => changes.set(5, {project_id: 1}),
+			(changes: ReturnType<typeof useChangeTask>) => changes.remove(5),
+		]) {
+			const {changes, stale} = setup()
+			await change(changes)
+			await flushPromises()
+			expect(stale()).toEqual(['house', 'inbox', 'today', 'task'])
+		}
+	})
+
+	it('shows the change in the list at once, without asking', async () => {
+		const {changes, queries} = setup()
+		await changes.set(5, {description: '<p>The fern too</p>'})
+		expect(queries.getQueryData<{pages: {tasks: {description?: string}[]}[]}>(HOUSE)!.pages[0]!.tasks[0]!.description).toBe('<p>The fern too</p>')
+	})
+
+	it('doesn\'t type-check a field that isn\'t the task\'s kind', () => {
+		const {changes} = setup()
+		// @ts-expect-error a title is text, with a date beside it or not
+		void changes.set(5, {title: 42, due_date: null}).catch(() => undefined)
+	})
+})

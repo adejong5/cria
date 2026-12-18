@@ -71,11 +71,17 @@ export function safeHtml(html: string): string {
 				const alt = (node as Element).getAttribute?.('alt')
 				node.parentNode.replaceChild(document.createTextNode(alt ? `[image: ${alt}]` : '[image]'), node)
 			}
+			// The one field notes have is a checklist's box: any other (one that is
+			// an image loads it) is taken out.
+			if (data.tagName === 'input' && node.parentNode && (node as Element).getAttribute?.('type') !== 'checkbox') {
+				node.parentNode.removeChild(node)
+			}
 		})
 	}
 	return DOMPurify.sanitize(html, {
 		USE_PROFILES: {html: true},
 		FORBID_TAGS: ['style', 'form', 'img', 'picture', 'source', 'video', 'audio', 'button', 'select', 'textarea'],
-		FORBID_ATTR: ['style', 'srcset', 'background', 'poster'],
+		// Nothing that is left has an address to load from: a link's is followed only on a click.
+		FORBID_ATTR: ['style', 'src', 'srcset', 'lowsrc', 'dynsrc', 'background', 'poster', 'action', 'formaction', 'ping'],
 	})
 }

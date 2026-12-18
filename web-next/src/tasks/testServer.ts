@@ -25,6 +25,7 @@ export interface StoredTask {
 	related_tasks?: Record<string, {done?: boolean}[]>
 	repeat_after?: number
 	created?: string
+	updated?: string
 	created_by?: {id: number, username: string, name?: string}
 	/** In the trash. */
 	deleted?: boolean
@@ -116,6 +117,7 @@ export function server(world: World) {
 	const asked: string[] = []
 	const sent: {method: string, path: string, body: unknown}[] = []
 	const all = world.tasks
+	let stamps = 0
 	/** The tasks there are: what is in the trash is in no list. */
 	const tasks = () => all.filter(task => !task.deleted)
 	const schedules = (world.schedules ??= {})
@@ -319,6 +321,8 @@ export function server(world: World) {
 				task.due_date = new Date(Date.parse(task.due_date!) + 86_400_000).toISOString().replace('.000Z', 'Z')
 			}
 			task.done_at = task.done ? '2026-12-18T12:00:00Z' : NO_DATE
+			// As the server does: every change is stamped, each later than the last.
+			task.updated = new Date(Date.parse('2026-12-18T12:00:00Z') + ++stamps * 1000).toISOString()
 			// As the server does: a task that isn't asked of a view has no position, and no count of comments.
 			return json({due_date: NO_DATE, ...task, position: 0, comment_count: undefined})
 		}

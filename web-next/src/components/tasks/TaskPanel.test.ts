@@ -4,7 +4,7 @@ import {enableAutoUnmount, flushPromises, mount, type VueWrapper} from '@vue/tes
 import {QueryClient, VueQueryPlugin} from '@tanstack/vue-query'
 import {createMemoryHistory, createRouter} from 'vue-router'
 import {setupClient} from '@/client/http'
-import {inEveryPage} from '@/client/queries/tasks'
+import {inEveryPage, type One, oneKey} from '@/client/queries/tasks'
 import {resetSession, startSession} from '@/auth/session'
 import {makeToken} from '@/auth/testToken'
 import {TOKEN_KEY} from '@/auth/token'
@@ -276,6 +276,32 @@ describe('the task panel', () => {
 		expect(wrapper.find('[data-event] a').attributes('href')).toBe('https://calendar.example.com/event?eid=abc')
 	})
 
+	it('asks for an event that is about to be written again for a minute, and again from the task\'s next change', async () => {
+		vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'], now: new Date('2026-12-18T18:00:00Z')})
+		try {
+			const world = home({due_date: '2026-12-24T23:30:00Z'})
+			world.schedules = {5: {has_time: true, timezone: 'America/Chicago'}}
+			world.events = {5: {state: 'pending'}}
+			const {wrapper, sent} = await open(world)
+			const asks = () => sent.asked.filter(address => address === '/tasks/5/calendar-event').length
+			expect(wrapper.find('[data-event]').text()).toBe('Being written to Google Calendar…')
+			expect(asks()).toBe(1)
+			await vi.advanceTimersByTimeAsync(5 * 60_000)
+			// Every five seconds for a minute, and then no more.
+			const first = asks()
+			expect(first).toBeGreaterThanOrEqual(12)
+			expect(first).toBeLessThanOrEqual(14)
+			await vi.advanceTimersByTimeAsync(5 * 60_000)
+			expect(asks()).toBe(first)
+
+			await set(wrapper, '[data-when="time"]', '18:00')
+			await vi.advanceTimersByTimeAsync(20_000)
+			expect(asks()).toBeGreaterThan(first + 2)
+		} finally {
+			vi.useRealTimers()
+		}
+	})
+
 	it('says nothing of a calendar event the task hasn\'t got, and links to nothing that isn\'t a web address', async () => {
 		const none = await open(home())
 		expect(none.wrapper.find('[data-event]').exists()).toBe(false)
@@ -387,8 +413,9 @@ describe('a task that can only be read', () => {
 		expect(wrapper.findAll('[data-reminders] li').map(chip => chip.text())).toEqual(['1 hour before it is due'])
 	})
 
-	it('has nothing to change it with', async () => {
+	it('has nothing to change it with, and makes no editor for its notes', async () => {
 		const {wrapper} = await open(shared())
+		expect(wrapper.findComponent({name: 'NotesEditor'}).exists()).toBe(false)
 		expect(wrapper.findAll('input, select, textarea, summary, [contenteditable="true"], [role="menuitem"], [aria-haspopup]')).toHaveLength(0)
 		expect(wrapper.findAll('button').map(button => button.attributes('aria-label'))).toEqual(['Close the task'])
 	})
@@ -428,9 +455,19 @@ describe('notes', () => {
 		expect(sent).toEqual([])
 	})
 
+	it('are not written over when they were changed elsewhere into something this editor can\'t hold', async () => {
+		const {wrapper, sent, queryClient} = await open(home())
+		const editor = wrapper.findComponent({name: 'EditorContent'}).props('editor') as {commands: {setContent: (html: string, options: {emitUpdate: boolean}) => void}}
+		editor.commands.setContent('<p>Only the ivy</p>', {emitUpdate: true})
+		queryClient.setQueryData<One>(oneKey(5), one => one && {...one, task: {...one.task, description: '<table><tbody><tr><td>Fern</td></tr></tbody></table>'}})
+		await flushPromises()
+		expect(wrapper.find('[data-notes="shown"]').text()).toBe('Fern')
+		expect(sent).toEqual([])
+	})
+
 	it('with something this editor can\'t hold are shown, safe, and not edited', async () => {
 		const {wrapper} = await open(home({description: '<table><tbody><tr><td>Fern</td></tr></tbody></table><p onclick="x()">after</p>'}))
-		expect(wrapper.find('.tiptap').exists()).toBe(false)
+		expect(wrapper.findComponent({name: 'NotesEditor'}).exists()).toBe(false)
 		expect(wrapper.find('[data-notes="foreign"] a').attributes('href')).toBe('/classic/tasks/5')
 		expect(wrapper.find('[data-notes="shown"]').text()).toContain('Fern')
 		expect(wrapper.find('[data-notes="shown"]').html()).not.toContain('onclick')
