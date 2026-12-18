@@ -50,14 +50,5 @@ export function classicAddress(path: string, fullPath: string): string | null {
 	return handed || token ? CLASSIC_PREFIX + fullPath : null
 }
 
-/** Where the classic app shows what a screen of this app will show. */
-export function classicScreen(name: unknown): string {
-	switch (name) {
-		case 'upcoming':
-			return CLASSIC_PREFIX + '/tasks/by/upcoming'
-		case 'lists':
-			return CLASSIC_PREFIX + '/projects'
-		default:
-			return CLASSIC_PREFIX + '/'
-	}
-}
+/** The classic app's first screen. */
+export const CLASSIC_HOME = CLASSIC_PREFIX + '/'

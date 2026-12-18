@@ -16,7 +16,7 @@
 				{{ link.label }}
 			</RouterLink>
 			<a
-				:href="classicScreen(undefined)"
+				:href="CLASSIC_HOME"
 				class="flex min-h-tap items-center border-b border-border"
 			>Classic app</a>
 		</nav>
@@ -29,7 +29,7 @@ import {RouterLink} from 'vue-router'
 import SignOutButton from '@/components/SignOutButton.vue'
 import {useSession} from '@/auth/session'
 import {secondaryNavigation} from '@/layouts/navigation'
-import {classicScreen} from '@/router/classic'
+import {CLASSIC_HOME} from '@/router/classic'
 
 // On a phone, what the sidebar has below the main screens.
 

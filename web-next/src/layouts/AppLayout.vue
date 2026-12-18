@@ -61,7 +61,7 @@
 				</RouterLink>
 				<!-- Not a route of this app: the stock app, served beside it. -->
 				<a
-					:href="classicScreen(undefined)"
+					:href="CLASSIC_HOME"
 					class="hover:text-text"
 				>Classic app</a>
 				<SignOutButton plain />
@@ -105,7 +105,7 @@ import {navigation, phoneNavigation, secondaryNavigation} from '@/layouts/naviga
 import SignOutButton from '@/components/SignOutButton.vue'
 import ListTree from '@/components/lists/ListTree.vue'
 import {useSession} from '@/auth/session'
-import {classicScreen} from '@/router/classic'
+import {CLASSIC_HOME} from '@/router/classic'
 import {useWide} from '@/layouts/wide'
 
 const {name} = useSession()

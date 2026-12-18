@@ -1,0 +1,128 @@
+<template>
+	<section class="mx-auto flex max-w-2xl flex-col gap-4 px-4 py-8">
+		<header class="flex flex-col px-1">
+			<h1 class="text-2xl font-semibold">
+				Today
+			</h1>
+			<p class="text-muted">
+				{{ dayHeading(today, today).replace('Today · ', '') }}
+			</p>
+		</header>
+
+		<AddTask
+			v-if="inbox !== undefined"
+			label="Add a task for today"
+			:add="add"
+		/>
+
+		<p
+			v-if="tasks.isError.value"
+			class="px-1 text-danger"
+			role="alert"
+		>
+			{{ sayProblem(tasks.error.value, 'The tasks couldn\'t be loaded.') }}
+		</p>
+		<p
+			v-else-if="tasks.isPending.value"
+			class="px-1 text-muted"
+			role="status"
+		>
+			Loading…
+		</p>
+		<EmptyState
+			v-else-if="!groups.late.length && !groups.today.length && !tasks.hasNextPage.value"
+			title="Nothing left for today"
+			win
+		>
+			Enjoy it, or add something above.
+		</EmptyState>
+		<template v-else>
+			<section
+				v-if="groups.late.length"
+				:aria-labelledby="id + '-late'"
+			>
+				<h2
+					:id="id + '-late'"
+					class="border-b border-border px-1 pb-1 text-sm font-semibold text-danger"
+				>
+					Overdue
+				</h2>
+				<ul class="flex flex-col">
+					<TaskRow
+						v-for="row in groups.late"
+						:key="row.task.id"
+						:row="row"
+						:today="today"
+						:list-name="names.get(row.task.project_id ?? 0)"
+						:may-check="mayCheck(row)"
+						@check="checking.set(row, $event)"
+					/>
+				</ul>
+			</section>
+			<section
+				v-if="groups.today.length"
+				:aria-labelledby="id + '-today'"
+			>
+				<h2
+					v-if="groups.late.length"
+					:id="id + '-today'"
+					class="border-b border-border px-1 pb-1 pt-3 text-sm font-semibold"
+				>
+					Today
+				</h2>
+				<ul
+					class="flex flex-col"
+					:aria-label="groups.late.length ? undefined : 'Due today'"
+				>
+					<TaskRow
+						v-for="row in groups.today"
+						:key="row.task.id"
+						:row="row"
+						:today="today"
+						due="time"
+						:list-name="names.get(row.task.project_id ?? 0)"
+						:may-check="mayCheck(row)"
+						@check="checking.set(row, $event)"
+					/>
+				</ul>
+			</section>
+			<MoreTasks
+				:more="Boolean(tasks.hasNextPage.value)"
+				:loading="tasks.isFetchingNextPage.value"
+				@load="tasks.fetchNextPage()"
+			/>
+		</template>
+	</section>
+</template>
+
+<script setup lang="ts">
+import {computed, useId} from 'vue'
+import {useSession} from '@/auth/session'
+import {sayProblem} from '@/client/problem'
+import {useAddTask, useDueTasks} from '@/client/queries/tasks'
+import AddTask from '@/components/tasks/AddTask.vue'
+import MoreTasks from '@/components/tasks/MoreTasks.vue'
+import TaskRow from '@/components/tasks/TaskRow.vue'
+import EmptyState from '@/components/ui/EmptyState.vue'
+import {useChecking} from '@/tasks/checking'
+import {dayHeading} from '@/tasks/days'
+import {useListNames} from '@/tasks/listNames'
+import {useNow} from '@/tasks/now'
+import {forToday, ownOnly, rowsFrom} from '@/tasks/rows'
+
+// What is due today, in every list, and before it what is overdue: the
+// person's own tasks, not the ones assigned to someone else. "Today" is
+// today where the person is: their account's time zone.
+
+const id = useId()
+const {user} = useSession()
+const {now, zone, today} = useNow()
+const tasks = useDueTasks('until', today, zone)
+const groups = computed(() => forToday(ownOnly(rowsFrom(tasks.data.value?.pages, {now: now.value, today: today.value, zone: zone.value}), user.value?.id), today.value))
+const {names, mayCheck} = useListNames()
+const checking = useChecking()
+
+const inbox = computed(() => user.value?.settings?.default_project_id || undefined)
+const adding = useAddTask()
+const add = (title: string) => adding.mutateAsync({list: inbox.value!, title, due: {day: today.value, zone: zone.value}})
+</script>

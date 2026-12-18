@@ -1,0 +1,193 @@
+<template>
+	<li
+		class="flex items-start border-b border-border"
+		:data-task="row.task.id"
+	>
+		<button
+			v-if="movable"
+			type="button"
+			data-handle
+			class="mt-0 inline-flex h-tap w-6 shrink-0 cursor-grab items-center justify-center rounded-card text-muted hover:text-text focus-visible:outline-2 focus-visible:outline-primary-text"
+			:aria-label="`Move ${title}: the up and down arrow keys move it`"
+			@keydown.up.prevent="emit('move', -1)"
+			@keydown.down.prevent="emit('move', 1)"
+		>
+			<svg
+				viewBox="0 0 16 16"
+				class="size-4"
+				fill="currentColor"
+				aria-hidden="true"
+			>
+				<path d="M5 3.5a1.25 1.25 0 1 1 0 .01zm6 0a1.25 1.25 0 1 1 0 .01zM5 8a1.25 1.25 0 1 1 0 .01zm6 0a1.25 1.25 0 1 1 0 .01zm-6 4.5a1.25 1.25 0 1 1 0 .01zm6 0a1.25 1.25 0 1 1 0 .01z" />
+			</svg>
+		</button>
+		<TaskCheckbox
+			:model-value="Boolean(row.task.done)"
+			:label="`Done: ${title}`"
+			:priority="row.level"
+			:disabled="!mayCheck"
+			@update:model-value="emit('check', $event)"
+		/>
+		<div class="flex min-w-0 flex-1 flex-col gap-0.5 py-2.5">
+			<!-- A task's own screen comes with the task panel; until then the classic app has it. -->
+			<a
+				:href="`${CLASSIC_PREFIX}/tasks/${row.task.id}`"
+				class="break-words hover:underline"
+				:class="row.task.done ? 'text-muted line-through' : ''"
+				draggable="false"
+			>{{ title }}</a>
+			<div
+				v-if="hasDetails"
+				class="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-sm text-muted"
+			>
+				<span
+					v-if="dueText"
+					data-due
+					:class="row.overdue ? 'font-medium text-danger' : ''"
+				>{{ dueText }}</span>
+				<span
+					v-if="listName"
+					data-list
+				>{{ listName }}</span>
+				<span
+					v-for="mark in marks"
+					:key="mark.label"
+					class="inline-flex items-center gap-1"
+					role="img"
+					:aria-label="mark.label"
+					:data-mark="mark.id"
+				>
+					<svg
+						viewBox="0 0 16 16"
+						class="size-3.5"
+						fill="none"
+						stroke="currentColor"
+						stroke-width="1.5"
+						stroke-linecap="round"
+						stroke-linejoin="round"
+						aria-hidden="true"
+					>
+						<path :d="mark.icon" />
+					</svg>
+					<span
+						v-if="mark.text"
+						aria-hidden="true"
+					>{{ mark.text }}</span>
+				</span>
+				<span
+					v-for="label in row.task.labels ?? []"
+					:key="label.id"
+					data-label
+					class="inline-flex items-center gap-1"
+				>
+					<span
+						class="size-2 shrink-0 rounded-full bg-border-strong"
+						:style="cssColour(label.hex_color) ? {background: cssColour(label.hex_color)} : undefined"
+						aria-hidden="true"
+					/>
+					{{ label.title }}
+				</span>
+				<span
+					v-if="people.length"
+					class="inline-flex items-center gap-1"
+					role="img"
+					:aria-label="`Assigned to ${people.join(', ')}`"
+					data-people
+				>
+					<span
+						v-for="person in people.slice(0, 3)"
+						:key="person"
+						class="inline-flex size-5 items-center justify-center rounded-full bg-primary-soft text-xs font-medium text-primary-text"
+						aria-hidden="true"
+					>{{ person.slice(0, 1).toUpperCase() }}</span>
+					<span
+						v-if="people.length > 3"
+						aria-hidden="true"
+					>+{{ people.length - 3 }}</span>
+				</span>
+			</div>
+		</div>
+	</li>
+</template>
+
+<script setup lang="ts">
+import {computed} from 'vue'
+import TaskCheckbox from '@/components/ui/TaskCheckbox.vue'
+import {cssColour} from '@/lists/colours'
+import {CLASSIC_PREFIX} from '@/router/classic'
+import {dayLabel} from '@/tasks/days'
+import type {Row} from '@/tasks/rows'
+
+/**
+ * One task in a list: its checkbox, in the colour of its priority, its
+ * title, and under it when it is due, where it is, and what it has. A due
+ * date has a time only when the task has one.
+ */
+const props = withDefaults(defineProps<{
+	row: Row
+	today: string
+	/** The name of the task's list, where tasks of several lists are shown together. */
+	listName?: string
+	/** `time`: the row is under its day's heading, and says only the time. */
+	due?: 'full' | 'time'
+	mayCheck?: boolean
+	/** Whether the row has a handle to move it by. */
+	movable?: boolean
+}>(), {
+	listName: '',
+	due: 'full',
+	mayCheck: true,
+})
+const emit = defineEmits<{check: [done: boolean], move: [step: -1 | 1]}>()
+
+const title = computed(() => props.row.task.title ?? '')
+
+const dueText = computed(() => {
+	const due = props.row.due
+	if (!due) {
+		return ''
+	}
+	if (props.due === 'time') {
+		return due.time ?? ''
+	}
+	return due.time ? `${dayLabel(due.day, props.today)} ${due.time}` : dayLabel(due.day, props.today)
+})
+
+interface Mark {
+	id: string
+	/** What it says to a screen reader. */
+	label: string
+	icon: string
+	/** A count beside the icon. */
+	text: string
+}
+
+function count(many: number, one: string, more: string): string {
+	return `${many} ${many === 1 ? one : more}`
+}
+
+const marks = computed(() => {
+	const has = props.row.marks
+	const all: Mark[] = []
+	if (has.repeats) {
+		all.push({id: 'repeats', label: 'Repeats', icon: 'M3 7V6a2 2 0 0 1 2-2h7m0 0L10 2m2 2l-2 2m3 3v1a2 2 0 0 1-2 2H4m0 0l2 2m-2-2l2-2', text: ''})
+	}
+	if (has.subtasks) {
+		all.push({id: 'subtasks', label: `${has.subtasks.done} of ${count(has.subtasks.all, 'subtask', 'subtasks')} done`, icon: 'M3 3v6a2 2 0 0 0 2 2h3m3-2.5l1.5 1.5L15 8', text: `${has.subtasks.done}/${has.subtasks.all}`})
+	}
+	if (has.notes) {
+		all.push({id: 'notes', label: 'Has notes', icon: 'M3 4h10M3 8h10M3 12h6', text: ''})
+	}
+	if (has.comments > 0) {
+		all.push({id: 'comments', label: count(has.comments, 'comment', 'comments'), icon: 'M3 3.5h10v7H7l-3 2.5v-2.5H3z', text: String(has.comments)})
+	}
+	if (has.attachments > 0) {
+		all.push({id: 'attachments', label: count(has.attachments, 'attachment', 'attachments'), icon: 'M11 5.5l-4.5 4.5a1.5 1.5 0 0 0 2 2L13 7.5a3 3 0 0 0-4.2-4.2L4 8', text: String(has.attachments)})
+	}
+	return all
+})
+
+const people = computed(() => (props.row.task.assignees ?? []).map(person => person.name || person.username || '').filter(Boolean))
+
+const hasDetails = computed(() => Boolean(dueText.value || props.listName || marks.value.length || props.row.task.labels?.length || people.value.length))
+</script>

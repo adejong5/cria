@@ -1,0 +1,463 @@
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
+import {enableAutoUnmount, flushPromises, mount, type VueWrapper} from '@vue/test-utils'
+import {QueryClient, VueQueryPlugin} from '@tanstack/vue-query'
+import {createMemoryHistory, createRouter} from 'vue-router'
+import {setupClient} from '@/client/http'
+import {resetSession, startSession} from '@/auth/session'
+import {makeToken} from '@/auth/testToken'
+import {TOKEN_KEY} from '@/auth/token'
+import {useToasts} from '@/components/ui/toasts'
+import ListPage from '@/pages/ListPage.vue'
+import TodayPage from '@/pages/TodayPage.vue'
+import UpcomingPage from '@/pages/UpcomingPage.vue'
+import {resetDoneShown} from '@/tasks/doneShown'
+import {setNow} from '@/tasks/now'
+import {resetSorts, SORTS_KEY} from '@/tasks/sorts'
+import {server, type StoredTask, taskList, type World} from '@/tasks/testServer'
+
+enableAutoUnmount(afterEach)
+
+const routes = [
+	{path: '/inbox', name: 'inbox', component: ListPage},
+	{path: '/today', name: 'today', component: TodayPage},
+	{path: '/upcoming', name: 'upcoming', component: UpcomingPage},
+	{path: '/lists/:id', name: 'list', component: ListPage},
+]
+
+async function open(path: string, world: World) {
+	const sent = server(world)
+	await startSession()
+	const router = createRouter({history: createMemoryHistory(), routes})
+	await router.push(path)
+	const wrapper = mount(router.currentRoute.value.matched[0]!.components!.default as typeof ListPage, {
+		global: {plugins: [router, [VueQueryPlugin, {queryClient: new QueryClient({defaultOptions: {queries: {retry: false}}})}]]},
+		attachTo: document.body,
+	})
+	await flushPromises()
+	return {wrapper, sent}
+}
+
+function task(id: number, title: string, more: Partial<StoredTask> = {}): StoredTask {
+	return {id, title, project_id: 2, position: id * 100, ...more}
+}
+
+/** The rows shown, each as "title {due} @list". */
+function shown(wrapper: VueWrapper, within = 'section'): string[] {
+	return wrapper.findAll(`${within} li[data-task]`).map(row => {
+		const due = row.find('[data-due]')
+		const list = row.find('[data-list]')
+		return row.find('a').text() + (due.exists() ? ` {${due.text()}}` : '') + (list.exists() ? ` @${list.text()}` : '')
+	})
+}
+
+function row(wrapper: VueWrapper, title: string) {
+	return wrapper.findAll('li[data-task]').find(each => each.find('a').text() === title)!
+}
+
+async function check(wrapper: VueWrapper, title: string, done = true): Promise<void> {
+	await row(wrapper, title).find('input[type="checkbox"]').setValue(done)
+	await flushPromises()
+}
+
+async function sortBy(wrapper: VueWrapper, label: string): Promise<void> {
+	await wrapper.findAll('select option').find(option => option.text() === label)!.setValue()
+	await flushPromises()
+}
+
+const toasts = () => useToasts().toasts.value.map(toast => toast.text)
+
+async function undo(): Promise<void> {
+	const toast = useToasts().toasts.value.find(each => each.action?.label === 'Undo')!
+	useToasts().act(toast.id)
+	await flushPromises()
+}
+
+const groceries = (): World => ({
+	inbox: 1,
+	lists: [taskList(1, 'Inbox'), taskList(2, 'Groceries'), taskList(3, 'Work')],
+	tasks: [
+		task(1, 'Milk', {due_date: '2026-12-18T00:00:00Z'}),
+		task(2, 'Bread', {priority: 4}),
+		task(3, 'Apples', {due_date: '2026-12-19T17:00:00Z', priority: 2}),
+		task(4, 'Done already', {done: true, done_at: '2026-12-17T10:00:00Z'}),
+		task(5, 'Report', {project_id: 3}),
+	],
+	schedules: {3: {has_time: true, timezone: 'UTC'}},
+})
+
+beforeEach(() => {
+	localStorage.clear()
+	resetSorts()
+	resetDoneShown()
+	resetSession()
+	setupClient()
+	localStorage.setItem(TOKEN_KEY, makeToken({exp: Math.floor(Date.now() / 1000) + 600}))
+	setNow(new Date('2026-12-18T18:00:00Z'))
+	// Toasts outlive a test: none is left for the next.
+	useToasts().toasts.value.forEach(toast => useToasts().dismiss(toast.id))
+})
+
+afterEach(() => vi.unstubAllGlobals())
+
+describe('a list\'s tasks', () => {
+	it('shows the open tasks in the list\'s own order, a time only on a task that has one', async () => {
+		const {wrapper, sent} = await open('/lists/2', groceries())
+		expect(wrapper.find('h1').text()).toBe('Groceries')
+		expect(shown(wrapper)).toEqual(['Milk {Today}', 'Bread', 'Apples {Tomorrow 5:00 PM}'])
+		// The manual order is asked of the list's list view, and the schedules with commas between the ids.
+		expect(sent.asked.some(address => address.startsWith('/projects/2/views/102/tasks?') && address.includes('sort_by=position'))).toBe(true)
+		expect(sent.asked.filter(address => address.startsWith('/tasks/schedules')).map(decodeURIComponent)).toEqual(['/tasks/schedules?task_ids=1,2,3'])
+		// Finished tasks aren't asked for until they are wanted.
+		expect(sent.asked.some(address => decodeURIComponent(address).includes('done = true'))).toBe(false)
+	})
+
+	it('is the inbox at its own address', async () => {
+		const {wrapper} = await open('/inbox', {...groceries(), tasks: [task(9, 'Sort this', {project_id: 1})]})
+		expect(wrapper.find('h1').text()).toBe('Inbox')
+		expect(shown(wrapper)).toEqual(['Sort this'])
+		expect(wrapper.find('form input').attributes('aria-label')).toBe('Add a task to your inbox')
+	})
+
+	it('says so when the list isn\'t there, or has nothing', async () => {
+		const missing = await open('/lists/99', groceries())
+		expect(missing.wrapper.find('h1').text()).toBe('This list isn\'t here')
+		missing.wrapper.unmount()
+
+		const empty = await open('/lists/2', {...groceries(), tasks: []})
+		expect(empty.wrapper.find('h2').text()).toBe('No tasks here yet')
+	})
+
+	it('says so when the tasks can\'t be loaded', async () => {
+		const {wrapper} = await open('/lists/2', {...groceries(), fails: path => path.endsWith('/tasks')})
+		expect(wrapper.find('[role="alert"]').text()).toBe('The server has a problem. Try again in a moment.')
+	})
+
+	it('sorts by what is chosen, and remembers it for that list and person only', async () => {
+		const {wrapper, sent} = await open('/lists/2', groceries())
+		expect(wrapper.findAll('[data-handle]')).toHaveLength(3)
+
+		await sortBy(wrapper, 'A to Z')
+		expect(shown(wrapper).map(each => each.split(' {')[0])).toEqual(['Apples', 'Bread', 'Milk'])
+		// Only the manual order has handles to move by.
+		expect(wrapper.findAll('[data-handle]')).toHaveLength(0)
+		expect(sent.asked.at(-2)).toContain('/projects/2/tasks?')
+
+		await sortBy(wrapper, 'Priority')
+		expect(shown(wrapper).map(each => each.split(' {')[0])).toEqual(['Bread', 'Apples', 'Milk'])
+		await sortBy(wrapper, 'Due date')
+		expect(shown(wrapper).map(each => each.split(' {')[0])).toEqual(['Milk', 'Apples', 'Bread'])
+
+		expect(JSON.parse(localStorage.getItem(SORTS_KEY)!)).toEqual({'1:2': 'due'})
+		wrapper.unmount()
+
+		// As after a reload: the choice is still there, and another list has its own.
+		resetSorts()
+		const again = await open('/lists/2', groceries())
+		expect((again.wrapper.find('select').element as HTMLSelectElement).value).toBe('due')
+		again.wrapper.unmount()
+		const other = await open('/lists/3', groceries())
+		expect((other.wrapper.find('select').element as HTMLSelectElement).value).toBe('manual')
+	})
+
+	it('checks a task off in one tap, and takes it back', async () => {
+		const {wrapper, sent} = await open('/lists/2', groceries())
+		await check(wrapper, 'Bread')
+		expect(shown(wrapper)).toEqual(['Milk {Today}', 'Apples {Tomorrow 5:00 PM}'])
+		expect(sent).toEqual([{method: 'PATCH', path: '/tasks/2', body: [{op: 'replace', path: '/done', value: true}]}])
+		expect(toasts()).toEqual(['Task completed'])
+
+		await undo()
+		expect(shown(wrapper)).toEqual(['Milk {Today}', 'Bread', 'Apples {Tomorrow 5:00 PM}'])
+		expect(sent.at(-1)).toEqual({method: 'PATCH', path: '/tasks/2', body: [{op: 'replace', path: '/done', value: false}]})
+	})
+
+	it('moves a repeating task on to its next date, and takes that back too', async () => {
+		const world = groceries()
+		world.schedules![1] = {has_time: false, timezone: 'UTC', rrule: 'FREQ=DAILY'}
+		const {wrapper, sent} = await open('/lists/2', world)
+		expect(row(wrapper, 'Milk').find('[data-mark="repeats"]').attributes('aria-label')).toBe('Repeats')
+
+		await check(wrapper, 'Milk')
+		expect(shown(wrapper)).toEqual(['Milk {Tomorrow}', 'Bread', 'Apples {Tomorrow 5:00 PM}'])
+		expect(toasts()).toEqual(['Done. Next: Tomorrow'])
+
+		await undo()
+		expect(shown(wrapper)).toEqual(['Milk {Today}', 'Bread', 'Apples {Tomorrow 5:00 PM}'])
+		expect(sent.at(-1)?.body).toEqual([
+			{op: 'replace', path: '/done', value: false},
+			{op: 'add', path: '/due_date', value: '2026-12-18T00:00:00Z'},
+			{op: 'add', path: '/start_date', value: null},
+			{op: 'add', path: '/end_date', value: null},
+			{op: 'add', path: '/reminders', value: null},
+		])
+	})
+
+	it('puts a task back when the server won\'t check it off, and says so', async () => {
+		const {wrapper} = await open('/lists/2', {...groceries(), refuses: () => true})
+		await check(wrapper, 'Bread')
+		expect(shown(wrapper)).toEqual(['Milk {Today}', 'Bread', 'Apples {Tomorrow 5:00 PM}'])
+		expect((row(wrapper, 'Bread').find('input').element as HTMLInputElement).checked).toBe(false)
+		expect(toasts()).toEqual(['Forbidden'])
+	})
+
+	it('shows the finished tasks below when they are wanted, and reopens one', async () => {
+		const {wrapper, sent} = await open('/lists/2', groceries())
+		expect(wrapper.find('ul[aria-label="Completed tasks"]').exists()).toBe(false)
+
+		await wrapper.findAll('button').find(button => button.text() === 'Show completed')!.trigger('click')
+		await flushPromises()
+		expect(shown(wrapper, 'ul[aria-label="Completed tasks"]')).toEqual(['Done already'])
+
+		// One checked off now joins them at once, at the top.
+		await check(wrapper, 'Bread')
+		expect(shown(wrapper, 'ul[aria-label="Completed tasks"]')).toEqual(['Bread', 'Done already'])
+		expect(shown(wrapper, 'ul[aria-label="Open tasks"]')).toEqual(['Milk {Today}', 'Apples {Tomorrow 5:00 PM}'])
+
+		await check(wrapper, 'Done already', false)
+		expect(shown(wrapper, 'ul[aria-label="Open tasks"]').map(each => each.split(' {')[0])).toContain('Done already')
+		expect(sent.at(-1)).toEqual({method: 'PATCH', path: '/tasks/4', body: [{op: 'replace', path: '/done', value: false}]})
+		// No toast for reopening: only for the two checked off.
+		expect(toasts()).toEqual(['Task completed'])
+
+		// The choice is kept: the next list shows its finished tasks too.
+		wrapper.unmount()
+		resetDoneShown()
+		const again = await open('/lists/2', groceries())
+		expect(again.wrapper.find('ul[aria-label="Completed tasks"]').exists()).toBe(true)
+	})
+
+	it('moves a task with the arrow keys on its handle, and keeps the keyboard there', async () => {
+		const {wrapper, sent} = await open('/lists/2', groceries())
+		await row(wrapper, 'Milk').find('[data-handle]').trigger('keydown', {key: 'ArrowDown'})
+		await flushPromises()
+		expect(shown(wrapper).map(each => each.split(' {')[0])).toEqual(['Bread', 'Milk', 'Apples'])
+		expect(sent).toEqual([{method: 'PUT', path: '/tasks/1/position', body: {position: 250, project_view_id: 102}}])
+		expect(document.activeElement).toBe(row(wrapper, 'Milk').find('[data-handle]').element)
+		expect(wrapper.find('p[aria-live="polite"]').text()).toBe('Milk is now 2 of 3.')
+
+		// The first can't go further up: nothing is sent.
+		await row(wrapper, 'Bread').find('[data-handle]').trigger('keydown', {key: 'ArrowUp'})
+		await flushPromises()
+		expect(sent).toHaveLength(1)
+	})
+
+	it('moves a task by dragging it onto the upper or lower half of another', async () => {
+		const {wrapper, sent} = await open('/lists/2', groceries())
+		const target = row(wrapper, 'Apples')
+		target.element.getBoundingClientRect = () => ({top: 100, height: 40} as DOMRect)
+
+		await row(wrapper, 'Milk').trigger('dragstart')
+		await target.trigger('dragover', {clientY: 135})
+		await target.trigger('drop')
+		await flushPromises()
+		expect(shown(wrapper).map(each => each.split(' {')[0])).toEqual(['Bread', 'Apples', 'Milk'])
+		expect(sent.at(-1)).toEqual({method: 'PUT', path: '/tasks/1/position', body: {position: 300 + 2 ** 16, project_view_id: 102}})
+
+		const bread = row(wrapper, 'Bread')
+		bread.element.getBoundingClientRect = () => ({top: 100, height: 40} as DOMRect)
+		await row(wrapper, 'Milk').trigger('dragstart')
+		await bread.trigger('dragover', {clientY: 105})
+		await bread.trigger('drop')
+		await flushPromises()
+		expect(shown(wrapper).map(each => each.split(' {')[0])).toEqual(['Milk', 'Bread', 'Apples'])
+	})
+
+	it('puts a task back when the server refuses the move, and says so', async () => {
+		const {wrapper} = await open('/lists/2', {...groceries(), refuses: path => path.endsWith('/position')})
+		await row(wrapper, 'Milk').find('[data-handle]').trigger('keydown', {key: 'ArrowDown'})
+		await flushPromises()
+		expect(shown(wrapper).map(each => each.split(' {')[0])).toEqual(['Milk', 'Bread', 'Apples'])
+		expect(wrapper.find('p[aria-live="polite"]').text()).toBe('Milk couldn\'t be moved, and is back where it was.')
+		expect(toasts()).toEqual(['Forbidden'])
+	})
+
+	it('adds a task, and keeps what was typed when the server won\'t take it', async () => {
+		const {wrapper, sent} = await open('/lists/2', groceries())
+		await wrapper.find('form input').setValue('  Eggs ')
+		await wrapper.find('form').trigger('submit')
+		await flushPromises()
+		expect(sent).toEqual([{method: 'POST', path: '/projects/2/tasks', body: {title: 'Eggs'}}])
+		expect(shown(wrapper)[0]).toBe('Eggs')
+		expect((wrapper.find('form input').element as HTMLInputElement).value).toBe('')
+		wrapper.unmount()
+
+		const refused = await open('/lists/2', {...groceries(), refuses: () => true})
+		await refused.wrapper.find('form input').setValue('Eggs')
+		await refused.wrapper.find('form').trigger('submit')
+		await flushPromises()
+		expect(refused.wrapper.find('form [role="alert"]').text()).toBe('Forbidden')
+		expect((refused.wrapper.find('form input').element as HTMLInputElement).value).toBe('Eggs')
+	})
+
+	it('only shows the tasks of a list the person can\'t change', async () => {
+		const world = groceries()
+		world.lists[1] = taskList(2, 'Groceries', 0)
+		const {wrapper} = await open('/lists/2', world)
+		expect(shown(wrapper)).toHaveLength(3)
+		expect(wrapper.find('form').exists()).toBe(false)
+		expect(wrapper.findAll('[data-handle]')).toHaveLength(0)
+		expect(wrapper.findAll('input[type="checkbox"]').every(box => (box.element as HTMLInputElement).disabled)).toBe(true)
+	})
+
+	it('loads a long list a part at a time', async () => {
+		const world = {...groceries(), perPage: 2}
+		const {wrapper, sent} = await open('/lists/2', world)
+		expect(shown(wrapper)).toHaveLength(2)
+		await wrapper.findAll('button').find(button => button.text() === 'Show more')!.trigger('click')
+		await flushPromises()
+		expect(shown(wrapper).map(each => each.split(' {')[0])).toEqual(['Milk', 'Bread', 'Apples'])
+		expect(wrapper.findAll('button').some(button => button.text() === 'Show more')).toBe(false)
+		expect(sent.asked.filter(address => address.startsWith('/tasks/schedules')).map(decodeURIComponent)).toEqual(['/tasks/schedules?task_ids=1,2', '/tasks/schedules?task_ids=3'])
+	})
+
+	it('marks what a task has', async () => {
+		const world = groceries()
+		world.tasks[0] = task(1, 'Milk', {
+			description: '<p>The blue one</p>',
+			comment_count: 2,
+			attachments: [{}],
+			related_tasks: {subtask: [{done: true}, {done: false}]},
+			labels: [{id: 1, title: 'errands', hex_color: 'ff0000'}],
+			assignees: [{id: 1, username: 'robin'}, {id: 2, username: 'sam', name: 'Sam'}],
+		})
+		const {wrapper} = await open('/lists/2', world)
+		const milk = row(wrapper, 'Milk')
+		expect(milk.findAll('[data-mark]').map(mark => mark.attributes('aria-label'))).toEqual(['1 of 2 subtasks done', 'Has notes', '2 comments', '1 attachment'])
+		expect(milk.find('[data-label]').text()).toBe('errands')
+		expect(milk.find('[data-people]').attributes('aria-label')).toBe('Assigned to robin, Sam')
+		expect(row(wrapper, 'Bread').findAll('[data-mark], [data-label], [data-people]')).toHaveLength(0)
+	})
+})
+
+describe('Today', () => {
+	/** Tasks around "today" for someone in Honolulu, where it is still the 17th at this time. */
+	const honolulu = (): World => ({
+		zone: 'Pacific/Honolulu',
+		inbox: 1,
+		lists: [taskList(1, 'Inbox'), taskList(2, 'Groceries'), taskList(3, 'Shared', 0)],
+		tasks: [
+			task(1, 'All day today', {project_id: 1, due_date: '2026-12-17T10:00:00Z'}),
+			task(2, 'At half past nine', {due_date: '2026-12-18T07:30:00Z', priority: 4}),
+			// Midnight of the 18th in Berlin: the 17th in Honolulu by the clock, but not by what was meant.
+			task(3, 'Tomorrow, saved in Berlin', {project_id: 1, due_date: '2026-12-17T23:00:00Z'}),
+			task(4, 'Two days late', {project_id: 1, due_date: '2026-12-15T10:00:00Z'}),
+			task(5, 'No date', {project_id: 1}),
+			task(6, 'Made elsewhere', {project_id: 1, due_date: '2026-12-18T02:00:00Z'}),
+			task(7, 'Someone else\'s', {project_id: 3, due_date: '2026-12-17T10:00:00Z', assignees: [{id: 2, username: 'sam'}]}),
+			task(8, 'Mine in a shared list', {project_id: 3, due_date: '2026-12-17T10:00:00Z', assignees: [{id: 1, username: 'robin'}]}),
+			task(9, 'In three days', {due_date: '2026-12-21T03:00:00Z'}),
+			task(10, 'Finished', {project_id: 1, due_date: '2026-12-17T10:00:00Z', done: true}),
+		],
+		schedules: {
+			1: {has_time: false, timezone: 'Pacific/Honolulu'},
+			2: {has_time: true, timezone: 'Pacific/Honolulu'},
+			3: {has_time: false, timezone: 'Europe/Berlin'},
+			4: {has_time: false, timezone: 'Pacific/Honolulu'},
+			7: {has_time: false, timezone: 'Pacific/Honolulu'},
+			8: {has_time: false, timezone: 'Pacific/Honolulu'},
+			9: {has_time: true, timezone: 'Pacific/Honolulu'},
+			10: {has_time: false, timezone: 'Pacific/Honolulu'},
+		},
+	})
+
+	beforeEach(() => setNow(new Date('2026-12-18T06:20:00Z')))
+
+	it('shows what is late and what is due today where the person is', async () => {
+		const {wrapper, sent} = await open('/today', honolulu())
+		expect(wrapper.find('header p').text()).toBe('Thu 17 Dec')
+		expect(wrapper.findAll('h2').map(heading => heading.text())).toEqual(['Overdue', 'Today'])
+		expect(shown(wrapper, 'section section:nth-of-type(1)')).toEqual(['Two days late {Tue 15 Dec}'])
+		expect(shown(wrapper, 'section section:nth-of-type(2)')).toEqual([
+			'At half past nine {9:30 PM} @Groceries',
+			'All day today',
+			'Made elsewhere',
+			'Mine in a shared list @Shared',
+		])
+		// The server is asked for a day's worth more than the day, so that no task without a time is missed.
+		const asked = decodeURIComponent(sent.asked.find(address => address.startsWith('/tasks?'))!).replaceAll('+', ' ')
+		expect(asked).toContain('filter=done = false && due_date < \'2026-12-19T12:00:00.000Z\'')
+	})
+
+	it('has no headings on a day with nothing late, and can\'t check off what the person may only read', async () => {
+		const world = honolulu()
+		world.tasks = world.tasks.filter(each => each.id !== 4)
+		const {wrapper} = await open('/today', world)
+		expect(wrapper.findAll('h2')).toHaveLength(0)
+		expect((row(wrapper, 'Mine in a shared list').find('input').element as HTMLInputElement).disabled).toBe(true)
+		expect((row(wrapper, 'All day today').find('input').element as HTMLInputElement).disabled).toBe(false)
+	})
+
+	it('checks a task off and takes it away, with a way back', async () => {
+		const {wrapper} = await open('/today', honolulu())
+		await check(wrapper, 'All day today')
+		expect(shown(wrapper).some(each => each.startsWith('All day today'))).toBe(false)
+		expect(toasts()).toEqual(['Task completed'])
+		await undo()
+		expect(shown(wrapper).some(each => each.startsWith('All day today'))).toBe(true)
+	})
+
+	it('adds a task that is due today, as a day and not a time, in the inbox', async () => {
+		const {wrapper, sent} = await open('/today', honolulu())
+		await wrapper.find('form input').setValue('Call the plumber')
+		await wrapper.find('form').trigger('submit')
+		await flushPromises()
+		expect(sent).toEqual([
+			{method: 'POST', path: '/projects/1/tasks', body: {title: 'Call the plumber', due_date: '2026-12-17T10:00:00.000Z'}},
+			{method: 'PUT', path: '/tasks/11/schedule', body: {has_time: false, timezone: 'Pacific/Honolulu', rrule: '', repeat_from: 'due'}},
+		])
+		expect(shown(wrapper)).toContain('Call the plumber')
+	})
+
+	it('celebrates a day with nothing left', async () => {
+		const {wrapper} = await open('/today', {...honolulu(), tasks: []})
+		expect(wrapper.find('h2').text()).toBe('Nothing left for today')
+	})
+
+	it('turns the page at midnight', async () => {
+		const {wrapper} = await open('/today', honolulu())
+		expect(shown(wrapper).some(each => each.startsWith('Tomorrow, saved in Berlin'))).toBe(false)
+		// Midnight in Honolulu is 10:00 UTC.
+		setNow(new Date('2026-12-18T10:00:30Z'))
+		await flushPromises()
+		expect(wrapper.find('header p').text()).toBe('Fri 18 Dec')
+		expect(shown(wrapper, 'section section:nth-of-type(2)')).toEqual(['Tomorrow, saved in Berlin'])
+		expect(shown(wrapper, 'section section:nth-of-type(1)').map(each => each.split(' {')[0])).toEqual(['Two days late', 'At half past nine', 'All day today', 'Made elsewhere', 'Mine in a shared list'])
+	})
+})
+
+describe('Upcoming', () => {
+	it('shows what is due after today, day by day', async () => {
+		const {wrapper} = await open('/upcoming', {
+			zone: 'Pacific/Honolulu',
+			inbox: 1,
+			lists: [taskList(1, 'Inbox'), taskList(2, 'Groceries')],
+			tasks: [
+				task(1, 'Today\'s', {due_date: '2026-12-17T10:00:00Z'}),
+				task(2, 'Tomorrow, saved in Berlin', {project_id: 1, due_date: '2026-12-17T23:00:00Z'}),
+				task(3, 'In three days at five', {due_date: '2026-12-21T03:00:00Z'}),
+				task(4, 'In three days', {project_id: 1, due_date: '2026-12-20T10:00:00Z'}),
+				task(5, 'Next year', {project_id: 1, due_date: '2027-01-04T10:00:00Z'}),
+				task(6, 'Someone else\'s', {due_date: '2026-12-20T10:00:00Z', assignees: [{id: 2, username: 'sam'}]}),
+			],
+			schedules: {
+				1: {has_time: false, timezone: 'Pacific/Honolulu'},
+				2: {has_time: false, timezone: 'Europe/Berlin'},
+				3: {has_time: true, timezone: 'Pacific/Honolulu'},
+				4: {has_time: false, timezone: 'Pacific/Honolulu'},
+				5: {has_time: false, timezone: 'Pacific/Honolulu'},
+			},
+		})
+		setNow(new Date('2026-12-18T06:20:00Z'))
+		await flushPromises()
+		expect(wrapper.findAll('section[data-day]').map(day => [day.find('h2').text(), ...shown(day as unknown as VueWrapper, '')])).toEqual([
+			['Tomorrow · Fri 18 Dec', 'Tomorrow, saved in Berlin'],
+			['Sunday · 20 Dec', 'In three days at five {5:00 PM} @Groceries', 'In three days'],
+			['Monday · 4 Jan 2027', 'Next year'],
+		])
+	})
+
+	it('says so when nothing is coming up', async () => {
+		const {wrapper} = await open('/upcoming', {inbox: 1, lists: [taskList(1, 'Inbox')], tasks: []})
+		expect(wrapper.find('h2').text()).toBe('Nothing coming up')
+	})
+})

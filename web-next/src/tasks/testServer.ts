@@ -1,0 +1,227 @@
+import {vi} from 'vitest'
+
+// For tests: a server with tasks in lists, that filters, orders and pages
+// them the way the real one does for what the app asks, takes changes, and
+// remembers what it was sent.
+
+export interface StoredTask {
+	id: number
+	title: string
+	project_id: number
+	done?: boolean
+	done_at?: string
+	due_date?: string
+	start_date?: string
+	end_date?: string
+	reminders?: unknown[] | null
+	priority?: number
+	position?: number
+	description?: string
+	comment_count?: number
+	labels?: {id: number, title: string, hex_color?: string}[]
+	assignees?: {id: number, username: string, name?: string}[]
+	attachments?: unknown[]
+	related_tasks?: Record<string, {done?: boolean}[]>
+	repeat_after?: number
+}
+
+export interface StoredSchedule {
+	has_time?: boolean
+	timezone?: string
+	rrule?: string
+}
+
+export interface StoredList {
+	id: number
+	title: string
+	max_permission: number
+	views?: {id: number, view_kind: string}[]
+	hex_color?: string
+}
+
+export interface World {
+	/** The person's time zone. */
+	zone?: string
+	inbox?: number
+	lists: StoredList[]
+	tasks: StoredTask[]
+	schedules?: Record<number, StoredSchedule>
+	/** How many tasks a page has. */
+	perPage?: number
+	/** Whether a change (never a GET) to this path is refused. */
+	refuses?: (path: string, method: string) => boolean
+	/** Whether asking for this path fails on the server's side. */
+	fails?: (path: string) => boolean
+}
+
+const NO_DATE = '0001-01-01T00:00:00Z'
+
+/** A list with a list view, whose id is the list's plus 100. */
+export function taskList(id: number, title: string, may = 2): StoredList {
+	return {id, title, max_permission: may, views: [{id: id + 100, view_kind: 'list'}, {id: id + 200, view_kind: 'kanban'}]}
+}
+
+function json(value: unknown, status = 200): Response {
+	return new Response(JSON.stringify(value), {status, headers: {'Content-Type': 'application/json'}})
+}
+
+function problem(status: number, detail: string): Response {
+	return new Response(JSON.stringify({status, detail}), {status, headers: {'Content-Type': 'application/problem+json'}})
+}
+
+/** The parts of the filter language that the app uses. */
+function passes(task: StoredTask, filter: string): boolean {
+	return filter.split('&&').map(part => part.trim()).filter(Boolean).every(part => {
+		const [, field, how, value] = /^(\w+)\s*(=|<|>=)\s*'?([^']*)'?$/.exec(part) ?? []
+		if (field === 'done') {
+			return Boolean(task.done) === (value === 'true')
+		}
+		if (field === 'due_date' && value) {
+			// As the server does: a task without a date is in no range of dates.
+			if (!task.due_date || task.due_date === NO_DATE) {
+				return false
+			}
+			const due = Date.parse(task.due_date)
+			return how === '<' ? due < Date.parse(value) : due >= Date.parse(value)
+		}
+		throw new Error(`the stand-in server doesn't know the filter "${part}"`)
+	})
+}
+
+function compare(a: StoredTask, b: StoredTask, field: string): number {
+	if (field === 'title') {
+		return a.title.localeCompare(b.title)
+	}
+	if (field === 'due_date' || field === 'done_at') {
+		// As the server does: no date comes last.
+		const at = (task: StoredTask) => task[field] && task[field] !== NO_DATE ? Date.parse(task[field]) : Infinity
+		return at(a) === at(b) ? 0 : at(a) < at(b) ? -1 : 1
+	}
+	if (field === 'id' || field === 'priority' || field === 'position') {
+		return (a[field] ?? 0) - (b[field] ?? 0)
+	}
+	throw new Error(`the stand-in server doesn't sort by "${field}"`)
+}
+
+/** Stands in for the server. Returns what was sent to it, GETs left out; `asked` has every address asked for. */
+export function server(world: World) {
+	const asked: string[] = []
+	const sent: {method: string, path: string, body: unknown}[] = []
+	const {tasks} = world
+	const schedules = (world.schedules ??= {})
+
+	function listed(from: StoredTask[], url: URL, positioned: boolean): Response {
+		const sortBy = url.searchParams.getAll('sort_by')
+		const orderBy = url.searchParams.getAll('order_by')
+		const found = from
+			.filter(task => passes(task, url.searchParams.get('filter') ?? ''))
+			.sort((a, b) => {
+				for (const [index, field] of sortBy.entries()) {
+					const by = compare(a, b, field) * (orderBy[index] === 'desc' ? -1 : 1)
+					if (by) {
+						return by
+					}
+				}
+				return 0
+			})
+			// As the server does: a position is only sent when tasks are asked of a view.
+			.map(task => ({due_date: NO_DATE, ...task, position: positioned ? task.position ?? 0 : 0}))
+		const perPage = world.perPage ?? 50
+		const page = Number(url.searchParams.get('page') ?? 1)
+		return json({
+			items: found.slice((page - 1) * perPage, page * perPage),
+			page,
+			per_page: perPage,
+			total: found.length,
+			total_pages: Math.max(1, Math.ceil(found.length / perPage)),
+		})
+	}
+
+	vi.stubGlobal('fetch', vi.fn(async (input: Request) => {
+		const url = new URL(input.url)
+		const path = url.pathname.replace('/api/v2', '')
+		asked.push(path + url.search)
+		const text = await input.clone().text()
+		const body: unknown = text ? JSON.parse(text) : undefined
+		const parts = path.split('/').filter(Boolean)
+		const get = input.method === 'GET'
+		const id = Number(parts[1])
+
+		if (path === '/user') {
+			return json({id: 1, username: 'robin', settings: {default_project_id: world.inbox ?? 1, timezone: world.zone ?? 'UTC'}})
+		}
+		if (get && world.fails?.(path)) {
+			return problem(500, 'Internal server error')
+		}
+		if (get && path === '/projects') {
+			return json({items: world.lists, page: 1, total_pages: 1})
+		}
+		if (get && path === '/tasks/schedules') {
+			// As the server does: the ids are one value, with commas between them.
+			const ids = (url.searchParams.get('task_ids') ?? '').split(',').map(Number)
+			return json(ids.filter(each => tasks.some(task => task.id === each)).map(each => ({
+				task_id: each, has_time: false, rrule: '', repeat_from: 'due', timezone: '', ...schedules[each],
+			})))
+		}
+		if (get && path === '/tasks') {
+			return listed(tasks, url, false)
+		}
+		if (get && parts[0] === 'projects' && parts[2] === 'views' && parts[4] === 'tasks') {
+			return listed(tasks.filter(task => task.project_id === id), url, true)
+		}
+		if (get && parts[0] === 'projects' && parts[2] === 'tasks') {
+			return listed(tasks.filter(task => task.project_id === id), url, false)
+		}
+		if (get) {
+			return problem(404, 'Not found')
+		}
+
+		sent.push({method: input.method, path, body})
+		if (world.refuses?.(path, input.method)) {
+			return problem(403, 'Forbidden')
+		}
+
+		if (input.method === 'POST' && parts[0] === 'projects' && parts[2] === 'tasks') {
+			const made: StoredTask = {
+				...(body as {title: string}),
+				id: Math.max(0, ...tasks.map(task => task.id)) + 1,
+				project_id: id,
+				// As the server does: a new task goes to the top of the manual order.
+				position: Math.min(2 ** 17, ...tasks.filter(task => task.project_id === id).map(task => task.position ?? 0)) / 2,
+			}
+			tasks.push(made)
+			return json(made, 201)
+		}
+		const task = tasks.find(each => each.id === id)
+		if (parts[0] !== 'tasks' || !task) {
+			return problem(404, 'Not found')
+		}
+		if (input.method === 'PUT' && parts[2] === 'schedule') {
+			schedules[id] = body as StoredSchedule
+			return json({task_id: id, ...schedules[id]})
+		}
+		if (input.method === 'PUT' && parts[2] === 'position') {
+			task.position = (body as {position: number}).position
+			return json(body)
+		}
+		if (input.method === 'PATCH') {
+			for (const {op, path: field, value} of body as {op: string, path: string, value: unknown}[]) {
+				if (op !== 'replace' && op !== 'add') {
+					throw new Error(`the stand-in server doesn't know the patch "${op}"`)
+				}
+				Object.assign(task, {[field.slice(1)]: value})
+			}
+			if (task.done && (schedules[id]?.rrule || task.repeat_after)) {
+				// As the server does: a repeating task moves on a day and stays open.
+				task.done = false
+				task.due_date = new Date(Date.parse(task.due_date!) + 86_400_000).toISOString().replace('.000Z', 'Z')
+			}
+			task.done_at = task.done ? '2026-12-18T12:00:00Z' : NO_DATE
+			return json({due_date: NO_DATE, ...task})
+		}
+		return problem(404, 'Not found')
+	}))
+	// Not counted among what was sent, when that is compared.
+	Object.defineProperty(sent, 'asked', {value: asked, enumerable: false})
+	return sent as typeof sent & {asked: string[]}
+}

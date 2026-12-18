@@ -1,0 +1,110 @@
+// Days, as a person means them: "today" is today where they are. A day is
+// written 2026-12-18; an instant is a moment in time, the same everywhere.
+
+/** A day of the calendar, written YYYY-MM-DD. They sort as text. */
+export type Day = string
+
+const dayFormats = new Map<string, Intl.DateTimeFormat>()
+
+function dayFormat(zone: string): Intl.DateTimeFormat {
+	let format = dayFormats.get(zone)
+	if (!format) {
+		// en-CA writes a date as YYYY-MM-DD.
+		format = new Intl.DateTimeFormat('en-CA', {timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit'})
+		dayFormats.set(zone, format)
+	}
+	return format
+}
+
+/** A time zone the browser knows, or the browser's own for one it doesn't. */
+export function knownZone(zone: string | undefined | null): string {
+	if (zone) {
+		try {
+			dayFormat(zone)
+			return zone
+		} catch {
+			// Not a zone this browser has.
+		}
+	}
+	return Intl.DateTimeFormat().resolvedOptions().timeZone
+}
+
+/** The day it is at an instant, in a time zone. */
+export function dayIn(instant: Date, zone: string): Day {
+	return dayFormat(zone).format(instant)
+}
+
+/** A day so many days after another (before it, for a negative number). */
+export function addDays(day: Day, days: number): Day {
+	const date = new Date(`${day}T00:00:00Z`)
+	date.setUTCDate(date.getUTCDate() + days)
+	return date.toISOString().slice(0, 10)
+}
+
+/** How many days from one day to another. */
+export function daysBetween(from: Day, to: Day): number {
+	return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000)
+}
+
+/**
+ * The instant a day starts in a time zone. Where the clocks skip midnight
+ * (it happens), the first instant that is in that day.
+ */
+export function startOfDay(day: Day, zone: string): Date {
+	// A zone is never more than a day from UTC: the start is somewhere in
+	// the two days around the day's UTC midnight, and is found by halving.
+	let before = Date.parse(`${day}T00:00:00Z`) - 86_400_000
+	let within = Date.parse(`${day}T00:00:00Z`) + 86_400_000
+	while (within - before > 1000) {
+		const middle = Math.floor((before + within) / 2000) * 1000
+		if (dayIn(new Date(middle), zone) < day) {
+			before = middle
+		} else {
+			within = middle
+		}
+	}
+	return new Date(within)
+}
+
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+/** A day as a row says it: Today, Tomorrow, Friday, Fri 25 Dec, 3 Jan 2028. */
+export function dayLabel(day: Day, today: Day): string {
+	const away = daysBetween(today, day)
+	if (away === 0) {
+		return 'Today'
+	}
+	if (away === 1) {
+		return 'Tomorrow'
+	}
+	if (away === -1) {
+		return 'Yesterday'
+	}
+	const date = new Date(`${day}T00:00:00Z`)
+	const weekday = WEEKDAYS[date.getUTCDay()]!
+	if (away > 1 && away < 7) {
+		return weekday
+	}
+	const short = `${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]}`
+	return day.slice(0, 4) === today.slice(0, 4) ? `${weekday.slice(0, 3)} ${short}` : `${short} ${day.slice(0, 4)}`
+}
+
+/** A day as a heading says it: "Today · Fri 18 Dec", "Monday · 21 Dec". */
+export function dayHeading(day: Day, today: Day): string {
+	const date = new Date(`${day}T00:00:00Z`)
+	const short = `${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]}`
+	const weekday = WEEKDAYS[date.getUTCDay()]!
+	const year = day.slice(0, 4) === today.slice(0, 4) ? '' : ` ${day.slice(0, 4)}`
+	const away = daysBetween(today, day)
+	if (away === 0 || away === 1) {
+		return `${away === 0 ? 'Today' : 'Tomorrow'} · ${weekday.slice(0, 3)} ${short}`
+	}
+	return `${weekday} · ${short}${year}`
+}
+
+/** The time of day at an instant in a time zone, the way the person's language writes it: 5:00 PM, 17:00. */
+export function timeIn(instant: Date, zone: string, locale?: string): string {
+	// Some browsers put a narrow space before AM and PM, some a plain one: a plain one here, always.
+	return new Intl.DateTimeFormat(locale, {timeZone: zone, hour: 'numeric', minute: '2-digit'}).format(instant).replace(/\s/g, ' ')
+}

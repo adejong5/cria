@@ -18,9 +18,9 @@ export const routes: RouteRecordRaw[] = [
 	{path: '/auth/openid/:provider', name: 'openid', component: () => import('@/pages/auth/OpenIdPage.vue'), meta: {public: true, title: 'Signing in'}},
 
 	{path: '/', redirect: {name: 'today'}},
-	{path: '/inbox', name: 'inbox', component: () => import('@/pages/ComingSoon.vue'), meta: {title: 'Inbox'}},
-	{path: '/today', name: 'today', component: () => import('@/pages/ComingSoon.vue'), meta: {title: 'Today'}},
-	{path: '/upcoming', name: 'upcoming', component: () => import('@/pages/ComingSoon.vue'), meta: {title: 'Upcoming'}},
+	{path: '/inbox', name: 'inbox', component: () => import('@/pages/ListPage.vue'), meta: {title: 'Inbox'}},
+	{path: '/today', name: 'today', component: () => import('@/pages/TodayPage.vue'), meta: {title: 'Today'}},
+	{path: '/upcoming', name: 'upcoming', component: () => import('@/pages/UpcomingPage.vue'), meta: {title: 'Upcoming'}},
 	{path: '/lists', name: 'lists', component: () => import('@/pages/ListsPage.vue'), meta: {title: 'Lists'}},
 	{path: '/lists/:id(\\d+)', name: 'list', component: () => import('@/pages/ListPage.vue'), meta: {title: 'List'}},
 	{path: '/about/look', name: 'look', component: () => import('@/pages/ComponentsPage.vue'), meta: {title: 'Look and feel'}},

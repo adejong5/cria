@@ -13,7 +13,7 @@
 			Back to Today
 		</RouterLink>
 		<a
-			:href="classicScreen(undefined)"
+			:href="CLASSIC_HOME"
 			class="text-sm text-muted underline"
 		>Open the classic app</a>
 	</section>
@@ -21,5 +21,5 @@
 
 <script setup lang="ts">
 import {RouterLink} from 'vue-router'
-import {classicScreen} from '@/router/classic'
+import {CLASSIC_HOME} from '@/router/classic'
 </script>

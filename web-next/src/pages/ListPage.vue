@@ -1,56 +1,59 @@
 <template>
-	<section class="mx-auto flex max-w-xl flex-col gap-3 px-6 py-10">
-		<h1 class="flex items-center gap-3 text-2xl font-semibold">
+	<section class="mx-auto flex max-w-2xl flex-col gap-4 px-4 py-8">
+		<h1 class="flex items-center gap-3 px-1 text-2xl font-semibold">
 			<span
-				v-if="colour"
+				v-if="colour && !inbox"
 				class="size-3 shrink-0 rounded-full"
 				:style="{background: colour}"
 				aria-hidden="true"
 			/>
-			{{ list?.title ?? (lists.isSuccess.value ? 'This list isn\'t here' : '') }}
+			{{ heading }}
 		</h1>
 		<p
 			v-if="lists.isError.value && !list"
 			role="alert"
-			class="text-danger"
+			class="px-1 text-danger"
 		>
 			{{ sayProblem(lists.error.value, 'The list couldn\'t be loaded.') }}
 		</p>
 		<p
 			v-else-if="lists.isSuccess.value && !list"
-			class="text-muted"
+			class="px-1 text-muted"
 		>
 			It may have been deleted or archived, or it isn't shared with you.
 		</p>
-		<template v-else-if="list">
-			<p class="text-muted">
-				The tasks of a list aren't shown here yet. Until they are, the classic app has them.
-			</p>
-			<a
-				:href="`${CLASSIC_PREFIX}/projects/${list.id}`"
-				class="inline-flex min-h-tap items-center self-start rounded-card bg-primary px-5 font-medium text-on-primary"
-			>Open in the classic app</a>
-		</template>
+		<ListTasks
+			v-else-if="list"
+			:key="list.id"
+			:list="list"
+			:inbox="inbox"
+		/>
 	</section>
 </template>
 
 <script setup lang="ts">
 import {computed, watchEffect} from 'vue'
 import {useRoute} from 'vue-router'
+import {useSession} from '@/auth/session'
 import {sayProblem} from '@/client/problem'
 import {useLists} from '@/client/queries/lists'
+import ListTasks from '@/components/tasks/ListTasks.vue'
 import {cssColour} from '@/lists/colours'
-import {CLASSIC_PREFIX} from '@/router/classic'
 
-// One list. Its tasks come with the task lists; until then, its name and a way to them.
+// One list and its tasks. The inbox is a list too: the one new tasks go to
+// when no other is named.
 
 const route = useRoute()
+const {user} = useSession()
 const lists = useLists()
-const list = computed(() => lists.data.value?.find(each => each.id === Number(route.params.id)))
+const inbox = computed(() => route.name === 'inbox')
+const wanted = computed(() => inbox.value ? user.value?.settings?.default_project_id : Number(route.params.id))
+const list = computed(() => lists.data.value?.find(each => each.id === wanted.value))
 const colour = computed(() => cssColour(list.value?.hex_color))
+const heading = computed(() => inbox.value ? 'Inbox' : list.value?.title ?? (lists.isSuccess.value ? 'This list isn\'t here' : ''))
 
 watchEffect(() => {
-	if (list.value?.title) {
+	if (!inbox.value && list.value?.title) {
 		document.title = `${list.value.title} · Cria`
 	}
 })
