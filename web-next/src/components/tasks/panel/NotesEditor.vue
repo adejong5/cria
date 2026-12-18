@@ -37,6 +37,7 @@ import Link from '@tiptap/extension-link'
 import {TaskItem, TaskList} from '@tiptap/extension-list'
 import StarterKit from '@tiptap/starter-kit'
 import {EditorContent, useEditor} from '@tiptap/vue-3'
+import {linkable} from '@/notes/html'
 
 /**
  * The editor of a task's notes: rich text, stored as the classic app
@@ -97,7 +98,13 @@ const editor = useEditor({
 	editable: true,
 	extensions: [
 		StarterKit.configure({link: false}),
-		PlainLink.configure({openOnClick: false, HTMLAttributes: {rel: 'noopener noreferrer nofollow', target: '_blank'}}),
+		// Only the addresses that notes edited here may link to (notes/html.ts):
+		// a link to another kind, pasted in, stays as its text.
+		PlainLink.configure({
+			openOnClick: false,
+			isAllowedUri: address => linkable(address),
+			HTMLAttributes: {rel: 'noopener noreferrer nofollow', target: '_blank'},
+		}),
 		TaskList,
 		Item.configure({nested: true}),
 	],

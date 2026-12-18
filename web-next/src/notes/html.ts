@@ -33,6 +33,15 @@ const KEPT: Record<string, readonly string[]> = {
 /** The addresses a link in the editor keeps. The classic editor has more (obsidian:, notion:). */
 const LINKED = /^(https?:\/\/|ftp:\/\/|mailto:|tel:)/i
 
+/**
+ * Whether the editor keeps a link to this address. The editor is given
+ * the same rule (NotesEditor), so it can't write a link that `editable`
+ * then turns down, which would leave the notes shown and not edited.
+ */
+export function linkable(address: string): boolean {
+	return LINKED.test(address)
+}
+
 function parsed(html: string): DocumentFragment {
 	const template = document.createElement('template')
 	// A template's content runs nothing and loads nothing.

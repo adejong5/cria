@@ -10,6 +10,7 @@ import {makeToken} from '@/auth/testToken'
 import {TOKEN_KEY} from '@/auth/token'
 import TaskPanel from '@/components/tasks/TaskPanel.vue'
 import {useToasts} from '@/components/ui/toasts'
+import {editable} from '@/notes/html'
 import {setNow} from '@/tasks/now'
 import {server, type StoredTask, taskList, type World} from '@/tasks/testServer'
 
@@ -592,6 +593,23 @@ describe('notes', () => {
 	it('that are an image alone say so, not that there are none', async () => {
 		const {wrapper} = await open(home({description: '<p><img src="https://example.com/chart.png"></p>'}))
 		expect(wrapper.find('[data-notes="shown"]').text()).toBe('[image]')
+	})
+
+	it('keep only the links that notes edited here may have, so what is saved can be edited again', async () => {
+		const world = home()
+		const {wrapper} = await open(world)
+		const editor = wrapper.findComponent({name: 'EditorContent'}).props('editor') as {commands: {insertContent: (html: string) => void}}
+		// As pasted: links of kinds the editor doesn't keep, among ones it does.
+		editor.commands.insertContent('<p><a href="sms:+15550100">text me</a> <a href="/elsewhere">here</a> <a href="#top">up</a> <a href="xmpp:someone@example.com">chat</a> <a href="https://example.com/a">site</a> <a href="mailto:someone@example.com">mail</a></p>')
+		await wrapper.find('.tiptap').trigger('blur')
+		await flushPromises()
+		const saved = world.tasks[0]!.description ?? ''
+		expect(editable(saved)).toBe(true)
+		const links = [...new DOMParser().parseFromString(saved, 'text/html').querySelectorAll('a')].map(link => link.getAttribute('href'))
+		expect(links).toEqual(['https://example.com/a', 'mailto:someone@example.com'])
+		// The words of the others stay.
+		expect(saved).toContain('text me')
+		expect(saved).toContain('chat')
 	})
 
 	it('take a change back to what was last saved from here as the change it is', async () => {

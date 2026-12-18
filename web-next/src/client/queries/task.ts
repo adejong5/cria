@@ -87,7 +87,7 @@ export function useTaskEvent(id: MaybeRefOrGetter<number | undefined>, wanted: M
  * unless the server refuses the change. The task by itself is asked for
  * again here, after the last of its changes, unless `again` says not to.
  */
-async function inTurn<Answer>(queries: QueryClient, id: number, touched: readonly unknown[] | null, show: () => void, send: () => Promise<Answer>, again = true): Promise<Answer> {
+async function inTurn<Answer>(queries: QueryClient, id: number, touched: readonly unknown[] | null, show: () => void, send: () => Promise<Answer>, {again = true}: {again?: boolean} = {}): Promise<Answer> {
 	began(queries)
 	// An answer that is on its way was asked before this change: it mustn't
 	// undo what is shown. A list that was being loaded is given up, and so
@@ -264,7 +264,7 @@ export function useChangeTask() {
 	function remove(id: number): Promise<void> {
 		return inTurn(queries, id, TASKS, () => outOfEveryPage(queries, id), async () => {
 			await tasksDelete({path: {task: id}})
-		}, false)
+		}, {again: false})
 	}
 
 	/** Takes the task back out of the trash. */
