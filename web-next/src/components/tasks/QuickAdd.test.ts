@@ -54,7 +54,8 @@ beforeEach(() => {
 	// A Friday, a little after noon: on this device's clock, which upstream's
 	// parser asks, and where the person is.
 	vi.useFakeTimers({toFake: ['Date'], now: new Date(2026, 11, 18, 12, 10)})
-	localStorage.setItem(TOKEN_KEY, makeToken({exp: Math.floor(Date.now() / 1000) + 600}))
+	// A session that lasts over the midnight one test waits for.
+	localStorage.setItem(TOKEN_KEY, makeToken({exp: Math.floor(Date.now() / 1000) + 2 * 86_400}))
 	setNow(new Date('2026-12-18T18:10:00Z'))
 	useToasts().toasts.value.forEach(toast => useToasts().dismiss(toast.id))
 })
@@ -68,7 +69,7 @@ describe('the quick-add line', () => {
 	it('shows what it understood as chips, and saves it: a time as a time', async () => {
 		const {wrapper, sent} = await line(home())
 		await type(wrapper, 'Pick up the dry cleaning tomorrow at 5pm @errands @new #House +sam !4')
-		expect(chips(wrapper)).toEqual(['due: Tomorrow 5:00 PM', 'list: House', 'priority: P1', 'label: Errands', 'label: new (new label)', 'person: Sam Doe'])
+		expect(chips(wrapper)).toEqual(['due: Tomorrow 5:00 PM', 'list: House', 'priority: P1', 'label: Errands', 'label: new (new label)', 'person: Sam Doe (sam)'])
 
 		await add(wrapper)
 		expect(sent).toEqual([
@@ -115,7 +116,7 @@ describe('the quick-add line', () => {
 	it('reads the shortcuts the account has chosen, or none', async () => {
 		const upstream = await line({...home(), style: 'vikunja'})
 		await type(upstream.wrapper, 'Milk *errands +House @sam')
-		expect(chips(upstream.wrapper)).toEqual(['list: House', 'label: Errands', 'person: Sam Doe'])
+		expect(chips(upstream.wrapper)).toEqual(['list: House', 'label: Errands', 'person: Sam Doe (sam)'])
 		upstream.wrapper.unmount()
 
 		resetSession()
@@ -202,6 +203,56 @@ describe('the quick-add line', () => {
 		expect(sent.map(each => `${each.method} ${each.path}`)).toEqual(['POST /projects/2/tasks', 'POST /labels', 'PUT /tasks/1/labels/bulk'])
 		expect(sent[0]!.body).toEqual({title: 'Milk'})
 		expect(sent[2]!.body).toEqual({labels: [{id: 7}, {id: 8}]})
+	})
+
+	it('gives a task to the person of that username, never to one who took it for a name', async () => {
+		const world = home()
+		world.people![3] = [{id: 1, username: 'robin'}, {id: 9, username: 'mallory', name: 'sam'}, {id: 2, username: 'sam', name: 'Sam Doe'}]
+		const {wrapper, sent} = await line(world, {list: 3})
+		await type(wrapper, 'Pay the rent +sam')
+		expect(chips(wrapper)).toEqual(['person: Sam Doe (sam)'])
+		await add(wrapper)
+		expect((sent[0]!.body as {assignees: unknown}).assignees).toEqual([{id: 2}])
+		// A name is not a way to be found.
+		await type(wrapper, 'Pay the rent +"Sam Doe"')
+		expect(chips(wrapper)).toEqual([])
+	})
+
+	it('waits for the people of the list before it saves a task for one of them', async () => {
+		let let_go = () => {}
+		const held = new Promise<void>(done => {
+			let_go = done
+		})
+		const {wrapper, sent} = await line({...home(), holds: path => path === '/projects/3/users/search' ? held : undefined})
+		await type(wrapper, 'Pay the rent #House +sam')
+		expect(chips(wrapper)).toEqual(['list: House'])
+		await wrapper.find('form').trigger('submit')
+		await flushPromises()
+		expect(sent).toEqual([])
+		let_go()
+		await flushPromises()
+		expect(sent).toEqual([{method: 'POST', path: '/projects/3/tasks', body: {title: 'Pay the rent', assignees: [{id: 2}]}}])
+	})
+
+	it('doesn\'t save a task for someone when the people of the list can\'t be loaded', async () => {
+		const {wrapper, sent} = await line({...home(), fails: path => path.endsWith('/users/search')})
+		await type(wrapper, 'Pay the rent +sam')
+		await add(wrapper)
+		expect(sent).toEqual([])
+		expect(wrapper.find('[role="alert"]').text()).toBe('The people of this list couldn\'t be loaded, so the task wasn\'t added. Try again, or take the names out.')
+	})
+
+	it('reads the line at the moment it is saved, not when it was typed', async () => {
+		const {wrapper, sent} = await line(home())
+		await type(wrapper, 'Call back in 2 hours')
+		await type(wrapper, 'Water the plants today')
+		// Left open over midnight, and a bit: on the device and where the person is.
+		vi.setSystemTime(new Date(2026, 11, 19, 0, 30))
+		setNow(new Date('2026-12-19T06:30:00Z'))
+		await flushPromises()
+		expect(chips(wrapper)).toEqual(['due: Today'])
+		await add(wrapper)
+		expect((sent[0]!.body as {due_date: string}).due_date).toBe('2026-12-19T06:00:00.000Z')
 	})
 
 	it('asks for a list when there is none to add to', async () => {

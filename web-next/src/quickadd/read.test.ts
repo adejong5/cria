@@ -1,5 +1,5 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
-import {type Known, NOTHING_SKIPPED, read, type Skipped} from './read'
+import {type Known, listOf, NOTHING_SKIPPED, read, type Skipped} from './read'
 
 // A Friday, a little after noon.
 const NOW = new Date(2026, 11, 18, 12, 10)
@@ -66,6 +66,15 @@ describe('reading a line', () => {
 		expect(read('Plan *a *b +Work @sam !5', 'vikunja', known)).toEqual({title: 'Plan', due: null, list: 'Work', priority: 5, labels: ['a', 'b'], people: ['sam']})
 		expect(read('Plan @a @b #Work +sam !5', 'todoist', known)).toEqual({title: 'Plan', due: null, list: 'Work', priority: 5, labels: ['a', 'b'], people: ['sam']})
 		expect(read('Plan #"My list" @\'two words\'', 'todoist', known)).toMatchObject({title: 'Plan', list: 'My list', labels: ['two words']})
+	})
+
+	it('finds the list alone the way the whole reading does', () => {
+		expect(listOf('Plan @a tomorrow #Work +sam', 'todoist', known.list)).toBe('Work')
+		expect(listOf('Plan #nowhere', 'todoist', known.list)).toBeNull()
+		expect(listOf('"Plan #Work"', 'todoist', known.list)).toBeNull()
+		expect(listOf('Plan #Work', 'todoist', known.list, skip({list: true}))).toBeNull()
+		// A label's sign comes first: this is a label, as it is for the whole reading.
+		expect(listOf('Plan @#Work', 'todoist', known.list)).toBe(read('Plan @#Work', 'todoist', known).list)
 	})
 
 	it('leaves a list or a person that isn\'t there as words', () => {

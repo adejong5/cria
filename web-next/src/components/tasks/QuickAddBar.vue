@@ -31,13 +31,12 @@
 <script setup lang="ts">
 import {computed, onBeforeUnmount, onMounted} from 'vue'
 import {useRoute} from 'vue-router'
-import {PREFIXES, type PrefixMode} from '@upstream/modules/quickAddMagic/prefixes'
 import {useSession} from '@/auth/session'
 import {takesTasks, useLists} from '@/client/queries/lists'
 import NavIcon from '@/components/NavIcon.vue'
 import QuickAdd from '@/components/tasks/QuickAdd.vue'
 import CDialog from '@/components/ui/CDialog.vue'
-import {styleOf} from '@/quickadd/style'
+import {prefixesOf, styleOf} from '@/quickadd/style'
 
 /**
  * Quick add, from every screen: the Q key, the sidebar's button, and on a
@@ -64,8 +63,7 @@ const list = computed(() => shown.value?.id ?? inbox.value)
 const label = computed(() => shown.value && shown.value.id !== inbox.value ? `Add a task to ${shown.value.title}` : 'Add a task to your inbox')
 
 const example = computed(() => {
-	const style = styleOf(user.value?.settings?.frontend_settings)
-	const prefixes = style === 'off' ? undefined : PREFIXES[style as PrefixMode]
+	const prefixes = prefixesOf(styleOf(user.value?.settings?.frontend_settings))
 	return prefixes ? `Milk tomorrow at 5pm ${prefixes.project}Groceries ${prefixes.label}errands !3` : 'Milk'
 })
 

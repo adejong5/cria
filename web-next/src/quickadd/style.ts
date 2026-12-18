@@ -1,4 +1,13 @@
-import type {Style} from '@/quickadd/read'
+import {PREFIXES, type Prefixes, type PrefixMode} from '@upstream/modules/quickAddMagic/prefixes'
+
+/** The two sets of shortcuts: upstream's own, and the ones Todoist uses. */
+export type Style = 'vikunja' | 'todoist'
+
+/** The signs a set of shortcuts writes a label, a list, a priority and a person with; none when it is off. */
+export function prefixesOf(style: Style | 'off'): Prefixes | undefined {
+	// Upstream names its sets the same.
+	return style === 'off' ? undefined : PREFIXES[style as PrefixMode]
+}
 
 /**
  * Which shortcuts the person writes a task's details with, or 'off' for

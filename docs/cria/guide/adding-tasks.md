@@ -48,7 +48,7 @@ There are two sets of shortcuts. Cria starts with Todoist's. It follows the **Qu
 | Assignee | `@name` | `+name` |
 | Priority | `!1` to `!5` | `!1` to `!5` |
 
-A name of several words goes in quotes: `#"Grocery run"`. An assignee has to be someone the list is shared with.
+A name of several words goes in quotes: `#"Grocery run"`. An assignee is written by username, and has to be someone the list is shared with.
 
 ::: warning Priority numbers run the other way
 In quick add, `!1` is the lowest priority and `!5` the highest. That's the opposite of Todoist, where P1 is the most urgent. The chip shows the priority the way Cria does everywhere else: `!4` and `!5` are P1, `!3` is P2, `!1` and `!2` are P3.

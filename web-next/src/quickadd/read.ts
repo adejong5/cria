@@ -1,8 +1,8 @@
 import {parseDate} from '@upstream/modules/quickAddMagic/dateParser'
 import {getItemsFromPrefix} from '@upstream/modules/quickAddMagic/prefixParser'
-import {PREFIXES, type PrefixMode} from '@upstream/modules/quickAddMagic/prefixes'
 import {getPriority} from '@upstream/modules/quickAddMagic/priorityParser'
 import {cleanupItemText} from '@upstream/modules/quickAddMagic/textCleanup'
+import {prefixesOf, type Style} from '@/quickadd/style'
 import type {Day} from '@/tasks/days'
 
 // What a line of text says about the task it is to become: "Milk tomorrow
@@ -14,9 +14,6 @@ import type {Day} from '@/tasks/days'
 //
 // Upstream's words for repeating ("every week") are left for the repeat
 // rules: here they stay in the title.
-
-/** The two sets of shortcuts: upstream's own, and the ones Todoist uses. */
-export type Style = 'vikunja' | 'todoist'
 
 /**
  * A day, and a time on it when one was said: minutes after midnight. Both
@@ -91,35 +88,51 @@ function dueFrom(text: string, now: Date): {due: ReadDue, rest: string} | null {
 	}
 }
 
+const NOTHING: Omit<Read, 'title'> = {due: null, list: null, priority: null, labels: [], people: []}
+
+/** Whether a line is in quotes: then it is a title and nothing else. */
+function quoted(whole: string): boolean {
+	return whole.length >= 2 && ['"', '\''].some(quote => whole.startsWith(quote) && whole.endsWith(quote))
+}
+
+const kept = (names: readonly string[]) => (name: string) => !names.some(each => sameName(each, name))
+// Upstream's parser takes "Errands" and "errands" for two: here they are one, the first.
+const once = (name: string, index: number, all: string[]) => all.findIndex(each => sameName(each, name)) === index
+
+/** The first two parts of a line: its labels, and the list it names. */
+function labelsAndList(whole: string, style: Style, knownList: Known['list'], skipped: Skipped) {
+	const prefixes = prefixesOf(style)!
+	const labels = getItemsFromPrefix(whole, prefixes.label).filter(kept(skipped.labels)).filter(once)
+	// Every spelling of a label is taken out of the title: upstream's cleanup doesn't mind case.
+	let text = cleanupItemText(whole, labels, prefixes.label)
+	const named = getItemsFromPrefix(text, prefixes.project)[0]
+	const list = named !== undefined && !skipped.list && knownList(named) ? named : null
+	if (list !== null) {
+		text = cleanupItemText(text, [list], prefixes.project)
+	}
+	return {prefixes, labels, list, text}
+}
+
+/**
+ * The list a line names, and nothing else of it: for what has to be known
+ * before the rest can be read (who the list's tasks can be given to).
+ */
+export function listOf(line: string, style: Style, knownList: Known['list'], skipped: Skipped = NOTHING_SKIPPED): string | null {
+	const whole = line.trim()
+	return quoted(whole) ? null : labelsAndList(whole, style, knownList, skipped).list
+}
+
 /**
  * Reads a line. `now` is the moment "today" and "in two hours" count
  * from, by this device's clock.
  */
 export function read(line: string, style: Style, known: Known, skipped: Skipped = NOTHING_SKIPPED, now: Date = new Date()): Read {
 	const whole = line.trim()
-	const plain: Read = {title: whole, due: null, list: null, priority: null, labels: [], people: []}
-	// In quotes, a line is a title and nothing else.
-	if (whole.length >= 2 && ['"', '\''].some(quote => whole.startsWith(quote) && whole.endsWith(quote))) {
-		return {...plain, title: whole.slice(1, -1)}
+	if (quoted(whole)) {
+		return {...NOTHING, title: whole.slice(1, -1)}
 	}
-	const prefixes = PREFIXES[style as PrefixMode]
-	if (prefixes === undefined) {
-		return plain
-	}
-	const kept = (names: readonly string[]) => (name: string) => !names.some(each => sameName(each, name))
-	// Upstream's parser takes "Errands" and "errands" for two: here they are one, the first.
-	const once = (name: string, index: number, all: string[]) => all.findIndex(each => sameName(each, name)) === index
-	let text = whole
-
-	const labels = getItemsFromPrefix(text, prefixes.label).filter(kept(skipped.labels)).filter(once)
-	// Every spelling of a label is taken out of the title: upstream's cleanup doesn't mind case.
-	text = cleanupItemText(text, labels, prefixes.label)
-
-	const named = getItemsFromPrefix(text, prefixes.project)[0]
-	const list = named !== undefined && !skipped.list && known.list(named) ? named : null
-	if (list !== null) {
-		text = cleanupItemText(text, [list], prefixes.project)
-	}
+	const {prefixes, labels, list, text: afterList} = labelsAndList(whole, style, known.list, skipped)
+	let text = afterList
 
 	// "!0" is no priority: it says nothing.
 	const found = skipped.priority ? null : getPriority(text, prefixes.priority)
@@ -139,5 +152,5 @@ export function read(line: string, style: Style, known: Known, skipped: Skipped 
 	// Upstream's parser leaves the spaces around what it takes out.
 	const title = text.replace(/\s+/g, ' ').trim()
 	// Nothing left to call it: the line is its own title, with nothing read from it.
-	return title === '' ? plain : {title, due: dated?.due ?? null, list, priority, labels, people}
+	return title === '' ? {...NOTHING, title: whole} : {title, due: dated?.due ?? null, list, priority, labels, people}
 }

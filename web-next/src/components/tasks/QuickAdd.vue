@@ -68,7 +68,6 @@
 
 <script setup lang="ts">
 import {computed, ref, useId, useTemplateRef, watch} from 'vue'
-import {PREFIXES, type PrefixMode} from '@upstream/modules/quickAddMagic/prefixes'
 import {useSession} from '@/auth/session'
 import {sayProblem} from '@/client/problem'
 import {useLabels} from '@/client/queries/labels'
@@ -78,10 +77,10 @@ import {useAddTask} from '@/client/queries/tasks'
 import CButton from '@/components/ui/CButton.vue'
 import CChip from '@/components/ui/CChip.vue'
 import {useToasts} from '@/components/ui/toasts'
-import {type Known, NOTHING_SKIPPED, read, type Read, sameName, type Skipped} from '@/quickadd/read'
-import {styleOf} from '@/quickadd/style'
+import {listOf, NOTHING_SKIPPED, read, type Read, sameName, type Skipped} from '@/quickadd/read'
+import {prefixesOf, styleOf} from '@/quickadd/style'
 import {type Day, dayIn, dayLabel, instantAt, minutesIn, timeIn} from '@/tasks/days'
-import {useNow} from '@/tasks/now'
+import {useClock, useNow} from '@/tasks/now'
 import {levelOf} from '@/tasks/task'
 
 /**
@@ -128,31 +127,43 @@ const toasts = useToasts()
 const adding = useAddTask()
 
 const style = computed(() => styleOf(user.value?.settings?.frontend_settings))
-const listPrefix = computed(() => style.value === 'off' ? '' : PREFIXES[style.value as PrefixMode]?.project ?? '')
+const listPrefix = computed(() => prefixesOf(style.value)?.project ?? '')
 
 // A list that tasks can be added to, by its name: the first of that name.
 function listNamed(name: string) {
 	return (lists.data.value ?? []).find(list => sameName(list.title ?? '', name) && takesTasks(list))
 }
 
-function reading(known: Known): Read {
-	return style.value === 'off'
-		? {title: line.value.trim(), due: null, list: null, priority: null, labels: [], people: []}
-		: inZone(read(line.value, style.value, known, skipped.value))
-}
-
-// "In two hours" is a moment: its day and time are what the clocks show then where the person is.
-function inZone(read: Read): Read {
-	const at = read.due?.instant
-	return at ? {...read, due: {day: dayIn(at, zone.value), minutes: minutesIn(at, zone.value), instant: at}} : read
-}
+const knownList = (name: string) => listNamed(name) !== undefined
 
 // Who a task can be given to depends on its list: the list is read first.
-const named = computed(() => reading({list: name => listNamed(name) !== undefined, person: () => false}).list)
+const named = computed(() => style.value === 'off' ? null : listOf(line.value, style.value, knownList, skipped.value))
 const target = computed(() => (named.value === null ? undefined : listNamed(named.value)?.id) ?? props.list)
 const people = useListPeople(target)
-const personNamed = (name: string) => (people.data.value ?? []).find(person => sameName(person.username ?? '', name) || sameName(person.name ?? '', name))
-const found = computed(() => reading({list: name => listNamed(name) !== undefined, person: name => personNamed(name) !== undefined}))
+// By username, and nothing else: a name is whatever its owner made it, another's username too.
+const personNamed = (name: string) => (people.data.value ?? []).find(person => sameName(person.username ?? '', name))
+
+/**
+ * What the line says, read now: "today" and "in two hours" count from
+ * this moment. With `anyone`, whoever is named counts as someone the
+ * list's tasks can be given to: that says who the line would like.
+ */
+function reading(anyone = false): Read {
+	if (style.value === 'off') {
+		return {title: line.value.trim(), due: null, list: null, priority: null, labels: [], people: []}
+	}
+	const found = read(line.value, style.value, {list: knownList, person: name => anyone || personNamed(name) !== undefined}, skipped.value)
+	// "In two hours" is a moment: its day and time are what the clocks show then where the person is.
+	const at = found.due?.instant
+	return at ? {...found, due: {day: dayIn(at, zone.value), minutes: minutesIn(at, zone.value), instant: at}} : found
+}
+
+const clock = useClock()
+// What the chips show. Read again as time goes by: a line left open over midnight has another "today".
+const found = computed(() => {
+	void clock.value
+	return reading()
+})
 
 const labelNamed = (name: string) => (labels.data.value ?? []).find(label => sameName(label.title, name))
 
@@ -181,8 +192,10 @@ const chips = computed<Chip[]>(() => {
 	}
 	for (const name of read.people) {
 		const person = personNamed(name)
-		const text = person?.name || person?.username || name
-		all.push({kind: 'person', key: `person:${name.toLowerCase()}`, text, tone: 'plain', remove: `Don't assign ${text}`, name})
+		// The username is always said: it is what was matched, and what tells two people of one name apart.
+		const username = person?.username ?? name
+		const text = person?.name && !sameName(person.name, username) ? `${person.name} (${username})` : username
+		all.push({kind: 'person', key: `person:${name.toLowerCase()}`, text, tone: 'plain', remove: `Don't assign ${username}`, name})
 	}
 	return all
 })
@@ -213,19 +226,26 @@ watch(line, now => {
 })
 
 async function submit(): Promise<void> {
-	const read = found.value
 	const list = target.value
-	if (!read.title || list === undefined || busy.value) {
+	if (!line.value.trim() || list === undefined || busy.value) {
 		return
 	}
 	busy.value = true
 	problem.value = ''
 	try {
+		const wanted = reading(true)
 		// Which labels there are has to be known: saved before that, one that exists would be made again.
-		if (read.labels.length && !labels.isSuccess.value && !(await labels.refetch({cancelRefetch: false})).isSuccess) {
+		if (wanted.labels.length && !labels.isSuccess.value && !(await labels.refetch({cancelRefetch: false})).isSuccess) {
 			problem.value = 'Your labels couldn\'t be loaded, so the task wasn\'t added. Try again, or take the labels out.'
 			return
 		}
+		// And who the list's tasks can be given to: saved before that, the task would go to nobody.
+		if (wanted.people.length && !people.isSuccess.value && !(await people.refetch({cancelRefetch: false})).isSuccess) {
+			problem.value = 'The people of this list couldn\'t be loaded, so the task wasn\'t added. Try again, or take the names out.'
+			return
+		}
+		// Read at the moment it is saved, not when the last key was pressed.
+		const read = reading()
 		const due = read.due ?? (props.due === undefined ? null : {day: props.due, minutes: null})
 		const {missed} = await adding.mutateAsync({
 			list,
