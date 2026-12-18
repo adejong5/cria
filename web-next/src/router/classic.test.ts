@@ -8,6 +8,13 @@ describe('classicAddress', () => {
 		expect(classicAddress('/share/abc/auth', '/share/abc/auth#x')).toBe('/classic/share/abc/auth#x')
 	})
 
+	it('hands over the task addresses that only the classic app has', () => {
+		expect(classicAddress('/tasks/PROJ-12', '/tasks/PROJ-12')).toBe('/classic/tasks/PROJ-12')
+		expect(classicAddress('/tasks/by/upcoming', '/tasks/by/upcoming')).toBe('/classic/tasks/by/upcoming')
+		expect(classicAddress('/tasks', '/tasks')).toBe('/classic/tasks')
+		expect(classicAddress('/tasks/12/edit', '/tasks/12/edit')).toBe('/classic/tasks/12/edit')
+	})
+
 	it('hands over the email link that is still the classic app\'s, with its token', () => {
 		expect(classicAddress('/', '/#accountDeletionConfirm=tok')).toBe('/classic/#accountDeletionConfirm=tok')
 		expect(classicAddress('/today', '/today?a=1&accountDeletionConfirm=tok')).toBe('/classic/today?a=1&accountDeletionConfirm=tok')
@@ -26,6 +33,7 @@ describe('classicAddress', () => {
 		expect(classicAddress('/lists', '/lists?sort=due')).toBeNull()
 		expect(classicAddress('/about', '/about')).toBeNull()
 		expect(classicAddress('/tasks/12', '/tasks/12')).toBeNull()
+		expect(classicAddress('/tasks/12/', '/tasks/12/?from=mail')).toBeNull()
 	})
 
 	it('goes by whole parts of the path', () => {

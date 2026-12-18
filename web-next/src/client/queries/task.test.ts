@@ -57,8 +57,11 @@ afterEach(() => vi.unstubAllGlobals())
 
 describe('what is asked for again after a change to a task', () => {
 	it('is the task alone for its notes, a label, or who has it: no list orders tasks by those', async () => {
-		const {changes, stale} = setup()
+		const {changes, stale, queries} = setup()
+		const asked = vi.spyOn(queries, 'invalidateQueries')
 		await changes.set(5, {description: '<p>The fern too</p>'})
+		// Once, not once for the task and once more for its lists.
+		expect(asked.mock.calls.map(([filter]) => typeof filter === 'function' ? filter().queryKey : filter?.queryKey)).toEqual([oneKey(5)])
 		await changes.label(5, {id: 7, title: 'Errands'}, true)
 		await changes.person(5, {id: 1, username: 'robin'}, true)
 		await changes.set(5, {reminders: []})

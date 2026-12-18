@@ -95,10 +95,11 @@ function turnsOf(queries: QueryClient, id: number): Turns {
  *
  * `touched` is the key of the lists of tasks that are asked for again
  * after it: the ones the change can put the task into or out of, or
- * order it differently in. What a list shows of the task itself is
- * changed where it is held (`show`), and needs no asking.
+ * order it differently in; null for none. What a list shows of the task
+ * itself is changed where it is held (`show`), and needs no asking. The
+ * task by itself is asked for again here, after the last of its changes.
  */
-async function inTurn<Answer>(queries: QueryClient, id: number, touched: readonly unknown[], show: () => void, send: () => Promise<Answer>): Promise<Answer> {
+async function inTurn<Answer>(queries: QueryClient, id: number, touched: readonly unknown[] | null, show: () => void, send: () => Promise<Answer>): Promise<Answer> {
 	const mine = turnsOf(queries, id)
 	mine.waiting++
 	began(queries)
@@ -140,12 +141,12 @@ export type Fields = Partial<Pick<ApiTask, 'title' | 'description' | 'priority' 
  * it comes in its list when that is sorted by them. Nothing lists a task
  * by the rest.
  */
-function touchedBy(queries: QueryClient, id: number, fields: Fields, timing: Timing | undefined): readonly unknown[] {
+function touchedBy(queries: QueryClient, id: number, fields: Fields, timing: Timing | undefined): readonly unknown[] | null {
 	const set = Object.keys(fields)
 	if (timing || set.some(field => field === 'project_id' || field.endsWith('_date'))) {
 		return TASKS
 	}
-	return set.includes('title') || set.includes('priority') ? ofList(listOf(queries, id)) : oneKey(id)
+	return set.includes('title') || set.includes('priority') ? ofList(listOf(queries, id)) : null
 }
 
 /** What of a task's schedule its panel changes: whether the due date has a time, and its time zone. */
@@ -206,7 +207,7 @@ export function useChangeTask() {
 
 	/** Puts a label on the task, or takes it off. */
 	function label(id: number, which: KnownLabel, on: boolean): Promise<void> {
-		return inTurn(queries, id, oneKey(id), () => {
+		return inTurn(queries, id, null, () => {
 			inEveryPage(queries, id, task => ({
 				...task,
 				labels: [...(task.labels ?? []).filter(each => each.id !== which.id), ...(on ? [which] : [])],
@@ -234,7 +235,7 @@ export function useChangeTask() {
 
 	/** Gives the task to someone, or takes it from them. */
 	function person(id: number, who: Person, on: boolean): Promise<void> {
-		return inTurn(queries, id, oneKey(id), () => {
+		return inTurn(queries, id, null, () => {
 			inEveryPage(queries, id, task => ({
 				...task,
 				assignees: [...(task.assignees ?? []).filter(each => each.id !== who.id), ...(on ? [who] : [])],

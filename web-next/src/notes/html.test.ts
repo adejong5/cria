@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import DOMPurify from 'dompurify'
 import {describe, expect, it} from 'vitest'
 import {editable, hasText, safeHtml} from '@/notes/html'
 
@@ -49,6 +50,11 @@ describe('notes made safe to show', () => {
 		const safe = safeHtml('<p>a<input type="image" src="https://example.com/pixel.png"><input src="https://example.com/2"><input type="checkbox" src="https://example.com/3" checked></p>')
 		expect(safe).not.toContain('example.com')
 		expect(safe).toBe('<p>a<input type="checkbox" checked="" disabled=""></p>')
+	})
+
+	it('leave the sanitiser that other code gets as it is', () => {
+		safeHtml('<a href="https://example.com/">x</a>')
+		expect(DOMPurify.sanitize('<a href="https://example.com/">x</a>')).toBe('<a href="https://example.com/">x</a>')
 	})
 
 	it('open links in a tab of their own', () => {

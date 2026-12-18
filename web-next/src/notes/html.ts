@@ -46,7 +46,8 @@ export function hasText(html: string | undefined | null): boolean {
 	return (parsed(html ?? '').textContent ?? '').trim() !== ''
 }
 
-let hooked = false
+/** This module's own sanitiser: its rules are added to no other. */
+let purify: ReturnType<typeof DOMPurify> | undefined
 
 /**
  * Notes made safe to show: no scripts, no styles, nothing that loads from
@@ -54,9 +55,9 @@ let hooked = false
  * reads the task). Links open in a tab of their own.
  */
 export function safeHtml(html: string): string {
-	if (!hooked) {
-		hooked = true
-		DOMPurify.addHook('afterSanitizeAttributes', node => {
+	if (!purify) {
+		purify = DOMPurify(window)
+		purify.addHook('afterSanitizeAttributes', node => {
 			if (node.tagName === 'A') {
 				node.setAttribute('target', '_blank')
 				node.setAttribute('rel', 'noopener noreferrer nofollow')
@@ -66,7 +67,7 @@ export function safeHtml(html: string): string {
 				node.setAttribute('disabled', '')
 			}
 		})
-		DOMPurify.addHook('uponSanitizeElement', (node, data) => {
+		purify.addHook('uponSanitizeElement', (node, data) => {
 			if (data.tagName === 'img' && node.parentNode) {
 				const alt = (node as Element).getAttribute?.('alt')
 				node.parentNode.replaceChild(document.createTextNode(alt ? `[image: ${alt}]` : '[image]'), node)
@@ -78,7 +79,7 @@ export function safeHtml(html: string): string {
 			}
 		})
 	}
-	return DOMPurify.sanitize(html, {
+	return purify.sanitize(html, {
 		USE_PROFILES: {html: true},
 		FORBID_TAGS: ['style', 'form', 'img', 'picture', 'source', 'video', 'audio', 'button', 'select', 'textarea'],
 		// Nothing that is left has an address to load from: a link's is followed only on a click.

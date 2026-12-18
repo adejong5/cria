@@ -27,9 +27,9 @@ export function began(queries: QueryClient): void {
 /**
  * `touched` is the key of the tasks the change could have changed: one
  * list's for a move, every list's for a check (a task is in its list and
- * in Today).
+ * in Today), null for a change that no list goes by.
  */
-export function ended(queries: QueryClient, touched: readonly unknown[] = TASKS): void {
+export function ended(queries: QueryClient, touched: readonly unknown[] | null = TASKS): void {
 	void changes.ended(queries, touched)
 }
 
