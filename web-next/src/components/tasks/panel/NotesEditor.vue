@@ -63,6 +63,11 @@ let saved = ''
 /** What was last sent from here: it comes back as the server's, and is no news. */
 let sent: string | undefined
 let later: ReturnType<typeof setTimeout> | undefined
+/**
+ * Notes that changed elsewhere while these were being written in: not
+ * put under the keyboard, and shown when it leaves with nothing written.
+ */
+let waiting: string | undefined
 /** How long after the last key the notes are saved. */
 const IDLE = 1500
 
@@ -140,13 +145,28 @@ function now(): string {
 function save(): void {
 	clearTimeout(later)
 	later = undefined
+	const held = editor.value
 	const html = now()
-	if (!editor.value || html === saved) {
+	if (!held || html === saved) {
+		// Nothing was written here. What changed elsewhere meanwhile is shown
+		// now: the next thing written is added to that, not to the old notes.
+		if (held && !held.isDestroyed && waiting !== undefined) {
+			show(waiting)
+		}
 		return
 	}
+	// Written here, and changed elsewhere meanwhile: what was written here is
+	// the later of the two, and is what is kept.
+	waiting = undefined
 	saved = html
 	sent = html
 	emit('save', html)
+}
+
+function show(html: string): void {
+	waiting = undefined
+	editor.value?.commands.setContent(html, {emitUpdate: false})
+	saved = now()
 }
 
 // The notes changed elsewhere: shown, unless they are being written here.
@@ -157,11 +177,14 @@ watch(() => props.modelValue, html => {
 		sent = undefined
 		return
 	}
-	if (!held || held.isFocused || later !== undefined) {
+	if (!held) {
 		return
 	}
-	held.commands.setContent(html, {emitUpdate: false})
-	saved = now()
+	if (held.isFocused || later !== undefined) {
+		waiting = html
+		return
+	}
+	show(html)
 })
 
 const tools = computed(() => {

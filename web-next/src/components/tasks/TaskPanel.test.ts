@@ -612,6 +612,31 @@ describe('notes', () => {
 		expect(saved).toContain('chat')
 	})
 
+	it('don\'t undo a change made elsewhere while the keyboard was in them', async () => {
+		const world = home({description: '<p>Old</p>'})
+		const {wrapper, sent, queryClient} = await open(world)
+		const editor = wrapper.findComponent({name: 'EditorContent'}).props('editor') as {isFocused: boolean, commands: {insertContentAt: (at: number, html: string) => void}}
+		const field = wrapper.find('.tiptap')
+		;(field.element as HTMLElement).focus()
+		await field.trigger('focus')
+		expect(editor.isFocused).toBe(true)
+		queryClient.setQueryData<One>(oneKey(5), one => one && {...one, task: {...one.task, description: '<p>Theirs</p>'}})
+		await flushPromises()
+		// Not put under the keyboard.
+		expect(wrapper.find('.tiptap').text()).toBe('Old')
+		;(field.element as HTMLElement).blur()
+		await field.trigger('blur')
+		await flushPromises()
+		// Nothing was written: nothing is saved, and theirs is what shows.
+		expect(sent).toEqual([])
+		expect(wrapper.find('.tiptap').text()).toBe('Theirs')
+		// What is written next is added to theirs.
+		editor.commands.insertContentAt(1, 'And ')
+		await wrapper.find('.tiptap').trigger('blur')
+		await flushPromises()
+		expect(world.tasks[0]!.description).toBe('<p>And Theirs</p>')
+	})
+
 	it('take a change back to what was last saved from here as the change it is', async () => {
 		const {wrapper, queryClient} = await open(home())
 		const editor = wrapper.findComponent({name: 'EditorContent'}).props('editor') as {commands: {setContent: (html: string, options: {emitUpdate: boolean}) => void}}
