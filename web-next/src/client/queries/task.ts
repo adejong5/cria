@@ -107,6 +107,9 @@ async function inTurn<Answer>(queries: QueryClient, id: number, touched: readonl
 	// undo what is shown. A list that was being loaded is given up, and so
 	// every list is asked for again after the change, whatever it touched.
 	const loading = inLists && queries.isFetching({queryKey: TASKS}) > 0
+	// The same for the task by itself: a reading of it that is given up here
+	// is made again after the change, also when the change asks for none.
+	const reading = queries.isFetching({queryKey: oneKey(id), exact: true}) > 0
 	// Giving up puts back what was held before the asking, a moment later:
 	// the change is shown after that, not under it.
 	const shown = Promise.all([
@@ -124,7 +127,7 @@ async function inTurn<Answer>(queries: QueryClient, id: number, touched: readonl
 		refused = true
 		throw error
 	} finally {
-		askAgain(queries, id, [...(again || refused ? ['task' as const] : []), ...(event ? ['event' as const] : [])], gone && !refused)
+		askAgain(queries, id, [...(again || refused || reading ? ['task' as const] : []), ...(event ? ['event' as const] : [])], gone && !refused)
 		// A change that was refused shows in every list that has the task: all
 		// of them are asked for again, which puts it back.
 		ended(queries, loading || refused ? TASKS : touched)

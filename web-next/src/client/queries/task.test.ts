@@ -105,6 +105,15 @@ describe('what is asked for again after a change to a task', () => {
 		expect(stale()).toEqual(['house', 'inbox', 'today'])
 	})
 
+	it('is the task after its notes when a reading of it was given up for them', async () => {
+		const {changes, stale, queries} = setup()
+		// The task is being read (it came back into view, or an earlier change asked) when the notes are saved.
+		vi.spyOn(queries, 'isFetching').mockImplementation(filter => (filter as {queryKey?: readonly unknown[]} | undefined)?.queryKey?.[0] === 'task' ? 1 : 0)
+		await changes.set(5, {description: '<p>The fern too</p>'})
+		await flushPromises()
+		expect(stale()).toEqual(['task'])
+	})
+
 	it('leaves a list that is loading to load when only the notes are saved', async () => {
 		const {changes, queries} = setup()
 		vi.spyOn(queries, 'isFetching').mockReturnValue(1)
