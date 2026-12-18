@@ -72,10 +72,12 @@ const expand = ['comment_count'] as ['comment_count']
 export function useListTasks(list: MaybeRefOrGetter<number | undefined>, sort: MaybeRefOrGetter<Sort>, view: MaybeRefOrGetter<number | undefined>) {
 	return useInfiniteQuery({
 		queryKey: computed(() => [...TASKS, 'list', toValue(list), 'open', toValue(sort), toValue(view)] as const),
-		queryFn: async ({pageParam}) => {
-			const project = toValue(list)!
-			const order = toValue(sort)
-			const inView = toValue(view)
+		// What is asked is read from the key the answer is kept under, here and
+		// below: an older key asked again gets its own answer, not the newest's.
+		queryFn: async ({pageParam, queryKey: [, , project, , order, inView]}) => {
+			if (project === undefined) {
+				throw new Error('no list to ask for')
+			}
 			if (order === 'manual' && inView !== undefined) {
 				return pageOf((await projectViewTasksList({path: {project, view: inView}, query: {page: pageParam, filter: OPEN, expand, ...sortParams('manual')}})).data)
 			}
@@ -92,10 +94,15 @@ export function useListTasks(list: MaybeRefOrGetter<number | undefined>, sort: M
 export function useDoneTasks(list: MaybeRefOrGetter<number | undefined>, wanted: MaybeRefOrGetter<boolean>) {
 	return useInfiniteQuery({
 		queryKey: computed(() => [...TASKS, 'list', toValue(list), 'done'] as const),
-		queryFn: async ({pageParam}) => pageOf((await projectTasksList({
-			path: {project: toValue(list)!},
-			query: {page: pageParam, filter: 'done = true', expand, sort_by: ['done_at', 'id'], order_by: ['desc', 'desc']},
-		})).data),
+		queryFn: async ({pageParam, queryKey: [, , project]}) => {
+			if (project === undefined) {
+				throw new Error('no list to ask for')
+			}
+			return pageOf((await projectTasksList({
+				path: {project},
+				query: {page: pageParam, filter: 'done = true', expand, sort_by: ['done_at', 'id'], order_by: ['desc', 'desc']},
+			})).data)
+		},
 		initialPageParam: 1,
 		getNextPageParam: nextPage,
 		enabled: computed(() => toValue(list) !== undefined && toValue(wanted)),
@@ -120,9 +127,9 @@ const ZONES_SPAN = 26 * 3_600_000
 export function useDueTasks(which: 'before' | 'on' | 'after', day: MaybeRefOrGetter<Day>, zone: MaybeRefOrGetter<string>) {
 	return useInfiniteQuery({
 		queryKey: computed(() => [...TASKS, 'due', which, toValue(day), toValue(zone)] as const),
-		queryFn: async ({pageParam}) => {
-			const start = startOfDay(toValue(day), toValue(zone)).getTime()
-			const end = startOfDay(addDays(toValue(day), 1), toValue(zone)).getTime()
+		queryFn: async ({pageParam, queryKey: [, , , ofDay, inZone]}) => {
+			const start = startOfDay(ofDay, inZone).getTime()
+			const end = startOfDay(addDays(ofDay, 1), inZone).getTime()
 			const at = (instant: number) => `'${new Date(instant).toISOString()}'`
 			const range = {
 				before: `due_date < ${at(start + ZONES_SPAN)}`,

@@ -217,7 +217,10 @@ function moveTo(row: Row, index: number): boolean {
 	// Each move hears its own answer: several can be on their way at once,
 	// and what is passed to `mutate` is only told about the last of them.
 	moving.mutateAsync({task: row.task.id, position}).then(() => {
-		said.value = `${row.task.title} is now ${index + 1} of ${tasks.length}.`
+		// How many there are is only known once the whole list is loaded.
+		said.value = open.hasNextPage.value
+			? `${row.task.title} is now number ${index + 1}.`
+			: `${row.task.title} is now ${index + 1} of ${tasks.length}.`
 	}, (error: unknown) => {
 		said.value = `${row.task.title} couldn't be moved, and is back where it was.`
 		toasts.show(sayProblem(error, 'The task couldn\'t be moved.'), {problem: true})

@@ -356,6 +356,13 @@ describe('a list\'s tasks', () => {
 		expect(sent.asked.filter(address => address.startsWith('/tasks/schedules')).map(decodeURIComponent)).toEqual(['/tasks/schedules?task_ids=1,2', '/tasks/schedules?task_ids=3'])
 	})
 
+	it('doesn\'t say how many tasks there are while only part of the list is loaded', async () => {
+		const {wrapper} = await open('/lists/2', {...groceries(), perPage: 2})
+		await row(wrapper, 'Milk').find('[data-handle]').trigger('keydown', {key: 'ArrowDown'})
+		await flushPromises()
+		expect(wrapper.find('p[aria-live="polite"]').text()).toBe('Milk is now number 2.')
+	})
+
 	it('marks what a task has', async () => {
 		const world = groceries()
 		world.tasks[0] = task(1, 'Milk', {
