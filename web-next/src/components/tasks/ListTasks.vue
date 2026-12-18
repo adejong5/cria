@@ -1,5 +1,8 @@
 <template>
-	<div class="flex flex-col gap-3">
+	<div
+		ref="root"
+		class="flex flex-col gap-3"
+	>
 		<AddTask
 			v-if="mayWrite"
 			:label="inbox ? 'Add a task to your inbox' : `Add a task to ${list.title}`"
@@ -133,7 +136,7 @@
 </template>
 
 <script setup lang="ts">
-import {computed, nextTick, ref, useId} from 'vue'
+import {computed, nextTick, ref, useId, useTemplateRef} from 'vue'
 import {useSession} from '@/auth/session'
 import {sayProblem} from '@/client/problem'
 import {CAN_WRITE} from '@/client/queries/lists'
@@ -163,6 +166,7 @@ const props = defineProps<{
 }>()
 
 const id = useId()
+const root = useTemplateRef<HTMLElement>('root')
 const {user} = useSession()
 const {zone, today} = useNow()
 
@@ -228,7 +232,7 @@ async function step(row: Row, by: -1 | 1): Promise<void> {
 	}
 	// The row is moved in the page, and the keyboard stays on its handle.
 	await nextTick()
-	document.querySelector<HTMLElement>(`[data-task="${row.task.id}"] [data-handle]`)?.focus()
+	root.value?.querySelector<HTMLElement>(`[data-task="${row.task.id}"] [data-handle]`)?.focus()
 }
 
 const dragged = ref<Row | null>(null)

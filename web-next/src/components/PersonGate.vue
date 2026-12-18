@@ -10,10 +10,7 @@
 		>
 			Your account couldn't be loaded. Check your connection and try again.
 		</p>
-		<CButton
-			:busy="trying"
-			@click="again"
-		>
+		<CButton @click="retryUser()">
 			Try again
 		</CButton>
 	</div>
@@ -27,7 +24,6 @@
 </template>
 
 <script setup lang="ts">
-import {ref} from 'vue'
 import {retryUser, useSession} from '@/auth/session'
 import CButton from '@/components/ui/CButton.vue'
 
@@ -41,15 +37,6 @@ defineProps<{
 	needed: boolean
 }>()
 
+// While it is asked again, the screen says "Loading…" as it did the first time.
 const {user, userFailed} = useSession()
-const trying = ref(false)
-
-async function again(): Promise<void> {
-	trying.value = true
-	try {
-		await retryUser()
-	} finally {
-		trying.value = false
-	}
-}
 </script>

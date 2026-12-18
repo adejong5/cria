@@ -16,27 +16,35 @@
 		/>
 
 		<p
-			v-if="problem"
-			class="px-1 text-danger"
-			role="alert"
-		>
-			{{ sayProblem(problem, 'The tasks couldn\'t be loaded.') }}
-		</p>
-		<p
-			v-else-if="late.isPending.value || due.isPending.value"
+			v-if="late.isPending.value || due.isPending.value"
 			class="px-1 text-muted"
 			role="status"
 		>
 			Loading…
 		</p>
 		<EmptyState
-			v-else-if="!groups.late.length && !groups.today.length && !late.hasNextPage.value && !due.hasNextPage.value"
+			v-else-if="late.isSuccess.value && due.isSuccess.value && !groups.late.length && !groups.today.length && !late.hasNextPage.value && !due.hasNextPage.value"
 			title="Nothing left for today"
 			win
 		>
 			Enjoy it, or add something above.
 		</EmptyState>
 		<template v-else>
+			<!-- Each of the two says so by itself when it couldn't be loaded: the other is still shown. -->
+			<p
+				v-if="late.isError.value"
+				class="px-1 text-danger"
+				role="alert"
+			>
+				{{ sayProblem(late.error.value, 'What is overdue couldn\'t be loaded.') }}
+			</p>
+			<p
+				v-if="due.isError.value"
+				class="px-1 text-danger"
+				role="alert"
+			>
+				{{ sayProblem(due.error.value, 'What is due today couldn\'t be loaded.') }}
+			</p>
 			<!-- Also when none of what is loaded so far is shown (someone else's tasks are left out): there may be more to load. -->
 			<section
 				v-if="groups.late.length || late.hasNextPage.value"
@@ -128,7 +136,6 @@ const {zone, today} = useNow()
 // Their answers overlap by design (see useDueTasks): a task in both is one row.
 const late = useDueTasks('before', today, zone)
 const due = useDueTasks('on', today, zone)
-const problem = computed(() => due.error.value ?? late.error.value)
 const groups = computed(() => forToday(
 	ownOnly(rowsFrom([...(late.data.value?.pages ?? []), ...(due.data.value?.pages ?? [])], zone.value), user.value?.id),
 	today.value,

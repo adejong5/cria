@@ -50,8 +50,8 @@ export interface World {
 	perPage?: number
 	/** Whether a change (never a GET) to this path is refused. Asked once for each change. */
 	refuses?: (path: string, method: string) => boolean
-	/** Whether asking for this path fails on the server's side. */
-	fails?: (path: string) => boolean
+	/** Whether asking for this path, with this filter, fails on the server's side. */
+	fails?: (path: string, filter: string) => boolean
 }
 
 const NO_DATE = '0001-01-01T00:00:00Z'
@@ -150,7 +150,7 @@ export function server(world: World) {
 		if (path === '/user') {
 			return json({id: 1, username: 'robin', settings: {default_project_id: world.inbox ?? 1, timezone: world.zone ?? 'UTC'}})
 		}
-		if (get && world.fails?.(path)) {
+		if (get && world.fails?.(path, url.searchParams.get('filter') ?? '')) {
 			return problem(500, 'Internal server error')
 		}
 		if (get && path === '/projects') {

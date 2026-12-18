@@ -510,6 +510,13 @@ describe('Today', () => {
 		expect(wrapper.findAll('button').some(button => button.text() === 'Show more')).toBe(false)
 	})
 
+	it('still shows what is due today when what is overdue can\'t be loaded', async () => {
+		// The two are told apart by their filters: only the one for what is overdue has no lower end.
+		const {wrapper} = await open('/today', {...honolulu(), fails: (path, filter) => path === '/tasks' && !filter.includes('>=')})
+		expect(wrapper.findAll('[role="alert"]').map(each => each.text())).toEqual(['The server has a problem. Try again in a moment.'])
+		expect(shown(wrapper).map(each => each.split(/ [{@]/)[0])).toEqual(['At half past nine', 'All day today', 'Made elsewhere', 'Mine in a shared list'])
+	})
+
 	it('celebrates a day with nothing left', async () => {
 		const {wrapper} = await open('/today', {...honolulu(), tasks: []})
 		expect(wrapper.find('h2').text()).toBe('Nothing left for today')

@@ -43,7 +43,8 @@ const expand = ['comment_count'] as ['comment_count']
 /**
  * A list's open tasks, in an order. The manual order is the list view's
  * own, so it is asked of that view; a list that has none (it can be
- * deleted in the classic app) falls back to the order tasks were made in.
+ * deleted in the classic app) falls back to the newest first, which is
+ * where the manual order puts a new task too.
  */
 export function useListTasks(list: MaybeRefOrGetter<number | undefined>, sort: MaybeRefOrGetter<Sort>, view: MaybeRefOrGetter<number | undefined>) {
 	return useInfiniteQuery({
