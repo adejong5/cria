@@ -1,3 +1,4 @@
+import type {MaybeRefOrGetter} from 'vue'
 import {useQuery} from '@tanstack/vue-query'
 import {labelsList} from '@/client/generated/sdk.gen'
 import type {Label} from '@/client/generated/types.gen'
@@ -9,10 +10,14 @@ export const LABELS = ['labels'] as const
 /** A label the server has: one with an id. */
 export type KnownLabel = Label & {id: number, title: string}
 
-/** Every label the person can put on a task: their own, and those on tasks they can see. */
-export function useLabels() {
+/**
+ * Every label the person can put on a task: their own, and those on tasks
+ * they can see. Asked for only once it is `wanted`, where that is said.
+ */
+export function useLabels(wanted: MaybeRefOrGetter<boolean> = true) {
 	return useQuery({
 		queryKey: LABELS,
+		enabled: wanted,
 		queryFn: async (): Promise<KnownLabel[]> => (await everyPage(async page => (await labelsList({query: {page}})).data))
 			.filter((label): label is KnownLabel => label.id !== undefined && label.title !== undefined),
 		staleTime: 60_000,

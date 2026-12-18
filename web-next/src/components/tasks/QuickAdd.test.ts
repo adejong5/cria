@@ -283,6 +283,47 @@ describe('the quick-add line', () => {
 		expect(wrapper.find('form input').attributes('readonly')).toBeUndefined()
 	})
 
+	it('knows a label it has just made, for the next task', async () => {
+		let let_go = () => {}
+		const world = home()
+		const {wrapper, sent} = await line(world)
+		await type(wrapper, 'Milk @fresh')
+		// From here on the labels are slow to come: asked for again after the task, they aren't back for the next.
+		world.holds = path => path === '/labels' ? new Promise<void>(done => {
+			let_go = done
+		}) : undefined
+		await add(wrapper)
+		await type(wrapper, 'Bread @Fresh')
+		expect(chips(wrapper)).toEqual(['label: fresh'])
+		await add(wrapper)
+		expect(sent.filter(each => each.path === '/labels')).toHaveLength(1)
+		expect(sent.at(-1)!.body).toEqual({labels: [{id: 8}]})
+		let_go()
+	})
+
+	it('asks for the labels and the list\'s people only when the line has the sign of one', async () => {
+		const {wrapper, sent} = await line(home())
+		const asked = () => sent.asked.filter(address => address.startsWith('/labels') || address.includes('/users/search')).map(address => address.split('?')[0])
+		await type(wrapper, 'Milk tomorrow #House !2')
+		expect(asked()).toEqual([])
+		await type(wrapper, 'Milk @errands')
+		expect(asked()).toEqual(['/labels'])
+		await type(wrapper, 'Milk +sam')
+		expect(asked()).toEqual(['/labels', '/projects/2/users/search'])
+	})
+
+	it('saves "in two hours" as the moment it is, in the hour that comes twice too', async () => {
+		// 1:20 in the morning on the night the clocks go back in Chicago, the first time round.
+		const now = new Date('2026-11-01T06:20:00Z')
+		vi.setSystemTime(now)
+		setNow(now)
+		const {wrapper, sent} = await line(home())
+		await type(wrapper, 'Check the oven in 60 minutes')
+		await add(wrapper)
+		// 1:20 again, an hour later: not the first 1:20.
+		expect((sent[0]!.body as {due_date: string}).due_date).toBe('2026-11-01T07:20:00.000Z')
+	})
+
 	it('asks for a list when there is none to add to', async () => {
 		const {wrapper} = await line(home(), {})
 		await type(wrapper, 'Milk')

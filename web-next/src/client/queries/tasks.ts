@@ -2,7 +2,7 @@ import {computed, type MaybeRefOrGetter, toValue} from 'vue'
 import {type InfiniteData, keepPreviousData, type QueryClient, useInfiniteQuery, useMutation, useQueryClient} from '@tanstack/vue-query'
 import {criaTaskSchedulesList, criaTaskScheduleUpdate, labelsCreate, patchTasksRead, projectTasksList, projectViewTasksList, taskLabelsBulkReplace, tasksCreate, tasksList, tasksPositionUpdate} from '@/client/generated/sdk.gen'
 import {changesTo} from '@/client/changes'
-import type {Task as ApiTask, JsonPatchOp, LabelWritable, PaginatedTask, Schedule, UserWritable} from '@/client/generated/types.gen'
+import type {Task as ApiTask, JsonPatchOp, Label, LabelWritable, PaginatedTask, Schedule, UserWritable} from '@/client/generated/types.gen'
 import {LABELS} from '@/client/queries/labels'
 import {addDays, type Day, instantAt, startOfDay} from '@/tasks/days'
 import {moved} from '@/tasks/rows'
@@ -228,12 +228,15 @@ export function useCheck() {
 /**
  * What a new task is given: a list and a title, and whatever else was
  * said of it. A day that is due is meant in a time zone; with `minutes`
- * (after midnight) it has a time on that day.
+ * (after midnight) it has a time on that day. A time that was said as a
+ * moment ("in two hours") is that moment (`instant`), not the day and
+ * minutes worked back into one: on the night the clocks go back an hour
+ * comes twice.
  */
 export interface Added {
 	list: number
 	title: string
-	due?: {day: Day, zone: string, minutes?: number | null}
+	due?: {day: Day, zone: string, minutes?: number | null, instant?: Date | null}
 	/** As the server counts it: 1 (low) to 5. */
 	priority?: number
 	/** The ids of the people it is given to. */
@@ -249,10 +252,17 @@ export type Missed = 'day' | 'labels'
 // written, and the server tells them apart by nothing else.
 const byId = <Written>(id: number) => ({id}) as Written
 
-async function label(task: number, wanted: (number | string)[]): Promise<void> {
-	const ids = await Promise.all(wanted.map(async each => typeof each === 'number'
-		? each
-		: (await labelsCreate({body: {title: each}})).data.id))
+async function label(queries: QueryClient, task: number, wanted: (number | string)[]): Promise<void> {
+	const ids = await Promise.all(wanted.map(async each => {
+		if (typeof each === 'number') {
+			return each
+		}
+		const made = (await labelsCreate({body: {title: each}})).data
+		// Known at once, not when the labels have been asked for again: the
+		// next task with this label, added right after, mustn't make it anew.
+		queries.setQueryData<Label[]>(LABELS, held => held && [...held, made])
+		return made.id
+	}))
 	await taskLabelsBulkReplace({
 		path: {task},
 		body: {labels: ids.filter(id => id !== undefined).map(id => byId<LabelWritable>(id))},
@@ -280,7 +290,7 @@ export function useAddTask() {
 				path: {project: list},
 				body: {
 					title,
-					...(due ? {due_date: (timed ? instantAt(due.day, due.minutes!, due.zone) : startOfDay(due.day, due.zone)).toISOString()} : {}),
+					...(due ? {due_date: (timed ? due.instant ?? instantAt(due.day, due.minutes!, due.zone) : startOfDay(due.day, due.zone)).toISOString()} : {}),
 					...(priority ? {priority} : {}),
 					...(people?.length ? {assignees: people.map(id => byId<UserWritable>(id))} : {}),
 				},
@@ -290,7 +300,7 @@ export function useAddTask() {
 				const id = made.id
 				const [day, labelled] = await Promise.allSettled([
 					due ? criaTaskScheduleUpdate({path: {task: id}, body: {has_time: timed, timezone: due.zone, rrule: '', repeat_from: 'due'}}) : undefined,
-					labels?.length ? label(id, labels) : undefined,
+					labels?.length ? label(queries, id, labels) : undefined,
 				])
 				if (day.status === 'rejected') {
 					missed.push('day')

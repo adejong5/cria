@@ -123,12 +123,16 @@ const problem = ref('')
 const {user} = useSession()
 const {zone, today} = useNow()
 const lists = useLists()
-const labels = useLabels()
 const toasts = useToasts()
 const adding = useAddTask()
 
 const style = computed(() => styleOf(user.value?.settings?.frontend_settings))
 const listPrefix = computed(() => prefixesOf(style.value)?.project ?? '')
+
+// The labels, and the people of the list, are asked for when the line has
+// the sign of one: most lines have neither, and most screens have a line.
+const has = (sign: string | undefined) => sign !== undefined && line.value.includes(sign)
+const labels = useLabels(() => has(prefixesOf(style.value)?.label))
 
 // A list that tasks can be added to, by its name: the first of that name.
 function listNamed(name: string) {
@@ -140,7 +144,7 @@ const knownList = (name: string) => listNamed(name) !== undefined
 // Who a task can be given to depends on its list: the list is read first.
 const named = computed(() => style.value === 'off' ? null : listOf(line.value, style.value, knownList, skipped.value))
 const target = computed(() => (named.value === null ? undefined : listNamed(named.value)?.id) ?? props.list)
-const people = useListPeople(target)
+const people = useListPeople(target, () => has(prefixesOf(style.value)?.assignee))
 // By username, and nothing else: a name is whatever its owner made it, another's username too.
 const personNamed = (name: string) => (people.data.value ?? []).find(person => sameName(person.username ?? '', name))
 
@@ -262,7 +266,7 @@ async function submit(): Promise<void> {
 		const {missed} = await adding.mutateAsync({
 			list,
 			title: read.title,
-			...(due ? {due: {day: due.day, minutes: due.minutes, zone: zone.value}} : {}),
+			...(due ? {due: {...due, zone: zone.value}} : {}),
 			...(read.priority !== null ? {priority: read.priority} : {}),
 			people: read.people.map(name => personNamed(name)?.id).filter(each => each !== undefined),
 			labels: read.labels.map(name => labelNamed(name)?.id ?? name),
