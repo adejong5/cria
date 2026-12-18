@@ -120,6 +120,15 @@ describe('a task\'s panel in the layout', () => {
 		expect(router.currentRoute.value.fullPath).toBe('/lists/2')
 	})
 
+	it('leaves a screen that needs no account as it is while the account can\'t be loaded', async () => {
+		const {wrapper, router, settled} = await open('/lists')
+		resetSession()
+		await router.push('/tasks/5')
+		await settled()
+		expect(screen(wrapper)).toBe('lists /lists')
+		expect(wrapper.find('[data-task-panel]').exists()).toBe(false)
+	})
+
 	it('opened by its address alone is over Today, and closes to it', async () => {
 		const {wrapper, router} = await open('/tasks/5')
 		expect(panelTitle(wrapper)).toBe('Water the plants')

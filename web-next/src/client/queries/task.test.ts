@@ -24,8 +24,8 @@ const HOUSE = ['tasks', 'list', 2, 'open', 'manual', 102]
 const INBOX = ['tasks', 'list', 1, 'open', 'manual', 101]
 const TODAY = ['tasks', 'due', 'on', '2026-12-18', 'UTC']
 
-function setup() {
-	const sent = server(world())
+function setup(refuses?: World['refuses']) {
+	const sent = server({...world(), refuses})
 	const queries = new QueryClient({defaultOptions: {queries: {retry: false}}})
 	const page = (tasks: {id: number, title: string, project_id: number}[]) => ({pages: [{tasks, schedules: [], page: 1, pages: 1}], pageParams: [1]})
 	queries.setQueryData(HOUSE, page([{id: 5, title: 'Water the plants', project_id: 2}]))
@@ -87,6 +87,15 @@ describe('what is asked for again after a change to a task', () => {
 			await flushPromises()
 			expect(stale()).toEqual(['house', 'inbox', 'today', 'task'])
 		}
+	})
+
+	it('is every list when the server refuses the change: it was shown in each that has the task', async () => {
+		const {changes, stale, queries} = setup(() => true)
+		await expect(changes.set(5, {description: '<p>The fern too</p>'})).rejects.toThrow('Forbidden')
+		await flushPromises()
+		expect(stale()).toEqual(['house', 'inbox', 'today', 'task'])
+		// Shown ahead of the answer, and still there until the lists are back.
+		expect(queries.getQueryData<{pages: {tasks: {description?: string}[]}[]}>(HOUSE)!.pages[0]!.tasks[0]!.description).toBe('<p>The fern too</p>')
 	})
 
 	it('shows the change in the list at once, without asking', async () => {

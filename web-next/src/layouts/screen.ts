@@ -1,5 +1,5 @@
 import {computed, type ComputedRef, inject, type InjectionKey, provide} from 'vue'
-import {type RouteLocationNormalizedLoaded, type RouteLocationRaw, useRoute, useRouter} from 'vue-router'
+import {type RouteLocationNormalizedLoaded, useRoute} from 'vue-router'
 
 // The screen that shows isn't always the address's own: a task has an
 // address (/tasks/12) and is a panel over the screen it was opened from.
@@ -17,11 +17,4 @@ export function provideScreen(screen: ComputedRef<RouteLocationNormalizedLoaded>
 export function useScreen(): ComputedRef<RouteLocationNormalizedLoaded> {
 	const route = useRoute()
 	return inject(SCREEN, computed(() => route))
-}
-
-/** Whether a link leads to the screen that shows: the navigation marks that one. */
-export function useShown(): (to: RouteLocationRaw) => boolean {
-	const screen = useScreen()
-	const router = useRouter()
-	return to => router.resolve(to).path === screen.value.path
 }

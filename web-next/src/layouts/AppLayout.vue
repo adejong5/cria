@@ -41,8 +41,8 @@
 					<RouterLink
 						:to="{name: item.name}"
 						class="flex min-h-tap items-center gap-3 rounded-card px-3 text-muted hover:bg-primary-soft hover:text-text"
-						:class="shown({name: item.name}) ? 'bg-primary-soft font-medium !text-primary-text' : ''"
-						:aria-current="shown({name: item.name}) ? 'page' : undefined"
+						:class="screen.name === item.name ? 'bg-primary-soft font-medium !text-primary-text' : ''"
+						:aria-current="screen.name === item.name ? 'page' : undefined"
 					>
 						<NavIcon :path="item.icon" />
 						{{ item.label }}
@@ -82,7 +82,8 @@
 			class="min-h-0 flex-1 overflow-y-auto"
 			tabindex="-1"
 		>
-			<PersonGate :needed="route.meta.needsPerson === true">
+			<!-- By the screen that shows: one that needs no account stays as it is behind a task's panel. -->
+			<PersonGate :needed="screen.meta.needsPerson === true">
 				<!-- While a task's panel is open, the screen it was opened from stays. -->
 				<RouterView :route="screen" />
 			</PersonGate>
@@ -114,8 +115,8 @@
 				:key="item.name"
 				:to="{name: item.name}"
 				class="flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-xs text-muted"
-				:class="shown({name: item.name}) ? 'font-medium !text-primary-text' : ''"
-				:aria-current="shown({name: item.name}) ? 'page' : undefined"
+				:class="screen.name === item.name ? 'font-medium !text-primary-text' : ''"
+				:aria-current="screen.name === item.name ? 'page' : undefined"
 			>
 				<NavIcon :path="item.icon" />
 				{{ item.label }}
@@ -126,7 +127,7 @@
 
 <script setup lang="ts">
 import {computed, defineAsyncComponent, nextTick, onScopeDispose, ref, shallowRef} from 'vue'
-import {type RouteLocationNormalizedLoaded, type RouteLocationRaw, RouterLink, RouterView, useRoute, useRouter} from 'vue-router'
+import {type RouteLocationNormalizedLoaded, RouterLink, RouterView, useRoute, useRouter} from 'vue-router'
 import NavIcon from '@/components/NavIcon.vue'
 import PersonGate from '@/components/PersonGate.vue'
 import QuickAddBar from '@/components/tasks/QuickAddBar.vue'
@@ -168,11 +169,11 @@ onScopeDispose(router.afterEach((to, from, failure) => {
 }))
 
 // What goes by the screen that shows, not by the task's address, asks
-// for it (layouts/screen.ts): the navigation marks that screen, and quick
-// add puts a task in the list that is looked at.
+// for it (layouts/screen.ts): the navigation marks that screen (each
+// entry is a screen by its name), and quick add puts a task in the list
+// that is looked at.
 const screen = computed(() => behind.value ?? route)
 provideScreen(screen)
-const shown = (to: RouteLocationRaw): boolean => router.resolve(to).path === screen.value.path
 
 /**
  * Closes the panel: back to the screen it was opened from. That is one

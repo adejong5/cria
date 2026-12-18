@@ -99,8 +99,9 @@ function turnsOf(queries: QueryClient, id: number): Turns {
  * `touched` is the key of the lists of tasks that are asked for again
  * after it: the ones the change can put the task into or out of, or
  * order it differently in; null for none. What a list shows of the task
- * itself is changed where it is held (`show`), and needs no asking. The
- * task by itself is asked for again here, after the last of its changes.
+ * itself is changed where it is held (`show`), and needs no asking,
+ * unless the server refuses the change. The task by itself is asked for
+ * again here, after the last of its changes.
  */
 async function inTurn<Answer>(queries: QueryClient, id: number, touched: readonly unknown[] | null, show: () => void, send: () => Promise<Answer>): Promise<Answer> {
 	const mine = turnsOf(queries, id)
@@ -117,15 +118,21 @@ async function inTurn<Answer>(queries: QueryClient, id: number, touched: readonl
 	show()
 	const answer = mine.last.then(send)
 	mine.last = answer.catch(() => undefined)
+	let refused = false
 	try {
 		return await answer
+	} catch (error) {
+		refused = true
+		throw error
 	} finally {
 		mine.waiting--
 		if (mine.waiting === 0) {
 			turns.get(queries)?.delete(id)
 			void queries.invalidateQueries({queryKey: oneKey(id)})
 		}
-		ended(queries, loading ? TASKS : touched)
+		// A change that was refused shows in every list that has the task: all
+		// of them are asked for again, which puts it back.
+		ended(queries, loading || refused ? TASKS : touched)
 	}
 }
 

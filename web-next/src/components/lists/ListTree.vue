@@ -62,8 +62,8 @@
 				<RouterLink
 					:to="{name: 'list', params: {id: row.node.list.id}}"
 					class="flex min-h-tap min-w-0 flex-1 items-center gap-2 rounded-card px-2 text-muted hover:bg-primary-soft hover:text-text"
-					:class="shown({name: 'list', params: {id: row.node.list.id}}) ? 'bg-primary-soft font-medium !text-primary-text' : ''"
-					:aria-current="shown({name: 'list', params: {id: row.node.list.id}}) ? 'page' : undefined"
+					:class="row.node.list.id === looked ? 'bg-primary-soft font-medium !text-primary-text' : ''"
+					:aria-current="row.node.list.id === looked ? 'page' : undefined"
 					draggable="false"
 				>
 					<span
@@ -162,16 +162,16 @@ import {cssColour} from '@/lists/colours'
 import {useFolded} from '@/lists/folded'
 import {useSession} from '@/auth/session'
 import {buildTree, findNode, inside, type List, type ListNode, type Place, placeAfterStep, placeByDrop, rowsOf, type Step, stepsFrom, whereAll, type Zone, withoutInbox} from '@/lists/tree'
-import {useScreen, useShown} from '@/layouts/screen'
+import {useScreen} from '@/layouts/screen'
 
 // The lists and groups, as a tree that folds. A list is opened, made,
 // changed, archived and deleted from here, and moved: by dragging it, or
 // from its menu with the keyboard.
 
 const root = useTemplateRef<HTMLElement>('root')
-// The list that is looked at, also behind a task's panel.
+// The list that is looked at, also behind a task's panel: its row is marked.
 const screen = useScreen()
-const shown = useShown()
+const looked = computed(() => screen.value.name === 'list' ? Number(screen.value.params.id) : undefined)
 const router = useRouter()
 const lists = useLists()
 const save = useSaveList()
@@ -389,7 +389,7 @@ async function archive(node: ListNode): Promise<void> {
 /** A list that is gone can't stay open: on to all the lists. */
 function leaveIfOpen(node: ListNode): void {
 	const gone = [node.list.id, ...inside(node).map(list => list.id)]
-	if (screen.value.name === 'list' && gone.includes(Number(screen.value.params.id))) {
+	if (looked.value !== undefined && gone.includes(looked.value)) {
 		void router.replace({name: 'lists'})
 	}
 }
