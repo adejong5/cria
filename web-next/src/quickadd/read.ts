@@ -61,9 +61,11 @@ export function sameName(a: string, b: string): boolean {
 
 // Upstream's parser gives a date and doesn't say whether a time was meant.
 // These are its three ways to say one: "at 5pm", "tonight", "in 2 hours".
-const AT = / (at|@) [0-9]/i
-const TONIGHT = /(^| )tonight(?![a-z0-9_])/i
-const FROM_NOW = /(^| )in \S+ (minutes?|hours?)(?=$| )/i
+const AT = / (at|@) [0-9]/gi
+const TONIGHT = /(^| )tonight(?![a-z0-9_])/gi
+const FROM_NOW = /(^| )in \S+ (minutes?|hours?)(?=$| )/gi
+
+const times = (said: RegExp, text: string) => text.match(said)?.length ?? 0
 
 const two = (number: number) => String(number).padStart(2, '0')
 
@@ -76,8 +78,9 @@ function dueFrom(text: string, now: Date): {due: ReadDue, rest: string} | null {
 	// The parser counts in this device's clock. What it found is read as it
 	// would be written down: a day and a time, wherever they are meant.
 	// A way to say a time counts when the parser took it out of the line: in
-	// "Practice in 5 minutes tomorrow" it reads "tomorrow" and leaves the rest.
-	const took = (said: RegExp) => said.test(text) && !said.test(newText)
+	// "Practice in 5 minutes tomorrow" it reads "tomorrow" and leaves the
+	// rest. Counted, because a line can say it twice and the parser takes one.
+	const took = (said: RegExp) => times(said, text) > times(said, newText)
 	const clock = took(AT) || took(TONIGHT)
 	// So long from now, and no time of day said besides: a moment.
 	const fromNow = !clock && took(FROM_NOW)

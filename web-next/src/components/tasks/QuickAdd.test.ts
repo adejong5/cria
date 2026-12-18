@@ -113,6 +113,24 @@ describe('the quick-add line', () => {
 		expect(chips(wrapper)).toEqual(['due: Tomorrow'])
 	})
 
+	it('forgets what was taken back when its words are gone from the line', async () => {
+		const {wrapper} = await line(home())
+		await type(wrapper, 'Read Tomorrow tomorrow #House !2')
+		await wrapper.find('[data-chip="due"] button').trigger('click')
+		await wrapper.find('[data-chip="list"] button').trigger('click')
+		// Typed on: the words are still there, and still words.
+		await type(wrapper, 'Read Tomorrow tomorrow #House !2 @errands')
+		expect(chips(wrapper)).toEqual(['priority: P3', 'label: Errands'])
+		// Typed over, without the line ever being empty: another line, read anew.
+		await type(wrapper, 'Milk friday #Groceries')
+		expect(chips(wrapper)).toEqual(['due: Today', 'list: Groceries'])
+		// Only the date's words went: the list is still words.
+		await type(wrapper, 'Read #House monday')
+		await wrapper.find('[data-chip="list"] button').trigger('click')
+		await type(wrapper, 'Read #House tuesday')
+		expect(chips(wrapper)).toEqual(['due: Tuesday'])
+	})
+
 	it('reads the shortcuts the account has chosen, or none', async () => {
 		const upstream = await line({...home(), style: 'vikunja'})
 		await type(upstream.wrapper, 'Milk *errands +House @sam')

@@ -61,7 +61,8 @@ describe('reading a line', () => {
 	it('takes a time only from the words the parser read, not from the ones it left', () => {
 		expect(due('Practice speech in 5 minutes tomorrow')).toMatchObject({title: 'Practice speech in 5 minutes', due: {day: '2026-12-19', minutes: null, instant: null}})
 		expect(due('Call today about tonight')).toMatchObject({title: 'Call about tonight', due: {day: '2026-12-18', minutes: null, instant: null}})
-		expect(due('Ask sam @ 4 desks tomorrow at 5pm')).toMatchObject({due: {day: '2026-12-19'}})
+		// Said twice: the parser takes the first, and that is a time.
+		expect(due('Ask sam @ 4 desks tomorrow at 5pm')).toMatchObject({title: 'Ask sam desks at 5pm', due: {day: '2026-12-19', minutes: 4 * 60}})
 	})
 
 	it('takes a label or a person written twice, in whatever case, for one', () => {

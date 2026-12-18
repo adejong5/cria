@@ -78,7 +78,7 @@ import {useAddTask} from '@/client/queries/tasks'
 import CButton from '@/components/ui/CButton.vue'
 import CChip from '@/components/ui/CChip.vue'
 import {useToasts} from '@/components/ui/toasts'
-import {listOf, NOTHING_SKIPPED, read, type Read, sameName, type Skipped} from '@/quickadd/read'
+import {listOf, read, type Read, sameName, type Skipped} from '@/quickadd/read'
 import {prefixesOf, styleOf} from '@/quickadd/style'
 import {type Day, dayIn, dayLabel, instantAt, minutesIn, timeIn} from '@/tasks/days'
 import {useClock, useNow} from '@/tasks/now'
@@ -116,7 +116,22 @@ interface Chip {
 const id = useId()
 const field = useTemplateRef<HTMLInputElement>('field')
 const line = ref('')
-const skipped = ref<Skipped>(NOTHING_SKIPPED)
+// The chips that were taken back, each with the words it had read: those
+// stay words of the title for as long as they are in the line.
+interface Back {
+	kind: Chip['kind']
+	name?: string
+	words: string[]
+}
+const backs = ref<Back[]>([])
+const skipOf = (all: readonly Back[]): Skipped => ({
+	due: all.some(back => back.kind === 'due'),
+	list: all.some(back => back.kind === 'list'),
+	priority: all.some(back => back.kind === 'priority'),
+	labels: all.filter(back => back.kind === 'label').map(back => back.name!),
+	people: all.filter(back => back.kind === 'person').map(back => back.name!),
+})
+const skipped = computed(() => skipOf(backs.value))
 const busy = ref(false)
 const problem = ref('')
 
@@ -156,11 +171,11 @@ const personNamed = (name: string) => (people.data.value ?? []).find(person => s
  * this moment. With `anyone`, whoever is named counts as someone the
  * list's tasks can be given to: that says who the line would like.
  */
-function reading(anyone = false): Read {
+function reading(anyone = false, skip: Skipped = skipped.value): Read {
 	if (style.value === 'off') {
 		return {title: line.value.trim(), due: null, list: null, priority: null, labels: [], people: []}
 	}
-	const found = read(line.value, style.value, {list: knownList, person: name => anyone || personNamed(name) !== undefined}, skipped.value)
+	const found = read(line.value, style.value, {list: knownList, person: name => anyone || personNamed(name) !== undefined}, skip)
 	// "In two hours" is a moment: its day and time are what the clocks show then where the person is.
 	const at = found.due?.instant
 	return at ? {...found, due: {day: dayIn(at, zone.value), minutes: minutesIn(at, zone.value), instant: at}} : found
@@ -228,21 +243,28 @@ function takeBack(chip: Chip): void {
 	if (busy.value) {
 		return
 	}
-	const now = skipped.value
-	skipped.value = {
-		due: now.due || chip.kind === 'due',
-		list: now.list || chip.kind === 'list',
-		priority: now.priority || chip.kind === 'priority',
-		labels: chip.kind === 'label' ? [...now.labels, chip.name!] : now.labels,
-		people: chip.kind === 'person' ? [...now.people, chip.name!] : now.people,
+	// The words the chip had read: the ones the title has more of without it.
+	const back: Back = {kind: chip.kind, name: chip.name, words: []}
+	const words = wordsOf(reading(false, skipOf([...backs.value, back])).title)
+	for (const word of wordsOf(found.value.title)) {
+		const at = words.indexOf(word)
+		if (at >= 0) {
+			words.splice(at, 1)
+		}
 	}
+	backs.value = [...backs.value, {...back, words}]
 	field.value?.focus()
 }
 
-// What was taken back is taken back for one line: an empty one starts anew.
+const wordsOf = (text: string) => text.toLowerCase().split(/\s+/).filter(Boolean)
+
+// What was taken back is taken back for those words: when they are gone
+// from the line (it was cleared, or typed over), the next ones are read anew.
 watch(line, now => {
-	if (now === '') {
-		skipped.value = NOTHING_SKIPPED
+	const there = wordsOf(now)
+	const still = backs.value.filter(back => there.length > 0 && back.words.every(word => there.includes(word)))
+	if (still.length !== backs.value.length) {
+		backs.value = still
 	}
 })
 
