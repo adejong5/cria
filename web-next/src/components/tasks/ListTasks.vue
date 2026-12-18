@@ -3,8 +3,9 @@
 		ref="root"
 		class="flex flex-col gap-3"
 	>
+		<!-- Not on an archived list: the server takes nothing new there. -->
 		<QuickAdd
-			v-if="mayWrite"
+			v-if="takesTasks(list)"
 			:label="inbox ? 'Add a task to your inbox' : `Add a task to ${list.title}`"
 			:list="list.id"
 		/>
@@ -48,7 +49,7 @@
 			v-else-if="open.isSuccess.value && !openRows.length && !justDone.length"
 			:title="inbox ? 'Your inbox is empty' : 'No tasks here yet'"
 		>
-			{{ mayWrite ? 'Add the first one above.' : 'Nothing is open in this list.' }}
+			{{ takesTasks(list) ? 'Add the first one above.' : 'Nothing is open in this list.' }}
 		</EmptyState>
 		<template v-else-if="open.data.value">
 			<ul
@@ -142,7 +143,7 @@
 import {computed, nextTick, ref, useId, useTemplateRef} from 'vue'
 import {useSession} from '@/auth/session'
 import {sayProblem} from '@/client/problem'
-import {CAN_WRITE} from '@/client/queries/lists'
+import {CAN_WRITE, takesTasks} from '@/client/queries/lists'
 import {useDoneTasks, useListTasks, useMoveTask} from '@/client/queries/tasks'
 import QuickAdd from '@/components/tasks/QuickAdd.vue'
 import MoreTasks from '@/components/tasks/MoreTasks.vue'

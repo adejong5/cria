@@ -39,7 +39,9 @@ A date with a time makes a task that is due at that time. A date alone makes a t
 
 ## Lists, labels, people and priority
 
-There are two sets of shortcuts. Cria starts with Todoist's. It follows the **Quick add mode** you choose in the classic app's settings, until Cria has a settings screen of its own.
+There are two sets of shortcuts. Cria starts with Todoist's. To change that, choose a **Quick add mode** in the classic app's settings, until Cria has a settings screen of its own. Once you've chosen one, both apps use it.
+
+Until you choose, the two apps differ: the classic app reads Vikunja style, and Cria reads Todoist style.
 
 | What | Vikunja style | Todoist style |
 | --- | --- | --- |

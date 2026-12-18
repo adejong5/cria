@@ -38,6 +38,7 @@ export interface StoredList {
 	max_permission: number
 	views?: {id: number, view_kind: string}[]
 	hex_color?: string
+	is_archived?: boolean
 }
 
 export interface World {

@@ -12,8 +12,12 @@ export function prefixesOf(style: Style | 'off'): Prefixes | undefined {
 /**
  * Which shortcuts the person writes a task's details with, or 'off' for
  * none: then a line is a title. It is the classic app's setting, kept on
- * the account (`quick_add_magic_mode`), so that both apps read a line the
- * same way. Until one is chosen it is Todoist's.
+ * the account (`quick_add_magic_mode`): once one is chosen there, both
+ * apps read a line the same way.
+ *
+ * Until then they differ. The classic app reads upstream's own signs;
+ * Cria reads Todoist's, which the people it is made for come from. The
+ * guide says so (docs/cria/guide/adding-tasks.md).
  */
 export function styleOf(frontendSettings: unknown): Style | 'off' {
 	const chosen = typeof frontendSettings === 'object' && frontendSettings !== null
