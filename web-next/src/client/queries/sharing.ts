@@ -70,21 +70,21 @@ export type Unshare =
 /**
  * After a change to who a list is shared with: the shares are asked for
  * again. So are the lists, which say whether each is shared, when someone
- * was added or taken away (`whether`): what someone may do changes nothing there.
+ * was added or taken away (`lists`): what someone may do changes nothing there.
  */
-function useAfterChange(whether: boolean) {
+function useAfterChange({lists}: {lists: boolean}) {
 	const queries = useQueryClient()
 	return async (list: number): Promise<void> => {
 		await Promise.all([
 			queries.invalidateQueries({queryKey: shares(list)}),
-			whether ? again(queries, 0) : undefined,
+			lists ? again(queries, 0) : undefined,
 		])
 	}
 }
 
 /** Shares a list with a person or a team. */
 export function useShare() {
-	const after = useAfterChange(true)
+	const after = useAfterChange({lists: true})
 	return useMutation({
 		mutationFn: async (share: Share) => {
 			if ('person' in share) {
@@ -99,7 +99,7 @@ export function useShare() {
 
 /** Changes what a person or a team may do with a list. */
 export function useChangeShare() {
-	const after = useAfterChange(false)
+	const after = useAfterChange({lists: false})
 	return useMutation({
 		mutationFn: async (share: Share) => {
 			if ('person' in share) {
@@ -114,7 +114,7 @@ export function useChangeShare() {
 
 /** Stops sharing a list with a person or a team. */
 export function useUnshare() {
-	const after = useAfterChange(true)
+	const after = useAfterChange({lists: true})
 	return useMutation({
 		mutationFn: async (share: Unshare) => {
 			if ('person' in share) {

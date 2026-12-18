@@ -30,43 +30,17 @@
 						<span class="min-w-0 flex-1 truncate">{{ nameOf(list.owner) }}</span>
 						<span class="shrink-0 text-sm text-muted">Owner</span>
 					</li>
-					<li
+					<!-- A row is changed by the person's username: without one, there is nothing to tell the server. -->
+					<ShareRow
 						v-for="person in people.data.value ?? []"
 						:key="person.username"
-						class="flex min-h-tap items-center gap-2"
-					>
-						<span class="min-w-0 flex-1 truncate">{{ nameOf(person) }}</span>
-						<template v-if="mayShare">
-							<select
-								class="min-h-tap rounded-control border border-border-strong bg-surface px-2 text-sm text-text"
-								:aria-label="`What ${nameOf(person)} may do`"
-								:value="toRight(person.permission)"
-								:disabled="busy"
-								@change="change({list: list!.id, person: person.username ?? '', right: toRight(($event.target as HTMLSelectElement).value)}, nameOf(person))"
-							>
-								<option
-									v-for="each in rights"
-									:key="each.value"
-									:value="each.value"
-								>
-									{{ each.label }}
-								</option>
-							</select>
-							<button
-								type="button"
-								class="inline-flex size-tap shrink-0 cursor-pointer items-center justify-center rounded-control text-muted hover:bg-surface-alt hover:text-text disabled:cursor-default disabled:opacity-50"
-								:aria-label="`Stop sharing with ${nameOf(person)}`"
-								:disabled="busy"
-								@click="stop({list: list!.id, person: person.username ?? ''}, nameOf(person))"
-							>
-								<CloseIcon />
-							</button>
-						</template>
-						<span
-							v-else
-							class="shrink-0 text-sm text-muted"
-						>{{ rightLabel(person.permission) }}</span>
-					</li>
+						:name="nameOf(person)"
+						:right="person.permission"
+						:may-change="mayShare && !!person.username"
+						:busy="busy"
+						@change="change({list: list!.id, person: person.username!, right: $event}, nameOf(person))"
+						@stop="stop({list: list!.id, person: person.username!}, nameOf(person))"
+					/>
 				</ul>
 				<p
 					v-if="people.isSuccess.value && !people.data.value?.length && !mayShare"
@@ -88,43 +62,17 @@
 					Teams
 				</h3>
 				<ul class="flex flex-col">
-					<li
+					<ShareRow
 						v-for="shared in teams.data.value"
 						:key="shared.id"
-						class="flex min-h-tap items-center gap-2"
-					>
-						<span class="min-w-0 flex-1 truncate">{{ teamName(shared) }}</span>
-						<template v-if="mayShare">
-							<select
-								class="min-h-tap rounded-control border border-border-strong bg-surface px-2 text-sm text-text"
-								:aria-label="`What the team ${teamName(shared)} may do`"
-								:value="toRight(shared.permission)"
-								:disabled="busy"
-								@change="change({list: list!.id, team: shared.id ?? 0, right: toRight(($event.target as HTMLSelectElement).value)}, teamName(shared))"
-							>
-								<option
-									v-for="each in rights"
-									:key="each.value"
-									:value="each.value"
-								>
-									{{ each.label }}
-								</option>
-							</select>
-							<button
-								type="button"
-								class="inline-flex size-tap shrink-0 cursor-pointer items-center justify-center rounded-control text-muted hover:bg-surface-alt hover:text-text disabled:cursor-default disabled:opacity-50"
-								:aria-label="`Stop sharing with the team ${teamName(shared)}`"
-								:disabled="busy"
-								@click="stop({list: list!.id, team: shared.id ?? 0}, teamName(shared))"
-							>
-								<CloseIcon />
-							</button>
-						</template>
-						<span
-							v-else
-							class="shrink-0 text-sm text-muted"
-						>{{ rightLabel(shared.permission) }}</span>
-					</li>
+						:name="teamName(shared)"
+						:spoken="teamSpoken(shared)"
+						:right="shared.permission"
+						:may-change="mayShare && shared.id !== undefined"
+						:busy="busy"
+						@change="change({list: list!.id, team: shared.id!, right: $event}, teamSpoken(shared))"
+						@stop="stop({list: list!.id, team: shared.id!}, teamSpoken(shared))"
+					/>
 				</ul>
 			</section>
 
@@ -271,16 +219,16 @@
 </template>
 
 <script setup lang="ts">
-import {computed, ref, useId, watch} from 'vue'
+import {computed, onScopeDispose, ref, useId, watch} from 'vue'
 import CButton from '@/components/ui/CButton.vue'
 import CDialog from '@/components/ui/CDialog.vue'
-import CloseIcon from '@/components/ui/CloseIcon.vue'
 import CTextField from '@/components/ui/CTextField.vue'
+import ShareRow from '@/components/lists/ShareRow.vue'
 import {useSession} from '@/auth/session'
 import {sayProblem} from '@/client/problem'
 import {CAN_ADMIN} from '@/client/queries/lists'
 import {SEARCH_FROM, type Share, type Unshare, useChangeShare, useFindPeople, useShare, useSharedPeople, useSharedTeams, useTeams, useUnshare} from '@/client/queries/sharing'
-import {DEFAULT_RIGHT, type Right, rightLabel, rights, toRight} from '@/lists/rights'
+import {DEFAULT_RIGHT, type Right, rightLabel, rights} from '@/lists/rights'
 import type {List} from '@/lists/tree'
 
 // Who a list is shared with, and for someone who manages it, sharing it:
@@ -344,6 +292,9 @@ watch(letters, now => {
 	}, 250)
 })
 
+// Nothing is asked for on behalf of a dialog that is gone.
+onScopeDispose(() => clearTimeout(waiting))
+
 const finding = useFindPeople(asked)
 
 /** The people found, without those who have the list already. */
@@ -371,6 +322,11 @@ function teamName(of: {name?: string}): string {
 	return of.name || 'A team you aren\'t in'
 }
 
+/** A team as it is named in a sentence. */
+function teamSpoken(of: {name?: string}): string {
+	return of.name ? `the team ${of.name}` : 'a team you aren\'t in'
+}
+
 function nameOf(person: {name?: string, username?: string}): string {
 	return person.name ? `${person.name} (${person.username ?? ''})` : person.username ?? ''
 }
@@ -389,7 +345,7 @@ async function add(with_: Share, name: string): Promise<boolean> {
 }
 
 async function addPerson(person: {name?: string, username?: string}): Promise<void> {
-	if (props.list && await add({list: props.list.id, person: person.username ?? '', right: right.value}, nameOf(person))) {
+	if (props.list && person.username && await add({list: props.list.id, person: person.username, right: right.value}, nameOf(person))) {
 		// Ready for the next person.
 		letters.value = ''
 	}
