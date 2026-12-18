@@ -83,6 +83,26 @@ describe('what is asked for again after a change to a task', () => {
 		expect(refused.stale()).toContain('task')
 	})
 
+	it('is still the task when its notes are saved after another change that was on its way', async () => {
+		const {changes, stale} = setup()
+		// The title is on its way when the notes are saved: the notes end last, and ask for nothing themselves.
+		await Promise.all([changes.set(5, {title: 'Water the fern'}), changes.set(5, {description: '<p>The fern too</p>'})])
+		await flushPromises()
+		expect(stale()).toEqual(['house', 'task'])
+	})
+
+	it('leaves a list that is loading to load when only the notes are saved', async () => {
+		const {changes, queries} = setup()
+		vi.spyOn(queries, 'isFetching').mockReturnValue(1)
+		const givenUp = vi.spyOn(queries, 'cancelQueries')
+		const keys = () => givenUp.mock.calls.map(([filter]) => filter?.queryKey)
+		await changes.set(5, {description: '<p>The fern too</p>'})
+		expect(keys()).toEqual([oneKey(5)])
+		givenUp.mockClear()
+		await changes.set(5, {title: 'Water the fern'})
+		expect(keys()).toEqual([oneKey(5), ['tasks']])
+	})
+
 	it('is the task alone for a label, who has it, or a reminder: no list orders tasks by those', async () => {
 		const {changes, stale, queries} = setup()
 		const asked = vi.spyOn(queries, 'invalidateQueries')

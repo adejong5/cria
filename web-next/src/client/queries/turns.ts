@@ -33,6 +33,31 @@ export async function inItsTurn<Answer>(queries: QueryClient, task: number, send
 	}
 }
 
+/** What can be asked for again after a task's changes: the task by itself, its event in the calendar. */
+export type Owed = 'task' | 'event'
+
+const owed = new WeakMap<QueryClient, Map<number, Set<Owed>>>()
+
+/**
+ * Notes what a change to a task leaves to be asked for again, and says
+ * what is to be asked for now: everything that was noted, once none of
+ * the task's changes are on their way, and nothing until then. So what
+ * one change leaves to ask is asked by whichever ends last, also one that
+ * leaves nothing itself.
+ */
+export function settle(queries: QueryClient, task: number, leaves: readonly Owed[]): Owed[] {
+	const all = owed.get(queries) ?? new Map<number, Set<Owed>>()
+	owed.set(queries, all)
+	const mine = all.get(task) ?? new Set<Owed>()
+	leaves.forEach(each => mine.add(each))
+	if (turnsLeft(queries, task) > 0) {
+		all.set(task, mine)
+		return []
+	}
+	all.delete(task)
+	return [...mine]
+}
+
 /** How many changes to a task are still on their way. */
 export function turnsLeft(queries: QueryClient, task: number): number {
 	return turns.get(queries)?.get(task)?.waiting ?? 0

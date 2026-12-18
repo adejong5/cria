@@ -5,8 +5,8 @@ import type {Task as ApiTask, JsonPatchOp, Schedule} from '@/client/generated/ty
 import {ApiProblem} from '@/client/problem'
 import {type KnownLabel, makeLabel} from '@/client/queries/labels'
 import type {Person} from '@/client/queries/people'
-import {began, ended, eventKey, taskEverywhere, ofList, type One, oneKey, outOfEveryPage, scheduleEverywhere, TASKS} from '@/client/queries/tasks'
-import {inItsTurn, turnsLeft} from '@/client/queries/turns'
+import {askAgain, began, ended, eventKey, taskEverywhere, ofList, type One, oneKey, outOfEveryPage, scheduleEverywhere, TASKS} from '@/client/queries/tasks'
+import {inItsTurn} from '@/client/queries/turns'
 import {isTask, type Task} from '@/tasks/task'
 
 // One task by itself, for its panel: read with its schedule, and changed
@@ -93,14 +93,18 @@ export function useTaskEvent(id: MaybeRefOrGetter<number | undefined>, wanted: M
  * change whose answer says all there is to know, unless it was refused:
  * asking again is what puts a refused change back. The task's event in
  * the calendar is asked for only after a change that `event` says shows
- * there.
+ * there. What a change leaves to ask is asked by the last of the task's
+ * changes, whichever that is (askAgain).
+ *
+ * `inLists: false` is for a change no list shows anything of: a list
+ * that is loading is then left to load.
  */
-async function inTurn<Answer>(queries: QueryClient, id: number, touched: readonly unknown[] | null, show: () => void, send: () => Promise<Answer>, {again = true, event = false}: {again?: boolean, event?: boolean} = {}): Promise<Answer> {
+async function inTurn<Answer>(queries: QueryClient, id: number, touched: readonly unknown[] | null, show: () => void, send: () => Promise<Answer>, {again = true, event = false, inLists = true}: {again?: boolean, event?: boolean, inLists?: boolean} = {}): Promise<Answer> {
 	began(queries)
 	// An answer that is on its way was asked before this change: it mustn't
 	// undo what is shown. A list that was being loaded is given up, and so
 	// every list is asked for again after the change, whatever it touched.
-	const loading = queries.isFetching({queryKey: TASKS}) > 0
+	const loading = inLists && queries.isFetching({queryKey: TASKS}) > 0
 	// Giving up puts back what was held before the asking, a moment later:
 	// the change is shown after that, not under it.
 	const shown = Promise.all([
@@ -118,12 +122,7 @@ async function inTurn<Answer>(queries: QueryClient, id: number, touched: readonl
 		refused = true
 		throw error
 	} finally {
-		if ((again || refused) && turnsLeft(queries, id) === 0) {
-			void queries.invalidateQueries({queryKey: oneKey(id), exact: true})
-		}
-		if (event) {
-			void queries.invalidateQueries({queryKey: eventKey(id)})
-		}
+		askAgain(queries, id, [...(again || refused ? ['task' as const] : []), ...(event ? ['event' as const] : [])])
 		// A change that was refused shows in every list that has the task: all
 		// of them are asked for again, which puts it back.
 		ended(queries, loading || refused ? TASKS : touched)
@@ -144,7 +143,8 @@ function inEvent(fields: Fields, timing?: Timing): boolean {
 /**
  * Whether a change is to the notes and nothing else. Notes are saved at
  * every pause in the writing, and the answer to that is all of the
- * change: the task isn't asked for again each time.
+ * change: the task isn't asked for again each time. No list shows
+ * anything of them either.
  */
 function notesAlone(fields: Fields, timing?: Timing): boolean {
 	return timing === undefined && Object.keys(fields).every(field => field === 'description')
@@ -226,7 +226,7 @@ export function useChangeTask() {
 				}
 			}
 			taskEverywhere(queries, id, task => ({...task, ...now}))
-		}, {event: inEvent(fields, timing), again: !notesAlone(fields, timing)})
+		}, {event: inEvent(fields, timing), again: !notesAlone(fields, timing), inLists: !notesAlone(fields, timing)})
 	}
 
 	/** Puts a label on the task, or takes it off. */

@@ -4,7 +4,7 @@ import {criaTaskSchedulesList, criaTaskScheduleUpdate, patchTasksRead, projectTa
 import {changesTo} from '@/client/changes'
 import type {Task as ApiTask, JsonPatchOp, LabelWritable, PaginatedTask, Schedule, UserWritable} from '@/client/generated/types.gen'
 import {LABELS, makeLabel} from '@/client/queries/labels'
-import {inItsTurn, turnsLeft} from '@/client/queries/turns'
+import {inItsTurn, type Owed, settle} from '@/client/queries/turns'
 import {addDays, type Day, instantAt, startOfDay} from '@/tasks/days'
 import {moved} from '@/tasks/rows'
 import {type Sort, sortParams} from '@/tasks/sorts'
@@ -174,6 +174,22 @@ export function eventKey(id: number | undefined) {
 	return [...oneKey(id), 'event'] as const
 }
 
+/**
+ * After a change to a task: asks again for the task by itself (its panel
+ * has it from nowhere else) and for its event in the calendar, as far as
+ * this change or an earlier one leaves them to ask, once none of the
+ * task's changes are on their way (turns.ts).
+ */
+export function askAgain(queries: QueryClient, id: number, leaves: readonly Owed[]): void {
+	for (const each of settle(queries, id, leaves)) {
+		if (each === 'task') {
+			void queries.invalidateQueries({queryKey: oneKey(id), exact: true})
+		} else {
+			void queries.invalidateQueries({queryKey: eventKey(id)})
+		}
+	}
+}
+
 /** Changes a task where it is held by itself. */
 function inOne(queries: QueryClient, id: number, change: (one: One) => One): void {
 	queries.setQueryData<One>(oneKey(id), held => held && change(held))
@@ -275,12 +291,9 @@ export function useCheck() {
 		// Refused: back to the task as it was when it was checked.
 		onError: (_error, {task}) => taskEverywhere(queries, task.id, held => afterCheck(held, task)),
 		onSettled: (_answer, _error, {task}) => {
-			// The task by itself (its panel) is asked for again after the last of
-			// its changes, as after any other change to it (task.ts), and its
-			// event in the calendar with it: a task that is done is marked there.
-			if (turnsLeft(queries, task.id) === 0) {
-				void queries.invalidateQueries({queryKey: oneKey(task.id)})
-			}
+			// As after any other change to the task (task.ts). Its event in the
+			// calendar too: a task that is done is marked there.
+			askAgain(queries, task.id, ['task', 'event'])
 			ended(queries)
 		},
 	})

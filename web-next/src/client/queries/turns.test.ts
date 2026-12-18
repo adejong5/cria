@@ -1,6 +1,6 @@
 import {QueryClient} from '@tanstack/vue-query'
 import {describe, expect, it} from 'vitest'
-import {inItsTurn, turnsLeft} from '@/client/queries/turns'
+import {inItsTurn, settle, turnsLeft} from '@/client/queries/turns'
 
 function held() {
 	let let_go!: () => void
@@ -38,6 +38,23 @@ describe('changes to one task', () => {
 		const two = inItsTurn(queries, 5, () => Promise.resolve('saved'))
 		await expect(one).rejects.toThrow('refused')
 		await expect(two).resolves.toBe('saved')
+	})
+
+	it('leave what is to be asked again to the one that ends last', async () => {
+		const queries = new QueryClient()
+		const second = held()
+		const one = inItsTurn(queries, 5, () => Promise.resolve())
+		const two = inItsTurn(queries, 5, () => second.until)
+		await one
+		// Another change is on its way: nothing is asked yet.
+		expect(settle(queries, 5, ['task'])).toEqual([])
+		second.letGo()
+		await two
+		// The last one leaves nothing itself, and asks what the first left.
+		expect(settle(queries, 5, [])).toEqual(['task'])
+		expect(settle(queries, 5, [])).toEqual([])
+		// Another task's is its own.
+		expect(settle(queries, 6, ['event'])).toEqual(['event'])
 	})
 
 	it('don\'t wait for another task\'s', async () => {

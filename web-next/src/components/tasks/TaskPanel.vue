@@ -93,20 +93,11 @@
 						:hint="dueHint"
 						@update:model-value="setDue"
 					/>
-					<p
-						v-if="eventSays"
-						class="text-sm text-muted"
-						data-event
-					>
-						{{ eventSays }}
-						<a
-							v-if="eventLink"
-							:href="eventLink"
-							target="_blank"
-							rel="noopener noreferrer"
-							class="text-primary-text underline"
-						>Open the event</a>
-					</p>
+					<EventLine
+						:id="id"
+						:timed="hasTime"
+						:changed="task.updated"
+					/>
 				</div>
 
 				<div class="grid grid-cols-2 gap-3">
@@ -260,52 +251,15 @@
 				</p>
 			</div>
 
-			<!-- A task the person may only read: what it says, and nothing to change it with. -->
-			<div
+			<TaskFacts
 				v-else
-				class="flex flex-col gap-5"
-				data-read-only
-			>
-				<div>
-					<h2
-						class="break-words text-lg font-semibold"
-						:class="task.done ? 'text-muted line-through' : ''"
-					>
-						{{ task.title }}
-					</h2>
-					<p class="text-sm text-muted">
-						{{ task.done ? 'Completed. ' : '' }}You can view this task, not change it.
-					</p>
-				</div>
-				<TaskNotes
-					:model-value="task.description ?? ''"
-					:may-write="false"
-					:classic="classic"
-				/>
-				<dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2">
-					<template
-						v-for="fact in facts"
-						:key="fact.name"
-					>
-						<dt class="text-sm font-medium">
-							{{ fact.name }}
-						</dt>
-						<dd
-							class="min-w-0 break-words"
-							:data-fact="fact.name"
-						>
-							{{ fact.says }}
-						</dd>
-					</template>
-				</dl>
-				<RemindersField
-					:reminders="task.reminders ?? []"
-					:zone="mine"
-					:today="today"
-					:dated="dated"
-					:may-write="false"
-				/>
-			</div>
+				:task="task"
+				:facts="facts"
+				:classic="classic"
+				:zone="mine"
+				:today="today"
+				:dated="dated"
+			/>
 		</div>
 	</aside>
 </template>
@@ -318,7 +272,9 @@ import {ApiProblem, sayProblem} from '@/client/problem'
 import {useLabels} from '@/client/queries/labels'
 import {CAN_WRITE, takesTasks, useLists} from '@/client/queries/lists'
 import {useListPeople} from '@/client/queries/people'
-import {type Fields, useChangeTask, useTask, useTaskEvent} from '@/client/queries/task'
+import {type Fields, useChangeTask, useTask} from '@/client/queries/task'
+import EventLine from '@/components/tasks/panel/EventLine.vue'
+import TaskFacts from '@/components/tasks/panel/TaskFacts.vue'
 import TaskNotes from '@/components/tasks/panel/TaskNotes.vue'
 import {PANEL_FRAME} from '@/components/tasks/panelFrame'
 import PickMany, {type Option} from '@/components/tasks/panel/PickMany.vue'
@@ -439,7 +395,7 @@ const hasTime = computed(() => schedule.value?.has_time === true && instantOf(ta
 const due = computed(() => whenOf(task.value?.due_date, hasTime.value, zone.value))
 const start = computed(() => whenOf(task.value?.start_date, hasTime.value, zone.value))
 const end = computed(() => whenOf(task.value?.end_date, hasTime.value, zone.value))
-const dated = computed(() => (['due_date', 'start_date', 'end_date'] as Anchor[]).filter(field => instantOf(task.value?.[field]) !== null))
+const dated = computed<Anchor[]>(() => (['due_date', 'start_date', 'end_date'] as const).filter(field => instantOf(task.value?.[field]) !== null))
 
 /** Whether the due date has a time is said with it: a time field left empty is none. */
 function setDue(when: When): void {
@@ -479,29 +435,6 @@ const dueHint = computed(() => {
 	return hasTime.value && here
 		? `In ${there} time. Where you are, that is ${dayLabel(here.day, today.value)} ${here.time}.`
 		: `A day in ${there}.`
-})
-
-// The task's event in Google Calendar: only a task with a time has one.
-const event = useTaskEvent(() => props.id, hasTime, () => task.value?.updated)
-const eventSays = computed(() => {
-	const own = event.data.value?.user_id === user.value?.id
-	// What was held of the event of a task that has no time any more says nothing.
-	switch (hasTime.value ? event.data.value?.state : undefined) {
-		case 'synced':
-			return own ? 'In your Google Calendar.' : 'In the Google Calendar of whoever made the task.'
-		case 'pending':
-			return 'Being written to Google Calendar…'
-		case 'failed':
-			return 'It couldn\'t be written to Google Calendar. Cria keeps trying.'
-		case 'unlinked':
-			return 'Not in Google Calendar: your Google account isn\'t linked.'
-		default:
-			return ''
-	}
-})
-const eventLink = computed(() => {
-	const link = hasTime.value ? event.data.value?.link ?? '' : ''
-	return link.startsWith('https://') ? link : ''
 })
 
 // The list. Moving a task is choosing another.
