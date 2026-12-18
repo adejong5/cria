@@ -255,6 +255,34 @@ describe('the quick-add line', () => {
 		expect((sent[0]!.body as {due_date: string}).due_date).toBe('2026-12-19T06:00:00.000Z')
 	})
 
+	it('takes the person\'s own label before someone else\'s of the same name', async () => {
+		const world = home()
+		world.labels = [{id: 5, title: 'errands', created_by: {id: 2}}, {id: 7, title: 'Errands', created_by: {id: 1}}, {id: 9, title: 'shared', created_by: {id: 2}}]
+		const {wrapper, sent} = await line(world)
+		await type(wrapper, 'Milk @errands @shared')
+		expect(chips(wrapper)).toEqual(['label: Errands', 'label: shared'])
+		await add(wrapper)
+		expect(sent.at(-1)!.body).toEqual({labels: [{id: 7}, {id: 9}]})
+	})
+
+	it('holds the line still while it is saved', async () => {
+		let let_go = () => {}
+		const held = new Promise<void>(done => {
+			let_go = done
+		})
+		const {wrapper, sent} = await line({...home(), holds: path => path === '/labels' ? held : undefined})
+		await type(wrapper, 'Milk tomorrow @errands')
+		await wrapper.find('form').trigger('submit')
+		await flushPromises()
+		expect(wrapper.find('form input').attributes('readonly')).toBeDefined()
+		await wrapper.find('[data-chip="due"] button').trigger('click')
+		expect(chips(wrapper)).toContain('due: Tomorrow')
+		let_go()
+		await flushPromises()
+		expect((sent[0]!.body as {title: string}).title).toBe('Milk')
+		expect(wrapper.find('form input').attributes('readonly')).toBeUndefined()
+	})
+
 	it('asks for a list when there is none to add to', async () => {
 		const {wrapper} = await line(home(), {})
 		await type(wrapper, 'Milk')

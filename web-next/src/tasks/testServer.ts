@@ -50,7 +50,7 @@ export interface World {
 	tasks: StoredTask[]
 	schedules?: Record<number, StoredSchedule>
 	/** The labels there are. */
-	labels?: {id: number, title: string, hex_color?: string}[]
+	labels?: {id: number, title: string, hex_color?: string, created_by?: {id: number}}[]
 	/** Who can see each list, by the list's id: the people its tasks can be given to. */
 	people?: Record<number, {id: number, username: string, name?: string}[]>
 	/** Holds back the answer to asking for this path, with this filter, for as long as the promise it gives takes. */

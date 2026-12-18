@@ -14,6 +14,7 @@
 				:aria-label="label"
 				:aria-describedby="describedBy"
 				:autofocus="autofocus"
+				:readonly="busy"
 				autocomplete="off"
 				enterkeyhint="done"
 			>
@@ -165,7 +166,12 @@ const found = computed(() => {
 	return reading()
 })
 
-const labelNamed = (name: string) => (labels.data.value ?? []).find(label => sameName(label.title, name))
+// The person's own label of that name before someone else's: another's
+// label, seen on a shared task, is theirs to rename.
+function labelNamed(name: string) {
+	const all = (labels.data.value ?? []).filter(label => sameName(label.title, name))
+	return all.find(label => label.created_by?.id === user.value?.id) ?? all[0]
+}
 
 function dueText(due: NonNullable<Read['due']>): string {
 	const day = dayLabel(due.day, today.value)
@@ -207,6 +213,10 @@ const describedBy = computed(() => [
 ].filter(Boolean).join(' ') || undefined)
 
 function takeBack(chip: Chip): void {
+	// While it is being saved the line stays as it is: what is saved is what is seen.
+	if (busy.value) {
+		return
+	}
 	const now = skipped.value
 	skipped.value = {
 		due: now.due || chip.kind === 'due',
@@ -230,6 +240,8 @@ async function submit(): Promise<void> {
 	if (!line.value.trim() || list === undefined || busy.value) {
 		return
 	}
+	// From here to the end the line can't be changed (the field is read-only, the chips stay):
+	// the list, the reading and what is cleared afterwards are of one and the same line.
 	busy.value = true
 	problem.value = ''
 	try {
