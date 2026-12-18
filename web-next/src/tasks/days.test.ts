@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest'
-import {addDays, dateLabel, dayHeading, dayIn, dayLabel, daysBetween, knownZone, startOfDay, timeIn} from '@/tasks/days'
+import {addDays, dateLabel, dayHeading, dayIn, dayLabel, daysBetween, instantAt, knownZone, startOfDay, timeIn} from '@/tasks/days'
 
 describe('dayIn', () => {
 	it('is the day it is where the person is', () => {
@@ -51,6 +51,31 @@ describe('startOfDay', () => {
 		const start = startOfDay('2018-11-04', 'America/Sao_Paulo')
 		expect(dayIn(start, 'America/Sao_Paulo')).toBe('2018-11-04')
 		expect(dayIn(new Date(start.getTime() - 1000), 'America/Sao_Paulo')).toBe('2018-11-03')
+	})
+})
+
+describe('instantAt', () => {
+	it('is the time the clocks show where the person is', () => {
+		expect(instantAt('2026-12-18', 17 * 60, 'UTC').toISOString()).toBe('2026-12-18T17:00:00.000Z')
+		expect(instantAt('2026-12-18', 17 * 60, 'America/Chicago').toISOString()).toBe('2026-12-18T23:00:00.000Z')
+		expect(instantAt('2026-12-18', 9 * 60 + 30, 'Asia/Kolkata').toISOString()).toBe('2026-12-18T04:00:00.000Z')
+		expect(instantAt('2026-12-18', 0, 'Pacific/Kiritimati').toISOString()).toBe('2026-12-17T10:00:00.000Z')
+	})
+
+	it('holds on the days the clocks change', () => {
+		// Forward at 2:00: five in the afternoon is an hour sooner after midnight than on other days.
+		expect(instantAt('2026-03-08', 17 * 60, 'America/Chicago').toISOString()).toBe('2026-03-08T22:00:00.000Z')
+		expect(instantAt('2026-03-08', 60, 'America/Chicago').toISOString()).toBe('2026-03-08T07:00:00.000Z')
+		// Late in a day that is an hour short: still that day.
+		expect(instantAt('2026-03-08', 23 * 60 + 30, 'America/Chicago').toISOString()).toBe('2026-03-09T04:30:00.000Z')
+		expect(instantAt('2026-11-01', 23 * 60 + 30, 'America/Chicago').toISOString()).toBe('2026-11-02T05:30:00.000Z')
+		expect(instantAt('2026-11-01', 10, 'America/Chicago').toISOString()).toBe('2026-11-01T05:10:00.000Z')
+		// Half past two isn't on the clocks that day: it is half past three.
+		expect(instantAt('2026-03-08', 150, 'America/Chicago').toISOString()).toBe('2026-03-08T08:30:00.000Z')
+		// Back at 2:00: five in the afternoon is an hour later after midnight.
+		expect(instantAt('2026-11-01', 17 * 60, 'America/Chicago').toISOString()).toBe('2026-11-01T23:00:00.000Z')
+		// Half past one comes twice: it is the first.
+		expect(instantAt('2026-11-01', 90, 'America/Chicago').toISOString()).toBe('2026-11-01T06:30:00.000Z')
 	})
 })
 

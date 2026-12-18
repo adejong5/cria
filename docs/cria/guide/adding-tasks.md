@@ -2,13 +2,26 @@
 
 <Status />
 
-Type a task the way you'd say it, and Cria picks out the details as you type. Recognised bits light up as chips, so you can see what it understood before you save.
+Type a task the way you'd say it, and Cria picks out the details as you type. What it understood shows as chips below the line, so you can see it before you save.
 
 ```text
-Pick up the dry cleaning tomorrow at 5pm *errands +House !3
+Pick up the dry cleaning tomorrow at 5pm @errands #House !3
 ```
 
 That makes a task called "Pick up the dry cleaning", due tomorrow at 5 PM, labelled *errands*, in the House list, with high priority.
+
+Press **Q** on any screen to add a task, or tap the round **+** button on a phone. The task goes to the list you're looking at, or to your inbox, unless the line names another list. The bar stays open, so you can add several in a row. The line at the top of a list, your inbox and Today reads the same way.
+
+## When Cria gets it wrong
+
+Each chip has a small **×**. Tap it and that part goes back to being plain words in the title. So "Read Tomorrow Never Dies" can keep its "tomorrow".
+
+Two more ways to keep words as they are:
+
+- Put the whole line in quotes: `"Call 9/11 memorial tomorrow"` is saved exactly as typed.
+- A list or a person that Cria doesn't know stays in the title. `Fix issue #42` is safe unless you have a list called 42.
+
+A label that doesn't exist yet is made when you save. Its chip says *new label*, so a typo is easy to spot.
 
 ## Dates
 
@@ -18,11 +31,17 @@ Words like these set the due date:
 - weekdays: `monday`, `next friday`
 - `in 3 days`, `in 2 weeks`
 - a date: `jan 17`, `17/01`, `2027-01-17`
-- a time: `at 5pm`, `at 17:00`
+- a time: `at 5pm`, `at 17:00`, `tonight`, `in 2 hours`
+
+A date with a time makes a task that is due at that time. A date alone makes a task that is due on that day, with no time.
+
+"Today" and "tomorrow" count from the clock of the device you're typing on. The date and time you type are then read in your account's time zone.
 
 ## Lists, labels, people and priority
 
-There are two sets of shortcuts. Pick the one you like in your settings.
+There are two sets of shortcuts. Cria starts with Todoist's. To change that, choose a **Quick add mode** in the classic app's settings, until Cria has a settings screen of its own. Once you've chosen one, both apps use it.
+
+Until you choose, the two apps differ: the classic app reads Vikunja style, and Cria reads Todoist style.
 
 | What | Vikunja style | Todoist style |
 | --- | --- | --- |
@@ -31,15 +50,15 @@ There are two sets of shortcuts. Pick the one you like in your settings.
 | Assignee | `@name` | `+name` |
 | Priority | `!1` to `!5` | `!1` to `!5` |
 
-Coming from Todoist? Switch to Todoist style for the label, list and assignee shortcuts you already know.
+A name of several words goes in quotes: `#"Grocery run"`. An assignee is written by username, and has to be someone the list is shared with.
 
 ::: warning Priority numbers run the other way
-In quick add, `!1` is the lowest priority and `!5` the highest. That's the opposite of Todoist, where P1 is the most urgent.
+In quick add, `!1` is the lowest priority and `!5` the highest. That's the opposite of Todoist, where P1 is the most urgent. The chip shows the priority the way Cria does everywhere else: `!4` and `!5` are P1, `!3` is P2, `!1` and `!2` are P3.
 :::
 
-## Priorities
+Words like "every week" aren't read yet. Repeating tasks are set up on the task itself.
 
-<Status milestone="frontend" />
+## Priorities
 
 The new app shows priorities the Todoist way:
 

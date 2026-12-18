@@ -356,6 +356,14 @@ describe('a list\'s tasks', () => {
 		expect((refused.wrapper.find('form input').element as HTMLInputElement).value).toBe('Eggs')
 	})
 
+	it('has no line to add to a list that is archived', async () => {
+		const world = groceries()
+		world.lists[1] = {...taskList(2, 'Groceries'), is_archived: true}
+		const {wrapper} = await open('/lists/2', world)
+		expect(shown(wrapper)).toHaveLength(3)
+		expect(wrapper.find('form').exists()).toBe(false)
+	})
+
 	it('only shows the tasks of a list the person can\'t change', async () => {
 		const world = groceries()
 		world.lists[1] = taskList(2, 'Groceries', 0)

@@ -25,6 +25,14 @@
 				>
 				Cria
 			</RouterLink>
+			<CButton
+				look="primary"
+				class="mb-3"
+				aria-keyshortcuts="q"
+				@click="adding = true"
+			>
+				Add a task
+			</CButton>
 			<ul class="flex flex-col gap-1">
 				<li
 					v-for="item in navigation"
@@ -78,6 +86,8 @@
 			</PersonGate>
 		</main>
 
+		<QuickAddBar v-model:open="adding" />
+
 		<CToasts />
 
 		<!-- A phone: navigation at the bottom, within reach of a thumb. -->
@@ -100,9 +110,12 @@
 </template>
 
 <script setup lang="ts">
+import {ref} from 'vue'
 import {RouterLink, RouterView, useRoute} from 'vue-router'
 import NavIcon from '@/components/NavIcon.vue'
 import PersonGate from '@/components/PersonGate.vue'
+import QuickAddBar from '@/components/tasks/QuickAddBar.vue'
+import CButton from '@/components/ui/CButton.vue'
 import CToasts from '@/components/ui/CToasts.vue'
 import {navigation, phoneNavigation, secondaryNavigation} from '@/layouts/navigation'
 import SignOutButton from '@/components/SignOutButton.vue'
@@ -113,6 +126,7 @@ import {useWide} from '@/layouts/wide'
 
 const {name} = useSession()
 const route = useRoute()
+const adding = ref(false)
 // The sidebar's lists are made only where the sidebar shows: on a phone they are the Lists screen.
 const wide = useWide()
 

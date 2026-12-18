@@ -68,6 +68,40 @@ export function startOfDay(day: Day, zone: string): Date {
 	return new Date(within)
 }
 
+const clockFormats = new Map<string, Intl.DateTimeFormat>()
+
+/** How many minutes after midnight the clocks of a time zone show at an instant. */
+export function minutesIn(instant: Date, zone: string): number {
+	let format = clockFormats.get(zone)
+	if (!format) {
+		format = new Intl.DateTimeFormat('en-US', {timeZone: zone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23'})
+		clockFormats.set(zone, format)
+	}
+	const parts = format.formatToParts(instant)
+	const part = (type: 'hour' | 'minute') => Number(parts.find(each => each.type === type)?.value ?? 0)
+	return part('hour') * 60 + part('minute')
+}
+
+/**
+ * The instant the clocks of a time zone show a time on a day: so many
+ * minutes after midnight. On the day the clocks are put forward a time
+ * that is skipped is the one an hour later; a time that comes twice is
+ * its first.
+ */
+export function instantAt(day: Day, minutes: number, zone: string): Date {
+	const start = startOfDay(day, zone).getTime()
+	// Right on every day but the two a year when the clocks change: then
+	// what the clocks show there says how far off it is.
+	const guess = start + minutes * 60_000
+	const shows = (instant: number) => dayIn(new Date(instant), zone) === day && minutesIn(new Date(instant), zone) === minutes
+	// How far off the guess is, by the shorter way round the clock: late in
+	// a day that is an hour short, the guess is already past midnight.
+	const off = ((minutes - minutesIn(new Date(guess), zone) + 720) % 1440 + 1440) % 1440 - 720
+	const better = guess + off * 60_000
+	// A time the clocks skip is shown by neither: the guess is the hour later.
+	return new Date(!shows(guess) && shows(better) ? better : guess)
+}
+
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 

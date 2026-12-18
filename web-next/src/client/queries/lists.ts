@@ -25,6 +25,11 @@ export function again(queries: QueryClient): Promise<void> | undefined {
 export const CAN_WRITE = 1
 export const CAN_ADMIN = 2
 
+/** Whether tasks can be added to a list: it is in use, and the person may write to it. */
+export function takesTasks(list: Pick<List, 'is_archived' | 'max_permission'>): boolean {
+	return list.is_archived !== true && (list.max_permission ?? 0) >= CAN_WRITE
+}
+
 async function load(archived: boolean): Promise<List[]> {
 	const all = await everyPage(async page => (await projectsList({
 		query: {page, expand: 'permissions', ...(archived ? {is_archived: true} : {})},
