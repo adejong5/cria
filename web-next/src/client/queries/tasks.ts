@@ -45,7 +45,8 @@ export interface TaskPage {
 async function pageOf(got: PaginatedTask): Promise<TaskPage> {
 	const tasks = (got.items ?? []).filter(isTask)
 	// The server reads the ids as one value with commas between them ("1,2,3"),
-	// not as the value given once for each, which is how the client writes a list.
+	// not as the value given once for each, which is how the client writes a list
+	// (issue #75: the API's description should say so, and this goes away).
 	const schedules = tasks.length
 		? (await criaTaskSchedulesList({
 			query: {task_ids: tasks.map(task => task.id)},
@@ -206,10 +207,10 @@ export function useCheck() {
 			// Only what a check changes goes from one copy of the task to the others:
 			// the copy at hand may be Today's, which has no place in a manual order.
 			inEveryPage(queries, task.id, held => ({...held, ...(backTo ? checkFields(backTo) : {}), done}))
-			return {before: task}
 		},
 		onSuccess: answer => inEveryPage(queries, answer.id, held => afterCheck(held, answer)),
-		onError: (_error, {task}, context) => inEveryPage(queries, task.id, held => afterCheck(held, context?.before ?? task)),
+		// Refused: back to the task as it was when it was checked.
+		onError: (_error, {task}) => inEveryPage(queries, task.id, held => afterCheck(held, task)),
 		onSettled: () => ended(queries),
 	})
 }
