@@ -1,0 +1,20 @@
+import {useQuery} from '@tanstack/vue-query'
+import {labelsList} from '@/client/generated/sdk.gen'
+import type {Label} from '@/client/generated/types.gen'
+import {everyPage} from '@/client/pages'
+
+/** The key of the labels that are held. */
+export const LABELS = ['labels'] as const
+
+/** A label the server has: one with an id. */
+export type KnownLabel = Label & {id: number, title: string}
+
+/** Every label the person can put on a task: their own, and those on tasks they can see. */
+export function useLabels() {
+	return useQuery({
+		queryKey: LABELS,
+		queryFn: async (): Promise<KnownLabel[]> => (await everyPage(async page => (await labelsList({query: {page}})).data))
+			.filter((label): label is KnownLabel => label.id !== undefined && label.title !== undefined),
+		staleTime: 60_000,
+	})
+}

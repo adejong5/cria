@@ -1,0 +1,246 @@
+<template>
+	<form
+		class="flex flex-col gap-1.5"
+		@submit.prevent="submit"
+	>
+		<div class="flex items-center gap-2">
+			<input
+				:id="id"
+				ref="field"
+				v-model="line"
+				type="text"
+				class="min-h-tap min-w-0 flex-1 rounded-card border border-border-strong bg-surface px-3 placeholder:text-muted focus-visible:outline-2 focus-visible:outline-primary-text"
+				:placeholder="label"
+				:aria-label="label"
+				:aria-describedby="describedBy"
+				:autofocus="autofocus"
+				autocomplete="off"
+				enterkeyhint="done"
+			>
+			<CButton
+				look="primary"
+				type="submit"
+				:busy="busy"
+				:disabled="!line.trim() || target === undefined"
+			>
+				Add
+			</CButton>
+		</div>
+		<!-- What was understood of the line, before it is saved. Each can be taken back: then it is words of the title. -->
+		<ul
+			v-if="chips.length"
+			:id="id + '-read'"
+			class="flex flex-wrap gap-1.5"
+			aria-label="Understood"
+			data-chips
+		>
+			<li
+				v-for="chip in chips"
+				:key="chip.key"
+			>
+				<CChip
+					:tone="chip.tone"
+					:remove-label="chip.remove"
+					:data-chip="chip.kind"
+					@remove="takeBack(chip)"
+				>
+					{{ chip.text }}
+				</CChip>
+			</li>
+		</ul>
+		<p
+			v-if="line.trim() && target === undefined"
+			:id="id + '-nowhere'"
+			class="text-sm text-muted"
+		>
+			Name a list for it: {{ listPrefix }}Groceries.
+		</p>
+		<p
+			v-if="problem"
+			:id="id + '-problem'"
+			class="text-sm text-danger"
+			role="alert"
+		>
+			{{ problem }}
+		</p>
+	</form>
+</template>
+
+<script setup lang="ts">
+import {computed, ref, useId, useTemplateRef, watch} from 'vue'
+import {PREFIXES, type PrefixMode} from '@upstream/modules/quickAddMagic/prefixes'
+import {useSession} from '@/auth/session'
+import {sayProblem} from '@/client/problem'
+import {useLabels} from '@/client/queries/labels'
+import {CAN_WRITE, useLists} from '@/client/queries/lists'
+import {useListPeople} from '@/client/queries/people'
+import {useAddTask} from '@/client/queries/tasks'
+import CButton from '@/components/ui/CButton.vue'
+import CChip from '@/components/ui/CChip.vue'
+import {useToasts} from '@/components/ui/toasts'
+import {type Known, NOTHING_SKIPPED, read, type Read, sameName, type Skipped} from '@/quickadd/read'
+import {styleOf} from '@/quickadd/style'
+import {type Day, dayLabel, instantAt, timeIn} from '@/tasks/days'
+import {useNow} from '@/tasks/now'
+import {levelOf} from '@/tasks/task'
+
+/**
+ * The line that adds a task, written the way it would be said: "Milk
+ * tomorrow at 5pm #Groceries". What is understood of it shows below as
+ * chips before it is saved, and each can be taken back. What was typed
+ * stays when the server doesn't take it.
+ */
+const props = defineProps<{
+	/** What the line is for: "Add a task to Groceries". */
+	label: string
+	/** The list a task goes to when the line names none. */
+	list?: number
+	/** The day a task is due when the line says none: Today's. */
+	due?: Day
+	/** Whether the keyboard starts here: in a dialog that was opened for it. */
+	autofocus?: boolean
+	/** Says where each task went: for where the task doesn't show up beside the line. */
+	says?: boolean
+}>()
+
+interface Chip {
+	kind: 'due' | 'list' | 'priority' | 'label' | 'person'
+	key: string
+	text: string
+	tone: 'plain' | 'primary' | 'accent'
+	remove: string
+	/** The label or the person, as it was typed. */
+	name?: string
+}
+
+const id = useId()
+const field = useTemplateRef<HTMLInputElement>('field')
+const line = ref('')
+const skipped = ref<Skipped>(NOTHING_SKIPPED)
+const busy = ref(false)
+const problem = ref('')
+
+const {user} = useSession()
+const {zone, today} = useNow()
+const lists = useLists()
+const labels = useLabels()
+const toasts = useToasts()
+const adding = useAddTask()
+
+const style = computed(() => styleOf(user.value?.settings?.frontend_settings))
+const listPrefix = computed(() => style.value === 'off' ? '' : PREFIXES[style.value as PrefixMode]?.project ?? '')
+
+// A list that tasks can be added to, by its name: the first of that name.
+function listNamed(name: string) {
+	return (lists.data.value ?? []).find(list => sameName(list.title ?? '', name) && list.is_archived !== true && (list.max_permission ?? 0) >= CAN_WRITE)
+}
+
+function reading(known: Known): Read {
+	return style.value === 'off'
+		? {title: line.value.trim(), due: null, list: null, priority: null, labels: [], people: []}
+		: read(line.value, style.value, known, skipped.value)
+}
+
+// Who a task can be given to depends on its list: the list is read first.
+const named = computed(() => reading({list: name => listNamed(name) !== undefined, person: () => false}).list)
+const target = computed(() => (named.value === null ? undefined : listNamed(named.value)?.id) ?? props.list)
+const people = useListPeople(target)
+const personNamed = (name: string) => (people.data.value ?? []).find(person => sameName(person.username ?? '', name) || sameName(person.name ?? '', name))
+const found = computed(() => reading({list: name => listNamed(name) !== undefined, person: name => personNamed(name) !== undefined}))
+
+const labelNamed = (name: string) => (labels.data.value ?? []).find(label => sameName(label.title, name))
+
+function dueText(due: NonNullable<Read['due']>): string {
+	const day = dayLabel(due.day, today.value)
+	return due.minutes === null ? day : `${day} ${timeIn(instantAt(due.day, due.minutes, zone.value), zone.value)}`
+}
+
+const chips = computed<Chip[]>(() => {
+	const read = found.value
+	const all: Chip[] = []
+	if (read.due) {
+		all.push({kind: 'due', key: 'due', text: dueText(read.due), tone: 'primary', remove: 'Remove the date'})
+	}
+	if (read.list !== null) {
+		all.push({kind: 'list', key: 'list', text: listNamed(read.list)?.title ?? read.list, tone: 'plain', remove: 'Remove the list'})
+	}
+	if (read.priority !== null) {
+		all.push({kind: 'priority', key: 'priority', text: `P${levelOf(read.priority)}`, tone: 'accent', remove: 'Remove the priority'})
+	}
+	for (const name of read.labels) {
+		const known = labelNamed(name)
+		// Until the labels are known, none is called new.
+		const text = known?.title ?? (labels.isSuccess.value ? `${name} (new label)` : name)
+		all.push({kind: 'label', key: `label:${name.toLowerCase()}`, text, tone: 'plain', remove: `Remove the label ${name}`, name})
+	}
+	for (const name of read.people) {
+		const person = personNamed(name)
+		const text = person?.name || person?.username || name
+		all.push({kind: 'person', key: `person:${name.toLowerCase()}`, text, tone: 'plain', remove: `Don't assign ${text}`, name})
+	}
+	return all
+})
+
+const describedBy = computed(() => [
+	chips.value.length ? id + '-read' : '',
+	line.value.trim() && target.value === undefined ? id + '-nowhere' : '',
+	problem.value ? id + '-problem' : '',
+].filter(Boolean).join(' ') || undefined)
+
+function takeBack(chip: Chip): void {
+	const now = skipped.value
+	skipped.value = {
+		due: now.due || chip.kind === 'due',
+		list: now.list || chip.kind === 'list',
+		priority: now.priority || chip.kind === 'priority',
+		labels: chip.kind === 'label' ? [...now.labels, chip.name!] : now.labels,
+		people: chip.kind === 'person' ? [...now.people, chip.name!] : now.people,
+	}
+	field.value?.focus()
+}
+
+// What was taken back is taken back for one line: an empty one starts anew.
+watch(line, now => {
+	if (now === '') {
+		skipped.value = NOTHING_SKIPPED
+	}
+})
+
+async function submit(): Promise<void> {
+	const read = found.value
+	const list = target.value
+	if (!read.title || list === undefined || busy.value) {
+		return
+	}
+	busy.value = true
+	problem.value = ''
+	try {
+		const due = read.due ?? (props.due === undefined ? null : {day: props.due, minutes: null})
+		const {missed} = await adding.mutateAsync({
+			list,
+			title: read.title,
+			...(due ? {due: {...due, zone: zone.value}} : {}),
+			...(read.priority !== null ? {priority: read.priority} : {}),
+			people: read.people.map(name => personNamed(name)?.id).filter(each => each !== undefined),
+			labels: read.labels.map(name => labelNamed(name)?.id ?? name),
+		})
+		line.value = ''
+		if (missed.includes('day')) {
+			toasts.show('The task was added, but its day couldn\'t be saved for your time zone. It may show a day off somewhere else.', {problem: true})
+		}
+		if (missed.includes('labels')) {
+			toasts.show('The task was added, but not its labels.', {problem: true})
+		}
+		if (!missed.length && (props.says || list !== props.list)) {
+			const where = (lists.data.value ?? []).find(each => each.id === list)
+			const inbox = list === user.value?.settings?.default_project_id
+			toasts.show(inbox || !where?.title ? 'Task added to your inbox' : `Task added to ${where.title}`)
+		}
+	} catch (error) {
+		problem.value = sayProblem(error, 'The task couldn\'t be added.')
+	} finally {
+		busy.value = false
+		field.value?.focus()
+	}
+}
+</script>

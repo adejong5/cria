@@ -1,0 +1,234 @@
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
+import {enableAutoUnmount, flushPromises, mount, type VueWrapper} from '@vue/test-utils'
+import {QueryClient, VueQueryPlugin} from '@tanstack/vue-query'
+import {createMemoryHistory, createRouter} from 'vue-router'
+import {setupClient} from '@/client/http'
+import {resetSession, startSession} from '@/auth/session'
+import {makeToken} from '@/auth/testToken'
+import {TOKEN_KEY} from '@/auth/token'
+import QuickAdd from '@/components/tasks/QuickAdd.vue'
+import QuickAddBar from '@/components/tasks/QuickAddBar.vue'
+import {useToasts} from '@/components/ui/toasts'
+import {setNow} from '@/tasks/now'
+import {server, taskList, type World} from '@/tasks/testServer'
+
+enableAutoUnmount(afterEach)
+
+const home = (): World => ({
+	zone: 'America/Chicago',
+	inbox: 1,
+	lists: [taskList(1, 'Inbox'), taskList(2, 'Groceries'), taskList(3, 'House'), taskList(4, 'Read only', 0)],
+	tasks: [],
+	labels: [{id: 7, title: 'Errands'}],
+	people: {3: [{id: 1, username: 'robin'}, {id: 2, username: 'sam', name: 'Sam Doe'}]},
+})
+
+const queries = (): [typeof VueQueryPlugin, unknown] => [VueQueryPlugin, {queryClient: new QueryClient({defaultOptions: {queries: {retry: false}}})}]
+
+async function line(world: World, props: {list?: number, due?: string, says?: boolean} = {list: 2}) {
+	const sent = server(world)
+	await startSession()
+	await flushPromises()
+	const wrapper = mount(QuickAdd, {props: {label: 'Add a task', ...props}, global: {plugins: [queries()]}, attachTo: document.body})
+	await flushPromises()
+	return {wrapper, sent}
+}
+
+async function type(wrapper: VueWrapper, text: string): Promise<void> {
+	await wrapper.find('form input').setValue(text)
+	await flushPromises()
+}
+
+async function add(wrapper: VueWrapper): Promise<void> {
+	await wrapper.find('form').trigger('submit')
+	await flushPromises()
+}
+
+const chips = (wrapper: VueWrapper) => wrapper.findAll('[data-chip]').map(chip => `${chip.attributes('data-chip')}: ${chip.text()}`)
+const toasts = () => useToasts().toasts.value.map(toast => toast.text)
+
+beforeEach(() => {
+	localStorage.clear()
+	resetSession()
+	setupClient()
+	// A Friday, a little after noon: on this device's clock, which upstream's
+	// parser asks, and where the person is.
+	vi.useFakeTimers({toFake: ['Date'], now: new Date(2026, 11, 18, 12, 10)})
+	localStorage.setItem(TOKEN_KEY, makeToken({exp: Math.floor(Date.now() / 1000) + 600}))
+	setNow(new Date('2026-12-18T18:10:00Z'))
+	useToasts().toasts.value.forEach(toast => useToasts().dismiss(toast.id))
+})
+
+afterEach(() => {
+	vi.useRealTimers()
+	vi.unstubAllGlobals()
+})
+
+describe('the quick-add line', () => {
+	it('shows what it understood as chips, and saves it: a time as a time', async () => {
+		const {wrapper, sent} = await line(home())
+		await type(wrapper, 'Pick up the dry cleaning tomorrow at 5pm @errands @new #House +sam !4')
+		expect(chips(wrapper)).toEqual(['due: Tomorrow 5:00 PM', 'list: House', 'priority: P1', 'label: Errands', 'label: new (new label)', 'person: Sam Doe'])
+
+		await add(wrapper)
+		expect(sent).toEqual([
+			// Five in the afternoon where the person is, not where the device is.
+			{method: 'POST', path: '/projects/3/tasks', body: {title: 'Pick up the dry cleaning', due_date: '2026-12-19T23:00:00.000Z', priority: 4, assignees: [{id: 2}]}},
+			{method: 'PUT', path: '/tasks/1/schedule', body: {has_time: true, timezone: 'America/Chicago', rrule: '', repeat_from: 'due'}},
+			{method: 'POST', path: '/labels', body: {title: 'new'}},
+			{method: 'PUT', path: '/tasks/1/labels/bulk', body: {labels: [{id: 7}, {id: 8}]}},
+		])
+		expect((wrapper.find('input').element as HTMLInputElement).value).toBe('')
+		expect(chips(wrapper)).toEqual([])
+		// It went to another list than the one the line is for.
+		expect(toasts()).toEqual(['Task added to House'])
+	})
+
+	it('saves a date alone as a day, without a time', async () => {
+		const {wrapper, sent} = await line(home())
+		await type(wrapper, 'Milk tomorrow')
+		expect(chips(wrapper)).toEqual(['due: Tomorrow'])
+		await add(wrapper)
+		expect(sent).toEqual([
+			{method: 'POST', path: '/projects/2/tasks', body: {title: 'Milk', due_date: '2026-12-19T06:00:00.000Z'}},
+			{method: 'PUT', path: '/tasks/1/schedule', body: {has_time: false, timezone: 'America/Chicago', rrule: '', repeat_from: 'due'}},
+		])
+		expect(toasts()).toEqual([])
+	})
+
+	it('takes back what a chip says: the words stay in the title', async () => {
+		const {wrapper, sent} = await line(home())
+		await type(wrapper, 'Read Tomorrow tomorrow @errands !2')
+		await wrapper.find('[data-chip="due"] button').trigger('click')
+		expect(chips(wrapper)).toEqual(['priority: P3', 'label: Errands'])
+		await wrapper.find('[data-chip="label"] button').trigger('click')
+		expect(chips(wrapper)).toEqual(['priority: P3'])
+		expect(document.activeElement).toBe(wrapper.find('input').element)
+		await add(wrapper)
+		expect(sent).toEqual([{method: 'POST', path: '/projects/2/tasks', body: {title: 'Read Tomorrow tomorrow @errands', priority: 2}}])
+
+		// The next line is read anew.
+		await type(wrapper, 'Milk tomorrow')
+		expect(chips(wrapper)).toEqual(['due: Tomorrow'])
+	})
+
+	it('reads the shortcuts the account has chosen, or none', async () => {
+		const upstream = await line({...home(), style: 'vikunja'})
+		await type(upstream.wrapper, 'Milk *errands +House @sam')
+		expect(chips(upstream.wrapper)).toEqual(['list: House', 'label: Errands', 'person: Sam Doe'])
+		upstream.wrapper.unmount()
+
+		resetSession()
+		const off = await line({...home(), style: 'disabled'})
+		await type(off.wrapper, 'Milk tomorrow @errands #House')
+		expect(chips(off.wrapper)).toEqual([])
+		await add(off.wrapper)
+		expect(off.sent).toEqual([{method: 'POST', path: '/projects/2/tasks', body: {title: 'Milk tomorrow @errands #House'}}])
+	})
+
+	it('leaves a list it can\'t add to, and someone who can\'t see the list, as words', async () => {
+		const {wrapper, sent} = await line(home())
+		await type(wrapper, 'Issue #42 #"Read only" +sam')
+		expect(chips(wrapper)).toEqual([])
+		await add(wrapper)
+		expect(sent).toEqual([{method: 'POST', path: '/projects/2/tasks', body: {title: 'Issue #42 #"Read only" +sam'}}])
+	})
+
+	it('gives a task the line\'s own day when it says none, and the day it says when it does', async () => {
+		const {wrapper, sent} = await line(home(), {list: 1, due: '2026-12-18'})
+		await type(wrapper, 'Call the plumber')
+		await add(wrapper)
+		await type(wrapper, 'Call again monday')
+		await add(wrapper)
+		expect(sent.filter(each => each.method === 'POST').map(each => (each.body as {due_date: string}).due_date)).toEqual(['2026-12-18T06:00:00.000Z', '2026-12-21T06:00:00.000Z'])
+	})
+
+	it('says so when the task was made but its labels weren\'t, and doesn\'t make it twice', async () => {
+		const {wrapper, sent} = await line({...home(), refuses: path => path.endsWith('/labels/bulk')})
+		await type(wrapper, 'Milk @errands')
+		await add(wrapper)
+		expect(sent.map(each => `${each.method} ${each.path}`)).toEqual(['POST /projects/2/tasks', 'PUT /tasks/1/labels/bulk'])
+		expect((wrapper.find('input').element as HTMLInputElement).value).toBe('')
+		expect(toasts()).toEqual(['The task was added, but not its labels.'])
+	})
+
+	it('asks for a list when there is none to add to', async () => {
+		const {wrapper} = await line(home(), {})
+		await type(wrapper, 'Milk')
+		expect(wrapper.find('button[type="submit"]').attributes('disabled')).toBeDefined()
+		expect(wrapper.text()).toContain('Name a list for it: #Groceries.')
+		await type(wrapper, 'Milk #groceries')
+		expect(wrapper.find('button[type="submit"]').attributes('disabled')).toBeUndefined()
+	})
+})
+
+describe('quick add from every screen', () => {
+	beforeEach(() => {
+		// happy-dom has no modal dialogs.
+		HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
+			this.setAttribute('open', '')
+		}
+		HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
+			this.removeAttribute('open')
+		}
+	})
+
+	async function bar(path: string, world: World = home()) {
+		const sent = server(world)
+		await startSession()
+		await flushPromises()
+		const router = createRouter({history: createMemoryHistory(), routes: [
+			{path: '/today', name: 'today', component: {template: '<p>Today</p>'}},
+			{path: '/lists/:id', name: 'list', component: {template: '<input data-elsewhere>'}},
+		]})
+		await router.push(path)
+		const wrapper = mount({components: {QuickAddBar}, template: '<RouterView /><QuickAddBar />'}, {global: {plugins: [router, queries()]}, attachTo: document.body})
+		await flushPromises()
+		return {wrapper, sent}
+	}
+
+	const press = async (key: string, at: Element = document.body, more: KeyboardEventInit = {}) => {
+		at.dispatchEvent(new KeyboardEvent('keydown', {key, bubbles: true, cancelable: true, ...more}))
+		await flushPromises()
+	}
+
+	it('opens with Q, adds to the list on screen, and stays open for the next', async () => {
+		const {wrapper, sent} = await bar('/lists/3')
+		expect(wrapper.find('form').exists()).toBe(false)
+		await press('q')
+		expect(wrapper.find('dialog').attributes('open')).toBeDefined()
+		expect(wrapper.find('form input').attributes('aria-label')).toBe('Add a task to House')
+
+		await type(wrapper, 'Change the bulb')
+		await add(wrapper)
+		await type(wrapper, 'Milk #Groceries')
+		await add(wrapper)
+		expect(sent.map(each => each.path)).toEqual(['/projects/3/tasks', '/projects/2/tasks'])
+		expect(toasts()).toEqual(['Task added to House', 'Task added to Groceries'])
+		expect(wrapper.find('dialog').attributes('open')).toBeDefined()
+	})
+
+	it('adds to the inbox where no list is on screen, or one that can\'t be added to', async () => {
+		const today = await bar('/today')
+		await today.wrapper.find('[data-quick-add]').trigger('click')
+		await flushPromises()
+		expect(today.wrapper.find('form input').attributes('aria-label')).toBe('Add a task to your inbox')
+		await type(today.wrapper, 'Milk')
+		await add(today.wrapper)
+		expect(today.sent.map(each => each.path)).toEqual(['/projects/1/tasks'])
+		expect(toasts()).toEqual(['Task added to your inbox'])
+		today.wrapper.unmount()
+
+		resetSession()
+		const readOnly = await bar('/lists/4')
+		await press('Q')
+		expect(readOnly.wrapper.find('form input').attributes('aria-label')).toBe('Add a task to your inbox')
+	})
+
+	it('leaves Q to a field that is typed in, and to a shortcut', async () => {
+		const {wrapper} = await bar('/lists/3')
+		await press('q', wrapper.find('[data-elsewhere]').element)
+		await press('q', document.body, {ctrlKey: true})
+		expect(wrapper.find('dialog').attributes('open')).toBeUndefined()
+	})
+})

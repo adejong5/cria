@@ -19,12 +19,14 @@ RUN echo "{\"VERSION\": \"${RELEASE_VERSION/-g/-}\"}" > src/version.json && pnpm
 # cria: Cria's web app, served at /. The same Node image as frontendbuilder:
 # CI fails when the two lines differ.
 FROM --platform=$BUILDPLATFORM node:26.15.0-alpine@sha256:86e5f875d14818ce8131f24a3e8936c20694140045b8f03b645e60534852424e AS criawebbuilder
-WORKDIR /build
+WORKDIR /build/web-next
 ENV PNPM_CACHE_FOLDER=.cache/pnpm/
 COPY web-next/pnpm-lock.yaml web-next/package.json web-next/pnpm-workspace.yaml ./
 RUN npm install -g corepack@0.37.0 && corepack enable && \
     pnpm install --frozen-lockfile
 COPY web-next/ ./
+# Quick add reads a task's text with upstream's parser, where it is in frontend/ (web-next/vite.config.ts).
+COPY frontend/src/ /build/frontend/src/
 RUN pnpm run build
 
 FROM --platform=$BUILDPLATFORM ghcr.io/techknowlogick/xgo:go-1.27.x@sha256:7d5cab968132bf21285686bde17e902e0af080a16d08b439deb7265b276ac6f9 AS apibuilder
@@ -36,7 +38,7 @@ WORKDIR /go/src/code.vikunja.io/api
 COPY . ./
 COPY --from=frontendbuilder /build/dist ./frontend/dist
 # cria: see criawebbuilder.
-COPY --from=criawebbuilder /build/dist ./web-next/dist
+COPY --from=criawebbuilder /build/web-next/dist ./web-next/dist
 
 ARG TARGETOS TARGETARCH TARGETVARIANT RELEASE_VERSION
 ENV RELEASE_VERSION=$RELEASE_VERSION

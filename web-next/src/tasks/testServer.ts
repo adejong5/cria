@@ -43,10 +43,16 @@ export interface StoredList {
 export interface World {
 	/** The person's time zone. */
 	zone?: string
+	/** The person's quick-add shortcuts, as the classic app's setting has them. */
+	style?: string
 	inbox?: number
 	lists: StoredList[]
 	tasks: StoredTask[]
 	schedules?: Record<number, StoredSchedule>
+	/** The labels there are. */
+	labels?: {id: number, title: string, hex_color?: string}[]
+	/** Who can see each list, by the list's id: the people its tasks can be given to. */
+	people?: Record<number, {id: number, username: string, name?: string}[]>
 	/** Holds back the answer to asking for this path, with this filter, for as long as the promise it gives takes. */
 	holds?: (path: string, filter: string) => Promise<void> | undefined
 	/** How many tasks a page has. */
@@ -104,6 +110,7 @@ export function server(world: World) {
 	const sent: {method: string, path: string, body: unknown}[] = []
 	const {tasks} = world
 	const schedules = (world.schedules ??= {})
+	const labels = (world.labels ??= [])
 
 	function listed(from: StoredTask[], url: URL, positioned: boolean): Response {
 		const sortBy = url.searchParams.getAll('sort_by')
@@ -143,7 +150,7 @@ export function server(world: World) {
 		const id = Number(parts[1])
 
 		if (path === '/user') {
-			return json({id: 1, username: 'robin', settings: {default_project_id: world.inbox ?? 1, timezone: world.zone ?? 'UTC'}})
+			return json({id: 1, username: 'robin', settings: {default_project_id: world.inbox ?? 1, timezone: world.zone ?? 'UTC', frontend_settings: world.style ? {quick_add_magic_mode: world.style} : null}})
 		}
 		if (get) {
 			await world.holds?.(path, url.searchParams.get('filter') ?? '')
@@ -164,6 +171,12 @@ export function server(world: World) {
 		if (get && path === '/tasks') {
 			return listed(tasks, url, false)
 		}
+		if (get && path === '/labels') {
+			return json({items: labels, page: 1, total_pages: 1})
+		}
+		if (get && parts[0] === 'projects' && parts[2] === 'users' && parts[3] === 'search') {
+			return json({items: world.people?.[id] ?? [{id: 1, username: 'robin'}], page: 1, total_pages: 1})
+		}
 		if (get && parts[0] === 'projects' && parts[2] === 'views' && parts[4] === 'tasks') {
 			return listed(tasks.filter(task => task.project_id === id), url, true)
 		}
@@ -180,14 +193,22 @@ export function server(world: World) {
 		}
 
 		if (input.method === 'POST' && parts[0] === 'projects' && parts[2] === 'tasks') {
+			const {assignees, ...given} = body as {title: string, assignees?: {id: number}[]}
 			const made: StoredTask = {
-				...(body as {title: string}),
+				...given,
+				// As the server does: people are told apart by their id.
+				...(assignees ? {assignees: assignees.map(each => (world.people?.[id] ?? []).find(person => person.id === each.id) ?? {id: each.id, username: ''})} : {}),
 				id: Math.max(0, ...tasks.map(task => task.id)) + 1,
 				project_id: id,
 				// As the server does: a new task goes to the top of the manual order.
 				position: Math.min(2 ** 17, ...tasks.filter(task => task.project_id === id).map(task => task.position ?? 0)) / 2,
 			}
 			tasks.push(made)
+			return json(made, 201)
+		}
+		if (input.method === 'POST' && path === '/labels') {
+			const made = {...(body as {title: string}), id: Math.max(0, ...labels.map(each => each.id)) + 1}
+			labels.push(made)
 			return json(made, 201)
 		}
 		const task = tasks.find(each => each.id === id)
@@ -197,6 +218,10 @@ export function server(world: World) {
 		if (input.method === 'PUT' && parts[2] === 'schedule') {
 			schedules[id] = body as StoredSchedule
 			return json({task_id: id, ...schedules[id]})
+		}
+		if (input.method === 'PUT' && parts[2] === 'labels' && parts[3] === 'bulk') {
+			task.labels = (body as {labels: {id: number}[]}).labels.map(each => labels.find(label => label.id === each.id)!)
+			return json(body)
 		}
 		if (input.method === 'PUT' && parts[2] === 'position') {
 			task.position = (body as {position: number}).position

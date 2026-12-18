@@ -9,10 +9,11 @@
 			</p>
 		</header>
 
-		<AddTask
+		<QuickAdd
 			v-if="inbox !== undefined"
 			label="Add a task for today"
-			:add="add"
+			:list="inbox"
+			:due="today"
 		/>
 
 		<p
@@ -129,12 +130,11 @@
 import {computed, useId} from 'vue'
 import {useSession} from '@/auth/session'
 import {sayProblem} from '@/client/problem'
-import {useAddTask, useDueTasks} from '@/client/queries/tasks'
-import AddTask from '@/components/tasks/AddTask.vue'
+import {useDueTasks} from '@/client/queries/tasks'
+import QuickAdd from '@/components/tasks/QuickAdd.vue'
 import MoreTasks from '@/components/tasks/MoreTasks.vue'
 import TaskRow from '@/components/tasks/TaskRow.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
-import {useToasts} from '@/components/ui/toasts'
 import {useChecking} from '@/tasks/checking'
 import {dateLabel} from '@/tasks/days'
 import {useListNames} from '@/tasks/listNames'
@@ -173,13 +173,4 @@ const {names, mayCheck} = useListNames()
 const checking = useChecking()
 
 const inbox = computed(() => user.value?.settings?.default_project_id || undefined)
-const adding = useAddTask()
-const toasts = useToasts()
-
-async function add(title: string): Promise<void> {
-	const {pinned} = await adding.mutateAsync({list: inbox.value!, title, due: {day: today.value, zone: zone.value}})
-	if (!pinned) {
-		toasts.show('The task was added, but its day couldn\'t be saved for your time zone. It may show a day off somewhere else.', {problem: true})
-	}
-}
 </script>

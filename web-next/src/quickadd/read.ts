@@ -1,0 +1,132 @@
+import {parseDate} from '@upstream/modules/quickAddMagic/dateParser'
+import {getItemsFromPrefix} from '@upstream/modules/quickAddMagic/prefixParser'
+import {PREFIXES, type PrefixMode} from '@upstream/modules/quickAddMagic/prefixes'
+import {getPriority} from '@upstream/modules/quickAddMagic/priorityParser'
+import {cleanupItemText} from '@upstream/modules/quickAddMagic/textCleanup'
+import type {Day} from '@/tasks/days'
+
+// What a line of text says about the task it is to become: "Milk tomorrow
+// at 5pm #Groceries" is a task called Milk, due tomorrow at five, in
+// Groceries. The words are found by upstream's parser, part by part, in
+// the order upstream's own quick add asks them in. It is put together
+// here and not there, because each part can be left as plain words: one
+// that the person took back, a list that doesn't exist.
+//
+// Upstream's words for repeating ("every week") are left for the repeat
+// rules: here they stay in the title.
+
+/** The two sets of shortcuts: upstream's own, and the ones Todoist uses. */
+export type Style = 'vikunja' | 'todoist'
+
+/** A day, and a time on it when one was said: minutes after midnight. */
+export interface ReadDue {
+	day: Day
+	minutes: number | null
+}
+
+export interface Read {
+	title: string
+	due: ReadDue | null
+	/** The list's name, as it was typed. */
+	list: string | null
+	/** As the server counts it: 1 (low) to 5. */
+	priority: number | null
+	labels: string[]
+	people: string[]
+}
+
+/** The parts that were found and taken back: they stay words of the title. */
+export interface Skipped {
+	due: boolean
+	list: boolean
+	priority: boolean
+	labels: readonly string[]
+	people: readonly string[]
+}
+
+export const NOTHING_SKIPPED: Skipped = {due: false, list: false, priority: false, labels: [], people: []}
+
+/** What there is to point at: a list or a person that isn't there stays words. */
+export interface Known {
+	list: (name: string) => boolean
+	person: (name: string) => boolean
+}
+
+export function sameName(a: string, b: string): boolean {
+	return a.toLowerCase() === b.toLowerCase()
+}
+
+// Upstream's parser gives a date and doesn't say whether a time was meant.
+// These are its three ways to say one: "at 5pm", "tonight", "in 2 hours".
+const TIMED = [
+	/ (at|@) [0-9]/i,
+	/(^| )tonight(?![a-z0-9_])/i,
+	/(^| )in \S+ (minutes?|hours?)(?=$| )/i,
+]
+
+const two = (number: number) => String(number).padStart(2, '0')
+
+function dueFrom(text: string, now: Date): {due: ReadDue, rest: string} | null {
+	// A copy: upstream's parser changes the date it is given.
+	const {date, newText} = parseDate(text, new Date(now))
+	if (date === null || Number.isNaN(date.getTime())) {
+		return null
+	}
+	// The parser counts in this device's clock. What it found is read as it
+	// would be written down: a day and a time, wherever they are meant.
+	return {
+		due: {
+			day: `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`,
+			minutes: TIMED.some(said => said.test(text)) ? date.getHours() * 60 + date.getMinutes() : null,
+		},
+		rest: newText,
+	}
+}
+
+/**
+ * Reads a line. `now` is the moment "today" and "in two hours" count
+ * from, by this device's clock.
+ */
+export function read(line: string, style: Style, known: Known, skipped: Skipped = NOTHING_SKIPPED, now: Date = new Date()): Read {
+	const whole = line.trim()
+	const plain: Read = {title: whole, due: null, list: null, priority: null, labels: [], people: []}
+	// In quotes, a line is a title and nothing else.
+	if (whole.length >= 2 && ['"', '\''].some(quote => whole.startsWith(quote) && whole.endsWith(quote))) {
+		return {...plain, title: whole.slice(1, -1)}
+	}
+	const prefixes = PREFIXES[style as PrefixMode]
+	if (prefixes === undefined) {
+		return plain
+	}
+	const kept = (names: readonly string[]) => (name: string) => !names.some(each => sameName(each, name))
+	let text = whole
+
+	const labels = getItemsFromPrefix(text, prefixes.label).filter(kept(skipped.labels))
+	text = cleanupItemText(text, labels, prefixes.label)
+
+	const named = getItemsFromPrefix(text, prefixes.project)[0]
+	const list = named !== undefined && !skipped.list && known.list(named) ? named : null
+	if (list !== null) {
+		text = cleanupItemText(text, [list], prefixes.project)
+	}
+
+	// "!0" is no priority: it says nothing.
+	const found = skipped.priority ? null : getPriority(text, prefixes.priority)
+	const priority = found !== null && found > 0 ? found : null
+	if (priority !== null) {
+		text = cleanupItemText(text, [String(priority)], prefixes.priority)
+	}
+
+	const people = getItemsFromPrefix(text, prefixes.assignee).filter(kept(skipped.people)).filter(known.person)
+	text = cleanupItemText(text, people, prefixes.assignee)
+
+	const dated = skipped.due ? null : dueFrom(text, now)
+	if (dated !== null) {
+		text = dated.rest
+	}
+
+	// Upstream's parser leaves the spaces around what it takes out.
+	const title = text.replace(/\s+/g, ' ').trim()
+	// Nothing left to call it: the line is its own title, with nothing read from it.
+	return title === '' ? plain : {title, due: dated?.due ?? null, list, priority, labels, people}
+}

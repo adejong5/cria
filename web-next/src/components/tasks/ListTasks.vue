@@ -3,10 +3,10 @@
 		ref="root"
 		class="flex flex-col gap-3"
 	>
-		<AddTask
+		<QuickAdd
 			v-if="mayWrite"
 			:label="inbox ? 'Add a task to your inbox' : `Add a task to ${list.title}`"
-			:add="add"
+			:list="list.id"
 		/>
 
 		<div class="flex items-center justify-end gap-2 text-sm">
@@ -143,8 +143,8 @@ import {computed, nextTick, ref, useId, useTemplateRef} from 'vue'
 import {useSession} from '@/auth/session'
 import {sayProblem} from '@/client/problem'
 import {CAN_WRITE} from '@/client/queries/lists'
-import {useAddTask, useDoneTasks, useListTasks, useMoveTask} from '@/client/queries/tasks'
-import AddTask from '@/components/tasks/AddTask.vue'
+import {useDoneTasks, useListTasks, useMoveTask} from '@/client/queries/tasks'
+import QuickAdd from '@/components/tasks/QuickAdd.vue'
 import MoreTasks from '@/components/tasks/MoreTasks.vue'
 import TaskRow from '@/components/tasks/TaskRow.vue'
 import CButton from '@/components/ui/CButton.vue'
@@ -201,9 +201,6 @@ const doneRows = computed(() => {
 
 const checking = useChecking()
 const toasts = useToasts()
-const adding = useAddTask()
-const add = (title: string) => adding.mutateAsync({list: props.list.id, title})
-
 // Moving a task, in the manual order.
 
 const movable = computed(() => sort.value === 'manual' && view.value !== undefined && mayWrite.value)
