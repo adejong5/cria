@@ -120,13 +120,29 @@ describe('a task\'s panel in the layout', () => {
 		expect(router.currentRoute.value.fullPath).toBe('/lists/2')
 	})
 
-	it('leaves a screen that needs no account as it is while the account can\'t be loaded', async () => {
+	it('leaves a screen that needs no account as it is while the account isn\'t loaded, and shows no panel yet', async () => {
 		const {wrapper, router, settled} = await open('/lists')
 		resetSession()
 		await router.push('/tasks/5')
 		await settled()
 		expect(screen(wrapper)).toBe('lists /lists')
 		expect(wrapper.find('[data-task-panel]').exists()).toBe(false)
+	})
+
+	it('says so in the panel\'s place when the account can\'t be loaded, with a way to try again', async () => {
+		const {wrapper, router, settled} = await open('/lists')
+		// The session is there, the account's answer isn't.
+		resetSession()
+		localStorage.setItem(TOKEN_KEY, makeToken({exp: Math.floor(Date.now() / 1000) + 600}))
+		vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', {status: 500, headers: {'Content-Type': 'application/json'}})))
+		await startSession()
+		await flushPromises()
+		await router.push('/tasks/5')
+		await settled()
+		expect(screen(wrapper)).toBe('lists /lists')
+		const failed = wrapper.find('[data-task-panel="failed"]')
+		expect(failed.find('[role="alert"]').text()).toBe('Your account couldn\'t be loaded. Check your connection and try again.')
+		expect(failed.findAll('button').map(button => button.text())).toEqual(['Try again', 'Close'])
 	})
 
 	it('opened by its address alone is over Today, and closes to it', async () => {

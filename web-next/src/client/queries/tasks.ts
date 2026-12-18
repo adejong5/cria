@@ -174,36 +174,32 @@ export function inOne(queries: QueryClient, id: number, change: (one: One) => On
 	queries.setQueryData<One>(oneKey(id), held => held && change(held))
 }
 
-/** Changes a task wherever it is held: in every page that lists it, and by itself. */
-export function inEveryPage(queries: QueryClient, id: number, change: (task: Task) => Task): void {
+/** Changes every page that is held and lists a task. */
+function inPagesWith(queries: QueryClient, id: number, change: (page: TaskPage) => TaskPage): void {
 	queries.setQueriesData<Pages>({queryKey: TASKS}, held => held && {
 		...held,
-		pages: held.pages.map(page => page.tasks.some(task => task.id === id)
-			? {...page, tasks: page.tasks.map(task => task.id === id ? change(task) : task)}
-			: page),
+		pages: held.pages.map(page => page.tasks.some(task => task.id === id) ? change(page) : page),
 	})
+}
+
+/** Changes a task wherever it is held: in every page that lists it, and by itself. */
+export function inEveryPage(queries: QueryClient, id: number, change: (task: Task) => Task): void {
+	inPagesWith(queries, id, page => ({...page, tasks: page.tasks.map(task => task.id === id ? change(task) : task)}))
 	inOne(queries, id, one => ({...one, task: change(one.task)}))
 }
 
 /** Changes a task's schedule wherever the task is held. */
 export function scheduleEverywhere(queries: QueryClient, id: number, change: (schedule: Schedule) => Schedule): void {
-	queries.setQueriesData<Pages>({queryKey: TASKS}, held => held && {
-		...held,
-		pages: held.pages.map(page => page.tasks.some(task => task.id === id)
-			? {...page, schedules: [...page.schedules.filter(each => each.task_id !== id), change(page.schedules.find(each => each.task_id === id) ?? {task_id: id})]}
-			: page),
-	})
+	inPagesWith(queries, id, page => ({
+		...page,
+		schedules: [...page.schedules.filter(each => each.task_id !== id), change(page.schedules.find(each => each.task_id === id) ?? {task_id: id})],
+	}))
 	inOne(queries, id, one => ({...one, schedule: change(one.schedule)}))
 }
 
 /** Takes a task out of every page that lists it. */
 export function outOfEveryPage(queries: QueryClient, id: number): void {
-	queries.setQueriesData<Pages>({queryKey: TASKS}, held => held && {
-		...held,
-		pages: held.pages.map(page => page.tasks.some(task => task.id === id)
-			? {...page, tasks: page.tasks.filter(task => task.id !== id)}
-			: page),
-	})
+	inPagesWith(queries, id, page => ({...page, tasks: page.tasks.filter(task => task.id !== id)}))
 }
 
 /**

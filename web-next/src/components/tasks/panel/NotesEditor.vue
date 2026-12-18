@@ -17,6 +17,7 @@
 				:aria-label="tool.label"
 				:title="tool.label"
 				:aria-pressed="editor?.isActive(tool.active) ?? false"
+				:disabled="!editor"
 				@mousedown.prevent
 				@click="tool.run()"
 			>
@@ -152,14 +153,14 @@ watch(() => props.modelValue, html => {
 })
 
 const tools = computed(() => {
-	const held = editor.value
-	const chain = () => held!.chain().focus()
+	// The editor is made a moment after the buttons: until then they do nothing.
+	const chain = () => editor.value?.chain().focus()
 	return [
-		{id: 'bold', label: 'Bold', text: 'B', look: 'font-bold', active: 'bold', run: () => chain().toggleBold().run()},
-		{id: 'italic', label: 'Italic', text: 'I', look: 'italic', active: 'italic', run: () => chain().toggleItalic().run()},
-		{id: 'bullets', label: 'Bulleted list', text: '•', look: '', active: 'bulletList', run: () => chain().toggleBulletList().run()},
-		{id: 'numbers', label: 'Numbered list', text: '1.', look: '', active: 'orderedList', run: () => chain().toggleOrderedList().run()},
-		{id: 'checks', label: 'Checklist', text: '☑', look: '', active: 'taskList', run: () => chain().toggleTaskList().run()},
+		{id: 'bold', label: 'Bold', text: 'B', look: 'font-bold', active: 'bold', run: () => chain()?.toggleBold().run()},
+		{id: 'italic', label: 'Italic', text: 'I', look: 'italic', active: 'italic', run: () => chain()?.toggleItalic().run()},
+		{id: 'bullets', label: 'Bulleted list', text: '•', look: '', active: 'bulletList', run: () => chain()?.toggleBulletList().run()},
+		{id: 'numbers', label: 'Numbered list', text: '1.', look: '', active: 'orderedList', run: () => chain()?.toggleOrderedList().run()},
+		{id: 'checks', label: 'Checklist', text: '☑', look: '', active: 'taskList', run: () => chain()?.toggleTaskList().run()},
 	]
 })
 </script>

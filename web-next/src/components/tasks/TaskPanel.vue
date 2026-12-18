@@ -5,7 +5,7 @@
 		aria-label="Task"
 		tabindex="-1"
 		data-task-panel
-		class="fixed inset-0 z-20 flex flex-col bg-surface pb-[env(safe-area-inset-bottom)] outline-none md:left-auto md:w-[30rem] md:border-l md:border-border md:shadow-xl xl:static xl:z-auto xl:shrink-0 xl:shadow-none"
+		:class="PANEL_FRAME"
 		@keydown.esc="onEscape"
 	>
 		<header class="flex shrink-0 items-center gap-2 border-b border-border px-2 py-1">
@@ -320,6 +320,7 @@ import {CAN_WRITE, takesTasks, useLists} from '@/client/queries/lists'
 import {useListPeople} from '@/client/queries/people'
 import {type Fields, useChangeTask, useTask, useTaskEvent} from '@/client/queries/task'
 import TaskNotes from '@/components/tasks/panel/TaskNotes.vue'
+import {PANEL_FRAME} from '@/components/tasks/panelFrame'
 import PickMany, {type Option} from '@/components/tasks/panel/PickMany.vue'
 import RemindersField from '@/components/tasks/panel/RemindersField.vue'
 import WhenField from '@/components/tasks/panel/WhenField.vue'

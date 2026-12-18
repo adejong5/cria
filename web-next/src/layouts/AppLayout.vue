@@ -89,24 +89,22 @@
 			</PersonGate>
 		</main>
 
-		<PersonGate
-			v-if="task !== undefined"
-			needed
-			quiet
-		>
+		<!-- The panel reads the person's time zone: it waits for their account, and says so when that can't be loaded. -->
+		<template v-if="task !== undefined">
 			<component
 				:is="TaskPanel"
-				v-if="TaskPanel"
+				v-if="user && TaskPanel"
 				:id="task"
 				:key="task"
 				@close="closeTask"
 			/>
 			<TaskPanelFailed
-				v-else-if="panelFailed"
+				v-else-if="userFailed || (user && panelFailed)"
 				:id="task"
+				:why="userFailed ? 'account' : 'code'"
 				@close="closeTask"
 			/>
-		</PersonGate>
+		</template>
 
 		<QuickAddBar v-model:open="adding" />
 
@@ -156,7 +154,7 @@ import {useWide} from '@/layouts/wide'
 const TaskPanel = shallowRef<Component>()
 const panelFailed = ref(false)
 
-const {name} = useSession()
+const {name, user, userFailed} = useSession()
 const route = useRoute()
 const adding = ref(false)
 // The sidebar's lists are made only where the sidebar shows: on a phone they are the Lists screen.

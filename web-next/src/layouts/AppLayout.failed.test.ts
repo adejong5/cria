@@ -50,6 +50,7 @@ describe('a task\'s panel whose code can\'t be loaded', () => {
 		expect(failed.find('[role="alert"]').text()).toContain('The task couldn\'t be opened')
 		expect(failed.find('a').attributes('href')).toBe('/classic/tasks/5')
 		expect(failed.findAll('button').map(button => button.text())).toEqual(['Reload', 'Close'])
+		expect(failed.find('[role="alert"]').text()).toContain('a part of Cria didn\'t load')
 		await failed.findAll('button')[1]!.trigger('click')
 		await flushPromises()
 		expect(router.currentRoute.value.fullPath).toBe('/today')
