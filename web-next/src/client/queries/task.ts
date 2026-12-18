@@ -3,7 +3,7 @@ import {type QueryClient, useQuery, useQueryClient} from '@tanstack/vue-query'
 import {criaTaskCalendarEvent, criaTaskScheduleRead, patchCriaTaskScheduleRead, patchTasksRead, taskAssigneesCreate, taskAssigneesDelete, taskLabelsCreate, taskLabelsDelete, tasksDelete, tasksDuplicate, tasksRead, tasksRestore} from '@/client/generated/sdk.gen'
 import type {Task as ApiTask, JsonPatchOp, Schedule} from '@/client/generated/types.gen'
 import {ApiProblem} from '@/client/problem'
-import {type KnownLabel, LABELS, makeLabel} from '@/client/queries/labels'
+import {type KnownLabel, makeLabel} from '@/client/queries/labels'
 import type {Person} from '@/client/queries/people'
 import {began, ended, eventKey, taskEverywhere, ofList, type One, oneKey, outOfEveryPage, scheduleEverywhere, TASKS} from '@/client/queries/tasks'
 import {inItsTurn, turnsLeft} from '@/client/queries/turns'
@@ -84,9 +84,15 @@ export function useTaskEvent(id: MaybeRefOrGetter<number | undefined>, wanted: M
  * after it: the ones the change can put the task into or out of, or
  * order it differently in; null for none. What a list shows of the task
  * itself is changed where it is held (`show`), and needs no asking,
- * unless the server refuses the change. The task by itself is asked for
- * again here, after the last of its changes, unless `again` says not to;
- * its event in the calendar only after a change that `event` says shows
+ * unless the server refuses the change.
+ *
+ * The task by itself is asked for again after the last of its changes:
+ * the panel has it from nowhere else, and the answer brings what the
+ * server works out from a change (when a reminder is, the event's state)
+ * and what others changed meanwhile. `again: false` leaves that out for a
+ * change whose answer says all there is to know, unless it was refused:
+ * asking again is what puts a refused change back. The task's event in
+ * the calendar is asked for only after a change that `event` says shows
  * there.
  */
 async function inTurn<Answer>(queries: QueryClient, id: number, touched: readonly unknown[] | null, show: () => void, send: () => Promise<Answer>, {again = true, event = false}: {again?: boolean, event?: boolean} = {}): Promise<Answer> {
@@ -112,7 +118,7 @@ async function inTurn<Answer>(queries: QueryClient, id: number, touched: readonl
 		refused = true
 		throw error
 	} finally {
-		if (again && turnsLeft(queries, id) === 0) {
+		if ((again || refused) && turnsLeft(queries, id) === 0) {
 			void queries.invalidateQueries({queryKey: oneKey(id), exact: true})
 		}
 		if (event) {
@@ -133,6 +139,15 @@ async function inTurn<Answer>(queries: QueryClient, id: number, touched: readonl
  */
 function inEvent(fields: Fields, timing?: Timing): boolean {
 	return timing !== undefined || (['title', 'due_date', 'end_date', 'project_id'] as const).some(field => field in fields)
+}
+
+/**
+ * Whether a change is to the notes and nothing else. Notes are saved at
+ * every pause in the writing, and the answer to that is all of the
+ * change: the task isn't asked for again each time.
+ */
+function notesAlone(fields: Fields, timing?: Timing): boolean {
+	return timing === undefined && Object.keys(fields).every(field => field === 'description')
 }
 
 /** The list a task is in, as far as is held of it. */
@@ -211,7 +226,7 @@ export function useChangeTask() {
 				}
 			}
 			taskEverywhere(queries, id, task => ({...task, ...now}))
-		}, {event: inEvent(fields, timing)})
+		}, {event: inEvent(fields, timing), again: !notesAlone(fields, timing)})
 	}
 
 	/** Puts a label on the task, or takes it off. */
@@ -233,7 +248,6 @@ export function useChangeTask() {
 	/** Makes a label and puts it on the task. */
 	async function newLabel(id: number, title: string): Promise<void> {
 		const made = await makeLabel(queries, title)
-		void queries.invalidateQueries({queryKey: LABELS})
 		await label(id, made, true)
 	}
 

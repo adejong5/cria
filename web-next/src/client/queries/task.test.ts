@@ -68,14 +68,25 @@ describe('what is asked for again after a change to a task', () => {
 			await change(changes)
 			await flushPromises()
 			expect(queries.getQueryState(eventKey(5))?.isInvalidated).toBe(asked)
-			expect(queries.getQueryState(oneKey(5))?.isInvalidated).toBe(true)
 		}
 	})
 
-	it('is the task alone for its notes, a label, or who has it: no list orders tasks by those', async () => {
+	it('is nothing for its notes, which are saved at every pause, unless the server refuses them', async () => {
+		const {changes, stale} = setup()
+		await changes.set(5, {description: '<p>The fern too</p>'})
+		await flushPromises()
+		expect(stale()).toEqual([])
+
+		const refused = setup(() => true)
+		await expect(refused.changes.set(5, {description: '<p>The fern too</p>'})).rejects.toThrow()
+		await flushPromises()
+		expect(refused.stale()).toContain('task')
+	})
+
+	it('is the task alone for a label, who has it, or a reminder: no list orders tasks by those', async () => {
 		const {changes, stale, queries} = setup()
 		const asked = vi.spyOn(queries, 'invalidateQueries')
-		await changes.set(5, {description: '<p>The fern too</p>'})
+		await changes.set(5, {reminders: []})
 		// Once, not once for the task and once more for its lists.
 		expect(asked.mock.calls.map(([filter]) => typeof filter === 'function' ? filter().queryKey : filter?.queryKey)).toEqual([oneKey(5)])
 		await changes.label(5, {id: 7, title: 'Errands'}, true)
