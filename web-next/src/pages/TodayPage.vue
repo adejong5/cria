@@ -16,7 +16,7 @@
 		/>
 
 		<p
-			v-if="late.isPending.value || due.isPending.value"
+			v-if="late.isPending.value && due.isPending.value"
 			class="px-1 text-muted"
 			role="status"
 		>
@@ -44,6 +44,13 @@
 				role="alert"
 			>
 				{{ sayProblem(due.error.value, 'What is due today couldn\'t be loaded.') }}
+			</p>
+			<p
+				v-if="late.isPending.value"
+				class="px-1 text-sm text-muted"
+				role="status"
+			>
+				Loading what is overdue…
 			</p>
 			<!-- Also when none of what is loaded so far is shown (someone else's tasks are left out): there may be more to load. -->
 			<section
@@ -73,6 +80,13 @@
 					@load="late.fetchNextPage()"
 				/>
 			</section>
+			<p
+				v-if="due.isPending.value"
+				class="px-1 text-sm text-muted"
+				role="status"
+			>
+				Loading what is due today…
+			</p>
 			<section
 				v-if="groups.today.length"
 				:aria-labelledby="id + '-today'"

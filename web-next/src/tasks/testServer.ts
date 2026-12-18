@@ -46,6 +46,8 @@ export interface World {
 	lists: StoredList[]
 	tasks: StoredTask[]
 	schedules?: Record<number, StoredSchedule>
+	/** Holds back the answer to asking for this path, with this filter, for as long as the promise it gives takes. */
+	holds?: (path: string, filter: string) => Promise<void> | undefined
 	/** How many tasks a page has. */
 	perPage?: number
 	/** Whether a change (never a GET) to this path is refused. Asked once for each change. */
@@ -149,6 +151,9 @@ export function server(world: World) {
 
 		if (path === '/user') {
 			return json({id: 1, username: 'robin', settings: {default_project_id: world.inbox ?? 1, timezone: world.zone ?? 'UTC'}})
+		}
+		if (get) {
+			await world.holds?.(path, url.searchParams.get('filter') ?? '')
 		}
 		if (get && world.fails?.(path, url.searchParams.get('filter') ?? '')) {
 			return problem(500, 'Internal server error')

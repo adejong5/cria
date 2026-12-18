@@ -522,6 +522,21 @@ describe('Today', () => {
 		expect(wrapper.findAll('button').some(button => button.text() === 'Show more')).toBe(false)
 	})
 
+	it('shows what is due today while what is overdue is still on its way', async () => {
+		let answer = () => undefined as void
+		const held = new Promise<void>(resolve => {
+			answer = resolve
+		})
+		const {wrapper} = await open('/today', {...honolulu(), holds: (path, filter) => path === '/tasks' && !filter.includes('>=') ? held : undefined})
+		expect(shown(wrapper).map(each => each.split(/ [{@]/)[0])).toEqual(['At half past nine', 'All day today', 'Made elsewhere', 'Mine in a shared list'])
+		expect(wrapper.findAll('[role="status"]').map(each => each.text())).toEqual(['Loading what is overdue…'])
+
+		answer()
+		await flushPromises()
+		expect(shown(wrapper)[0]).toBe('Two days late {Tue 15 Dec}')
+		expect(wrapper.find('[role="status"]').exists()).toBe(false)
+	})
+
 	it('still shows what is due today when what is overdue can\'t be loaded', async () => {
 		// The two are told apart by their filters: only the one for what is overdue has no lower end.
 		const {wrapper} = await open('/today', {...honolulu(), fails: (path, filter) => path === '/tasks' && !filter.includes('>=')})

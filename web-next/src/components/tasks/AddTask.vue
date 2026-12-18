@@ -12,7 +12,6 @@
 				:placeholder="label"
 				:aria-label="label"
 				:aria-describedby="problem ? id + '-problem' : undefined"
-				maxlength="250"
 				autocomplete="off"
 				enterkeyhint="done"
 			>
