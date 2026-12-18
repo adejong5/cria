@@ -141,9 +141,12 @@ function listNamed(name: string) {
 
 const knownList = (name: string) => listNamed(name) !== undefined
 
+/** Where a task goes: the list a line names, or with none named the list the line is for. */
+const listFor = (name: string | null) => (name === null ? undefined : listNamed(name)?.id) ?? props.list
+
 // Who a task can be given to depends on its list: the list is read first.
 const named = computed(() => style.value === 'off' ? null : listOf(line.value, style.value, knownList, skipped.value))
-const target = computed(() => (named.value === null ? undefined : listNamed(named.value)?.id) ?? props.list)
+const target = computed(() => listFor(named.value))
 const people = useListPeople(target, () => has(prefixesOf(style.value)?.assignee))
 // By username, and nothing else: a name is whatever its owner made it, another's username too.
 const personNamed = (name: string) => (people.data.value ?? []).find(person => sameName(person.username ?? '', name))
@@ -172,7 +175,7 @@ const found = computed(() => {
 
 // Where the task goes, by what was read of the whole line: the list it
 // names when it is read as one, or the list the line is for.
-const goesTo = computed(() => (found.value.list === null ? undefined : listNamed(found.value.list)?.id) ?? props.list)
+const goesTo = computed(() => listFor(found.value.list))
 
 // The person's own label of that name before someone else's: another's
 // label, seen on a shared task, is theirs to rename.
@@ -267,7 +270,7 @@ async function submit(): Promise<void> {
 		const read = reading()
 		// The list is the one that was read, as the chips say it: a line that is
 		// nothing but "#House" is a title, and goes where the line is for.
-		const list = (read.list === null ? undefined : listNamed(read.list)?.id) ?? props.list
+		const list = listFor(read.list)
 		if (list === undefined) {
 			return
 		}
