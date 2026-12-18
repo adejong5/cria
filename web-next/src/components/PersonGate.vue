@@ -1,7 +1,7 @@
 <template>
 	<slot v-if="!needed || user" />
 	<div
-		v-else-if="userFailed"
+		v-else-if="userFailed && !quiet"
 		class="mx-auto flex max-w-xl flex-col items-start gap-3 px-5 py-8"
 	>
 		<p
@@ -15,7 +15,7 @@
 		</CButton>
 	</div>
 	<p
-		v-else
+		v-else-if="!quiet"
 		class="px-5 py-8 text-muted"
 		role="status"
 	>
@@ -35,6 +35,8 @@ import CButton from '@/components/ui/CButton.vue'
 defineProps<{
 	/** Whether the screen reads the person's settings. One that doesn't is shown at once. */
 	needed: boolean
+	/** Shows nothing while it waits: a second gate on a screen leaves the saying to the first. */
+	quiet?: boolean
 }>()
 
 // While it is asked again, the screen says "Loading…" as it did the first time.

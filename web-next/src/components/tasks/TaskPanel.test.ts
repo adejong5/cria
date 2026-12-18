@@ -1,0 +1,438 @@
+// @vitest-environment jsdom
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
+import {enableAutoUnmount, flushPromises, mount, type VueWrapper} from '@vue/test-utils'
+import {QueryClient, VueQueryPlugin} from '@tanstack/vue-query'
+import {createMemoryHistory, createRouter} from 'vue-router'
+import {setupClient} from '@/client/http'
+import {inEveryPage} from '@/client/queries/tasks'
+import {resetSession, startSession} from '@/auth/session'
+import {makeToken} from '@/auth/testToken'
+import {TOKEN_KEY} from '@/auth/token'
+import TaskPanel from '@/components/tasks/TaskPanel.vue'
+import {useToasts} from '@/components/ui/toasts'
+import {setNow} from '@/tasks/now'
+import {server, type StoredTask, taskList, type World} from '@/tasks/testServer'
+
+enableAutoUnmount(afterEach)
+
+const home = (task: Partial<StoredTask> = {}): World => ({
+	zone: 'America/Chicago',
+	inbox: 1,
+	lists: [taskList(1, 'Inbox'), taskList(2, 'House'), taskList(3, 'Read only', 0), {...taskList(4, 'Put away'), is_archived: true}],
+	tasks: [{id: 5, title: 'Water the plants', project_id: 2, description: '<p>The fern <strong>too</strong></p>', created: '2026-12-01T12:00:00Z', created_by: {id: 2, username: 'sam', name: 'Sam Doe'}, ...task}],
+	labels: [{id: 7, title: 'Errands', hex_color: 'e8384f'}, {id: 8, title: 'Garden'}],
+	people: {2: [{id: 1, username: 'robin'}, {id: 2, username: 'sam', name: 'Sam Doe'}]},
+})
+
+async function open(world: World, id = 5) {
+	const sent = server(world)
+	await startSession()
+	await flushPromises()
+	const router = createRouter({history: createMemoryHistory(), routes: [
+		{path: '/today', name: 'today', component: {template: '<i />'}},
+		{path: '/tasks/:id', name: 'task', component: {template: '<i />'}},
+	]})
+	await router.push(`/tasks/${id}`)
+	const queryClient = new QueryClient({defaultOptions: {queries: {retry: false}}})
+	const wrapper = mount(TaskPanel, {
+		props: {id},
+		global: {plugins: [router, [VueQueryPlugin, {queryClient}]]},
+		attachTo: document.body,
+	})
+	await flushPromises()
+	return {wrapper, sent, router, queryClient}
+}
+
+/** Sets a field the way a person does: its value, then the event that says it changed. */
+async function set(wrapper: VueWrapper, selector: string, value: string, at = 0): Promise<void> {
+	const field = wrapper.findAll(selector)[at]!
+	;(field.element as HTMLInputElement).value = value
+	await field.trigger('change')
+	await flushPromises()
+}
+
+async function fold(wrapper: VueWrapper, selector: string): Promise<void> {
+	const details = wrapper.find(selector).element as HTMLDetailsElement
+	details.open = true
+	await wrapper.find(selector).trigger('toggle')
+	await flushPromises()
+}
+
+const toasts = () => useToasts().toasts.value.map(toast => toast.text)
+const changes = (sent: {method: string, path: string, body: unknown}[]) => sent.map(each => `${each.method} ${each.path} ${JSON.stringify(each.body)}`)
+
+beforeEach(() => {
+	localStorage.clear()
+	resetSession()
+	setupClient()
+	localStorage.setItem(TOKEN_KEY, makeToken({exp: Math.floor(Date.now() / 1000) + 600}))
+	// Noon in Chicago, on a Friday.
+	setNow(new Date('2026-12-18T18:00:00Z'))
+	useToasts().toasts.value.forEach(toast => useToasts().dismiss(toast.id))
+})
+
+afterEach(() => vi.unstubAllGlobals())
+
+describe('the task panel', () => {
+	it('shows the task: its title, notes, list, and who made it', async () => {
+		const {wrapper} = await open(home({priority: 3}))
+		expect((wrapper.find('textarea').element as HTMLTextAreaElement).value).toBe('Water the plants')
+		expect(wrapper.find('.tiptap').text()).toBe('The fern too')
+		expect((wrapper.find('[data-field="list"]').element as HTMLSelectElement).value).toBe('2')
+		expect((wrapper.find('[data-field="priority"]').element as HTMLSelectElement).value).toBe('2')
+		expect(wrapper.text()).toContain('Made Tue 1 Dec by Sam Doe.')
+		expect(document.title).toBe('Water the plants · Cria')
+	})
+
+	it('offers the lists a task can be put in: not one that is read-only or archived', async () => {
+		const {wrapper} = await open(home())
+		expect(wrapper.findAll('[data-field="list"] option').map(option => option.text())).toEqual(['Inbox', 'House'])
+	})
+
+	it('saves a new title when the keyboard leaves it, and nothing else of the task', async () => {
+		const {wrapper, sent} = await open(home())
+		await wrapper.find('textarea').setValue('  Water   the fern ')
+		await wrapper.find('textarea').trigger('blur')
+		await flushPromises()
+		expect(changes(sent)).toEqual(['PATCH /tasks/5 [{"op":"add","path":"/title","value":"Water the fern"}]'])
+	})
+
+	it('puts an emptied title back, and saves nothing', async () => {
+		const {wrapper, sent} = await open(home())
+		await wrapper.find('textarea').setValue('   ')
+		await wrapper.find('textarea').trigger('blur')
+		await flushPromises()
+		expect((wrapper.find('textarea').element as HTMLTextAreaElement).value).toBe('Water the plants')
+		expect(sent).toEqual([])
+	})
+
+	it('saves a title still being written when the panel closes', async () => {
+		const {wrapper, sent} = await open(home())
+		await wrapper.find('textarea').setValue('Water the fern')
+		wrapper.unmount()
+		await flushPromises()
+		expect(changes(sent)).toEqual(['PATCH /tasks/5 [{"op":"add","path":"/title","value":"Water the fern"}]'])
+	})
+
+	it('saves a due day without a time as that day, where the person is', async () => {
+		const {wrapper, sent} = await open(home())
+		await set(wrapper, '[data-when="day"]', '2026-12-24')
+		expect(changes(sent)).toEqual([
+			'PATCH /tasks/5/schedule [{"op":"add","path":"/has_time","value":false},{"op":"add","path":"/timezone","value":"America/Chicago"}]',
+			'PATCH /tasks/5 [{"op":"add","path":"/due_date","value":"2026-12-24T06:00:00.000Z"}]',
+		])
+	})
+
+	it('saves a time with the day as a task with a time', async () => {
+		const {wrapper, sent} = await open(home({due_date: '2026-12-24T06:00:00Z'}))
+		await set(wrapper, '[data-when="time"]', '17:30')
+		expect(changes(sent)).toEqual([
+			'PATCH /tasks/5/schedule [{"op":"add","path":"/has_time","value":true},{"op":"add","path":"/timezone","value":"America/Chicago"}]',
+			'PATCH /tasks/5 [{"op":"add","path":"/due_date","value":"2026-12-24T23:30:00.000Z"}]',
+		])
+		expect((wrapper.find('[data-when="time"]').element as HTMLInputElement).value).toBe('17:30')
+	})
+
+	it('takes the due date away, and its time with it', async () => {
+		const world = home({due_date: '2026-12-24T23:30:00Z'})
+		world.schedules = {5: {has_time: true, timezone: 'America/Chicago'}}
+		const {wrapper, sent} = await open(world)
+		await wrapper.find('[data-when="clear"]').trigger('click')
+		await flushPromises()
+		expect(changes(sent)).toEqual([
+			'PATCH /tasks/5/schedule [{"op":"add","path":"/has_time","value":false},{"op":"add","path":"/timezone","value":"America/Chicago"}]',
+			'PATCH /tasks/5 [{"op":"add","path":"/due_date","value":null}]',
+		])
+		expect((wrapper.find('[data-when="day"]').element as HTMLInputElement).value).toBe('')
+	})
+
+	it('shows a task\'s dates in the task\'s own time zone, and says the time where the person is', async () => {
+		const world = home({due_date: '2026-12-24T16:30:00Z'})
+		world.schedules = {5: {has_time: true, timezone: 'Europe/Paris'}}
+		const {wrapper} = await open(world)
+		expect((wrapper.find('[data-when="day"]').element as HTMLInputElement).value).toBe('2026-12-24')
+		expect((wrapper.find('[data-when="time"]').element as HTMLInputElement).value).toBe('17:30')
+		expect(wrapper.find('fieldset p').text()).toBe('In Europe/Paris time. Where you are, that is Thursday 10:30 AM.')
+	})
+
+	it('keeps what the clock says when the time zone is changed', async () => {
+		const world = home({due_date: '2026-12-24T23:30:00Z', end_date: '2026-12-25T01:00:00Z'})
+		world.schedules = {5: {has_time: true, timezone: 'America/Chicago'}}
+		const {wrapper, sent} = await open(world)
+		await set(wrapper, '[data-field="zone"]', 'Europe/Paris')
+		expect(changes(sent)).toEqual([
+			'PATCH /tasks/5/schedule [{"op":"add","path":"/has_time","value":true},{"op":"add","path":"/timezone","value":"Europe/Paris"}]',
+			'PATCH /tasks/5 [{"op":"add","path":"/due_date","value":"2026-12-24T16:30:00.000Z"},{"op":"add","path":"/end_date","value":"2026-12-24T18:00:00.000Z"}]',
+		])
+	})
+
+	it('saves a start date as a day for a task without a time', async () => {
+		const {wrapper, sent} = await open(home({due_date: '2026-12-24T06:00:00Z'}))
+		await set(wrapper, '[data-more] [data-when="day"]', '2026-12-20')
+		expect(changes(sent)).toEqual(['PATCH /tasks/5 [{"op":"add","path":"/start_date","value":"2026-12-20T06:00:00.000Z"}]'])
+		expect(wrapper.findAll('[data-more] [data-when="time"]')).toHaveLength(0)
+	})
+
+	it('saves the priority as the server counts it', async () => {
+		const {wrapper, sent} = await open(home())
+		await set(wrapper, '[data-field="priority"]', '1')
+		expect(changes(sent)).toEqual(['PATCH /tasks/5 [{"op":"add","path":"/priority","value":4}]'])
+	})
+
+	it('moves the task to another list', async () => {
+		const {wrapper, sent} = await open(home())
+		await set(wrapper, '[data-field="list"]', '1')
+		expect(changes(sent)).toEqual(['PATCH /tasks/5 [{"op":"add","path":"/project_id","value":1}]'])
+		expect(wrapper.find('header span').text()).toBe('Inbox')
+	})
+
+	it('asks for the labels only when they are folded out, and puts one on and takes it off by itself', async () => {
+		const {wrapper, sent} = await open(home({labels: [{id: 8, title: 'Garden'}]}))
+		expect(sent.asked).not.toContain('/labels?page=1')
+		expect(wrapper.findAll('[data-field="labels"] [data-picked] li').map(chip => chip.text())).toEqual(['Garden'])
+		await fold(wrapper, '[data-field="labels"] details')
+		expect(sent.asked).toContain('/labels?page=1')
+		await wrapper.findAll('[data-field="labels"] details input[type="checkbox"]')[0]!.setValue(true)
+		await flushPromises()
+		await wrapper.find('[data-field="labels"] [data-picked] button').trigger('click')
+		await flushPromises()
+		expect(changes(sent)).toEqual(['POST /tasks/5/labels {"label_id":7}', 'DELETE /tasks/5/labels/8 undefined'])
+		expect(wrapper.findAll('[data-field="labels"] [data-picked] li').map(chip => chip.text())).toEqual(['Errands'])
+	})
+
+	it('makes a label that isn\'t there yet, and puts it on', async () => {
+		const {wrapper, sent} = await open(home())
+		await fold(wrapper, '[data-field="labels"] details')
+		await wrapper.find('[data-field="labels"] input[type="search"]').setValue('Fresh')
+		await wrapper.find('[data-field="labels"] [data-create]').trigger('click')
+		await flushPromises()
+		expect(changes(sent)).toEqual(['POST /labels {"title":"Fresh"}', 'POST /tasks/5/labels {"label_id":9}'])
+		expect(wrapper.findAll('[data-field="labels"] [data-picked] li').map(chip => chip.text())).toEqual(['Fresh'])
+	})
+
+	it('doesn\'t offer to make a label that there is, whatever its case', async () => {
+		const {wrapper} = await open(home())
+		await fold(wrapper, '[data-field="labels"] details')
+		await wrapper.find('[data-field="labels"] input[type="search"]').setValue('errands')
+		expect(wrapper.find('[data-field="labels"] [data-create]').exists()).toBe(false)
+	})
+
+	it('gives the task to someone the list is shared with', async () => {
+		const {wrapper, sent} = await open(home())
+		await fold(wrapper, '[data-field="people"] details')
+		expect(wrapper.findAll('[data-field="people"] details label').map(label => label.text())).toEqual(['robin', 'Sam Doe (sam)'])
+		await wrapper.findAll('[data-field="people"] details input[type="checkbox"]')[1]!.setValue(true)
+		await flushPromises()
+		expect(changes(sent)).toEqual(['POST /tasks/5/assignees {"user_id":2}'])
+		expect(wrapper.findAll('[data-field="people"] [data-picked] li').map(chip => chip.text())).toEqual(['Sam Doe (sam)'])
+	})
+
+	it('adds a reminder that counts from the due date, and takes one away', async () => {
+		const {wrapper, sent} = await open(home({due_date: '2026-12-24T06:00:00Z', reminders: [{reminder: '2026-12-23T15:00:00Z', relative_to: '', relative_period: 0}]}))
+		expect(wrapper.findAll('[data-reminders] li').map(chip => chip.text())).toEqual(['Wednesday 9:00 AM'])
+		await set(wrapper, 'select[aria-label="When to remind"]', 'due_date')
+		await wrapper.find('input[aria-label="How long"]').setValue('2')
+		await wrapper.find('form').trigger('submit')
+		await flushPromises()
+		expect(changes(sent)).toEqual(['PATCH /tasks/5 [{"op":"add","path":"/reminders","value":[{"reminder":"2026-12-23T15:00:00Z","relative_to":"","relative_period":0},{"relative_to":"due_date","relative_period":-7200}]}]'])
+		expect(wrapper.findAll('[data-reminders] li').map(chip => chip.text())).toEqual(['Wednesday 9:00 AM', '2 hours before it is due'])
+		await wrapper.find('[data-reminders] button').trigger('click')
+		await flushPromises()
+		expect(wrapper.findAll('[data-reminders] li').map(chip => chip.text())).toEqual(['2 hours before it is due'])
+	})
+
+	it('offers a reminder only from a date the task has', async () => {
+		const {wrapper} = await open(home())
+		expect(wrapper.findAll('select[aria-label="When to remind"] option').map(option => option.text())).toEqual(['At a set time'])
+	})
+
+	it('says a change that the server refuses, and shows the task as it is again', async () => {
+		const world = home()
+		world.refuses = () => true
+		const {wrapper} = await open(world)
+		await set(wrapper, '[data-field="priority"]', '1')
+		expect(toasts()).toEqual(['Forbidden'])
+		expect((wrapper.find('[data-field="priority"]').element as HTMLSelectElement).value).toBe('4')
+	})
+
+	it('sends changes one after the other, in the order they were made', async () => {
+		const world = home()
+		const {wrapper, sent} = await open(world)
+		void set(wrapper, '[data-field="priority"]', '1')
+		void set(wrapper, '[data-field="list"]', '1')
+		await flushPromises()
+		expect(changes(sent)).toEqual([
+			'PATCH /tasks/5 [{"op":"add","path":"/priority","value":4}]',
+			'PATCH /tasks/5 [{"op":"add","path":"/project_id","value":1}]',
+		])
+	})
+
+	it('says where the task\'s calendar event is, with a link to it', async () => {
+		const world = home({due_date: '2026-12-24T23:30:00Z'})
+		world.schedules = {5: {has_time: true, timezone: 'America/Chicago'}}
+		world.events = {5: {state: 'synced', link: 'https://calendar.example.com/event?eid=abc', user_id: 1}}
+		const {wrapper} = await open(world)
+		expect(wrapper.find('[data-event]').text()).toBe('In your Google Calendar. Open the event')
+		expect(wrapper.find('[data-event] a').attributes('href')).toBe('https://calendar.example.com/event?eid=abc')
+	})
+
+	it('says nothing of a calendar event the task hasn\'t got, and links to nothing that isn\'t a web address', async () => {
+		const none = await open(home())
+		expect(none.wrapper.find('[data-event]').exists()).toBe(false)
+		none.wrapper.unmount()
+
+		const world = home()
+		world.events = {5: {state: 'synced', link: 'javascript:alert(1)', user_id: 2}}
+		const {wrapper} = await open(world)
+		expect(wrapper.find('[data-event]').text()).toBe('In the Google Calendar of whoever made the task.')
+		expect(wrapper.find('[data-event] a').exists()).toBe(false)
+	})
+
+	it('moves the task to the trash, and brings it back', async () => {
+		const world = home()
+		const {wrapper, sent} = await open(world)
+		await wrapper.find('[aria-haspopup="menu"]').trigger('click')
+		await wrapper.findAll('[role="menuitem"]').find(item => item.text() === 'Delete')!.trigger('click')
+		await flushPromises()
+		expect(changes(sent)).toEqual(['DELETE /tasks/5 undefined'])
+		expect(wrapper.emitted('close')).toHaveLength(1)
+		expect(toasts()).toEqual(['Task deleted'])
+		useToasts().act(useToasts().toasts.value[0]!.id)
+		await flushPromises()
+		expect(world.tasks[0]!.deleted).toBe(false)
+	})
+
+	it('makes a copy, and offers to open it', async () => {
+		const {wrapper, sent, router} = await open(home())
+		await wrapper.find('[aria-haspopup="menu"]').trigger('click')
+		await wrapper.findAll('[role="menuitem"]').find(item => item.text() === 'Duplicate')!.trigger('click')
+		await flushPromises()
+		expect(changes(sent)).toEqual(['POST /tasks/5/duplicate undefined'])
+		expect(toasts()).toEqual(['Task duplicated'])
+		useToasts().act(useToasts().toasts.value[0]!.id)
+		await flushPromises()
+		expect(router.currentRoute.value.fullPath).toBe('/tasks/6')
+	})
+
+	it('checks the task off, with an Undo', async () => {
+		const {wrapper, sent} = await open(home())
+		await wrapper.find('input[type="checkbox"]').setValue(true)
+		await flushPromises()
+		expect(changes(sent)).toEqual(['PATCH /tasks/5 [{"op":"replace","path":"/done","value":true}]'])
+		expect(toasts()).toEqual(['Task completed'])
+		expect(wrapper.find('textarea').classes()).toContain('line-through')
+	})
+
+	it('shows a change made to the task elsewhere in the app, as a check in its list', async () => {
+		const {wrapper, queryClient} = await open(home())
+		inEveryPage(queryClient, 5, task => ({...task, done: true, title: 'Watered'}))
+		await flushPromises()
+		expect((wrapper.find('input[type="checkbox"]').element as HTMLInputElement).checked).toBe(true)
+		expect((wrapper.find('textarea').element as HTMLTextAreaElement).value).toBe('Watered')
+	})
+
+	it('closes on Escape, and with its button', async () => {
+		const {wrapper} = await open(home())
+		await wrapper.find('[data-task-panel]').trigger('keydown', {key: 'Escape'})
+		await wrapper.find('[data-close]').trigger('click')
+		expect(wrapper.emitted('close')).toHaveLength(2)
+	})
+
+	it('says what the server says of a task that isn\'t there', async () => {
+		const {wrapper} = await open(home(), 99)
+		expect(wrapper.find('[role="alert"]').text()).toBe('This task does not exist')
+		expect(wrapper.findAll('button').map(button => button.attributes('aria-label') ?? button.text())).toEqual(['Close the task'])
+	})
+
+	it('offers to try again when the server has a problem', {timeout: 10_000}, async () => {
+		const world = home()
+		world.fails = path => path === '/tasks/5'
+		const {wrapper, queryClient} = await open(world)
+		// It is tried a few times first, by itself.
+		await vi.waitFor(() => expect(queryClient.isFetching()).toBe(0), {timeout: 8000})
+		await flushPromises()
+		expect(wrapper.find('[role="alert"]').text()).toBe('The server has a problem. Try again in a moment.')
+		world.fails = undefined
+		await wrapper.findAll('button').find(button => button.text() === 'Try again')!.trigger('click')
+		await flushPromises()
+		expect((wrapper.find('textarea').element as HTMLTextAreaElement).value).toBe('Water the plants')
+	})
+})
+
+describe('a task that can only be read', () => {
+	const shared = (): World => {
+		const world = home({
+			project_id: 3,
+			priority: 4,
+			due_date: '2026-12-24T23:30:00Z',
+			labels: [{id: 7, title: 'Errands'}],
+			assignees: [{id: 2, username: 'sam', name: 'Sam Doe'}],
+			reminders: [{relative_to: 'due_date', relative_period: -3600, reminder: '2026-12-24T22:30:00Z'}],
+		})
+		world.schedules = {5: {has_time: true, timezone: 'America/Chicago'}}
+		return world
+	}
+
+	it('says what the task is', async () => {
+		const {wrapper} = await open(shared())
+		expect(wrapper.find('h2').text()).toBe('Water the plants')
+		expect(wrapper.findAll('dt').map(name => `${name.text()}: ${wrapper.find(`[data-fact="${name.text()}"]`).text()}`)).toEqual([
+			'Due: Thursday 5:30 PM',
+			'List: Read only',
+			'Priority: P1 · Urgent',
+			'Labels: Errands',
+			'Assigned to: Sam Doe (sam)',
+		])
+		expect(wrapper.find('[data-notes="shown"]').text()).toBe('The fern too')
+		expect(wrapper.findAll('[data-reminders] li').map(chip => chip.text())).toEqual(['1 hour before it is due'])
+	})
+
+	it('has nothing to change it with', async () => {
+		const {wrapper} = await open(shared())
+		expect(wrapper.findAll('input, select, textarea, summary, [contenteditable="true"], [role="menuitem"], [aria-haspopup]')).toHaveLength(0)
+		expect(wrapper.findAll('button').map(button => button.attributes('aria-label'))).toEqual(['Close the task'])
+	})
+})
+
+describe('notes', () => {
+	it('are saved a moment after the last key', async () => {
+		vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']})
+		try {
+			const {wrapper, sent} = await open(home())
+			const editor = wrapper.findComponent({name: 'EditorContent'}).props('editor') as {commands: {setContent: (html: string, options: {emitUpdate: boolean}) => void}}
+			editor.commands.setContent('<p>The fern and the <em>ivy</em></p>', {emitUpdate: true})
+			await flushPromises()
+			expect(sent).toEqual([])
+			vi.advanceTimersByTime(1500)
+			await flushPromises()
+			expect(changes(sent)).toEqual(['PATCH /tasks/5 [{"op":"add","path":"/description","value":"<p>The fern and the <em>ivy</em></p>"}]'])
+		} finally {
+			vi.useRealTimers()
+		}
+	})
+
+	it('that are still being written are saved when the panel closes', async () => {
+		const {wrapper, sent} = await open(home())
+		const editor = wrapper.findComponent({name: 'EditorContent'}).props('editor') as {commands: {setContent: (html: string, options: {emitUpdate: boolean}) => void}}
+		editor.commands.setContent('<p>Only the ivy</p>', {emitUpdate: true})
+		wrapper.unmount()
+		await flushPromises()
+		expect(changes(sent)).toEqual(['PATCH /tasks/5 [{"op":"add","path":"/description","value":"<p>Only the ivy</p>"}]'])
+	})
+
+	it('that were not changed are not saved, however the editor would write them', async () => {
+		const {wrapper, sent} = await open(home({description: '<p>Old <b>bold</b></p>'}))
+		await wrapper.find('.tiptap').trigger('blur')
+		wrapper.unmount()
+		await flushPromises()
+		expect(sent).toEqual([])
+	})
+
+	it('with something this editor can\'t hold are shown, safe, and not edited', async () => {
+		const {wrapper} = await open(home({description: '<table><tbody><tr><td>Fern</td></tr></tbody></table><p onclick="x()">after</p>'}))
+		expect(wrapper.find('.tiptap').exists()).toBe(false)
+		expect(wrapper.find('[data-notes="foreign"] a').attributes('href')).toBe('/classic/tasks/5')
+		expect(wrapper.find('[data-notes="shown"]').text()).toContain('Fern')
+		expect(wrapper.find('[data-notes="shown"]').html()).not.toContain('onclick')
+	})
+})

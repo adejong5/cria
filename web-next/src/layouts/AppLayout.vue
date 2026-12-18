@@ -82,9 +82,22 @@
 			tabindex="-1"
 		>
 			<PersonGate :needed="route.meta.needsPerson === true">
-				<RouterView />
+				<!-- While a task's panel is open, the screen it was opened from stays. -->
+				<RouterView :route="behind ?? route" />
 			</PersonGate>
 		</main>
+
+		<PersonGate
+			v-if="task !== undefined"
+			needed
+			quiet
+		>
+			<TaskPanel
+				:id="task"
+				:key="task"
+				@close="closeTask"
+			/>
+		</PersonGate>
 
 		<QuickAddBar v-model:open="adding" />
 
@@ -110,8 +123,8 @@
 </template>
 
 <script setup lang="ts">
-import {ref} from 'vue'
-import {RouterLink, RouterView, useRoute} from 'vue-router'
+import {computed, defineAsyncComponent, nextTick, onScopeDispose, provide, ref, shallowRef} from 'vue'
+import {type RouteLocationNormalizedLoaded, routeLocationKey, RouterLink, RouterView, useRoute, useRouter} from 'vue-router'
 import NavIcon from '@/components/NavIcon.vue'
 import PersonGate from '@/components/PersonGate.vue'
 import QuickAddBar from '@/components/tasks/QuickAddBar.vue'
@@ -124,10 +137,58 @@ import {useSession} from '@/auth/session'
 import {CLASSIC_HOME} from '@/router/classic'
 import {useWide} from '@/layouts/wide'
 
+// Loaded when a task is first opened: its editor is the largest part of the app.
+const TaskPanel = defineAsyncComponent(() => import('@/components/tasks/TaskPanel.vue'))
+
 const {name} = useSession()
 const route = useRoute()
 const adding = ref(false)
 // The sidebar's lists are made only where the sidebar shows: on a phone they are the Lists screen.
 const wide = useWide()
+
+// A task has an address of its own (/tasks/12) and is shown as a panel
+// beside the screen it was opened from: that screen stays where it is,
+// as the last address that wasn't a task's. A task opened by its address
+// alone has none, and the route's own screen shows (Today).
+const router = useRouter()
+const task = computed(() => route.name === 'task' ? Number(route.params.id) : undefined)
+const behind = shallowRef<RouteLocationNormalizedLoaded>()
+onScopeDispose(router.afterEach((to, from, failure) => {
+	if (failure) {
+		return
+	}
+	if (to.name !== 'task') {
+		behind.value = undefined
+	} else if (from.name !== 'task' && from.matched.length > 0) {
+		behind.value = from
+	}
+}))
+
+// Everything in the layout goes by the screen that shows, not by the
+// task's address: the navigation marks that screen, and quick add puts a
+// task in the list that is looked at. (`route`, here, stays the address.)
+const screen = {} as RouteLocationNormalizedLoaded
+for (const key of Object.keys(route) as (keyof RouteLocationNormalizedLoaded)[]) {
+	Object.defineProperty(screen, key, {enumerable: true, get: () => (behind.value ?? route)[key]})
+}
+provide(routeLocationKey, screen)
+
+/**
+ * Closes the panel: back to the screen it was opened from. That is one
+ * step back when the panel was opened from it just now, so that "back"
+ * doesn't open the task again.
+ */
+async function closeTask(): Promise<void> {
+	const id = task.value
+	const to = behind.value
+	if (to && window.history.state?.back === to.fullPath) {
+		router.back()
+	} else {
+		await router.replace(to?.fullPath ?? {name: 'today'})
+	}
+	// The keyboard returns to the row the task was opened from, when it is still there.
+	await nextTick()
+	document.querySelector<HTMLElement>(`li[data-task="${id}"] a`)?.focus()
+}
 
 </script>

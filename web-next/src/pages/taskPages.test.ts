@@ -22,6 +22,8 @@ const routes = [
 	{path: '/today', name: 'today', component: TodayPage},
 	{path: '/upcoming', name: 'upcoming', component: UpcomingPage},
 	{path: '/lists/:id', name: 'list', component: ListPage},
+	// A row links to its task.
+	{path: '/tasks/:id', name: 'task', component: TodayPage},
 ]
 
 async function open(path: string, world: World) {

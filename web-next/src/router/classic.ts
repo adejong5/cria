@@ -14,7 +14,6 @@ const handedOver = [
 	'/oauth',
 	'/share',
 	'/user',
-	'/tasks',
 	'/projects',
 	'/labels',
 	'/filters',

@@ -20,14 +20,14 @@ describe('beforeSession', () => {
 	})
 
 	it('hands the classic app what is still its own', () => {
-		expect(beforeSession(going('/tasks/12'))).toEqual({go: 'away', address: '/classic/tasks/12'})
+		expect(beforeSession(going('/projects/12'))).toEqual({go: 'away', address: '/classic/projects/12'})
 		expect(beforeSession(going('/#accountDeletionConfirm=tok'))).toEqual({go: 'away', address: '/classic/#accountDeletionConfirm=tok'})
 	})
 
 	it('takes a password-reset link to its page, token after the #', () => {
 		expect(beforeSession(going('/#userPasswordReset=tok'))).toEqual({go: 'to', to: {name: 'reset-password', hash: '#userPasswordReset=tok'}})
 		expect(beforeSession(going('/?userPasswordReset=a%2Bb'))).toEqual({go: 'to', to: {name: 'reset-password', hash: '#userPasswordReset=a%2Bb'}})
-		expect(beforeSession(going('/tasks/12#userPasswordReset=tok'))).toEqual({go: 'to', to: {name: 'reset-password', hash: '#userPasswordReset=tok'}})
+		expect(beforeSession(going('/projects/12#userPasswordReset=tok'))).toEqual({go: 'to', to: {name: 'reset-password', hash: '#userPasswordReset=tok'}})
 	})
 
 	it('takes an email-confirmation link to its page', () => {

@@ -12,14 +12,15 @@ import {isTask, type Task} from '@/tasks/task'
 // Tasks, as the screens list them: a page at a time, each with the
 // schedules of its tasks (whether a due date has a time, and the repeat).
 
-const TASKS = ['tasks'] as const
+/** The key of every page of tasks that is held. */
+export const TASKS = ['tasks'] as const
 
 // Checks, moves and new tasks alike are counted together: the tasks are
 // asked for again after the last of them (see changesTo). Not waited for
 // by the change: what it did shows already.
 const changes = changesTo(TASKS)
 
-function began(queries: QueryClient): void {
+export function began(queries: QueryClient): void {
 	changes.began(queries)
 }
 
@@ -28,7 +29,7 @@ function began(queries: QueryClient): void {
  * list's for a move, every list's for a check (a task is in its list and
  * in Today).
  */
-function ended(queries: QueryClient, touched: readonly unknown[] = TASKS): void {
+export function ended(queries: QueryClient, touched: readonly unknown[] = TASKS): void {
 	void changes.ended(queries, touched)
 }
 
@@ -151,12 +152,55 @@ export function useDueTasks(which: 'before' | 'on' | 'after', day: MaybeRefOrGet
 
 type Pages = InfiniteData<TaskPage, number>
 
-/** Changes a task in every page that is held, wherever it is listed. */
-function inEveryPage(queries: QueryClient, id: number, change: (task: Task) => Task): void {
+/**
+ * One task by itself, as its panel has it: with its schedule, and what
+ * the person may do with it (as the server counts it: 0 read, 1 write).
+ * Kept apart from the pages of tasks, under a key of its own.
+ */
+export interface One {
+	task: Task
+	schedule: Schedule
+	may: number
+}
+
+/** The key of everything held of one task by itself. */
+export function oneKey(id: number | undefined): readonly ['task', number | undefined] {
+	return ['task', id]
+}
+
+/** Changes a task where it is held by itself. */
+export function inOne(queries: QueryClient, id: number, change: (one: One) => One): void {
+	queries.setQueryData<One>(oneKey(id), held => held && change(held))
+}
+
+/** Changes a task wherever it is held: in every page that lists it, and by itself. */
+export function inEveryPage(queries: QueryClient, id: number, change: (task: Task) => Task): void {
 	queries.setQueriesData<Pages>({queryKey: TASKS}, held => held && {
 		...held,
 		pages: held.pages.map(page => page.tasks.some(task => task.id === id)
 			? {...page, tasks: page.tasks.map(task => task.id === id ? change(task) : task)}
+			: page),
+	})
+	inOne(queries, id, one => ({...one, task: change(one.task)}))
+}
+
+/** Changes a task's schedule wherever the task is held. */
+export function scheduleEverywhere(queries: QueryClient, id: number, change: (schedule: Schedule) => Schedule): void {
+	queries.setQueriesData<Pages>({queryKey: TASKS}, held => held && {
+		...held,
+		pages: held.pages.map(page => page.tasks.some(task => task.id === id)
+			? {...page, schedules: [...page.schedules.filter(each => each.task_id !== id), change(page.schedules.find(each => each.task_id === id) ?? {task_id: id})]}
+			: page),
+	})
+	inOne(queries, id, one => ({...one, schedule: change(one.schedule)}))
+}
+
+/** Takes a task out of every page that lists it. */
+export function outOfEveryPage(queries: QueryClient, id: number): void {
+	queries.setQueriesData<Pages>({queryKey: TASKS}, held => held && {
+		...held,
+		pages: held.pages.map(page => page.tasks.some(task => task.id === id)
+			? {...page, tasks: page.tasks.filter(task => task.id !== id)}
 			: page),
 	})
 }
