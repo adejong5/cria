@@ -378,6 +378,13 @@ describe('the quick-add line', () => {
 		expect(wrapper.text()).toContain('Name a list for it: #Groceries.')
 		await type(wrapper, 'Milk #groceries')
 		expect(wrapper.find('button[type="submit"]').attributes('disabled')).toBeUndefined()
+		wrapper.unmount()
+
+		// With the shortcuts off a line can't name one.
+		resetSession()
+		const off = await line({...home(), style: 'disabled'}, {})
+		await type(off.wrapper, 'Milk')
+		expect(off.wrapper.text()).toContain('There is no list for it here. Open a list and add it there.')
 	})
 })
 

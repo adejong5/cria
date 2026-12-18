@@ -249,7 +249,8 @@ export interface Added {
 export type Missed = 'day' | 'labels'
 
 // The API's description leaves the id out of a person or a label that is
-// written, and the server tells them apart by nothing else.
+// written, and the server tells them apart by nothing else. This cast goes
+// when the description is right (#76).
 const byId = <Written>(id: number) => ({id}) as Written
 
 /**

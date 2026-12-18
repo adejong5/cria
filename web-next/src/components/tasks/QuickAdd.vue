@@ -54,7 +54,7 @@
 			:id="id + '-nowhere'"
 			class="text-sm text-muted"
 		>
-			Name a list for it: {{ listPrefix }}Groceries.
+			{{ listPrefix ? `Name a list for it: ${listPrefix}Groceries.` : 'There is no list for it here. Open a list and add it there.' }}
 		</p>
 		<p
 			v-if="problem"
