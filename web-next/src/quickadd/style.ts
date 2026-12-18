@@ -1,4 +1,5 @@
-import {PREFIXES, type Prefixes, type PrefixMode} from '@upstream/modules/quickAddMagic/prefixes'
+import {PREFIXES, type PrefixMode} from '@upstream/modules/quickAddMagic/prefixes'
+import type {Prefixes} from '@upstream/modules/quickAddMagic/types'
 
 /** The two sets of shortcuts: upstream's own, and the ones Todoist uses. */
 export type Style = 'vikunja' | 'todoist'

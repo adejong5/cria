@@ -68,7 +68,7 @@
 </template>
 
 <script setup lang="ts">
-import {computed, ref, useId, useTemplateRef, watch} from 'vue'
+import {computed, onBeforeUnmount, ref, useId, useTemplateRef, watch} from 'vue'
 import {useSession} from '@/auth/session'
 import {sayProblem} from '@/client/problem'
 import {useLabels} from '@/client/queries/labels'
@@ -268,6 +268,11 @@ watch(line, now => {
 	}
 })
 
+let gone = false
+onBeforeUnmount(() => {
+	gone = true
+})
+
 async function submit(): Promise<void> {
 	if (!line.value.trim() || goesTo.value === undefined || busy.value) {
 		return
@@ -321,6 +326,11 @@ async function submit(): Promise<void> {
 		}
 	} catch (error) {
 		problem.value = sayProblem(error, 'The task couldn\'t be added.')
+		// The line is gone (its dialog was closed, the screen left) while it was
+		// being saved: said where it is still seen, with what was typed.
+		if (gone) {
+			toasts.show(`"${line.value.trim()}" wasn't added. ${problem.value}`, {problem: true})
+		}
 	} finally {
 		busy.value = false
 		field.value?.focus()

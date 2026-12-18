@@ -451,6 +451,23 @@ describe('quick add from every screen', () => {
 		expect(readOnly.wrapper.find('form input').attributes('aria-label')).toBe('Add a task to your inbox')
 	})
 
+	it('says so when a task wasn\'t added and the bar was closed meanwhile', async () => {
+		let let_go = () => {}
+		const held = new Promise<void>(done => {
+			let_go = done
+		})
+		const {wrapper} = await bar('/lists/3', {...home(), refuses: () => true, holds: path => path === '/labels' ? held : undefined})
+		await press('q')
+		await type(wrapper, 'Change the bulb @errands')
+		await wrapper.find('form').trigger('submit')
+		await wrapper.find('dialog button[aria-label="Close"]').trigger('click')
+		await flushPromises()
+		expect(wrapper.find('form').exists()).toBe(false)
+		let_go()
+		await flushPromises()
+		expect(toasts()).toEqual(['"Change the bulb @errands" wasn\'t added. Forbidden'])
+	})
+
 	it('leaves Q to a field that is typed in, and to a shortcut', async () => {
 		const {wrapper} = await bar('/lists/3')
 		await press('q', wrapper.find('[data-elsewhere]').element)

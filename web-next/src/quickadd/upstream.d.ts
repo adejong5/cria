@@ -21,13 +21,17 @@ declare module '@upstream/modules/quickAddMagic/textCleanup' {
 	export function cleanupItemText(text: string, items: string[], prefix: string): string
 }
 
-declare module '@upstream/modules/quickAddMagic/prefixes' {
+declare module '@upstream/modules/quickAddMagic/types' {
 	export interface Prefixes {
 		label: string
 		project: string
 		priority: string
 		assignee: string
 	}
+}
+
+declare module '@upstream/modules/quickAddMagic/prefixes' {
+	import type {Prefixes} from '@upstream/modules/quickAddMagic/types'
 	export enum PrefixMode {
 		Disabled = 'disabled',
 		Default = 'vikunja',
