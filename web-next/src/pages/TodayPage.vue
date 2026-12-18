@@ -16,21 +16,21 @@
 		/>
 
 		<p
-			v-if="tasks.isError.value"
+			v-if="problem"
 			class="px-1 text-danger"
 			role="alert"
 		>
-			{{ sayProblem(tasks.error.value, 'The tasks couldn\'t be loaded.') }}
+			{{ sayProblem(problem, 'The tasks couldn\'t be loaded.') }}
 		</p>
 		<p
-			v-else-if="tasks.isPending.value"
+			v-else-if="late.isPending.value || due.isPending.value"
 			class="px-1 text-muted"
 			role="status"
 		>
 			Loading…
 		</p>
 		<EmptyState
-			v-else-if="!groups.late.length && !groups.today.length && !tasks.hasNextPage.value"
+			v-else-if="!groups.late.length && !groups.today.length && !late.hasNextPage.value && !due.hasNextPage.value"
 			title="Nothing left for today"
 			win
 		>
@@ -58,6 +58,11 @@
 						@check="checking.set(row, $event)"
 					/>
 				</ul>
+				<MoreTasks
+					:more="Boolean(late.hasNextPage.value)"
+					:loading="late.isFetchingNextPage.value"
+					@load="late.fetchNextPage()"
+				/>
 			</section>
 			<section
 				v-if="groups.today.length"
@@ -87,9 +92,9 @@
 				</ul>
 			</section>
 			<MoreTasks
-				:more="Boolean(tasks.hasNextPage.value)"
-				:loading="tasks.isFetchingNextPage.value"
-				@load="tasks.fetchNextPage()"
+				:more="Boolean(due.hasNextPage.value)"
+				:loading="due.isFetchingNextPage.value"
+				@load="due.fetchNextPage()"
 			/>
 		</template>
 	</section>
@@ -118,8 +123,15 @@ import {forToday, ownOnly, rowsFrom} from '@/tasks/rows'
 const id = useId()
 const {user} = useSession()
 const {zone, today} = useNow()
-const tasks = useDueTasks('until', today, zone)
-const groups = computed(() => forToday(ownOnly(rowsFrom(tasks.data.value?.pages, zone.value), user.value?.id), today.value))
+// Two questions, so that today's tasks never wait behind what is overdue.
+// Their answers overlap by design (see useDueTasks): a task in both is one row.
+const late = useDueTasks('before', today, zone)
+const due = useDueTasks('on', today, zone)
+const problem = computed(() => due.error.value ?? late.error.value)
+const groups = computed(() => forToday(
+	ownOnly(rowsFrom([...(late.data.value?.pages ?? []), ...(due.data.value?.pages ?? [])], zone.value), user.value?.id),
+	today.value,
+))
 const {names, mayCheck} = useListNames()
 const checking = useChecking()
 

@@ -26,7 +26,9 @@ const routes = [
 
 async function open(path: string, world: World) {
 	const sent = server(world)
+	// The screens are shown once the account is loaded (PersonGate, in the layout).
 	await startSession()
+	await flushPromises()
 	const router = createRouter({history: createMemoryHistory(), routes})
 	await router.push(path)
 	const wrapper = mount(router.currentRoute.value.matched[0]!.components!.default as typeof ListPage, {
@@ -401,9 +403,13 @@ describe('Today', () => {
 			'Made elsewhere',
 			'Mine in a shared list @Shared',
 		])
-		// The server is asked for a day's worth more than the day, so that no task without a time is missed.
-		const asked = decodeURIComponent(sent.asked.find(address => address.startsWith('/tasks?'))!).replaceAll('+', ' ')
-		expect(asked).toContain('filter=done = false && due_date < \'2026-12-19T12:00:00.000Z\'')
+		// Asked once each, in the account's time zone from the start: what is overdue, and what is due today.
+		// Each is asked for a day's worth more than its days, so that no task without a time is missed.
+		const asked = sent.asked.filter(address => address.startsWith('/tasks?')).map(address => new URL(address, 'http://x').searchParams.get('filter')).sort()
+		expect(asked).toEqual([
+			'done = false && due_date < \'2026-12-18T12:00:00.000Z\'',
+			'done = false && due_date >= \'2026-12-16T08:00:00.000Z\' && due_date < \'2026-12-19T12:00:00.000Z\'',
+		])
 	})
 
 	it('marks a task late: on a past day, or from the minute its time has passed', async () => {
@@ -457,6 +463,23 @@ describe('Today', () => {
 		expect((wrapper.find('form input').element as HTMLInputElement).value).toBe('')
 		expect(wrapper.find('form [role="alert"]').exists()).toBe(false)
 		expect(toasts()).toEqual(['The task was added, but its day couldn\'t be saved for your time zone. It may show a day off somewhere else.'])
+	})
+
+	it('shows what is due today without waiting for all that is overdue', async () => {
+		const world = honolulu()
+		// A long list of overdue tasks, and pages of two.
+		for (let id = 20; id < 30; id++) {
+			world.tasks.push(task(id, `Old ${id}`, {project_id: 1, due_date: '2026-12-01T10:00:00Z'}))
+		}
+		world.perPage = 6
+		const {wrapper} = await open('/today', world)
+		expect(shown(wrapper, 'section section:nth-of-type(1)')).toHaveLength(6)
+		expect(shown(wrapper, 'section section:nth-of-type(2)').map(each => each.split(/ [{@]/)[0])).toEqual(['At half past nine', 'All day today', 'Made elsewhere', 'Mine in a shared list'])
+
+		// The rest of what is overdue is a button away, under its own heading.
+		await wrapper.find('section section:nth-of-type(1)').findAll('button').find(button => button.text() === 'Show more')!.trigger('click')
+		await flushPromises()
+		expect(shown(wrapper, 'section section:nth-of-type(1)')).toHaveLength(11)
 	})
 
 	it('celebrates a day with nothing left', async () => {

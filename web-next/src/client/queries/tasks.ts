@@ -88,18 +88,24 @@ export function useDoneTasks(list: MaybeRefOrGetter<number | undefined>, wanted:
 const ZONES_SPAN = 26 * 3_600_000
 
 /**
- * Open tasks by when they are due, soonest first, in every list: `until`
- * a day (it and everything before: Today), or `after` it (Upcoming).
+ * Open tasks by when they are due, soonest first, in every list: `before`
+ * a day (what is overdue), `on` it (Today), or `after` it (Upcoming).
+ * Each is asked for by itself, so that what is due today doesn't wait
+ * behind a long list of what is overdue.
  */
-export function useDueTasks(which: 'until' | 'after', day: MaybeRefOrGetter<Day>, zone: MaybeRefOrGetter<string>) {
+export function useDueTasks(which: 'before' | 'on' | 'after', day: MaybeRefOrGetter<Day>, zone: MaybeRefOrGetter<string>) {
 	return useInfiniteQuery({
 		queryKey: computed(() => [...TASKS, 'due', which, toValue(day), toValue(zone)] as const),
 		queryFn: async ({pageParam}) => {
-			const endOfDay = startOfDay(addDays(toValue(day), 1), toValue(zone)).getTime()
-			const filter = which === 'until'
-				? `${OPEN} && due_date < '${new Date(endOfDay + ZONES_SPAN).toISOString()}'`
-				: `${OPEN} && due_date >= '${new Date(endOfDay - ZONES_SPAN).toISOString()}'`
-			return pageOf((await tasksList({query: {page: pageParam, filter, expand, sort_by: ['due_date', 'id'], order_by: ['asc', 'asc']}})).data)
+			const start = startOfDay(toValue(day), toValue(zone)).getTime()
+			const end = startOfDay(addDays(toValue(day), 1), toValue(zone)).getTime()
+			const at = (instant: number) => `'${new Date(instant).toISOString()}'`
+			const range = {
+				before: `due_date < ${at(start + ZONES_SPAN)}`,
+				on: `due_date >= ${at(start - ZONES_SPAN)} && due_date < ${at(end + ZONES_SPAN)}`,
+				after: `due_date >= ${at(end - ZONES_SPAN)}`,
+			}[which]
+			return pageOf((await tasksList({query: {page: pageParam, filter: `${OPEN} && ${range}`, expand, sort_by: ['due_date', 'id'], order_by: ['asc', 'asc']}})).data)
 		},
 		initialPageParam: 1,
 		getNextPageParam: nextPage,

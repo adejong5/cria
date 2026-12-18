@@ -73,7 +73,9 @@
 			class="min-h-0 flex-1 overflow-y-auto"
 			tabindex="-1"
 		>
-			<RouterView />
+			<PersonGate :needed="route.meta.needsPerson === true">
+				<RouterView />
+			</PersonGate>
 		</main>
 
 		<CToasts />
@@ -98,8 +100,9 @@
 </template>
 
 <script setup lang="ts">
-import {RouterLink, RouterView} from 'vue-router'
+import {RouterLink, RouterView, useRoute} from 'vue-router'
 import NavIcon from '@/components/NavIcon.vue'
+import PersonGate from '@/components/PersonGate.vue'
 import CToasts from '@/components/ui/CToasts.vue'
 import {navigation, phoneNavigation, secondaryNavigation} from '@/layouts/navigation'
 import SignOutButton from '@/components/SignOutButton.vue'
@@ -109,6 +112,7 @@ import {CLASSIC_HOME} from '@/router/classic'
 import {useWide} from '@/layouts/wide'
 
 const {name} = useSession()
+const route = useRoute()
 // The sidebar's lists are made only where the sidebar shows: on a phone they are the Lists screen.
 const wide = useWide()
 
