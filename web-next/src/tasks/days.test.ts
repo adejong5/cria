@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest'
-import {addDays, dayHeading, dayIn, dayLabel, daysBetween, knownZone, startOfDay, timeIn} from '@/tasks/days'
+import {addDays, dateLabel, dayHeading, dayIn, dayLabel, daysBetween, knownZone, startOfDay, timeIn} from '@/tasks/days'
 
 describe('dayIn', () => {
 	it('is the day it is where the person is', () => {
@@ -70,6 +70,13 @@ describe('dayLabel', () => {
 		expect(dayLabel('2026-12-10', today)).toBe('Thu 10 Dec')
 		expect(dayLabel('2027-01-03', today)).toBe('3 Jan 2027')
 		expect(dayLabel('2025-12-18', today)).toBe('18 Dec 2025')
+	})
+})
+
+describe('dateLabel', () => {
+	it('is the date, with the year when it is another', () => {
+		expect(dateLabel('2026-12-18', '2026-12-18')).toBe('Fri 18 Dec')
+		expect(dateLabel('2027-01-03', '2026-12-18')).toBe('3 Jan 2027')
 	})
 })
 

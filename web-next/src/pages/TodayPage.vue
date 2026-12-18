@@ -5,7 +5,7 @@
 				Today
 			</h1>
 			<p class="text-muted">
-				{{ dayHeading(today, today).replace('Today · ', '') }}
+				{{ dateLabel(today, today) }}
 			</p>
 		</header>
 
@@ -104,8 +104,9 @@ import AddTask from '@/components/tasks/AddTask.vue'
 import MoreTasks from '@/components/tasks/MoreTasks.vue'
 import TaskRow from '@/components/tasks/TaskRow.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
+import {useToasts} from '@/components/ui/toasts'
 import {useChecking} from '@/tasks/checking'
-import {dayHeading} from '@/tasks/days'
+import {dateLabel} from '@/tasks/days'
 import {useListNames} from '@/tasks/listNames'
 import {useNow} from '@/tasks/now'
 import {forToday, ownOnly, rowsFrom} from '@/tasks/rows'
@@ -124,5 +125,12 @@ const checking = useChecking()
 
 const inbox = computed(() => user.value?.settings?.default_project_id || undefined)
 const adding = useAddTask()
-const add = (title: string) => adding.mutateAsync({list: inbox.value!, title, due: {day: today.value, zone: zone.value}})
+const toasts = useToasts()
+
+async function add(title: string): Promise<void> {
+	const {pinned} = await adding.mutateAsync({list: inbox.value!, title, due: {day: today.value, zone: zone.value}})
+	if (!pinned) {
+		toasts.show('The task was added, but its day couldn\'t be saved for your time zone. It may show a day off somewhere else.', {problem: true})
+	}
+}
 </script>

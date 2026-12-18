@@ -69,6 +69,13 @@ export function startOfDay(day: Day, zone: string): Date {
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
+/** A day by its date: Fri 25 Dec, and with the year when it isn't today's: 3 Jan 2028. */
+export function dateLabel(day: Day, today: Day): string {
+	const date = new Date(`${day}T00:00:00Z`)
+	const short = `${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]}`
+	return day.slice(0, 4) === today.slice(0, 4) ? `${WEEKDAYS[date.getUTCDay()]!.slice(0, 3)} ${short}` : `${short} ${day.slice(0, 4)}`
+}
+
 /** A day as a row says it: Today, Tomorrow, Friday, Fri 25 Dec, 3 Jan 2028. */
 export function dayLabel(day: Day, today: Day): string {
 	const away = daysBetween(today, day)
@@ -81,13 +88,10 @@ export function dayLabel(day: Day, today: Day): string {
 	if (away === -1) {
 		return 'Yesterday'
 	}
-	const date = new Date(`${day}T00:00:00Z`)
-	const weekday = WEEKDAYS[date.getUTCDay()]!
 	if (away > 1 && away < 7) {
-		return weekday
+		return WEEKDAYS[new Date(`${day}T00:00:00Z`).getUTCDay()]!
 	}
-	const short = `${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]}`
-	return day.slice(0, 4) === today.slice(0, 4) ? `${weekday.slice(0, 3)} ${short}` : `${short} ${day.slice(0, 4)}`
+	return dateLabel(day, today)
 }
 
 /** A day as a heading says it: "Today · Fri 18 Dec", "Monday · 21 Dec". */
@@ -98,13 +102,22 @@ export function dayHeading(day: Day, today: Day): string {
 	const year = day.slice(0, 4) === today.slice(0, 4) ? '' : ` ${day.slice(0, 4)}`
 	const away = daysBetween(today, day)
 	if (away === 0 || away === 1) {
-		return `${away === 0 ? 'Today' : 'Tomorrow'} · ${weekday.slice(0, 3)} ${short}`
+		return `${away === 0 ? 'Today' : 'Tomorrow'} · ${dateLabel(day, today)}`
 	}
 	return `${weekday} · ${short}${year}`
 }
 
+// Made once for each zone and language: a list asks for the time of every row.
+const timeFormats = new Map<string, Intl.DateTimeFormat>()
+
 /** The time of day at an instant in a time zone, the way the person's language writes it: 5:00 PM, 17:00. */
 export function timeIn(instant: Date, zone: string, locale?: string): string {
+	const key = `${zone} ${locale ?? ''}`
+	let format = timeFormats.get(key)
+	if (!format) {
+		format = new Intl.DateTimeFormat(locale, {timeZone: zone, hour: 'numeric', minute: '2-digit'})
+		timeFormats.set(key, format)
+	}
 	// Some browsers put a narrow space before AM and PM, some a plain one: a plain one here, always.
-	return new Intl.DateTimeFormat(locale, {timeZone: zone, hour: 'numeric', minute: '2-digit'}).format(instant).replace(/\s/g, ' ')
+	return format.format(instant).replace(/\s/g, ' ')
 }

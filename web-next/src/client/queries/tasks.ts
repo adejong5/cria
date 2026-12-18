@@ -177,6 +177,11 @@ export interface Added {
  * Makes a task. One that is due on a day has no time: its schedule says
  * which time zone the day is meant in, so that it stays that day wherever
  * it is read. Quick add does the rest of what a task can have.
+ *
+ * The schedule is a second request. When it fails the task is there all
+ * the same, and reads as due that day for as long as the person's time
+ * zone stays what it is: the answer says so (`pinned` is false), and the
+ * task is not made again.
  */
 export function useAddTask() {
 	const queries = useQueryClient()
@@ -186,10 +191,15 @@ export function useAddTask() {
 				path: {project: list},
 				body: {title, ...(due ? {due_date: startOfDay(due.day, due.zone).toISOString()} : {})},
 			})).data
+			let pinned = true
 			if (due && made.id !== undefined) {
-				await criaTaskScheduleUpdate({path: {task: made.id}, body: {has_time: false, timezone: due.zone, rrule: '', repeat_from: 'due'}})
+				try {
+					await criaTaskScheduleUpdate({path: {task: made.id}, body: {has_time: false, timezone: due.zone, rrule: '', repeat_from: 'due'}})
+				} catch {
+					pinned = false
+				}
 			}
-			return made
+			return {task: made, pinned}
 		},
 		onSettled: () => queries.invalidateQueries({queryKey: TASKS}),
 	})

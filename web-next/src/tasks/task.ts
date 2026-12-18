@@ -8,10 +8,7 @@ export function isTask(task: ApiTask): task is Task {
 	return typeof task.id === 'number' && task.id > 0
 }
 
-/** The date the server sends for "no date". */
-const NO_DATE = '0001-01-01T00:00:00Z'
-
-/** The instant in a date field of a task, or null when it has none. */
+/** The instant in a date field of a task, or null when it has none: the server sends the year 1 for "no date". */
 export function instantOf(date: string | undefined | null): Date | null {
 	if (!date || date.startsWith('0001-01-01')) {
 		return null
@@ -19,8 +16,6 @@ export function instantOf(date: string | undefined | null): Date | null {
 	const instant = new Date(date)
 	return Number.isNaN(instant.getTime()) ? null : instant
 }
-
-export {NO_DATE}
 
 /** When a task is due, as its person reads it. */
 export interface Due {

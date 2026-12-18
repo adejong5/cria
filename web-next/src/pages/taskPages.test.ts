@@ -408,6 +408,19 @@ describe('Today', () => {
 		expect(shown(wrapper)).toContain('Call the plumber')
 	})
 
+	it('doesn\'t make the task twice when only its day couldn\'t be saved', async () => {
+		const {wrapper, sent} = await open('/today', {...honolulu(), refuses: path => path.endsWith('/schedule')})
+		await wrapper.find('form input').setValue('Call the plumber')
+		await wrapper.find('form').trigger('submit')
+		await flushPromises()
+		// It is there, the line is empty for the next one, and what went wrong is said.
+		expect(sent.map(each => `${each.method} ${each.path}`)).toEqual(['POST /projects/1/tasks', 'PUT /tasks/11/schedule'])
+		expect(shown(wrapper)).toContain('Call the plumber')
+		expect((wrapper.find('form input').element as HTMLInputElement).value).toBe('')
+		expect(wrapper.find('form [role="alert"]').exists()).toBe(false)
+		expect(toasts()).toEqual(['The task was added, but its day couldn\'t be saved for your time zone. It may show a day off somewhere else.'])
+	})
+
 	it('celebrates a day with nothing left', async () => {
 		const {wrapper} = await open('/today', {...honolulu(), tasks: []})
 		expect(wrapper.find('h2').text()).toBe('Nothing left for today')

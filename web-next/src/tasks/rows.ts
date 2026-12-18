@@ -114,7 +114,12 @@ export function forUpcoming(rows: readonly Row[], today: Day): {day: Day, rows: 
 	const days = new Map<Day, Row[]>()
 	for (const row of rows) {
 		if (row.due !== null && !row.task.done && row.due.day > today) {
-			days.set(row.due.day, [...(days.get(row.due.day) ?? []), row])
+			const inDay = days.get(row.due.day)
+			if (inDay) {
+				inDay.push(row)
+			} else {
+				days.set(row.due.day, [row])
+			}
 		}
 	}
 	return [...days.entries()]
