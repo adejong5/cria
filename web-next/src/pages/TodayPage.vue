@@ -76,6 +76,7 @@
 				<MoreTasks
 					:more="Boolean(late.hasNextPage.value)"
 					:loading="late.isFetchingNextPage.value"
+					:failed="late.isError.value"
 					@load="late.fetchNextPage()"
 				/>
 			</section>
@@ -117,6 +118,7 @@
 			<MoreTasks
 				:more="Boolean(due.hasNextPage.value)"
 				:loading="due.isFetchingNextPage.value"
+				:failed="due.isError.value"
 				@load="due.fetchNextPage()"
 			/>
 		</template>

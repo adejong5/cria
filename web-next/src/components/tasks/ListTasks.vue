@@ -36,20 +36,21 @@
 		>
 			{{ sayProblem(open.error.value, 'The tasks couldn\'t be loaded.') }}
 		</p>
+		<!-- A failure says so above and leaves what is loaded: asking again after a change can fail too. -->
 		<p
-			v-else-if="open.isPending.value"
+			v-if="open.isPending.value"
 			class="text-muted"
 			role="status"
 		>
 			Loading…
 		</p>
 		<EmptyState
-			v-else-if="!openRows.length && !justDone.length"
+			v-else-if="open.isSuccess.value && !openRows.length && !justDone.length"
 			:title="inbox ? 'Your inbox is empty' : 'No tasks here yet'"
 		>
 			{{ mayWrite ? 'Add the first one above.' : 'Nothing is open in this list.' }}
 		</EmptyState>
-		<template v-else>
+		<template v-else-if="open.data.value">
 			<ul
 				class="flex flex-col"
 				aria-label="Open tasks"
@@ -74,12 +75,13 @@
 			<MoreTasks
 				:more="Boolean(open.hasNextPage.value)"
 				:loading="open.isFetchingNextPage.value"
+				:failed="open.isError.value"
 				@load="open.fetchNextPage()"
 			/>
 		</template>
 
 		<div
-			v-if="open.isSuccess.value"
+			v-if="open.data.value"
 			class="flex flex-col gap-1"
 		>
 			<CButton
@@ -99,13 +101,13 @@
 					{{ sayProblem(done.error.value, 'The completed tasks couldn\'t be loaded.') }}
 				</p>
 				<p
-					v-else-if="done.isSuccess.value && !doneRows.length"
+					v-if="done.isSuccess.value && !doneRows.length"
 					class="px-3 text-sm text-muted"
 				>
 					Nothing is completed here.
 				</p>
 				<ul
-					v-else
+					v-else-if="done.data.value"
 					class="flex flex-col"
 					aria-label="Completed tasks"
 				>
@@ -121,6 +123,7 @@
 				<MoreTasks
 					:more="Boolean(done.hasNextPage.value)"
 					:loading="done.isFetchingNextPage.value"
+					:failed="done.isError.value"
 					@load="done.fetchNextPage()"
 				/>
 			</template>

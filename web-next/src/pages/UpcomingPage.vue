@@ -11,20 +11,21 @@
 		>
 			{{ sayProblem(tasks.error.value, 'The tasks couldn\'t be loaded.') }}
 		</p>
+		<!-- A failure says so above and leaves what is loaded: asking again after a change can fail too. -->
 		<p
-			v-else-if="tasks.isPending.value"
+			v-if="tasks.isPending.value"
 			class="px-1 text-muted"
 			role="status"
 		>
 			Loading…
 		</p>
 		<EmptyState
-			v-else-if="!days.length && !tasks.hasNextPage.value"
+			v-else-if="tasks.isSuccess.value && !days.length && !tasks.hasNextPage.value"
 			title="Nothing coming up"
 		>
 			Tasks with a date after today show here, day by day.
 		</EmptyState>
-		<template v-else>
+		<template v-else-if="tasks.data.value">
 			<section
 				v-for="group in days"
 				:key="group.day"
@@ -53,6 +54,7 @@
 			<MoreTasks
 				:more="Boolean(tasks.hasNextPage.value)"
 				:loading="tasks.isFetchingNextPage.value"
+				:failed="tasks.isError.value"
 				@load="tasks.fetchNextPage()"
 			/>
 		</template>

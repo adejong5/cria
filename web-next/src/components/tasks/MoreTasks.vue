@@ -27,6 +27,12 @@ const props = defineProps<{
 	/** Whether there is more to load. */
 	more: boolean
 	loading: boolean
+	/**
+	 * Whether the last try to load failed. Then only the button loads:
+	 * coming into view doesn't, or a server that is down would be asked
+	 * over and over.
+	 */
+	failed?: boolean
 }>()
 const emit = defineEmits<{load: []}>()
 
@@ -37,7 +43,7 @@ watch(root, element => {
 	watcher?.disconnect()
 	if (element && typeof IntersectionObserver !== 'undefined') {
 		watcher = new IntersectionObserver(seen => {
-			if (seen.some(entry => entry.isIntersecting) && props.more && !props.loading) {
+			if (seen.some(entry => entry.isIntersecting) && props.more && !props.loading && !props.failed) {
 				emit('load')
 			}
 		}, {rootMargin: '300px'})
@@ -45,13 +51,14 @@ watch(root, element => {
 	}
 }, {immediate: true, flush: 'post'})
 
-// Still in view once a part has loaded: the next is wanted too.
+// Still in view once a part has loaded: the next is wanted too. Asked
+// after the parent has said how the load went (`failed`).
 watch(() => props.loading, loading => {
-	if (!loading && root.value && watcher) {
+	if (!loading && !props.failed && root.value && watcher) {
 		watcher.unobserve(root.value)
 		watcher.observe(root.value)
 	}
-})
+}, {flush: 'post'})
 
 onBeforeUnmount(() => watcher?.disconnect())
 </script>

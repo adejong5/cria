@@ -134,6 +134,27 @@ describe('a list\'s tasks', () => {
 		expect(wrapper.find('[role="alert"]').text()).toBe('The server has a problem. Try again in a moment.')
 	})
 
+	it('keeps the tasks that are loaded when asking for them again fails', async () => {
+		const world = groceries()
+		const {wrapper} = await open('/lists/2', world)
+		world.fails = path => path.endsWith('/tasks')
+		await check(wrapper, 'Bread')
+		expect(wrapper.find('[role="alert"]').text()).toBe('The server has a problem. Try again in a moment.')
+		expect(shown(wrapper)).toEqual(['Milk {Today}', 'Apples {Tomorrow 5:00 PM}'])
+		expect(wrapper.findAll('button').some(button => button.text() === 'Show completed')).toBe(true)
+	})
+
+	it('keeps the part that is loaded when the next part can\'t be', async () => {
+		const world: World = {...groceries(), perPage: 2}
+		const {wrapper} = await open('/lists/2', world)
+		world.fails = path => path.endsWith('/tasks')
+		await wrapper.findAll('button').find(button => button.text() === 'Show more')!.trigger('click')
+		await flushPromises()
+		expect(wrapper.find('[role="alert"]').exists()).toBe(true)
+		expect(shown(wrapper)).toHaveLength(2)
+		expect(wrapper.findAll('button').some(button => button.text() === 'Show more')).toBe(true)
+	})
+
 	it('sorts by what is chosen, and remembers it for that list and person only', async () => {
 		const {wrapper, sent} = await open('/lists/2', groceries())
 		expect(wrapper.findAll('[data-handle]')).toHaveLength(3)
@@ -600,6 +621,18 @@ describe('Upcoming', () => {
 			['Sunday · 20 Dec', 'In three days at five {5:00 PM} @Groceries', 'In three days'],
 			['Monday · 4 Jan 2027', 'Next year'],
 		])
+	})
+
+	it('keeps the tasks that are loaded when asking for them again fails', async () => {
+		const world: World = {inbox: 1, lists: [taskList(1, 'Inbox')], tasks: [
+			task(1, 'Later', {project_id: 1, due_date: '2026-12-20T10:00:00Z'}),
+			task(2, 'Later still', {project_id: 1, due_date: '2026-12-21T10:00:00Z'}),
+		]}
+		const {wrapper} = await open('/upcoming', world)
+		world.fails = path => path === '/tasks'
+		await check(wrapper, 'Later')
+		expect(wrapper.find('[role="alert"]').exists()).toBe(true)
+		expect(shown(wrapper).map(each => each.split(' {')[0])).toEqual(['Later still'])
 	})
 
 	it('says so when nothing is coming up', async () => {
