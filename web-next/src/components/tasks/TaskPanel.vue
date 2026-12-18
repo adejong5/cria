@@ -74,7 +74,7 @@
 						class="field-sizing-content min-h-tap min-w-0 flex-1 resize-none rounded-control border border-transparent bg-transparent px-2 py-2 text-lg font-semibold text-text hover:border-border focus:border-border-strong"
 						:class="task.done ? 'text-muted line-through' : ''"
 						@blur="saveTitle"
-						@keydown.enter.prevent="titleField?.blur()"
+						@keydown.enter="onTitleEnter"
 					/>
 				</div>
 
@@ -329,6 +329,7 @@ import CloseIcon from '@/components/ui/CloseIcon.vue'
 import CMenu from '@/components/ui/CMenu.vue'
 import TaskCheckbox from '@/components/ui/TaskCheckbox.vue'
 import {useToasts} from '@/components/ui/toasts'
+import {composing} from '@/keys'
 import {cssColour} from '@/lists/colours'
 import {CLASSIC_PREFIX} from '@/router/classic'
 import {useChecking} from '@/tasks/checking'
@@ -623,8 +624,19 @@ async function act(what: 'duplicate' | 'delete'): Promise<void> {
 }
 
 // Escape closes the panel, unless something inside it took the key (a menu).
+// Enter ends the title: it is saved as the keyboard leaves it.
+function onTitleEnter(event: KeyboardEvent): void {
+	// Not the Enter that takes what an input method offers: the title is still being written.
+	if (composing(event)) {
+		return
+	}
+	event.preventDefault()
+	titleField.value?.blur()
+}
+
 function onEscape(event: KeyboardEvent): void {
-	if (!event.defaultPrevented) {
+	// An Escape that drops what an input method offers doesn't close the task.
+	if (!event.defaultPrevented && !composing(event)) {
 		emit('close')
 	}
 }

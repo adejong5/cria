@@ -45,7 +45,7 @@
 					class="min-h-tap rounded-control border border-border-strong bg-surface px-3 text-base text-text placeholder:text-muted"
 					:placeholder="creates ? 'Find or create' : 'Find'"
 					:aria-label="creates ? `Find or create: ${label}` : `Find: ${label}`"
-					@keydown.enter.prevent="onEnter"
+					@keydown.enter="onEnter"
 				>
 				<p
 					v-if="loading"
@@ -110,6 +110,7 @@
 <script setup lang="ts">
 import {computed, nextTick, ref, useId, useTemplateRef} from 'vue'
 import CChip from '@/components/ui/CChip.vue'
+import {composing} from '@/keys'
 
 export interface Option {
 	id: number
@@ -171,7 +172,12 @@ function create(): void {
 }
 
 // Enter takes the one thing the line leaves: the only choice found, or a new one.
-function onEnter(): void {
+function onEnter(event: KeyboardEvent): void {
+	// An Enter that takes what an input method offers is still writing the line.
+	if (composing(event)) {
+		return
+	}
+	event.preventDefault()
 	if (canCreate.value) {
 		create()
 	} else if (found.value.length === 1) {

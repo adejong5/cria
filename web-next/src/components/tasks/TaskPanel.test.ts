@@ -465,6 +465,31 @@ describe('the task panel', () => {
 		expect((wrapper.find('textarea').element as HTMLTextAreaElement).value).toBe('Watered')
 	})
 
+	it('leaves Enter and Escape to an input method that is putting text together', async () => {
+		const {wrapper, sent} = await open(home())
+		const title = wrapper.find('textarea')
+		;(title.element as HTMLTextAreaElement).focus()
+		await title.setValue('Water the 植')
+		await title.trigger('keydown', {key: 'Enter', isComposing: true})
+		// The title is still being written: the keyboard stays, nothing is saved.
+		expect(document.activeElement).toBe(title.element)
+		await title.trigger('keydown', {key: 'Escape', isComposing: true})
+		await flushPromises()
+		expect(sent).toEqual([])
+		expect(wrapper.emitted('close')).toBeUndefined()
+
+		// Nor is a label made of a line that is half written.
+		await fold(wrapper, '[data-field="labels"]')
+		const line = wrapper.find('[data-field="labels"] input:not([type="checkbox"])')
+		await line.setValue('Fres')
+		await line.trigger('keydown', {key: 'Enter', isComposing: true})
+		await flushPromises()
+		expect(changes(sent)).toEqual([])
+		await line.trigger('keydown', {key: 'Enter'})
+		await flushPromises()
+		expect(changes(sent)[0]).toContain('POST /labels')
+	})
+
 	it('closes on Escape, and with its button', async () => {
 		const {wrapper} = await open(home())
 		await wrapper.find('[data-task-panel]').trigger('keydown', {key: 'Escape'})
