@@ -145,7 +145,12 @@ function save(): void {
 // The notes changed elsewhere: shown, unless they are being written here.
 watch(() => props.modelValue, html => {
 	const held = editor.value
-	if (!held || html === sent || held.isFocused || later !== undefined) {
+	if (html === sent) {
+		// Once: the same notes coming again later are someone else's change back to them.
+		sent = undefined
+		return
+	}
+	if (!held || held.isFocused || later !== undefined) {
 		return
 	}
 	held.commands.setContent(html, {emitUpdate: false})

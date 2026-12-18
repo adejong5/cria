@@ -13,7 +13,7 @@
 		<template v-else>
 			<!-- eslint-disable vue/no-v-html -- made safe by safeHtml: see notes/html.ts -->
 			<div
-				v-if="hasText(modelValue)"
+				v-if="hasText(safe)"
 				class="cria-notes cria-notes-shown"
 				:aria-labelledby="id"
 				data-notes="shown"
@@ -78,5 +78,6 @@ function save(html: string): void {
 
 const writes = computed(() => props.mayWrite && editable(props.modelValue))
 // Made safe only where they are shown as they are: the editor takes in what its own rules hold.
+// Whether there is anything to show is asked of that: an image alone shows as "[image]".
 const safe = computed(() => writes.value ? '' : safeHtml(props.modelValue))
 </script>

@@ -336,6 +336,26 @@ describe('the task panel', () => {
 		expect(world.tasks[0]!.deleted).toBe(false)
 	})
 
+	it('makes the copy after a title that is on its way', async () => {
+		const world = home()
+		let letGo!: () => void
+		const until = new Promise<void>(resolve => {
+			letGo = resolve
+		})
+		world.holdsChange = (_path, body) => JSON.stringify(body ?? '').includes('/title') ? until : undefined
+		const {wrapper, sent} = await open(world)
+		await wrapper.find('textarea').setValue('Water the fern')
+		await wrapper.find('textarea').trigger('blur')
+		await wrapper.find('[aria-haspopup="menu"]').trigger('click')
+		await wrapper.findAll('[role="menuitem"]').find(item => item.text() === 'Duplicate')!.trigger('click')
+		await flushPromises()
+		expect(changes(sent)).toEqual([])
+		letGo()
+		await flushPromises()
+		expect(changes(sent)).toEqual(['PATCH /tasks/5 [{"op":"add","path":"/title","value":"Water the fern"}]', 'POST /tasks/5/duplicate undefined'])
+		expect(world.tasks[1]!.title).toBe('Water the fern')
+	})
+
 	it('makes a copy, and offers to open it', async () => {
 		const {wrapper, sent, router} = await open(home())
 		await wrapper.find('[aria-haspopup="menu"]').trigger('click')
@@ -528,6 +548,26 @@ describe('notes', () => {
 		await flushPromises()
 		expect(wrapper.find('[data-notes="shown"]').text()).toBe('Fern')
 		expect(sent).toEqual([])
+	})
+
+	it('that are an image alone say so, not that there are none', async () => {
+		const {wrapper} = await open(home({description: '<p><img src="https://example.com/chart.png"></p>'}))
+		expect(wrapper.find('[data-notes="shown"]').text()).toBe('[image]')
+	})
+
+	it('take a change back to what was last saved from here as the change it is', async () => {
+		const {wrapper, queryClient} = await open(home())
+		const editor = wrapper.findComponent({name: 'EditorContent'}).props('editor') as {commands: {setContent: (html: string, options: {emitUpdate: boolean}) => void}}
+		editor.commands.setContent('<p>Mine</p>', {emitUpdate: true})
+		await wrapper.find('.tiptap').trigger('blur')
+		await flushPromises()
+		const elsewhere = (description: string) => queryClient.setQueryData<One>(oneKey(5), one => one && {...one, task: {...one.task, description}})
+		elsewhere('<p>Theirs</p>')
+		await flushPromises()
+		expect(wrapper.find('.tiptap').text()).toBe('Theirs')
+		elsewhere('<p>Mine</p>')
+		await flushPromises()
+		expect(wrapper.find('.tiptap').text()).toBe('Mine')
 	})
 
 	it('with something this editor can\'t hold are shown, safe, and not edited', async () => {

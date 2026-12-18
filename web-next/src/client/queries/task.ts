@@ -242,11 +242,14 @@ export function useChangeTask() {
 		})
 	}
 
-	/** Makes a copy of the task, in the same list. */
+	/**
+	 * Makes a copy of the task, in the same list. In its turn among the
+	 * task's changes: a title or notes still on their way are in the copy.
+	 */
 	async function duplicate(id: number): Promise<Task | undefined> {
 		began(queries)
 		try {
-			const copy = (await tasksDuplicate({path: {task: id}})).data.duplicated_task
+			const copy = (await inItsTurn(queries, id, () => tasksDuplicate({path: {task: id}}))).data.duplicated_task
 			return copy && isTask(copy) ? copy : undefined
 		} finally {
 			ended(queries)
