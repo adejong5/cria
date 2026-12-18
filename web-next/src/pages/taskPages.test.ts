@@ -480,6 +480,17 @@ describe('Today', () => {
 		expect((row(wrapper, 'All day today').find('input').element as HTMLInputElement).disabled).toBe(false)
 	})
 
+	it('has no "Overdue" for a long day with nothing late', async () => {
+		const world = honolulu()
+		world.tasks = world.tasks.filter(each => each.id !== 4)
+		// Parts of two: the question for what is overdue has more to give, all of it today's.
+		world.perPage = 2
+		const {wrapper, sent} = await open('/today', world)
+		expect(wrapper.findAll('h2')).toHaveLength(0)
+		expect(wrapper.findAll('button').filter(button => button.text() === 'Show more')).toHaveLength(1)
+		expect(sent.asked.filter(address => address.startsWith('/tasks?') && address.includes('page=2'))).toEqual([])
+	})
+
 	it('checks a task off and takes it away, with a way back', async () => {
 		const {wrapper} = await open('/today', honolulu())
 		await check(wrapper, 'All day today')

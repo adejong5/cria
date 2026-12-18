@@ -74,7 +74,7 @@
 					/>
 				</ul>
 				<MoreTasks
-					:more="Boolean(late.hasNextPage.value)"
+					:more="moreLate"
 					:loading="late.isFetchingNextPage.value"
 					:failed="late.isError.value"
 					@load="late.fetchNextPage()"
@@ -156,9 +156,19 @@ const groups = computed(() => forToday(
 	ownOnly(rowsFrom([...(late.data.value?.pages ?? []), ...(due.data.value?.pages ?? [])], zone.value), user.value?.id),
 	today.value,
 ))
+// Whether more of what is overdue may be left to load. The question for
+// it reaches into today (see useDueTasks), in order of date: once a whole
+// part of the answer is today's, what follows is today's too, and the
+// other question has that.
+const moreLate = computed(() => {
+	const last = late.data.value?.pages.at(-1)
+	return late.hasNextPage.value === true
+		&& last !== undefined
+		&& rowsFrom([last], zone.value).some(row => row.due !== null && row.due.day < today.value)
+})
 // "Overdue" is there also when none of what is loaded so far is shown
 // (someone else's tasks are left out): there may be more to load.
-const hasOverdue = computed(() => groups.value.late.length > 0 || late.hasNextPage.value === true)
+const hasOverdue = computed(() => groups.value.late.length > 0 || moreLate.value)
 const {names, mayCheck} = useListNames()
 const checking = useChecking()
 
