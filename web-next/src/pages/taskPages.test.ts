@@ -293,6 +293,18 @@ describe('a list\'s tasks', () => {
 		expect(shown(wrapper).map(each => each.split(' {')[0])).toEqual(['Bread', 'Milk', 'Apples'])
 	})
 
+	it('asks for the list again once, after the last of a move and a check that overlap', async () => {
+		const {wrapper, sent} = await open('/lists/2', groceries())
+		const asked = () => sent.asked.filter(address => address.startsWith('/projects/2/views/102/tasks?')).length
+		expect(asked()).toBe(1)
+		void row(wrapper, 'Milk').find('[data-handle]').trigger('keydown', {key: 'ArrowDown'})
+		await check(wrapper, 'Apples')
+		expect(sent.map(each => `${each.method} ${each.path}`).sort()).toEqual(['PATCH /tasks/3', 'PUT /tasks/1/position'])
+		// Not once for each: the first to settle would have asked without the other, and its row would jump.
+		expect(asked()).toBe(2)
+		expect(shown(wrapper)).toEqual(['Bread', 'Milk {Today}'])
+	})
+
 	it('says so when an undo doesn\'t work, while another task is checked off', async () => {
 		let changes = 0
 		// Checked off, then the undo refused, then another checked off.

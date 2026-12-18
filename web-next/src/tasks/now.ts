@@ -26,13 +26,13 @@ export function useClock(): Readonly<typeof now> {
 	return readonly(now)
 }
 
-/** The time now, the person's time zone, and the day it is there. */
-export function useNow(): {now: Readonly<typeof now>, zone: ComputedRef<string>, today: ComputedRef<Day>} {
+/** The person's time zone, and the day it is there now. */
+export function useNow(): {zone: ComputedRef<string>, today: ComputedRef<Day>} {
 	const clock = useClock()
 	const {user} = useSession()
 	const zone = computed(() => knownZone(user.value?.settings?.timezone))
 	const today = computed(() => dayIn(clock.value, zone.value))
-	return {now: clock, zone, today}
+	return {zone, today}
 }
 
 /** For tests: the time is what they say. */

@@ -1,5 +1,5 @@
 import {computed, type MaybeRefOrGetter, toValue} from 'vue'
-import {type InfiniteData, type QueryClient, useInfiniteQuery, useMutation, useQueryClient} from '@tanstack/vue-query'
+import {type InfiniteData, keepPreviousData, type QueryClient, useInfiniteQuery, useMutation, useQueryClient} from '@tanstack/vue-query'
 import {criaTaskSchedulesList, criaTaskScheduleUpdate, patchTasksRead, projectTasksList, projectViewTasksList, tasksCreate, tasksList, tasksPositionUpdate} from '@/client/generated/sdk.gen'
 import type {Task as ApiTask, JsonPatchOp, PaginatedTask, Schedule} from '@/client/generated/types.gen'
 import {addDays, type Day, startOfDay} from '@/tasks/days'
@@ -11,6 +11,28 @@ import {isTask, type Task} from '@/tasks/task'
 // schedules of its tasks (whether a due date has a time, and the repeat).
 
 const TASKS = ['tasks'] as const
+
+// The changes to tasks that are on their way to the server: checks, moves
+// and new tasks alike. The tasks are asked for again when the last of them
+// has its answer. Asked for sooner, they would come back without the
+// others, and those tasks would jump back and forth.
+//
+// Counted here and not asked of the query client (`isMutating`): two
+// answers that arrive together each still see the other as on its way
+// there, and then neither would ask.
+const underway = new WeakMap<QueryClient, number>()
+
+/** A change sets out. Called first thing, before anything is waited for. */
+function began(queries: QueryClient): void {
+	underway.set(queries, (underway.get(queries) ?? 0) + 1)
+}
+
+/** A change has its answer: the last one asks for the tasks again. */
+function ended(queries: QueryClient): Promise<void> | undefined {
+	const left = Math.max(0, (underway.get(queries) ?? 1) - 1)
+	underway.set(queries, left)
+	return left === 0 ? queries.invalidateQueries({queryKey: TASKS}) : undefined
+}
 
 /** One page of tasks. */
 export interface TaskPage {
@@ -110,6 +132,9 @@ export function useDueTasks(which: 'before' | 'on' | 'after', day: MaybeRefOrGet
 		},
 		initialPageParam: 1,
 		getNextPageParam: nextPage,
+		// The day and the time zone are part of the question: at midnight the
+		// rows stay up, read for the new day, until the new answer is there.
+		placeholderData: keepPreviousData,
 	})
 }
 
@@ -132,13 +157,18 @@ function inEveryPage(queries: QueryClient, id: number, change: (task: Task) => T
  * and it has no count of comments.
  */
 export function afterCheck(held: Task, answer: ApiTask): Task {
+	return {...held, ...checkFields(answer)}
+}
+
+/** Of a task, what a check changes: the only part that one copy of a task hands to another. */
+function checkFields(from: ApiTask): Partial<ApiTask> {
 	const changed: Partial<ApiTask> = {}
 	for (const field of ['done', 'done_at', 'due_date', 'start_date', 'end_date', 'reminders', 'updated'] as const) {
-		if (field in answer) {
-			Object.assign(changed, {[field]: answer[field]})
+		if (field in from) {
+			Object.assign(changed, {[field]: from[field]})
 		}
 	}
-	return {...held, ...changed}
+	return changed
 }
 
 /** What checking a task off, or taking that back, asks for. */
@@ -171,22 +201,18 @@ export function useCheck() {
 			return afterCheck(task, (await patchTasksRead({path: {task: task.id}, body})).data)
 		},
 		onMutate: async ({task, done, backTo}: Check) => {
+			began(queries)
 			await queries.cancelQueries({queryKey: TASKS})
-			inEveryPage(queries, task.id, held => ({...held, ...(backTo ?? {}), done}))
+			// Only what a check changes goes from one copy of the task to the others:
+			// the copy at hand may be Today's, which has no place in a manual order.
+			inEveryPage(queries, task.id, held => ({...held, ...(backTo ? checkFields(backTo) : {}), done}))
 			return {before: task}
 		},
 		onSuccess: answer => inEveryPage(queries, answer.id, held => afterCheck(held, answer)),
-		onError: (_error, {task}, context) => inEveryPage(queries, task.id, held => ({...held, ...(context?.before ?? {})})),
-		// Asked for again after the last of several: a task checked off while
-		// another is on its way would come back unchecked from an early answer.
-		onSettled: () => queries.isMutating({mutationKey: CHECKING}) === 1
-			? queries.invalidateQueries({queryKey: TASKS})
-			: undefined,
-		mutationKey: CHECKING,
+		onError: (_error, {task}, context) => inEveryPage(queries, task.id, held => afterCheck(held, context?.before ?? task)),
+		onSettled: () => ended(queries),
 	})
 }
-
-const CHECKING = ['tasks', 'check'] as const
 
 /** What a new task is given: a list and a title, and for Today the day it is due. */
 export interface Added {
@@ -208,6 +234,7 @@ export interface Added {
 export function useAddTask() {
 	const queries = useQueryClient()
 	return useMutation({
+		onMutate: () => began(queries),
 		mutationFn: async ({list, title, due}: Added) => {
 			const made = (await tasksCreate({
 				path: {project: list},
@@ -223,30 +250,26 @@ export function useAddTask() {
 			}
 			return {task: made, pinned}
 		},
-		onSettled: () => queries.invalidateQueries({queryKey: TASKS}),
+		onSettled: () => ended(queries),
 	})
 }
 
-const MOVING = ['tasks', 'move'] as const
-
 /**
- * Moves a task in its list's manual order. It shows at once; the list is
- * asked for again after the last of several moves, which also puts a
- * refused one back.
+ * Moves a task in its list's manual order. It shows at once; the tasks
+ * are asked for again after the last of several changes, which also puts
+ * a refused move back.
  */
 export function useMoveTask(list: MaybeRefOrGetter<number | undefined>, view: MaybeRefOrGetter<number | undefined>) {
 	const queries = useQueryClient()
 	const key = () => [...TASKS, 'list', toValue(list), 'open', 'manual'] as const
 	return useMutation({
-		mutationKey: MOVING,
 		mutationFn: async ({task, position}: {task: number, position: number}) =>
 			(await tasksPositionUpdate({path: {task}, body: {position, project_view_id: toValue(view)!}})).data,
 		onMutate: async ({task, position}) => {
+			began(queries)
 			await queries.cancelQueries({queryKey: key()})
 			queries.setQueriesData<Pages>({queryKey: key()}, held => held && {...held, pages: moved(held.pages, task, position)})
 		},
-		onSettled: () => queries.isMutating({mutationKey: MOVING}) === 1
-			? queries.invalidateQueries({queryKey: key()})
-			: undefined,
+		onSettled: () => ended(queries),
 	})
 }
