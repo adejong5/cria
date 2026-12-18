@@ -15,7 +15,7 @@ const SAVING = ['lists', 'save'] as const
  * list would jump back and forth. The last change to arrive asks.
  * `own` is 1 when the caller is itself such a change.
  */
-function again(queries: QueryClient, own: 0 | 1): Promise<void> | undefined {
+export function again(queries: QueryClient, own: 0 | 1): Promise<void> | undefined {
 	return queries.isMutating({mutationKey: SAVING}) === own ? queries.invalidateQueries({queryKey: LISTS}) : undefined
 }
 
@@ -84,21 +84,24 @@ export function useCreateList() {
 }
 
 /**
+ * A list to save. `regroups` says that the save puts it into another group
+ * (or out of one): only then is its group sent (see writable).
+ */
+export interface Save {
+	list: List
+	regroups?: boolean
+}
+
+/**
  * Saves a changed list. The change shows at once and is taken back if the
  * server refuses it: a list that is dragged shouldn't jump back and forth.
  */
-/** Whether a save puts its list into another group than the one it was last seen in. */
-const regrouping = new WeakMap<List, boolean>()
-
 export function useSaveList() {
 	const queries = useQueryClient()
 	return useMutation({
 		mutationKey: SAVING,
-		mutationFn: async (list: List) => (await projectsUpdate({path: {id: list.id}, body: writable(list, regrouping.get(list) ?? false)})).data,
-		onMutate: async (list: List) => {
-			// Before anything is waited for: what is sent goes by this.
-			const was = queries.getQueryData<List[]>(LISTS)?.find(each => each.id === list.id)
-			regrouping.set(list, was !== undefined && (was.parent_project_id ?? 0) !== (list.parent_project_id ?? 0))
+		mutationFn: async ({list, regroups}: Save) => (await projectsUpdate({path: {id: list.id}, body: writable(list, regroups === true)})).data,
+		onMutate: async ({list}: Save) => {
 			await queries.cancelQueries({queryKey: LISTS})
 			const before = queries.getQueryData<List[]>(LISTS)
 			// What this change touches, as it was: only that is put back if
@@ -133,12 +136,15 @@ export function useSaveList() {
 }
 
 /** A list with a new place: in another group, or elsewhere among its neighbours. */
-export function placed(list: List, place: Place): List {
+export function placed(list: List, place: Place): Save {
 	return {
-		...list,
-		// In another order only: the group is left as it is, seen or not.
-		parent_project_id: place.stays ? list.parent_project_id : place.parent ?? 0,
-		position: place.position,
+		list: {
+			...list,
+			// In another order only: the group is left as it is, seen or not.
+			parent_project_id: place.stays ? list.parent_project_id : place.parent ?? 0,
+			position: place.position,
+		},
+		regroups: !place.stays,
 	}
 }
 

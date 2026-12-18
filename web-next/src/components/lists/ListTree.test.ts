@@ -7,57 +7,16 @@ import {resetSession, startSession} from '@/auth/session'
 import {makeToken} from '@/auth/testToken'
 import {TOKEN_KEY} from '@/auth/token'
 import ListTree from '@/components/lists/ListTree.vue'
+import CToasts from '@/components/ui/CToasts.vue'
+import {useToasts} from '@/components/ui/toasts'
 import {FOLDED_KEY, resetFolded} from '@/lists/folded'
+import {list, server as worldServer, standInDialogs, type Stored} from '@/lists/testServer'
 
 const page = {render: () => null}
 
-interface Stored {
-	id: number
-	title: string
-	position: number
-	parent_project_id: number
-	max_permission: number
-	is_archived?: boolean
-}
-
-function list(id: number, title: string, position: number, parent = 0, may = 2): Stored {
-	return {id, title, position, parent_project_id: parent, max_permission: may}
-}
-
 /** A server with lists, that takes changes to them and remembers what it was sent. */
 function server(lists: Stored[], inbox = 1, refuses: (path: string) => boolean = () => false) {
-	const sent: {method: string, path: string, body: unknown}[] = []
-	vi.stubGlobal('fetch', vi.fn(async (input: Request) => {
-		const path = new URL(input.url).pathname.replace('/api/v2', '')
-		const text = await input.clone().text()
-		const body: unknown = text ? JSON.parse(text) : undefined
-		const json = (value: unknown) => new Response(JSON.stringify(value), {status: 200, headers: {'Content-Type': 'application/json'}})
-		if (path === '/user') {
-			return json({id: 1, username: 'robin', settings: {default_project_id: inbox}})
-		}
-		if (path === '/projects' && input.method === 'GET') {
-			return json({items: lists.filter(each => !each.is_archived), page: 1, total_pages: 1})
-		}
-		sent.push({method: input.method, path, body})
-		if (refuses(path)) {
-			return new Response(JSON.stringify({status: 403, detail: 'Forbidden'}), {status: 403, headers: {'Content-Type': 'application/problem+json'}})
-		}
-		const id = Number(path.split('/')[2])
-		if (input.method === 'PUT') {
-			const changed = lists.find(each => each.id === id)!
-			Object.assign(changed, body)
-			// As the server does: what is inside an archived group is archived with it.
-			const within = (group: number): Stored[] => lists.filter(each => each.parent_project_id === group).flatMap(each => [each, ...within(each.id)])
-			if (changed.is_archived) {
-				within(id).forEach(each => {
-					each.is_archived = true
-				})
-			}
-			return json(changed)
-		}
-		return new Response(JSON.stringify({status: 404, detail: 'Not found'}), {status: 404, headers: {'Content-Type': 'application/problem+json'}})
-	}))
-	return sent
+	return worldServer({lists, inbox, refuses})
 }
 
 async function tree(queryClient = new QueryClient({defaultOptions: {queries: {retry: false}}})) {
@@ -91,13 +50,10 @@ async function choose(wrapper: Tree, title: string, entry: string): Promise<void
 let mounted: Tree | undefined
 
 beforeEach(async () => {
-	// The test page has no modal dialogs of its own: these stand in for the browser's.
-	HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
-		this.setAttribute('open', '')
-	}
-	HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
-		this.removeAttribute('open')
-		this.dispatchEvent(new Event('close'))
+	standInDialogs()
+	// Toasts outlive the test that showed them.
+	for (const toast of [...useToasts().toasts.value]) {
+		useToasts().dismiss(toast.id)
 	}
 	localStorage.clear()
 	resetFolded()
@@ -253,7 +209,7 @@ describe('ListTree', () => {
 		mounted = await tree()
 		const row = mounted.findAll('li[data-list]').find(each => each.find('a').text() === 'Clients')!
 		await row.find('button[aria-haspopup="menu"]').trigger('click')
-		expect(row.findAll('[role="menuitem"]').map(each => each.text())).toEqual(['Edit…', 'New list inside…', 'Move down', 'Move out of its group', 'Archive', 'Delete…'])
+		expect(row.findAll('[role="menuitem"]').map(each => each.text())).toEqual(['Edit…', 'New list inside…', 'Move down', 'Move out of its group', 'Share…', 'Archive', 'Delete…'])
 	})
 
 	it('gives someone who may only read a list nothing to do with it', async () => {
@@ -276,7 +232,7 @@ describe('ListTree', () => {
 
 		const mine = mounted.findAll('li[data-list]').find(each => each.find('a').text() === 'Mine')!
 		await mine.find('button[aria-haspopup="menu"]').trigger('click')
-		expect(mine.findAll('[role="menuitem"]').map(each => each.text())).toEqual(['Edit…', 'New list inside…', 'Move up', 'Archive', 'Delete…'])
+		expect(mine.findAll('[role="menuitem"]').map(each => each.text())).toEqual(['Edit…', 'New list inside…', 'Move up', 'Share…', 'Archive', 'Delete…'])
 
 		// Out of a group is to the top, which is anyone's.
 		const inside = mounted.findAll('li[data-list]').find(each => each.find('a').text() === 'Inside theirs')!
@@ -291,7 +247,7 @@ describe('ListTree', () => {
 
 		const row = mounted.findAll('li[data-list]').find(each => each.find('a').text() === 'Second')!
 		await row.find('button[aria-haspopup="menu"]').trigger('click')
-		expect(row.findAll('[role="menuitem"]').map(each => each.text())).toEqual(['Edit…', 'New list inside…', 'Move up', 'Move into “First”', 'Move out of its group', 'Archive', 'Delete…'])
+		expect(row.findAll('[role="menuitem"]').map(each => each.text())).toEqual(['Edit…', 'New list inside…', 'Move up', 'Move into “First”', 'Move out of its group', 'Share…', 'Archive', 'Delete…'])
 		await row.find('button[aria-haspopup="menu"]').trigger('click')
 
 		await choose(mounted, 'Second', 'Move up')
@@ -365,6 +321,102 @@ describe('ListTree', () => {
 
 		await choose(mounted, 'Planning', 'Move down')
 		await vi.waitFor(() => expect(shown(mounted!)).toEqual(['Planning', 'Work', '  Clients', '  Admin', 'Groceries']))
+	})
+
+	it('marks a shared list, and lets whoever sees it see who else does', async () => {
+		worldServer({lists: [{...list(2, 'Mine', 100), is_shared: true}, list(3, 'Private', 200), {...list(4, 'Theirs', 300, 0, 0), is_shared: true}]})
+		await startSession()
+		mounted = await tree()
+		const row = (title: string) => mounted!.findAll('li[data-list]').find(each => each.find('a').text() === title)!
+
+		expect(row('Mine').find('svg[aria-label="Shared"]').exists()).toBe(true)
+		expect(row('Private').find('svg[aria-label="Shared"]').exists()).toBe(false)
+
+		// Shared for reading only: nothing to do with it but to see who has it.
+		await row('Theirs').find('button[aria-haspopup="menu"]').trigger('click')
+		expect(row('Theirs').findAll('[role="menuitem"]').map(each => each.text())).toEqual(['Shared with…'])
+
+		await choose(mounted, 'Mine', 'Share…')
+		expect(mounted.find('dialog[open] h2').text()).toBe('Share “Mine”')
+	})
+
+	it('makes a new list and goes to it', async () => {
+		const sent = worldServer({lists: some()})
+		await startSession()
+		mounted = await tree()
+
+		await choose(mounted, 'Work', 'New list inside…')
+		await mounted.find('dialog[open] input').setValue('  Invoices ')
+		await mounted.find('dialog[open] form').trigger('submit')
+		await flushPromises()
+
+		expect(sent).toEqual([{method: 'POST', path: '/projects', body: expect.objectContaining({title: 'Invoices', parent_project_id: 3})}])
+		expect(shown(mounted)).toEqual(['Planning', 'Work', '  Clients', '  Admin', '  Invoices', 'Groceries'])
+		expect(mounted.vm.$router.currentRoute.value.fullPath).toBe('/lists/7')
+	})
+
+	it('deletes a group with what is inside it, and brings it all back with Undo', async () => {
+		const sent = worldServer({lists: some()})
+		await startSession()
+		mounted = await tree()
+		const toasts = mount(CToasts, {attachTo: document.body})
+
+		await choose(mounted, 'Work', 'Delete…')
+		const dialog = mounted.find('dialog[open]')
+		expect(dialog.find('h2').text()).toBe('Delete “Work”?')
+		expect(dialog.findAll('li').map(each => each.text())).toEqual(['Clients', 'Admin'])
+		await dialog.findAll('button').find(each => each.text() === 'Delete')!.trigger('click')
+		await flushPromises()
+		expect(sent[0]).toMatchObject({method: 'DELETE', path: '/projects/3'})
+		expect(shown(mounted)).toEqual(['Planning', 'Groceries'])
+		expect(toasts.text()).toContain('“Work” is in the trash.')
+
+		await toasts.findAll('button').find(each => each.text() === 'Undo')!.trigger('click')
+		await flushPromises()
+		expect(sent[1]).toMatchObject({method: 'POST', path: '/projects/3/restore'})
+		await vi.waitFor(() => expect(shown(mounted!)).toEqual(['Planning', 'Work', '  Clients', '  Admin', 'Groceries']))
+		toasts.unmount()
+	})
+
+	it('says so when an undone delete can\'t be brought back', async () => {
+		worldServer({lists: some(), refuses: path => path.endsWith('/restore')})
+		await startSession()
+		mounted = await tree()
+		const toasts = mount(CToasts, {attachTo: document.body})
+
+		await choose(mounted, 'Planning', 'Delete…')
+		await mounted.find('dialog[open]').findAll('button').find(each => each.text() === 'Delete')!.trigger('click')
+		await flushPromises()
+		await toasts.findAll('button').find(each => each.text() === 'Undo')!.trigger('click')
+		await flushPromises()
+		expect(toasts.text()).toContain('Forbidden')
+		toasts.unmount()
+	})
+
+	it('tells a screen reader that a refused move was taken back, not that it was made', async () => {
+		server(some(), 1, path => path === '/projects/2')
+		await startSession()
+		mounted = await tree()
+
+		await choose(mounted, 'Planning', 'Move down')
+		await flushPromises()
+		expect(mounted.find('[aria-live="polite"]').text()).toBe('Planning couldn\'t be moved, and is back where it was.')
+	})
+
+	it('names the group of a shared list as one that isn\'t shared, and leaves it there', async () => {
+		// "Shared" is in group 99, which this person can't see.
+		const sent = server([list(2, 'Mine', 100), list(3, 'Shared', 200, 99)])
+		await startSession()
+		mounted = await tree()
+
+		await choose(mounted, 'Shared', 'Edit…')
+		const select = mounted.find('dialog[open] select')
+		expect((select.element as HTMLSelectElement).selectedOptions[0]?.text.trim()).toBe('A group that isn\'t shared with you')
+		await mounted.find('dialog[open] input').setValue('Shared, renamed')
+		await mounted.find('dialog[open] form').trigger('submit')
+		await flushPromises()
+		expect(sent[0]).toMatchObject({path: '/projects/3', body: {title: 'Shared, renamed'}})
+		expect(sent[0]!.body).not.toHaveProperty('parent_project_id')
 	})
 
 	it('says so when the lists can\'t be loaded', async () => {

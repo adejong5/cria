@@ -64,6 +64,12 @@
 						None
 					</option>
 					<option
+						v-if="hiddenGroup !== null"
+						:value="hiddenGroup"
+					>
+						A group that isn't shared with you
+					</option>
+					<option
 						v-for="group in groups"
 						:key="group.id"
 						:value="group.id"
@@ -152,6 +158,12 @@ const groups = computed(() => {
 		.map(row => ({id: row.node.list.id, label: ' '.repeat(row.depth) + (row.node.list.title ?? '')}))
 })
 
+/**
+ * The group a shared list is in when this person can't see that group: it
+ * has no name here, but it is where the list is, and the choice says so.
+ */
+const hiddenGroup = computed(() => before.value !== null && !findNode(props.tree, before.value) ? before.value : null)
+
 // Each time it opens, it starts from the list as it is now.
 watch(open, async now => {
 	if (!now) {
@@ -177,8 +189,8 @@ async function save(): Promise<void> {
 			// Put into another group, it goes to the end of it, as a list moved there any other way does.
 			const place = parent.value === before.value ? null : placeAt(props.tree, props.list.id, parent.value, Infinity)
 			// The group is the one chosen here, also for a list whose own group this person can't see.
-			const moved = place ? {...placed(props.list, place), parent_project_id: parent.value ?? 0} : props.list
-			await change.mutateAsync({...moved, title: title.value.trim(), hex_color: hex.value})
+			const moved = place ? {...placed(props.list, place).list, parent_project_id: parent.value ?? 0} : props.list
+			await change.mutateAsync({list: {...moved, title: title.value.trim(), hex_color: hex.value}, regroups: place !== null})
 		} else {
 			const made = await create.mutateAsync({title: title.value.trim(), hex_color: hex.value, parent: parent.value})
 			if (typeof made.id === 'number') {
