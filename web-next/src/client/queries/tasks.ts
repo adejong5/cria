@@ -1,6 +1,7 @@
 import {computed, type MaybeRefOrGetter, toValue} from 'vue'
 import {type InfiniteData, keepPreviousData, type QueryClient, useInfiniteQuery, useMutation, useQueryClient} from '@tanstack/vue-query'
 import {criaTaskSchedulesList, criaTaskScheduleUpdate, patchTasksRead, projectTasksList, projectViewTasksList, tasksCreate, tasksList, tasksPositionUpdate} from '@/client/generated/sdk.gen'
+import {changesTo} from '@/client/changes'
 import type {Task as ApiTask, JsonPatchOp, PaginatedTask, Schedule} from '@/client/generated/types.gen'
 import {addDays, type Day, startOfDay} from '@/tasks/days'
 import {moved} from '@/tasks/rows'
@@ -12,37 +13,22 @@ import {isTask, type Task} from '@/tasks/task'
 
 const TASKS = ['tasks'] as const
 
-// The changes to tasks that are on their way to the server: checks, moves
-// and new tasks alike. The tasks are asked for again when the last of them
-// has its answer. Asked for sooner, they would come back without the
-// others, and those tasks would jump back and forth.
-//
-// Counted here and not asked of the query client (`isMutating`): two
-// answers that arrive together each still see the other as on its way
-// there, and then neither would ask.
-const underway = new WeakMap<QueryClient, {count: number, touched: readonly unknown[] | null}>()
+// Checks, moves and new tasks alike are counted together: the tasks are
+// asked for again after the last of them (see changesTo). Not waited for
+// by the change: what it did shows already.
+const changes = changesTo(TASKS)
 
-/** A change sets out. Called first thing, before anything is waited for. */
 function began(queries: QueryClient): void {
-	const now = underway.get(queries) ?? {count: 0, touched: null}
-	underway.set(queries, {...now, count: now.count + 1})
+	changes.began(queries)
 }
 
 /**
- * A change has its answer: the last one asks again for what the changes
- * touched. `touched` is the key of the tasks this one could have changed:
- * one list's for a move, every list's for a check (a task is in its list
- * and in Today). Not waited for by the change: what it did shows already.
+ * `touched` is the key of the tasks the change could have changed: one
+ * list's for a move, every list's for a check (a task is in its list and
+ * in Today).
  */
 function ended(queries: QueryClient, touched: readonly unknown[] = TASKS): void {
-	const now = underway.get(queries) ?? {count: 1, touched: null}
-	// Changes to different lists: together they touched more than either key says.
-	const all = now.touched === null || JSON.stringify(now.touched) === JSON.stringify(touched) ? touched : TASKS
-	const left = Math.max(0, now.count - 1)
-	underway.set(queries, {count: left, touched: left === 0 ? null : all})
-	if (left === 0) {
-		void queries.invalidateQueries({queryKey: all})
-	}
+	void changes.ended(queries, touched)
 }
 
 /** The key of everything that is held of one list's tasks. */

@@ -23,7 +23,7 @@
 			Loading…
 		</p>
 		<EmptyState
-			v-else-if="late.isSuccess.value && due.isSuccess.value && !groups.late.length && !groups.today.length && !late.hasNextPage.value && !due.hasNextPage.value"
+			v-else-if="late.isSuccess.value && due.isSuccess.value && !hasOverdue && !groups.today.length && !due.hasNextPage.value"
 			title="Nothing left for today"
 			win
 		>
@@ -52,9 +52,8 @@
 			>
 				Loading what is overdue…
 			</p>
-			<!-- Also when none of what is loaded so far is shown (someone else's tasks are left out): there may be more to load. -->
 			<section
-				v-if="groups.late.length || late.hasNextPage.value"
+				v-if="hasOverdue"
 				:aria-labelledby="id + '-late'"
 			>
 				<h2
@@ -90,10 +89,10 @@
 			<!-- Its heading is there only when "Overdue" is above it: without one, the list names itself. -->
 			<section
 				v-if="groups.today.length"
-				:aria-labelledby="groups.late.length || late.hasNextPage.value ? id + '-today' : undefined"
+				:aria-labelledby="hasOverdue ? id + '-today' : undefined"
 			>
 				<h2
-					v-if="groups.late.length || late.hasNextPage.value"
+					v-if="hasOverdue"
 					:id="id + '-today'"
 					class="border-b border-border px-1 pb-1 pt-3 text-sm font-semibold"
 				>
@@ -101,7 +100,7 @@
 				</h2>
 				<ul
 					class="flex flex-col"
-					:aria-label="groups.late.length || late.hasNextPage.value ? undefined : 'Due today'"
+					:aria-label="hasOverdue ? undefined : 'Due today'"
 				>
 					<TaskRow
 						v-for="row in groups.today"
@@ -155,6 +154,9 @@ const groups = computed(() => forToday(
 	ownOnly(rowsFrom([...(late.data.value?.pages ?? []), ...(due.data.value?.pages ?? [])], zone.value), user.value?.id),
 	today.value,
 ))
+// "Overdue" is there also when none of what is loaded so far is shown
+// (someone else's tasks are left out): there may be more to load.
+const hasOverdue = computed(() => groups.value.late.length > 0 || late.hasNextPage.value === true)
 const {names, mayCheck} = useListNames()
 const checking = useChecking()
 
