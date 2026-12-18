@@ -252,21 +252,29 @@ export type Missed = 'day' | 'labels'
 // written, and the server tells them apart by nothing else.
 const byId = <Written>(id: number) => ({id}) as Written
 
+/**
+ * Puts labels on a task, making the ones that aren't there yet. One that
+ * can't be made doesn't keep the others off the task: they are put on,
+ * and then it is said that not all of them were.
+ */
 async function label(queries: QueryClient, task: number, wanted: (number | string)[]): Promise<void> {
-	const ids = await Promise.all(wanted.map(async each => {
+	const made = await Promise.allSettled(wanted.map(async each => {
 		if (typeof each === 'number') {
 			return each
 		}
-		const made = (await labelsCreate({body: {title: each}})).data
+		const label = (await labelsCreate({body: {title: each}})).data
 		// Known at once, not when the labels have been asked for again: the
 		// next task with this label, added right after, mustn't make it anew.
-		queries.setQueryData<KnownLabel[]>(LABELS, held => held && isKnownLabel(made) ? [...held, made] : held)
-		return made.id
+		queries.setQueryData<KnownLabel[]>(LABELS, held => held && isKnownLabel(label) ? [...held, label] : held)
+		return label.id
 	}))
-	await taskLabelsBulkReplace({
-		path: {task},
-		body: {labels: ids.filter(id => id !== undefined).map(id => byId<LabelWritable>(id))},
-	})
+	const ids = made.map(each => each.status === 'fulfilled' ? each.value : undefined).filter(id => id !== undefined)
+	if (ids.length) {
+		await taskLabelsBulkReplace({path: {task}, body: {labels: ids.map(id => byId<LabelWritable>(id))}})
+	}
+	if (ids.length < wanted.length) {
+		throw new Error('Not every label could be made.')
+	}
 }
 
 /**

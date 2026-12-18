@@ -150,7 +150,7 @@ describe('the quick-add line', () => {
 		await add(wrapper)
 		expect(sent.map(each => `${each.method} ${each.path}`)).toEqual(['POST /projects/2/tasks', 'PUT /tasks/1/labels/bulk'])
 		expect((wrapper.find('input').element as HTMLInputElement).value).toBe('')
-		expect(toasts()).toEqual(['The task was added, but not its labels.'])
+		expect(toasts()).toEqual(['The task was added, but not all of its labels.'])
 	})
 
 	it('counts "in two hours" from now, wherever the device and the person are', async () => {
@@ -322,6 +322,35 @@ describe('the quick-add line', () => {
 		await add(wrapper)
 		// 1:20 again, an hour later: not the first 1:20.
 		expect((sent[0]!.body as {due_date: string}).due_date).toBe('2026-11-01T07:20:00.000Z')
+	})
+
+	it('takes a line that is nothing but shortcuts for a title, in the list the line is for', async () => {
+		const {wrapper, sent} = await line(home())
+		await type(wrapper, 'tomorrow #House')
+		expect(chips(wrapper)).toEqual([])
+		await add(wrapper)
+		expect(sent).toEqual([{method: 'POST', path: '/projects/2/tasks', body: {title: 'tomorrow #House'}}])
+		expect(toasts()).toEqual([])
+	})
+
+	it('puts on the labels it could, and says so, when one can\'t be made', async () => {
+		const {wrapper, sent} = await line({...home(), refuses: (path, method) => path === '/labels' && method === 'POST'})
+		await type(wrapper, 'Milk @errands @fresh')
+		await add(wrapper)
+		expect(sent.at(-1)).toEqual({method: 'PUT', path: '/tasks/1/labels/bulk', body: {labels: [{id: 7}]}})
+		expect(toasts()).toEqual(['The task was added, but not all of its labels.'])
+	})
+
+	it('says that the time is missing when a task\'s time couldn\'t be saved', async () => {
+		const {wrapper} = await line({...home(), refuses: path => path.endsWith('/schedule')})
+		await type(wrapper, 'Milk tomorrow at 5pm')
+		await add(wrapper)
+		await type(wrapper, 'Bread tomorrow')
+		await add(wrapper)
+		expect(toasts()).toEqual([
+			'The task was added, but its time couldn\'t be saved. It shows as due that day, without a time.',
+			'The task was added, but its day couldn\'t be saved for your time zone. It may show a day off somewhere else.',
+		])
 	})
 
 	it('asks for a list when there is none to add to', async () => {

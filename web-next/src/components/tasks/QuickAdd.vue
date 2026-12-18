@@ -22,7 +22,7 @@
 				look="primary"
 				type="submit"
 				:busy="busy"
-				:disabled="!line.trim() || target === undefined"
+				:disabled="!line.trim() || goesTo === undefined"
 			>
 				Add
 			</CButton>
@@ -50,7 +50,7 @@
 			</li>
 		</ul>
 		<p
-			v-if="line.trim() && target === undefined"
+			v-if="line.trim() && goesTo === undefined"
 			:id="id + '-nowhere'"
 			class="text-sm text-muted"
 		>
@@ -170,6 +170,10 @@ const found = computed(() => {
 	return reading()
 })
 
+// Where the task goes, by what was read of the whole line: the list it
+// names when it is read as one, or the list the line is for.
+const goesTo = computed(() => (found.value.list === null ? undefined : listNamed(found.value.list)?.id) ?? props.list)
+
 // The person's own label of that name before someone else's: another's
 // label, seen on a shared task, is theirs to rename.
 function labelNamed(name: string) {
@@ -212,7 +216,7 @@ const chips = computed<Chip[]>(() => {
 
 const describedBy = computed(() => [
 	chips.value.length ? id + '-read' : '',
-	line.value.trim() && target.value === undefined ? id + '-nowhere' : '',
+	line.value.trim() && goesTo.value === undefined ? id + '-nowhere' : '',
 	problem.value ? id + '-problem' : '',
 ].filter(Boolean).join(' ') || undefined)
 
@@ -240,8 +244,7 @@ watch(line, now => {
 })
 
 async function submit(): Promise<void> {
-	const list = target.value
-	if (!line.value.trim() || list === undefined || busy.value) {
+	if (!line.value.trim() || goesTo.value === undefined || busy.value) {
 		return
 	}
 	// From here to the end the line can't be changed (the field is read-only, the chips stay):
@@ -262,6 +265,12 @@ async function submit(): Promise<void> {
 		}
 		// Read at the moment it is saved, not when the last key was pressed.
 		const read = reading()
+		// The list is the one that was read, as the chips say it: a line that is
+		// nothing but "#House" is a title, and goes where the line is for.
+		const list = (read.list === null ? undefined : listNamed(read.list)?.id) ?? props.list
+		if (list === undefined) {
+			return
+		}
 		const due = read.due ?? (props.due === undefined ? null : {day: props.due, minutes: null})
 		const {missed} = await adding.mutateAsync({
 			list,
@@ -273,10 +282,12 @@ async function submit(): Promise<void> {
 		})
 		line.value = ''
 		if (missed.includes('day')) {
-			toasts.show('The task was added, but its day couldn\'t be saved for your time zone. It may show a day off somewhere else.', {problem: true})
+			toasts.show(due?.minutes === null
+				? 'The task was added, but its day couldn\'t be saved for your time zone. It may show a day off somewhere else.'
+				: 'The task was added, but its time couldn\'t be saved. It shows as due that day, without a time.', {problem: true})
 		}
 		if (missed.includes('labels')) {
-			toasts.show('The task was added, but not its labels.', {problem: true})
+			toasts.show('The task was added, but not all of its labels.', {problem: true})
 		}
 		if (!missed.length && (props.says || list !== props.list)) {
 			const where = (lists.data.value ?? []).find(each => each.id === list)
