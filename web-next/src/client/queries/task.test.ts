@@ -91,6 +91,20 @@ describe('what is asked for again after a change to a task', () => {
 		expect(stale()).toEqual(['house', 'task'])
 	})
 
+	it('is still the task when a copy is made after another change that was on its way', async () => {
+		const {changes, stale} = setup()
+		await Promise.all([changes.set(5, {title: 'Water the fern'}), changes.duplicate(5)])
+		await flushPromises()
+		expect(stale()).toContain('task')
+	})
+
+	it('is not the task when it goes to the trash after another change that was on its way', async () => {
+		const {changes, stale} = setup()
+		await Promise.all([changes.set(5, {title: 'Water the fern'}), changes.remove(5)])
+		await flushPromises()
+		expect(stale()).toEqual(['house', 'inbox', 'today'])
+	})
+
 	it('leaves a list that is loading to load when only the notes are saved', async () => {
 		const {changes, queries} = setup()
 		vi.spyOn(queries, 'isFetching').mockReturnValue(1)

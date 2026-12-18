@@ -178,10 +178,16 @@ export function eventKey(id: number | undefined) {
  * After a change to a task: asks again for the task by itself (its panel
  * has it from nowhere else) and for its event in the calendar, as far as
  * this change or an earlier one leaves them to ask, once none of the
- * task's changes are on their way (turns.ts).
+ * task's changes are on their way (turns.ts). Whatever takes a turn among
+ * a task's changes calls this when it ends, also with nothing to ask
+ * itself: it may be the last. For a task that is `gone` (in the trash)
+ * nothing is asked, and nothing is left to ask.
  */
-export function askAgain(queries: QueryClient, id: number, leaves: readonly Owed[]): void {
+export function askAgain(queries: QueryClient, id: number, leaves: readonly Owed[], gone = false): void {
 	for (const each of settle(queries, id, leaves)) {
+		if (gone) {
+			continue
+		}
 		if (each === 'task') {
 			void queries.invalidateQueries({queryKey: oneKey(id), exact: true})
 		} else {

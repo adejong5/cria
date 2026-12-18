@@ -97,9 +97,11 @@ export function useTaskEvent(id: MaybeRefOrGetter<number | undefined>, wanted: M
  * changes, whichever that is (askAgain).
  *
  * `inLists: false` is for a change no list shows anything of: a list
- * that is loading is then left to load.
+ * that is loading is then left to load. `gone` is for the change that
+ * puts the task in the trash: unless it is refused, nothing of the task
+ * is asked for again, by this change or for an earlier one.
  */
-async function inTurn<Answer>(queries: QueryClient, id: number, touched: readonly unknown[] | null, show: () => void, send: () => Promise<Answer>, {again = true, event = false, inLists = true}: {again?: boolean, event?: boolean, inLists?: boolean} = {}): Promise<Answer> {
+async function inTurn<Answer>(queries: QueryClient, id: number, touched: readonly unknown[] | null, show: () => void, send: () => Promise<Answer>, {again = true, event = false, inLists = true, gone = false}: {again?: boolean, event?: boolean, inLists?: boolean, gone?: boolean} = {}): Promise<Answer> {
 	began(queries)
 	// An answer that is on its way was asked before this change: it mustn't
 	// undo what is shown. A list that was being loaded is given up, and so
@@ -122,7 +124,7 @@ async function inTurn<Answer>(queries: QueryClient, id: number, touched: readonl
 		refused = true
 		throw error
 	} finally {
-		askAgain(queries, id, [...(again || refused ? ['task' as const] : []), ...(event ? ['event' as const] : [])])
+		askAgain(queries, id, [...(again || refused ? ['task' as const] : []), ...(event ? ['event' as const] : [])], gone && !refused)
 		// A change that was refused shows in every list that has the task: all
 		// of them are asked for again, which puts it back.
 		ended(queries, loading || refused ? TASKS : touched)
@@ -277,6 +279,9 @@ export function useChangeTask() {
 			const copy = (await inItsTurn(queries, id, () => tasksDuplicate({path: {task: id}}))).data.duplicated_task
 			return copy && isTask(copy) ? copy : undefined
 		} finally {
+			// Nothing of this task changed, but an earlier change may have left
+			// it to be asked for again by whichever ends last.
+			askAgain(queries, id, [])
 			ended(queries)
 		}
 	}
@@ -289,7 +294,7 @@ export function useChangeTask() {
 	function remove(id: number): Promise<void> {
 		return inTurn(queries, id, TASKS, () => outOfEveryPage(queries, id), async () => {
 			await tasksDelete({path: {task: id}})
-		}, {again: false})
+		}, {gone: true})
 	}
 
 	/** Takes the task back out of the trash. */
