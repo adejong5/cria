@@ -30,12 +30,12 @@
 
 <script setup lang="ts">
 import {computed, onBeforeUnmount, onMounted} from 'vue'
-import {useRoute} from 'vue-router'
 import {useSession} from '@/auth/session'
 import {takesTasks, useLists} from '@/client/queries/lists'
 import NavIcon from '@/components/NavIcon.vue'
 import QuickAdd from '@/components/tasks/QuickAdd.vue'
 import CDialog from '@/components/ui/CDialog.vue'
+import {useScreen} from '@/layouts/screen'
 import {prefixesOf, styleOf} from '@/quickadd/style'
 
 /**
@@ -48,7 +48,7 @@ const open = defineModel<boolean>('open', {default: false})
 
 const PLUS = 'M12 5v14M5 12h14'
 
-const route = useRoute()
+const screen = useScreen()
 const {user} = useSession()
 const lists = useLists()
 const ready = computed(() => user.value !== null)
@@ -56,7 +56,7 @@ const ready = computed(() => user.value !== null)
 const inbox = computed(() => user.value?.settings?.default_project_id || undefined)
 // The list on screen, when tasks can be added to it.
 const shown = computed(() => {
-	const id = route.name === 'list' ? Number(route.params.id) : undefined
+	const id = screen.value.name === 'list' ? Number(screen.value.params.id) : undefined
 	return (lists.data.value ?? []).find(list => list.id === id && takesTasks(list))
 })
 const list = computed(() => shown.value?.id ?? inbox.value)

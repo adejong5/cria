@@ -10,6 +10,24 @@ describe('notes that this editor can hold', () => {
 		expect(editable('')).toBe(true)
 	})
 
+	it('are not ones with something on an element that the editor drops, or that notes shouldn\'t carry', () => {
+		// The classic app's mark of a quoted comment.
+		expect(editable('<blockquote data-comment-id="12"><p>said</p></blockquote>')).toBe(false)
+		// Its extra kinds of link.
+		expect(editable('<p><a href="obsidian://open?vault=x">note</a></p>')).toBe(false)
+		expect(editable('<p><a href="javascript:alert(1)">x</a></p>')).toBe(false)
+		expect(editable('<p><a href="https://example.com/" class="fixed inset-0">x</a></p>')).toBe(false)
+		expect(editable('<p id="main">x</p>')).toBe(false)
+		expect(editable('<p style="position:fixed">x</p>')).toBe(false)
+		expect(editable('<pre><code class="fixed inset-0">x</code></pre>')).toBe(false)
+		expect(editable('<ul data-type="taskList"><li data-type="taskItem"><label><input type="image" src="https://example.com/x"><span></span></label><div><p>x</p></div></li></ul>')).toBe(false)
+	})
+
+	it('are ones with what the editor writes on its elements', () => {
+		expect(editable('<p><a target="_blank" rel="noopener noreferrer nofollow" href="https://example.com/">x</a> <a href="mailto:robin@example.com">y</a></p>')).toBe(true)
+		expect(editable('<pre><code class="language-js">x</code></pre><ol start="3"><li><p>three</p></li></ol>')).toBe(true)
+	})
+
 	it('are not a table, an image, or a mention', () => {
 		expect(editable('<table><tbody><tr><td>1</td></tr></tbody></table>')).toBe(false)
 		expect(editable('<p><img src="https://example.com/a.png"></p>')).toBe(false)
@@ -55,6 +73,17 @@ describe('notes made safe to show', () => {
 	it('leave the sanitiser that other code gets as it is', () => {
 		safeHtml('<a href="https://example.com/">x</a>')
 		expect(DOMPurify.sanitize('<a href="https://example.com/">x</a>')).toBe('<a href="https://example.com/">x</a>')
+	})
+
+	it('keep nothing that says how they look or what they are to the app', () => {
+		const safe = safeHtml('<a href="https://example.com/" class="fixed inset-0 z-20 bg-surface" id="main" data-task-panel aria-label="Close">x</a><p data-close style="x">y</p>')
+		expect(safe).toBe('<a href="https://example.com/" target="_blank" rel="noopener noreferrer nofollow">x</a><p>y</p>')
+	})
+
+	it('keep a table and a checklist as they are', () => {
+		expect(safeHtml('<table><tbody><tr><td colspan="2">Fern</td></tr></tbody></table>')).toBe('<table><tbody><tr><td colspan="2">Fern</td></tr></tbody></table>')
+		expect(safeHtml('<ul data-type="taskList"><li data-checked="true" data-type="taskItem" data-task-id="ab"><label><input type="checkbox" checked="checked"><span></span></label><div><p>Milk</p></div></li></ul>'))
+			.toBe('<ul data-type="taskList"><li data-checked="true" data-type="taskItem"><label><input type="checkbox" checked="checked" disabled=""><span></span></label><div><p>Milk</p></div></li></ul>')
 	})
 
 	it('open links in a tab of their own', () => {

@@ -13,6 +13,9 @@ import {isTask, type Task} from '@/tasks/task'
 
 /** One task, with its schedule and what the person may do with it. */
 export function useTask(id: MaybeRefOrGetter<number | undefined>) {
+	// Tried again as often as anything else this client asks for, 3 times where that isn't said.
+	const tries = useQueryClient().getDefaultOptions().queries?.retry
+	const most = tries === false ? 0 : typeof tries === 'number' ? tries : 3
 	return useQuery({
 		queryKey: computed(() => oneKey(toValue(id))),
 		queryFn: async ({queryKey: [, task]}): Promise<One> => {
@@ -30,8 +33,8 @@ export function useTask(id: MaybeRefOrGetter<number | undefined>) {
 			return {task: read.data, schedule: schedule.data, may}
 		},
 		enabled: computed(() => toValue(id) !== undefined),
-		// A task that isn't there, or isn't this person's to see, won't be on a second try.
-		retry: (tries, error) => tries < 2 && !(error instanceof ApiProblem && error.status < 500),
+		// But a task that isn't there, or isn't this person's to see, won't be on a second try.
+		retry: (failed, error) => failed < most && !(error instanceof ApiProblem && error.status < 500),
 	})
 }
 

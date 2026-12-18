@@ -54,7 +54,7 @@ If a list is shared with you as **Can view**, its tasks open without any fields.
 
 ## Notes written in the classic app
 
-The classic app's editor can do more than Cria's: tables, images and mentions of people. Cria shows such notes but doesn't let you edit them, because saving them from Cria would drop those parts. The panel links to the task in the classic app, where you can change them.
+The classic app's editor can do more than Cria's: tables, images, mentions of people, and links to other apps (like `obsidian:`). Cria shows such notes but doesn't let you edit them, because saving them from Cria would drop those parts. The panel links to the task in the classic app, where you can change them.
 
 Images in notes are not loaded. Cria shows `[image]` in their place.
 

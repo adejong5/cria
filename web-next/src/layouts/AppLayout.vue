@@ -41,7 +41,8 @@
 					<RouterLink
 						:to="{name: item.name}"
 						class="flex min-h-tap items-center gap-3 rounded-card px-3 text-muted hover:bg-primary-soft hover:text-text"
-						active-class="bg-primary-soft font-medium !text-primary-text"
+						:class="shown({name: item.name}) ? 'bg-primary-soft font-medium !text-primary-text' : ''"
+						:aria-current="shown({name: item.name}) ? 'page' : undefined"
 					>
 						<NavIcon :path="item.icon" />
 						{{ item.label }}
@@ -83,7 +84,7 @@
 		>
 			<PersonGate :needed="route.meta.needsPerson === true">
 				<!-- While a task's panel is open, the screen it was opened from stays. -->
-				<RouterView :route="behind ?? route" />
+				<RouterView :route="screen" />
 			</PersonGate>
 		</main>
 
@@ -113,7 +114,8 @@
 				:key="item.name"
 				:to="{name: item.name}"
 				class="flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-xs text-muted"
-				active-class="font-medium !text-primary-text"
+				:class="shown({name: item.name}) ? 'font-medium !text-primary-text' : ''"
+				:aria-current="shown({name: item.name}) ? 'page' : undefined"
 			>
 				<NavIcon :path="item.icon" />
 				{{ item.label }}
@@ -123,8 +125,8 @@
 </template>
 
 <script setup lang="ts">
-import {computed, defineAsyncComponent, nextTick, onScopeDispose, provide, ref, shallowRef} from 'vue'
-import {type RouteLocationNormalizedLoaded, routeLocationKey, RouterLink, RouterView, useRoute, useRouter} from 'vue-router'
+import {computed, defineAsyncComponent, nextTick, onScopeDispose, ref, shallowRef} from 'vue'
+import {type RouteLocationNormalizedLoaded, type RouteLocationRaw, RouterLink, RouterView, useRoute, useRouter} from 'vue-router'
 import NavIcon from '@/components/NavIcon.vue'
 import PersonGate from '@/components/PersonGate.vue'
 import QuickAddBar from '@/components/tasks/QuickAddBar.vue'
@@ -135,6 +137,7 @@ import SignOutButton from '@/components/SignOutButton.vue'
 import ListTree from '@/components/lists/ListTree.vue'
 import {useSession} from '@/auth/session'
 import {CLASSIC_HOME} from '@/router/classic'
+import {provideScreen} from '@/layouts/screen'
 import {useWide} from '@/layouts/wide'
 
 // Loaded when a task is first opened: its editor is the largest part of the app.
@@ -164,14 +167,12 @@ onScopeDispose(router.afterEach((to, from, failure) => {
 	}
 }))
 
-// Everything in the layout goes by the screen that shows, not by the
-// task's address: the navigation marks that screen, and quick add puts a
-// task in the list that is looked at. (`route`, here, stays the address.)
-const screen = {} as RouteLocationNormalizedLoaded
-for (const key of Object.keys(route) as (keyof RouteLocationNormalizedLoaded)[]) {
-	Object.defineProperty(screen, key, {enumerable: true, get: () => (behind.value ?? route)[key]})
-}
-provide(routeLocationKey, screen)
+// What goes by the screen that shows, not by the task's address, asks
+// for it (layouts/screen.ts): the navigation marks that screen, and quick
+// add puts a task in the list that is looked at.
+const screen = computed(() => behind.value ?? route)
+provideScreen(screen)
+const shown = (to: RouteLocationRaw): boolean => router.resolve(to).path === screen.value.path
 
 /**
  * Closes the panel: back to the screen it was opened from. That is one

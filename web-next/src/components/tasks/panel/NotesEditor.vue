@@ -32,6 +32,7 @@
 
 <script setup lang="ts">
 import {computed, onBeforeUnmount, watch} from 'vue'
+import Link from '@tiptap/extension-link'
 import {TaskItem, TaskList} from '@tiptap/extension-list'
 import StarterKit from '@tiptap/starter-kit'
 import {EditorContent, useEditor} from '@tiptap/vue-3'
@@ -82,11 +83,20 @@ const Item = TaskItem.extend({
 // panel closes, and the editor takes itself apart then.
 onBeforeUnmount(() => save())
 
+// A link is an address and nothing else: a class that came with pasted
+// text isn't kept, and so isn't saved for others to be shown.
+const PlainLink = Link.extend({
+	addAttributes() {
+		return Object.fromEntries(Object.entries(this.parent?.() ?? {}).filter(([name]) => name !== 'class'))
+	},
+})
+
 const editor = useEditor({
 	content: props.modelValue,
 	editable: true,
 	extensions: [
-		StarterKit.configure({link: {openOnClick: false, HTMLAttributes: {rel: 'noopener noreferrer nofollow', target: '_blank'}}}),
+		StarterKit.configure({link: false}),
+		PlainLink.configure({openOnClick: false, HTMLAttributes: {rel: 'noopener noreferrer nofollow', target: '_blank'}}),
 		TaskList,
 		Item.configure({nested: true}),
 	],

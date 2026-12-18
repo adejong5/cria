@@ -370,13 +370,10 @@ describe('the task panel', () => {
 		expect(wrapper.findAll('button').map(button => button.attributes('aria-label') ?? button.text())).toEqual(['Close the task'])
 	})
 
-	it('offers to try again when the server has a problem', {timeout: 10_000}, async () => {
+	it('offers to try again when the server has a problem', async () => {
 		const world = home()
 		world.fails = path => path === '/tasks/5'
-		const {wrapper, queryClient} = await open(world)
-		// It is tried a few times first, by itself.
-		await vi.waitFor(() => expect(queryClient.isFetching()).toBe(0), {timeout: 8000})
-		await flushPromises()
+		const {wrapper} = await open(world)
 		expect(wrapper.find('[role="alert"]').text()).toBe('The server has a problem. Try again in a moment.')
 		world.fails = undefined
 		await wrapper.findAll('button').find(button => button.text() === 'Try again')!.trigger('click')
@@ -436,6 +433,15 @@ describe('notes', () => {
 		} finally {
 			vi.useRealTimers()
 		}
+	})
+
+	it('keep a link as an address alone: no class that came with it', async () => {
+		const {wrapper, sent} = await open(home())
+		const editor = wrapper.findComponent({name: 'EditorContent'}).props('editor') as {commands: {setContent: (html: string, options: {emitUpdate: boolean}) => void}}
+		editor.commands.setContent('<p><a href="https://example.com/" class="fixed inset-0">Pasted</a></p>', {emitUpdate: true})
+		wrapper.unmount()
+		await flushPromises()
+		expect(changes(sent)).toEqual(['PATCH /tasks/5 [{"op":"add","path":"/description","value":"<p><a target=\\"_blank\\" rel=\\"noopener noreferrer nofollow\\" href=\\"https://example.com/\\">Pasted</a></p>"}]'])
 	})
 
 	it('that are still being written are saved when the panel closes', async () => {

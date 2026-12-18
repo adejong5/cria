@@ -15,6 +15,24 @@ const HELD = new Set([
 	'label', 'input', 'span', 'div',
 ])
 
+/**
+ * The attributes the editor keeps, by tag. Anything else on an element
+ * would be dropped by a save from here, or (a class, an id, a style) is
+ * nothing notes should carry: such notes aren't edited.
+ */
+const KEPT: Record<string, readonly string[]> = {
+	a: ['href', 'target', 'rel'],
+	ol: ['start', 'type'],
+	ul: ['data-type'],
+	li: ['data-type', 'data-checked', 'data-task-id'],
+	input: ['type', 'checked'],
+	// A code block's language: language-js.
+	code: ['class'],
+}
+
+/** The addresses a link in the editor keeps. The classic editor has more (obsidian:, notion:). */
+const LINKED = /^(https?:\/\/|ftp:\/\/|mailto:|tel:)/i
+
 function parsed(html: string): DocumentFragment {
 	const template = document.createElement('template')
 	// A template's content runs nothing and loads nothing.
@@ -37,6 +55,20 @@ export function editable(html: string): boolean {
 		if ((tag === 'span' || tag === 'div' || tag === 'label' || tag === 'input') && !element.closest('li[data-type="taskItem"]')) {
 			return false
 		}
+		for (const {name, value} of element.attributes) {
+			if (!KEPT[tag]?.includes(name)) {
+				return false
+			}
+			if (tag === 'a' && name === 'href' && !LINKED.test(value.trim())) {
+				return false
+			}
+			if (tag === 'input' && name === 'type' && value !== 'checkbox') {
+				return false
+			}
+			if (tag === 'code' && name === 'class' && !/^language-[\w+#.-]+$/.test(value)) {
+				return false
+			}
+		}
 	}
 	return true
 }
@@ -49,10 +81,26 @@ export function hasText(html: string | undefined | null): boolean {
 /** This module's own sanitiser: its rules are added to no other. */
 let purify: ReturnType<typeof DOMPurify> | undefined
 
+/** What shown notes are made of: text and its marks, lists, links, a checklist, a table. */
+const SHOWN_TAGS = [
+	'p', 'br', 'hr', 'strong', 'b', 'em', 'i', 's', 'del', 'strike', 'u', 'code', 'pre', 'blockquote', 'sub', 'sup', 'mark',
+	'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'li', 'a', 'label', 'input', 'span', 'div',
+	'table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td',
+]
+
+/**
+ * And the attributes they keep: named one by one. Not a class, an id or
+ * any other data-: the app's own style sheet and hooks go by those, and
+ * notes written by someone else could dress up as part of the app (a
+ * link laid over the whole window).
+ */
+const SHOWN_ATTRS = ['href', 'type', 'checked', 'start', 'colspan', 'rowspan', 'data-type', 'data-checked']
+
 /**
  * Notes made safe to show: no scripts, no styles, nothing that loads from
  * elsewhere when it is merely looked at (an image tells its server who
- * reads the task). Links open in a tab of their own.
+ * reads the task), nothing that says how it looks. Links open in a tab of
+ * their own.
  */
 export function safeHtml(html: string): string {
 	if (!purify) {
@@ -80,9 +128,10 @@ export function safeHtml(html: string): string {
 		})
 	}
 	return purify.sanitize(html, {
-		USE_PROFILES: {html: true},
-		FORBID_TAGS: ['style', 'form', 'img', 'picture', 'source', 'video', 'audio', 'button', 'select', 'textarea'],
+		ALLOWED_TAGS: SHOWN_TAGS,
 		// Nothing that is left has an address to load from: a link's is followed only on a click.
-		FORBID_ATTR: ['style', 'src', 'srcset', 'lowsrc', 'dynsrc', 'background', 'poster', 'action', 'formaction', 'ping'],
+		ALLOWED_ATTR: SHOWN_ATTRS,
+		ALLOW_DATA_ATTR: false,
+		ALLOW_ARIA_ATTR: false,
 	})
 }
