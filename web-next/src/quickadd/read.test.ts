@@ -58,6 +58,12 @@ describe('reading a line', () => {
 		expect(due('Call the plumber in 2 hours at 5pm').due).toMatchObject({minutes: 17 * 60, instant: null})
 	})
 
+	it('takes a time only from the words the parser read, not from the ones it left', () => {
+		expect(due('Practice speech in 5 minutes tomorrow')).toMatchObject({title: 'Practice speech in 5 minutes', due: {day: '2026-12-19', minutes: null, instant: null}})
+		expect(due('Call today about tonight')).toMatchObject({title: 'Call about tonight', due: {day: '2026-12-18', minutes: null, instant: null}})
+		expect(due('Ask sam @ 4 desks tomorrow at 5pm')).toMatchObject({due: {day: '2026-12-19'}})
+	})
+
 	it('takes a label or a person written twice, in whatever case, for one', () => {
 		expect(read('Plan @Errands @errands @ERRANDS +sam +Sam', 'todoist', known)).toEqual({title: 'Plan', due: null, list: null, priority: null, labels: ['Errands'], people: ['sam']})
 	})

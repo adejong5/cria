@@ -66,6 +66,10 @@ describe('instantAt', () => {
 		// Forward at 2:00: five in the afternoon is an hour sooner after midnight than on other days.
 		expect(instantAt('2026-03-08', 17 * 60, 'America/Chicago').toISOString()).toBe('2026-03-08T22:00:00.000Z')
 		expect(instantAt('2026-03-08', 60, 'America/Chicago').toISOString()).toBe('2026-03-08T07:00:00.000Z')
+		// Late in a day that is an hour short: still that day.
+		expect(instantAt('2026-03-08', 23 * 60 + 30, 'America/Chicago').toISOString()).toBe('2026-03-09T04:30:00.000Z')
+		expect(instantAt('2026-11-01', 23 * 60 + 30, 'America/Chicago').toISOString()).toBe('2026-11-02T05:30:00.000Z')
+		expect(instantAt('2026-11-01', 10, 'America/Chicago').toISOString()).toBe('2026-11-01T05:10:00.000Z')
 		// Half past two isn't on the clocks that day: it is half past three.
 		expect(instantAt('2026-03-08', 150, 'America/Chicago').toISOString()).toBe('2026-03-08T08:30:00.000Z')
 		// Back at 2:00: five in the afternoon is an hour later after midnight.

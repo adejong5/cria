@@ -75,9 +75,12 @@ function dueFrom(text: string, now: Date): {due: ReadDue, rest: string} | null {
 	}
 	// The parser counts in this device's clock. What it found is read as it
 	// would be written down: a day and a time, wherever they are meant.
-	const clock = AT.test(text) || TONIGHT.test(text)
+	// A way to say a time counts when the parser took it out of the line: in
+	// "Practice in 5 minutes tomorrow" it reads "tomorrow" and leaves the rest.
+	const took = (said: RegExp) => said.test(text) && !said.test(newText)
+	const clock = took(AT) || took(TONIGHT)
 	// So long from now, and no time of day said besides: a moment.
-	const fromNow = !clock && FROM_NOW.test(text)
+	const fromNow = !clock && took(FROM_NOW)
 	return {
 		due: {
 			day: `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`,

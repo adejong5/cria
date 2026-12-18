@@ -2,8 +2,8 @@ import {computed, type MaybeRefOrGetter, toValue} from 'vue'
 import {type InfiniteData, keepPreviousData, type QueryClient, useInfiniteQuery, useMutation, useQueryClient} from '@tanstack/vue-query'
 import {criaTaskSchedulesList, criaTaskScheduleUpdate, labelsCreate, patchTasksRead, projectTasksList, projectViewTasksList, taskLabelsBulkReplace, tasksCreate, tasksList, tasksPositionUpdate} from '@/client/generated/sdk.gen'
 import {changesTo} from '@/client/changes'
-import type {Task as ApiTask, JsonPatchOp, Label, LabelWritable, PaginatedTask, Schedule, UserWritable} from '@/client/generated/types.gen'
-import {LABELS} from '@/client/queries/labels'
+import type {Task as ApiTask, JsonPatchOp, LabelWritable, PaginatedTask, Schedule, UserWritable} from '@/client/generated/types.gen'
+import {isKnownLabel, type KnownLabel, LABELS} from '@/client/queries/labels'
 import {addDays, type Day, instantAt, startOfDay} from '@/tasks/days'
 import {moved} from '@/tasks/rows'
 import {type Sort, sortParams} from '@/tasks/sorts'
@@ -260,7 +260,7 @@ async function label(queries: QueryClient, task: number, wanted: (number | strin
 		const made = (await labelsCreate({body: {title: each}})).data
 		// Known at once, not when the labels have been asked for again: the
 		// next task with this label, added right after, mustn't make it anew.
-		queries.setQueryData<Label[]>(LABELS, held => held && [...held, made])
+		queries.setQueryData<KnownLabel[]>(LABELS, held => held && isKnownLabel(made) ? [...held, made] : held)
 		return made.id
 	}))
 	await taskLabelsBulkReplace({

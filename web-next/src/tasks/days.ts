@@ -94,7 +94,10 @@ export function instantAt(day: Day, minutes: number, zone: string): Date {
 	// what the clocks show there says how far off it is.
 	const guess = start + minutes * 60_000
 	const shows = (instant: number) => dayIn(new Date(instant), zone) === day && minutesIn(new Date(instant), zone) === minutes
-	const better = guess + (minutes - minutesIn(new Date(guess), zone)) * 60_000
+	// How far off the guess is, by the shorter way round the clock: late in
+	// a day that is an hour short, the guess is already past midnight.
+	const off = ((minutes - minutesIn(new Date(guess), zone) + 720) % 1440 + 1440) % 1440 - 720
+	const better = guess + off * 60_000
 	// A time the clocks skip is shown by neither: the guess is the hour later.
 	return new Date(!shows(guess) && shows(better) ? better : guess)
 }
