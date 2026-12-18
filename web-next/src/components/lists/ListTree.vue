@@ -72,6 +72,24 @@
 						aria-hidden="true"
 					/>
 					<span class="truncate">{{ row.node.list.title }}</span>
+					<svg
+						v-if="row.node.list.is_shared"
+						viewBox="0 0 16 16"
+						class="size-3.5 shrink-0 opacity-70"
+						fill="none"
+						stroke="currentColor"
+						stroke-width="1.5"
+						stroke-linecap="round"
+						role="img"
+						aria-label="Shared"
+					>
+						<circle
+							cx="6"
+							cy="5.5"
+							r="2.25"
+						/>
+						<path d="M1.75 13c.4-2.3 2-3.5 4.25-3.5s3.85 1.2 4.25 3.5M10.5 3.4a2.25 2.25 0 0 1 0 4.2M12 9.8c1.3.5 2.1 1.6 2.4 3.2" />
+					</svg>
 				</RouterLink>
 				<CMenu
 					v-if="menus.get(row.node.list.id)?.length"
@@ -122,6 +140,10 @@
 			:node="deleted"
 			@deleted="onDeleted"
 		/>
+		<ShareListDialog
+			v-model:open="sharing"
+			:list="shared"
+		/>
 	</div>
 </template>
 
@@ -132,8 +154,9 @@ import CMenu from '@/components/ui/CMenu.vue'
 import {useToasts} from '@/components/ui/toasts'
 import DeleteListDialog from '@/components/lists/DeleteListDialog.vue'
 import ListDialog from '@/components/lists/ListDialog.vue'
+import ShareListDialog from '@/components/lists/ShareListDialog.vue'
 import {sayProblem} from '@/client/problem'
-import {CAN_ADMIN, CAN_WRITE, placed, useLists, useSaveList} from '@/client/queries/lists'
+import {CAN_ADMIN, CAN_WRITE, placed, type Save, useLists, useSaveList} from '@/client/queries/lists'
 import {cssColour} from '@/lists/colours'
 import {useFolded} from '@/lists/folded'
 import {useSession} from '@/auth/session'
@@ -160,7 +183,7 @@ function canMove(list: List): boolean {
 	return (list.max_permission ?? 0) >= CAN_ADMIN
 }
 
-type Action = 'edit' | 'inside' | Step | 'archive' | 'delete'
+type Action = 'edit' | 'inside' | 'share' | Step | 'archive' | 'delete'
 
 const stepLabels: Record<Step, (into: ListNode | null) => string> = {
 	up: () => 'Move up',
@@ -205,6 +228,12 @@ const menus = computed(() => {
 				}
 			}
 		}
+		// Whoever sees a list may see who else does; sharing it takes the say over it.
+		if (may >= CAN_ADMIN) {
+			items.push({id: 'share', label: 'Share…'})
+		} else if (list.is_shared) {
+			items.push({id: 'share', label: 'Shared with…'})
+		}
 		if (may >= CAN_ADMIN) {
 			items.push({id: 'archive', label: 'Archive'}, {id: 'delete', label: 'Delete…', danger: true})
 		}
@@ -223,6 +252,8 @@ const edited = ref<List>()
 const startIn = ref<number | null>(null)
 const deleting = ref(false)
 const deleted = ref<ListNode>()
+const sharing = ref(false)
+const shared = ref<List>()
 const said = ref('')
 
 function startNew(inGroup: number | null): void {
@@ -239,6 +270,10 @@ function act(node: ListNode, action: Action): void {
 			break
 		case 'inside':
 			startNew(node.list.id)
+			break
+		case 'share':
+			shared.value = node.list
+			sharing.value = true
 			break
 		case 'archive':
 			void archive(node)
@@ -265,9 +300,9 @@ function moveTo(list: List, place: Place): Promise<boolean> {
  * Saves a list and says so when that fails. Each call waits for its own
  * answer: of two moves one after the other, each hears whether it worked.
  */
-async function saved(list: List, failed: string): Promise<boolean> {
+async function saved(change: Save, failed: string): Promise<boolean> {
 	try {
-		await save.mutateAsync(list)
+		await save.mutateAsync(change)
 		return true
 	} catch (error) {
 		show(sayProblem(error, failed), {problem: true})
@@ -283,18 +318,20 @@ function step(list: List, by: Step): void {
 	const group = place.parent === null ? '' : findNode(tree.value, place.parent)?.list.title ?? ''
 	const moving = {id: list.id, from: placeShown(list.id)}
 	keepKeyboardOn.value = moving
-	// Whatever comes of it, the keyboard isn't taken later for this move.
-	void moveTo(list, place).finally(() => {
-		if (keepKeyboardOn.value === moving) {
-			keepKeyboardOn.value = null
-		}
-	})
-	void say({
+	const words = {
 		up: `${list.title} moved up.`,
 		down: `${list.title} moved down.`,
 		into: `${list.title} moved into ${group}.`,
 		out: `${list.title} moved out of its group.`,
-	}[by])
+	}[by]
+	// Said once the server has taken the move: what it refuses isn't told as done.
+	void moveTo(list, place).then(taken => {
+		// Whatever came of it, the keyboard isn't taken later for this move.
+		if (keepKeyboardOn.value === moving) {
+			keepKeyboardOn.value = null
+		}
+		return say(taken ? words : `${list.title} couldn't be moved, and is back where it was.`)
+	})
 }
 
 /**
@@ -333,14 +370,14 @@ watch(rows, async () => {
 
 async function archive(node: ListNode): Promise<void> {
 	const list = node.list
-	if (!await saved({...list, is_archived: true}, `“${list.title ?? ''}” couldn't be archived.`)) {
+	if (!await saved({list: {...list, is_archived: true}}, `“${list.title ?? ''}” couldn't be archived.`)) {
 		return
 	}
 	leaveIfOpen(node)
 	show(`“${list.title ?? ''}” is archived.`, {
 		action: {
 			label: 'Undo',
-			run: () => void saved({...list, is_archived: false}, 'The list couldn\'t be brought back.'),
+			run: () => void saved({list: {...list, is_archived: false}}, 'The list couldn\'t be brought back.'),
 		},
 	})
 }

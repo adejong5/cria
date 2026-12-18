@@ -35,6 +35,7 @@
 					<li
 						v-for="list in archived.data.value"
 						:key="list.id"
+						data-archived
 						class="flex min-h-tap items-center justify-between gap-3 border-b border-border"
 					>
 						<span class="truncate text-muted">{{ list.title }}</span>
@@ -82,7 +83,7 @@ function groupOf(list: List): List | undefined {
 
 function bringBack(list: List): void {
 	// Saving asks for the lists again, the archived ones among them.
-	save.mutate({...list, is_archived: false}, {
+	save.mutate({list: {...list, is_archived: false}}, {
 		onError: error => show(sayProblem(error, `“${list.title ?? ''}” couldn't be brought back.`), {problem: true}),
 	})
 }

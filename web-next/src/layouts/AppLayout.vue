@@ -42,7 +42,7 @@
 			</ul>
 			<!-- The lists take the room that is left, and scroll when there are many. -->
 			<div class="-mx-1 min-h-0 flex-1 overflow-y-auto px-1">
-				<ListTree />
+				<ListTree v-if="wide" />
 			</div>
 			<div class="mt-2 flex flex-col gap-1 border-t border-border px-3 pb-1 pt-3 text-sm text-muted">
 				<p
@@ -106,7 +106,10 @@ import SignOutButton from '@/components/SignOutButton.vue'
 import ListTree from '@/components/lists/ListTree.vue'
 import {useSession} from '@/auth/session'
 import {classicScreen} from '@/router/classic'
+import {useWide} from '@/layouts/wide'
 
 const {name} = useSession()
+// The sidebar's lists are made only where the sidebar shows: on a phone they are the Lists screen.
+const wide = useWide()
 
 </script>
