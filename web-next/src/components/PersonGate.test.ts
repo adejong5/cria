@@ -2,6 +2,7 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {enableAutoUnmount, flushPromises, mount} from '@vue/test-utils'
 import {h} from 'vue'
 import {setupClient} from '@/client/http'
+import {json, problem} from '@/client/testAnswers'
 import {resetSession, startSession} from '@/auth/session'
 import {makeToken} from '@/auth/testToken'
 import {TOKEN_KEY} from '@/auth/token'
@@ -15,12 +16,12 @@ function server() {
 	vi.stubGlobal('fetch', vi.fn(async () => {
 		state.asked++
 		if (state.down) {
-			return new Response(JSON.stringify({status: 500}), {status: 500, headers: {'Content-Type': 'application/problem+json'}})
+			return problem(500, 'Internal server error')
 		}
 		await new Promise<void>(resolve => {
 			state.answer = resolve
 		})
-		return new Response(JSON.stringify({id: 1, username: 'robin', settings: {timezone: 'UTC'}}), {status: 200, headers: {'Content-Type': 'application/json'}})
+		return json({id: 1, username: 'robin', settings: {timezone: 'UTC'}})
 	}))
 	return state
 }

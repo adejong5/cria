@@ -51,7 +51,7 @@
 				>{{ listName }}</span>
 				<span
 					v-for="mark in marks"
-					:key="mark.label"
+					:key="mark.id"
 					class="inline-flex items-center gap-1"
 					role="img"
 					:aria-label="mark.label"
