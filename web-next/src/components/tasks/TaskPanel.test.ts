@@ -490,6 +490,31 @@ describe('the task panel', () => {
 		expect(changes(sent)[0]).toContain('POST /labels')
 	})
 
+	it('gives Escape in the labels to the labels: what was typed goes, then the choices fold, and the task stays open', async () => {
+		const {wrapper} = await open(home())
+		await fold(wrapper, '[data-field="labels"] details')
+		const folded = wrapper.find('[data-field="labels"] details').element as HTMLDetailsElement
+		const line = wrapper.find('[data-field="labels"] input:not([type="checkbox"])')
+		await line.setValue('Err')
+		await line.trigger('keydown', {key: 'Escape'})
+		expect((line.element as HTMLInputElement).value).toBe('')
+		expect(folded.open).toBe(true)
+		await line.trigger('keydown', {key: 'Escape'})
+		expect(folded.open).toBe(false)
+		expect(wrapper.emitted('close')).toBeUndefined()
+		// With nothing of its own left to take back, Escape is the panel's.
+		await wrapper.find('[data-field="labels"] summary').trigger('keydown', {key: 'Escape'})
+		expect(wrapper.emitted('close')).toHaveLength(1)
+	})
+
+	it('writes only the date when the day changes and the kind of time and the zone don\'t', async () => {
+		const world = home({due_date: '2026-12-24T06:00:00Z'})
+		world.schedules = {5: {has_time: false, timezone: 'America/Chicago'}}
+		const {wrapper, sent} = await open(world)
+		await set(wrapper, '[data-when="day"]', '2026-12-26')
+		expect(changes(sent)).toEqual(['PATCH /tasks/5 [{"op":"add","path":"/due_date","value":"2026-12-26T06:00:00.000Z"}]'])
+	})
+
 	it('closes on Escape, and with its button', async () => {
 		const {wrapper} = await open(home())
 		await wrapper.find('[data-task-panel]').trigger('keydown', {key: 'Escape'})

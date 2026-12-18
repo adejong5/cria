@@ -400,7 +400,10 @@ const dated = computed<Anchor[]>(() => (['due_date', 'start_date', 'end_date'] a
 /** Whether the due date has a time is said with it: a time field left empty is none. */
 function setDue(when: When): void {
 	const timed = when.day !== '' && when.minutes !== null
-	void save(() => changes.set(props.id, {due_date: dateOf(when, zone.value)}, {has_time: timed, timezone: zone.value}))
+	// The schedule is written only when it changes: another day at the same
+	// kind of time, in the same zone, is the task's date and nothing else.
+	const same = timed === (schedule.value?.has_time === true) && schedule.value?.timezone === zone.value
+	void save(() => changes.set(props.id, {due_date: dateOf(when, zone.value)}, same ? undefined : {has_time: timed, timezone: zone.value}))
 }
 
 /** Another time zone: the dates stay what the fields say, there. */

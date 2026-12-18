@@ -32,6 +32,7 @@
 			ref="details"
 			class="group"
 			@toggle="onToggle"
+			@keydown.esc="onEscape"
 		>
 			<summary class="inline-flex min-h-9 cursor-pointer list-none items-center rounded-control px-2 text-sm text-primary-text hover:bg-primary-soft [&::-webkit-details-marker]:hidden">
 				{{ chosenOptions.length ? change : add }}
@@ -185,6 +186,21 @@ function onEnter(event: KeyboardEvent): void {
 		emit('toggle', only.id, !props.chosen.includes(only.id))
 		typed.value = ''
 	}
+}
+
+// Escape takes back the last thing done here: what was typed, then the
+// folding out. It is this field's, and doesn't close the task as well.
+function onEscape(event: KeyboardEvent): void {
+	if (composing(event) || !details.value?.open) {
+		return
+	}
+	event.preventDefault()
+	if (typed.value) {
+		typed.value = ''
+		return
+	}
+	details.value.open = false
+	details.value.querySelector('summary')?.focus()
 }
 
 async function onToggle(): Promise<void> {
