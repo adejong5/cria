@@ -318,7 +318,6 @@ function step(list: List, by: Step): void {
 	const group = place.parent === null ? '' : findNode(tree.value, place.parent)?.list.title ?? ''
 	const moving = {id: list.id, from: placeShown(list.id)}
 	keepKeyboardOn.value = moving
-	// Whatever comes of it, the keyboard isn't taken later for this move.
 	const words = {
 		up: `${list.title} moved up.`,
 		down: `${list.title} moved down.`,
@@ -327,6 +326,7 @@ function step(list: List, by: Step): void {
 	}[by]
 	// Said once the server has taken the move: what it refuses isn't told as done.
 	void moveTo(list, place).then(taken => {
+		// Whatever came of it, the keyboard isn't taken later for this move.
 		if (keepKeyboardOn.value === moving) {
 			keepKeyboardOn.value = null
 		}

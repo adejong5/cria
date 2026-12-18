@@ -19,11 +19,11 @@ function world(mine: Stored, more: Partial<World> = {}): World {
 	return {lists: [mine], everyone: [robin, sam, kim], ...more}
 }
 
-async function dialog(of: Stored) {
+async function dialog(of: Stored, queryClient = new QueryClient({defaultOptions: {queries: {retry: false}}})) {
 	await startSession()
 	const wrapper = mount(ShareListDialog, {
 		props: {list: of as List, open: true},
-		global: {plugins: [[VueQueryPlugin, {queryClient: new QueryClient({defaultOptions: {queries: {retry: false}}})}]]},
+		global: {plugins: [[VueQueryPlugin, {queryClient}]]},
 		attachTo: document.body,
 	})
 	await flushPromises()
@@ -162,6 +162,45 @@ describe('ShareListDialog', () => {
 		await wrapper.find('button[aria-label="Stop sharing with the team Household"]').trigger('click')
 		await flushPromises()
 		expect(sent[1]).toMatchObject({method: 'DELETE', path: '/projects/4/teams/9'})
+	})
+
+	it('keeps the team that was chosen when sharing with it is refused, and the search when a team is shared', async () => {
+		const groceries = mine()
+		const there = world(groceries, {teams: [{id: 9, name: 'Household'}], refuses: () => true})
+		server(there)
+		const wrapper = await dialog(groceries)
+		const share = () => wrapper.findAll('button').find(each => each.text() === 'Share')!.trigger('click')
+		const chosen = () => (wrapper.find('select[id$="-team"]').element as HTMLSelectElement).selectedOptions[0]?.text.trim()
+
+		await wrapper.find('input[type="search"]').setValue('k')
+		await pick(wrapper, 'select[id$="-team"]', 'Household')
+		await share()
+		await flushPromises()
+		expect(wrapper.find('[role="alert"]').text()).toBe('Forbidden')
+		expect(chosen()).toBe('Household')
+
+		there.refuses = () => false
+		await share()
+		await flushPromises()
+		expect(rows(wrapper)).toContain('Household: Can edit')
+		// What was typed to find a person is still there.
+		expect((wrapper.find('input[type="search"]').element as HTMLInputElement).value).toBe('k')
+	})
+
+	it('asks for the lists again when someone is added or taken away, not when what they may do changes', async () => {
+		const groceries = mine()
+		server(world(groceries, {shares: {4: {people: [{...sam, permission: 1}], teams: []}}}))
+		// The lists as the tree holds them: marked to be asked for again, or not.
+		const queryClient = new QueryClient({defaultOptions: {queries: {retry: false}}})
+		queryClient.setQueryData(['lists'], [groceries])
+		const marked = () => queryClient.getQueryState(['lists'])?.isInvalidated
+		const wrapper = await dialog(groceries, queryClient)
+
+		await pick(wrapper, 'select[aria-label="What Sam Example (sam) may do"]', 'Can view')
+		expect(marked()).toBe(false)
+		await wrapper.find('button[aria-label="Stop sharing with Sam Example (sam)"]').trigger('click')
+		await flushPromises()
+		expect(marked()).toBe(true)
 	})
 
 	it('says so, and keeps what is shown, when the server refuses', async () => {

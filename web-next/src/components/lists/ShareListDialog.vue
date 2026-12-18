@@ -193,7 +193,7 @@
 							type="button"
 							class="flex min-h-tap w-full cursor-pointer items-center gap-2 rounded-card px-2 text-left hover:bg-primary-soft disabled:cursor-default disabled:opacity-50"
 							:disabled="busy"
-							@click="add({list: list!.id, person: person.username ?? '', right}, nameOf(person))"
+							@click="addPerson(person)"
 						>
 							<span class="min-w-0 flex-1 truncate">{{ nameOf(person) }}</span>
 							<span class="shrink-0 text-sm text-primary-text">Share</span>
@@ -375,14 +375,23 @@ function nameOf(person: {name?: string, username?: string}): string {
 	return person.name ? `${person.name} (${person.username ?? ''})` : person.username ?? ''
 }
 
-async function add(with_: Share, name: string): Promise<void> {
+/** Shares the list, and says whether that worked: what was chosen is kept for another try when it didn't. */
+async function add(with_: Share, name: string): Promise<boolean> {
 	problem.value = ''
 	try {
 		await share.mutateAsync(with_)
 		said.value = `Shared with ${name}.`
-		letters.value = ''
+		return true
 	} catch (error) {
 		problem.value = sayProblem(error, `The list couldn't be shared with ${name}.`)
+		return false
+	}
+}
+
+async function addPerson(person: {name?: string, username?: string}): Promise<void> {
+	if (props.list && await add({list: props.list.id, person: person.username ?? '', right: right.value}, nameOf(person))) {
+		// Ready for the next person.
+		letters.value = ''
 	}
 }
 
@@ -391,8 +400,9 @@ async function addTeam(): Promise<void> {
 	if (!props.list || !chosen?.id) {
 		return
 	}
-	await add({list: props.list.id, team: chosen.id, right: right.value}, `the team ${chosen.name ?? ''}`)
-	team.value = null
+	if (await add({list: props.list.id, team: chosen.id, right: right.value}, `the team ${chosen.name ?? ''}`)) {
+		team.value = null
+	}
 }
 
 async function change(to: Share, name: string): Promise<void> {

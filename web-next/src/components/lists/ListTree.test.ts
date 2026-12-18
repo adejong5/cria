@@ -10,14 +10,9 @@ import ListTree from '@/components/lists/ListTree.vue'
 import CToasts from '@/components/ui/CToasts.vue'
 import {useToasts} from '@/components/ui/toasts'
 import {FOLDED_KEY, resetFolded} from '@/lists/folded'
-import {list, server as worldServer, standInDialogs, type Stored} from '@/lists/testServer'
+import {list, server, standInDialogs, type Stored} from '@/lists/testServer'
 
 const page = {render: () => null}
-
-/** A server with lists, that takes changes to them and remembers what it was sent. */
-function server(lists: Stored[], inbox = 1, refuses: (path: string) => boolean = () => false) {
-	return worldServer({lists, inbox, refuses})
-}
 
 async function tree(queryClient = new QueryClient({defaultOptions: {queries: {retry: false}}})) {
 	const router = createRouter({
@@ -75,14 +70,14 @@ const some = () => [
 
 describe('ListTree', () => {
 	it('shows lists inside their groups, without the Inbox and what isn\'t a list', async () => {
-		server(some())
+		server({lists: some()})
 		await startSession()
 		mounted = await tree()
 		await vi.waitFor(() => expect(shown(mounted!)).toEqual(['Planning', 'Work', '  Clients', '  Admin', 'Groceries']))
 	})
 
 	it('folds a group, and remembers it', async () => {
-		server(some())
+		server({lists: some()})
 		await startSession()
 		mounted = await tree()
 		const fold = mounted.find('button[aria-label="Fold Work"]')
@@ -98,7 +93,7 @@ describe('ListTree', () => {
 	})
 
 	it('moves a list from its menu, shows it at once, and tells the server', async () => {
-		const sent = server(some())
+		const sent = server({lists: some()})
 		await startSession()
 		mounted = await tree()
 
@@ -116,7 +111,7 @@ describe('ListTree', () => {
 	})
 
 	it('tells a screen reader of the same move made twice', async () => {
-		server([list(2, 'One', 100), list(3, 'Two', 200), list(4, 'Three', 300)])
+		server({lists: [list(2, 'One', 100), list(3, 'Two', 200), list(4, 'Three', 300)]})
 		await startSession()
 		mounted = await tree()
 		const live = mounted.find('[aria-live="polite"]')
@@ -134,7 +129,7 @@ describe('ListTree', () => {
 	})
 
 	it('keeps the keyboard on a list that moves inside a group', async () => {
-		server(some())
+		server({lists: some()})
 		await startSession()
 		mounted = await tree()
 		const button = (title: string) => mounted!.findAll('li[data-list]').find(each => each.find('a').text() === title)!.find('button[aria-haspopup="menu"]').element
@@ -151,7 +146,7 @@ describe('ListTree', () => {
 
 	it('leaves a shared list in its owner\'s group when it is put in another order', async () => {
 		// "Shared" is in group 99, which this person can't see.
-		const sent = server([list(2, 'Mine', 100), list(3, 'Shared', 200, 99)])
+		const sent = server({lists: [list(2, 'Mine', 100), list(3, 'Shared', 200, 99)]})
 		await startSession()
 		mounted = await tree()
 
@@ -163,7 +158,7 @@ describe('ListTree', () => {
 	})
 
 	it('puts a list at the end of the group chosen for it in the dialog', async () => {
-		const sent = server(some())
+		const sent = server({lists: some()})
 		await startSession()
 		mounted = await tree()
 
@@ -177,7 +172,7 @@ describe('ListTree', () => {
 	})
 
 	it('keeps the keyboard in the tree it was in, when the page has two', async () => {
-		server(some())
+		server({lists: some()})
 		await startSession()
 		// As on the Lists screen: the sidebar's tree comes first on the page.
 		const queryClient = new QueryClient({defaultOptions: {queries: {retry: false}}})
@@ -191,7 +186,7 @@ describe('ListTree', () => {
 	})
 
 	it('lets only someone with the say over a list choose its group', async () => {
-		server([list(2, 'Mine', 100), list(3, 'Mine to write', 200, 0, 1)])
+		server({lists: [list(2, 'Mine', 100), list(3, 'Mine to write', 200, 0, 1)]})
 		await startSession()
 		mounted = await tree()
 
@@ -204,7 +199,7 @@ describe('ListTree', () => {
 	})
 
 	it('offers only the moves there are', async () => {
-		server(some())
+		server({lists: some()})
 		await startSession()
 		mounted = await tree()
 		const row = mounted.findAll('li[data-list]').find(each => each.find('a').text() === 'Clients')!
@@ -213,7 +208,7 @@ describe('ListTree', () => {
 	})
 
 	it('gives someone who may only read a list nothing to do with it', async () => {
-		server([list(2, 'Shared with me', 100, 0, 0), list(3, 'Mine to write', 200, 0, 1)])
+		server({lists: [list(2, 'Shared with me', 100, 0, 0), list(3, 'Mine to write', 200, 0, 1)]})
 		await startSession()
 		mounted = await tree()
 		const rows = mounted.findAll('li[data-list]')
@@ -226,7 +221,7 @@ describe('ListTree', () => {
 
 	it('offers no move into a group the person doesn\'t have the say over', async () => {
 		// "Theirs" is shared for writing, which isn't enough to move a list into it; "Mine" is below it.
-		server([list(2, 'Theirs', 100, 0, 1), list(3, 'Mine', 200), list(4, 'Inside theirs', 100, 2, 2)])
+		server({lists: [list(2, 'Theirs', 100, 0, 1), list(3, 'Mine', 200), list(4, 'Inside theirs', 100, 2, 2)]})
 		await startSession()
 		mounted = await tree()
 
@@ -241,7 +236,7 @@ describe('ListTree', () => {
 	})
 
 	it('lets a list move up and down inside a group that is only shared for writing', async () => {
-		const sent = server([list(2, 'Theirs', 100, 0, 1), list(3, 'First', 100, 2), list(4, 'Second', 200, 2)])
+		const sent = server({lists: [list(2, 'Theirs', 100, 0, 1), list(3, 'First', 100, 2), list(4, 'Second', 200, 2)]})
 		await startSession()
 		mounted = await tree()
 
@@ -257,7 +252,7 @@ describe('ListTree', () => {
 	})
 
 	it('sends a list\'s group only when it changes', async () => {
-		const sent = server(some())
+		const sent = server({lists: some()})
 		await startSession()
 		mounted = await tree()
 
@@ -277,7 +272,7 @@ describe('ListTree', () => {
 	})
 
 	it('lets a new list go into a group that is only shared for writing, but not an old one', async () => {
-		server([list(2, 'Theirs', 100, 0, 1), list(3, 'Mine', 200)])
+		server({lists: [list(2, 'Theirs', 100, 0, 1), list(3, 'Mine', 200)]})
 		await startSession()
 		mounted = await tree()
 		const groups = () => mounted!.findAll('dialog select option').map(each => each.text().trim())
@@ -292,7 +287,7 @@ describe('ListTree', () => {
 
 	it('tells of each failed move, and keeps a later one that worked', async () => {
 		// The server refuses to move Planning, and takes the move of Groceries.
-		server(some(), 1, path => path === '/projects/2')
+		server({lists: some(), refuses: path => path === '/projects/2'})
 		await startSession()
 		mounted = await tree()
 
@@ -302,7 +297,7 @@ describe('ListTree', () => {
 	})
 
 	it('takes the lists inside an archived group away with it, at once', async () => {
-		server(some())
+		server({lists: some()})
 		await startSession()
 		mounted = await tree()
 
@@ -312,7 +307,7 @@ describe('ListTree', () => {
 
 	it('puts a moved list back when the server refuses', async () => {
 		const lists = some()
-		server(lists)
+		server({lists})
 		await startSession()
 		mounted = await tree()
 		vi.stubGlobal('fetch', vi.fn(async (input: Request) => input.method === 'PUT'
@@ -324,7 +319,7 @@ describe('ListTree', () => {
 	})
 
 	it('marks a shared list, and lets whoever sees it see who else does', async () => {
-		worldServer({lists: [{...list(2, 'Mine', 100), is_shared: true}, list(3, 'Private', 200), {...list(4, 'Theirs', 300, 0, 0), is_shared: true}]})
+		server({lists: [{...list(2, 'Mine', 100), is_shared: true}, list(3, 'Private', 200), {...list(4, 'Theirs', 300, 0, 0), is_shared: true}]})
 		await startSession()
 		mounted = await tree()
 		const row = (title: string) => mounted!.findAll('li[data-list]').find(each => each.find('a').text() === title)!
@@ -341,7 +336,7 @@ describe('ListTree', () => {
 	})
 
 	it('makes a new list and goes to it', async () => {
-		const sent = worldServer({lists: some()})
+		const sent = server({lists: some()})
 		await startSession()
 		mounted = await tree()
 
@@ -356,7 +351,7 @@ describe('ListTree', () => {
 	})
 
 	it('deletes a group with what is inside it, and brings it all back with Undo', async () => {
-		const sent = worldServer({lists: some()})
+		const sent = server({lists: some()})
 		await startSession()
 		mounted = await tree()
 		const toasts = mount(CToasts, {attachTo: document.body})
@@ -379,7 +374,7 @@ describe('ListTree', () => {
 	})
 
 	it('says so when an undone delete can\'t be brought back', async () => {
-		worldServer({lists: some(), refuses: path => path.endsWith('/restore')})
+		server({lists: some(), refuses: path => path.endsWith('/restore')})
 		await startSession()
 		mounted = await tree()
 		const toasts = mount(CToasts, {attachTo: document.body})
@@ -394,7 +389,7 @@ describe('ListTree', () => {
 	})
 
 	it('tells a screen reader that a refused move was taken back, not that it was made', async () => {
-		server(some(), 1, path => path === '/projects/2')
+		server({lists: some(), refuses: path => path === '/projects/2'})
 		await startSession()
 		mounted = await tree()
 
@@ -405,7 +400,7 @@ describe('ListTree', () => {
 
 	it('names the group of a shared list as one that isn\'t shared, and leaves it there', async () => {
 		// "Shared" is in group 99, which this person can't see.
-		const sent = server([list(2, 'Mine', 100), list(3, 'Shared', 200, 99)])
+		const sent = server({lists: [list(2, 'Mine', 100), list(3, 'Shared', 200, 99)]})
 		await startSession()
 		mounted = await tree()
 
