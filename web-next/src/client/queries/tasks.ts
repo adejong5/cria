@@ -1,7 +1,7 @@
 import {computed, type MaybeRefOrGetter, toValue} from 'vue'
 import {type InfiniteData, type QueryClient, useInfiniteQuery, useMutation, useQueryClient} from '@tanstack/vue-query'
 import {criaTaskSchedulesList, criaTaskScheduleUpdate, patchTasksRead, projectTasksList, projectViewTasksList, tasksCreate, tasksList, tasksPositionUpdate} from '@/client/generated/sdk.gen'
-import type {JsonPatchOp, PaginatedTask, Schedule} from '@/client/generated/types.gen'
+import type {Task as ApiTask, JsonPatchOp, PaginatedTask, Schedule} from '@/client/generated/types.gen'
 import {addDays, type Day, startOfDay} from '@/tasks/days'
 import {moved} from '@/tasks/rows'
 import {type Sort, sortParams} from '@/tasks/sorts'
@@ -124,6 +124,22 @@ function inEveryPage(queries: QueryClient, id: number, change: (task: Task) => T
 	})
 }
 
+/**
+ * A task as held, with what the server answered to checking it off: only
+ * what a check changes. The rest of that answer isn't the task as a list
+ * has it: its position is 0 (the server sends one only through a view),
+ * and it has no count of comments.
+ */
+export function afterCheck(held: Task, answer: ApiTask): Task {
+	const changed: Partial<ApiTask> = {}
+	for (const field of ['done', 'done_at', 'due_date', 'start_date', 'end_date', 'reminders', 'updated'] as const) {
+		if (field in answer) {
+			Object.assign(changed, {[field]: answer[field]})
+		}
+	}
+	return {...held, ...changed}
+}
+
 /** What checking a task off, or taking that back, asks for. */
 export interface Check {
 	task: Task
@@ -151,15 +167,14 @@ export function useCheck() {
 					body.push({op: 'add', path: `/${field}`, value: backTo[field] ?? null})
 				}
 			}
-			const answer = (await patchTasksRead({path: {task: task.id}, body})).data
-			return {...task, ...answer, id: task.id}
+			return afterCheck(task, (await patchTasksRead({path: {task: task.id}, body})).data)
 		},
 		onMutate: async ({task, done, backTo}: Check) => {
 			await queries.cancelQueries({queryKey: TASKS})
 			inEveryPage(queries, task.id, held => ({...held, ...(backTo ?? {}), done}))
 			return {before: task}
 		},
-		onSuccess: answer => inEveryPage(queries, answer.id, held => ({...held, ...answer})),
+		onSuccess: answer => inEveryPage(queries, answer.id, held => afterCheck(held, answer)),
 		onError: (_error, {task}, context) => inEveryPage(queries, task.id, held => ({...held, ...(context?.before ?? {})})),
 		// Asked for again after the last of several: a task checked off while
 		// another is on its way would come back unchecked from an early answer.

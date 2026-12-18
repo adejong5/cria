@@ -217,7 +217,8 @@ export function server(world: World) {
 				task.due_date = new Date(Date.parse(task.due_date!) + 86_400_000).toISOString().replace('.000Z', 'Z')
 			}
 			task.done_at = task.done ? '2026-12-18T12:00:00Z' : NO_DATE
-			return json({due_date: NO_DATE, ...task})
+			// As the server does: a task that isn't asked of a view has no position, and no count of comments.
+			return json({due_date: NO_DATE, ...task, position: 0, comment_count: undefined})
 		}
 		return problem(404, 'Not found')
 	}))

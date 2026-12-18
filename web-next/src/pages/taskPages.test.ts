@@ -182,6 +182,12 @@ describe('a list\'s tasks', () => {
 		await check(wrapper, 'Milk')
 		expect(shown(wrapper)).toEqual(['Milk {Tomorrow}', 'Bread', 'Apples {Tomorrow 5:00 PM}'])
 		expect(toasts()).toEqual(['Done. Next: Tomorrow'])
+		// It kept its place in the manual order: moving it down a step puts it between its neighbours.
+		await row(wrapper, 'Milk').find('[data-handle]').trigger('keydown', {key: 'ArrowDown'})
+		await flushPromises()
+		expect(sent.at(-1)).toEqual({method: 'PUT', path: '/tasks/1/position', body: {position: 250, project_view_id: 102}})
+		await row(wrapper, 'Milk').find('[data-handle]').trigger('keydown', {key: 'ArrowUp'})
+		await flushPromises()
 
 		await undo()
 		expect(shown(wrapper)).toEqual(['Milk {Today}', 'Bread', 'Apples {Tomorrow 5:00 PM}'])
