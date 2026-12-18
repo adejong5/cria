@@ -488,6 +488,28 @@ describe('Today', () => {
 		expect(shown(wrapper, 'section section:nth-of-type(1)')).toHaveLength(11)
 	})
 
+	it('can load the rest of what is overdue when none of the first part is the person\'s own', async () => {
+		const sam = [{id: 2, username: 'sam'}]
+		const {wrapper} = await open('/today', {
+			zone: 'Pacific/Honolulu',
+			inbox: 1,
+			lists: [taskList(1, 'Inbox')],
+			tasks: [
+				task(1, 'Sam\'s, long ago', {project_id: 1, due_date: '2026-12-01T10:00:00Z', assignees: sam}),
+				task(2, 'Sam\'s too', {project_id: 1, due_date: '2026-12-02T10:00:00Z', assignees: sam}),
+				task(3, 'Mine, and late', {project_id: 1, due_date: '2026-12-03T10:00:00Z'}),
+			],
+			perPage: 2,
+		})
+		// Nothing to show yet, and not the empty day either: there is more to ask for.
+		expect(shown(wrapper)).toEqual([])
+		expect(wrapper.findAll('h2').map(heading => heading.text())).toEqual(['Overdue'])
+		await wrapper.findAll('button').find(button => button.text() === 'Show more')!.trigger('click')
+		await flushPromises()
+		expect(shown(wrapper)).toEqual(['Mine, and late {Thu 3 Dec}'])
+		expect(wrapper.findAll('button').some(button => button.text() === 'Show more')).toBe(false)
+	})
+
 	it('celebrates a day with nothing left', async () => {
 		const {wrapper} = await open('/today', {...honolulu(), tasks: []})
 		expect(wrapper.find('h2').text()).toBe('Nothing left for today')

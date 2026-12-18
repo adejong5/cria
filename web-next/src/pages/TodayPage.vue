@@ -37,8 +37,9 @@
 			Enjoy it, or add something above.
 		</EmptyState>
 		<template v-else>
+			<!-- Also when none of what is loaded so far is shown (someone else's tasks are left out): there may be more to load. -->
 			<section
-				v-if="groups.late.length"
+				v-if="groups.late.length || late.hasNextPage.value"
 				:aria-labelledby="id + '-late'"
 			>
 				<h2
@@ -69,7 +70,7 @@
 				:aria-labelledby="id + '-today'"
 			>
 				<h2
-					v-if="groups.late.length"
+					v-if="groups.late.length || late.hasNextPage.value"
 					:id="id + '-today'"
 					class="border-b border-border px-1 pb-1 pt-3 text-sm font-semibold"
 				>
@@ -77,7 +78,7 @@
 				</h2>
 				<ul
 					class="flex flex-col"
-					:aria-label="groups.late.length ? undefined : 'Due today'"
+					:aria-label="groups.late.length || late.hasNextPage.value ? undefined : 'Due today'"
 				>
 					<TaskRow
 						v-for="row in groups.today"
