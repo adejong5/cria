@@ -20,6 +20,10 @@ const folded = ref(read())
 
 export function useFolded() {
 	function set(task: number, to: boolean): void {
+		// As it is already: nothing is nested again, and nothing written.
+		if (folded.value.has(task) === to) {
+			return
+		}
 		const now = new Set(folded.value)
 		now.delete(task)
 		if (to) {
