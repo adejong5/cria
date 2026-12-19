@@ -67,7 +67,7 @@
 			role="alert"
 			data-repeat-stalled
 		>
-			This rule gives no next date from where the task is now. Completing the task will end the repeat. Change the rule or the due date.
+			{{ STALLED }} Change the rule or the due date.
 		</p>
 
 		<form
@@ -219,6 +219,7 @@
 import {computed, reactive, ref, useId, watch} from 'vue'
 import CButton from '@/components/ui/CButton.vue'
 import type {Day} from '@/tasks/days'
+import {STALLED} from '@/tasks/task'
 import {type Classic, classicRepeat, type InMonth, type InYear, presetsFor, type Rule, ruleOf, ruleWith, rruleOf, sameInMonth, sameRule, sayInMonth, sayRepeat, sayRule, saySkips, type Unit, WEEK, type Weekday, weekdayName, weekdayOf} from '@/tasks/repeat'
 
 /**

@@ -89,6 +89,9 @@ export function isStalled(schedule: Schedule | undefined): boolean {
 	return Boolean(schedule?.rrule) && schedule?.rule_stalled === true
 }
 
+/** What a stalled repeat means, for whoever looks at the task. Whoever can change it is also told how (RepeatField). */
+export const STALLED = 'This rule gives no next date from where the task is now. Completing the task will end the repeat.'
+
 export function marksOf(task: ApiTask, schedule: Schedule | undefined): Marks {
 	const subtasks = task.related_tasks?.subtask ?? []
 	// An editor leaves an empty paragraph behind: that is no note.

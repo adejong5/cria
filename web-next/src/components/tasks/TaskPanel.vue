@@ -303,7 +303,7 @@ import {dateOf, levels, priorityOf, type When} from '@/tasks/edit'
 import {useNow} from '@/tasks/now'
 import {sayRepeat} from '@/tasks/repeat'
 import {rowsFrom} from '@/tasks/rows'
-import {instantOf, isStalled, type Level, levelOf} from '@/tasks/task'
+import {instantOf, isStalled, type Level, levelOf, STALLED} from '@/tasks/task'
 
 /**
  * Everything about one task: beside the list on a wide screen, over the
@@ -526,7 +526,7 @@ const facts = computed(() => {
 	}
 	return [
 		{name: 'Due', says: [say(due.value), dueHint.value].filter(Boolean).join(' · ')},
-		{name: 'Repeats', says: [sayRepeat(repeat.value), stalled.value ? 'Its rule gives no next date: completing the task will end the repeat.' : ''].filter(Boolean).join(' · ')},
+		{name: 'Repeats', says: [sayRepeat(repeat.value), stalled.value ? STALLED : ''].filter(Boolean).join(' · ')},
 		{name: 'List', says: listName.value},
 		{name: 'Priority', says: level.value === 4 ? '' : levels.find(each => each.level === level.value)!.label},
 		{name: 'Labels', says: ownLabels.value.map(label => label.label).join(', ')},

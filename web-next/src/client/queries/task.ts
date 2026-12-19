@@ -216,9 +216,12 @@ export function useChangeTask() {
 	function set(id: number, fields: Fields, timing?: Timing): Promise<void> {
 		return inTurn(queries, id, touchedBy(queries, id, fields, timing), () => {
 			taskEverywhere(queries, id, task => ({...task, ...held(fields)}))
-			if (timing) {
-				// Whether a new rule gives a next date is the server's to say.
-				scheduleEverywhere(queries, id, schedule => ({...schedule, ...timing, ...('rrule' in timing ? {rule_stalled: undefined} : {})}))
+			// Whether a rule gives a next date goes by the rule and by when the
+			// task is due: after a change to either it is the server's to say
+			// again, and what it said before is no longer shown.
+			const unsaid = (timing && 'rrule' in timing) || 'due_date' in fields ? {rule_stalled: undefined} : {}
+			if (timing || 'rule_stalled' in unsaid) {
+				scheduleEverywhere(queries, id, schedule => ({...schedule, ...timing, ...unsaid}))
 			}
 		}, async () => {
 			if (timing) {

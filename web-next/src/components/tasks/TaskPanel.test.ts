@@ -574,6 +574,30 @@ describe('the task panel', () => {
 		expect(sent).toEqual([])
 	})
 
+	it('takes the warning down when the due date is moved, until the server says again', async () => {
+		const world = home({due_date: '2026-12-24T06:00:00Z'})
+		world.schedules = {5: {has_time: false, timezone: 'America/Chicago', rrule: 'FREQ=MONTHLY;BYMONTHDAY=31', rule_stalled: true}}
+		const {wrapper, sent} = await open(world)
+		expect(wrapper.find('[data-repeat-stalled]').exists()).toBe(true)
+
+		const read = () => sent.asked.filter(address => address === '/tasks/5').length
+		const before = read()
+		const day = wrapper.find('[data-when="day"]')
+		;(day.element as HTMLInputElement).value = '2026-12-31'
+		await day.trigger('change')
+		// Before the task is read again: what the server said was about the date before.
+		for (let turn = 0; turn < 20 && wrapper.find('[data-repeat-stalled]').exists() && read() === before; turn++) {
+			await Promise.resolve()
+		}
+		expect(read()).toBe(before)
+		expect(wrapper.find('[data-repeat-stalled]').exists()).toBe(false)
+
+		// And then as the server has it.
+		await flushPromises()
+		expect(read()).toBeGreaterThan(before)
+		expect(wrapper.find('[data-repeat-stalled]').exists()).toBe(true)
+	})
+
 	it('shows a rule it can\'t hold in words, and changes nothing by being opened', async () => {
 		const world = home({due_date: '2026-12-24T06:00:00Z'})
 		world.schedules = {5: {has_time: false, timezone: 'America/Chicago', rrule: 'FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1', repeat_from: 'completion'}}
@@ -642,7 +666,7 @@ describe('a task that can only be read', () => {
 		expect(wrapper.find('h2').text()).toBe('Water the plants')
 		expect(wrapper.findAll('dt').map(name => `${name.text()}: ${wrapper.find(`[data-fact="${name.text()}"]`).text()}`)).toEqual([
 			'Due: Thursday 5:30 PM',
-			'Repeats: Every other Thursday · Its rule gives no next date: completing the task will end the repeat.',
+			'Repeats: Every other Thursday · This rule gives no next date from where the task is now. Completing the task will end the repeat.',
 			'List: Read only',
 			'Priority: P1 · Urgent',
 			'Labels: Errands',
