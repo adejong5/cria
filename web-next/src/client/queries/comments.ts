@@ -6,9 +6,9 @@ import {everyPage} from '@/client/pages'
 import {taskEverywhere} from '@/client/queries/tasks'
 
 /** A comment the server has: one with an id. */
-export type Comment = TaskComment & {id: number}
+export type HeldComment = TaskComment & {id: number}
 
-const isComment = (comment: TaskComment): comment is Comment => comment.id !== undefined
+const isComment = (comment: TaskComment): comment is HeldComment => comment.id !== undefined
 
 /** The key of a task's comments. */
 export function commentsKey(task: number | undefined): readonly unknown[] {
@@ -19,7 +19,7 @@ export function commentsKey(task: number | undefined): readonly unknown[] {
 export function useComments(task: MaybeRefOrGetter<number>) {
 	return useQuery({
 		queryKey: computed(() => commentsKey(toValue(task))),
-		queryFn: async ({queryKey: [, id]}): Promise<Comment[]> =>
+		queryFn: async ({queryKey: [, id]}): Promise<HeldComment[]> =>
 			(await everyPage(async page => (await taskCommentsList({path: {task: id as number}, query: {page, order_by: 'asc'}})).data)).filter(isComment),
 	})
 }
@@ -36,8 +36,8 @@ function counted(queries: QueryClient, task: number, by: number): void {
  */
 export function useCommentChanges() {
 	const queries = useQueryClient()
-	const held = (task: number, change: (comments: Comment[]) => Comment[]) =>
-		queries.setQueryData<Comment[]>(commentsKey(task), comments => comments && change(comments))
+	const held = (task: number, change: (comments: HeldComment[]) => HeldComment[]) =>
+		queries.setQueryData<HeldComment[]>(commentsKey(task), comments => comments && change(comments))
 	const again = (task: number) => void queries.invalidateQueries({queryKey: commentsKey(task), exact: true})
 
 	async function add(task: number, html: string): Promise<void> {

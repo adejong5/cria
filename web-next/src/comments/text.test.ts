@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import {describe, expect, it, vi} from 'vitest'
-import {asHtml, asText, mentionAt, shownComment, suggested} from '@/comments/text'
+import {asHtml, asText, mentionAt, mentionsOf, shownComment, suggested} from '@/comments/text'
 
 const people = [{username: 'sam', name: 'Sam Doe'}, {username: 'robin'}, {username: 'j.doe', name: 'Jo "J" Doe'}]
 
@@ -74,6 +74,14 @@ describe('a comment that is written', () => {
 		for (const text of ['Hello\n\nthere', '@sam can you look? (@robin)', 'a < b & c > d', '<script>alert(1)</script>']) {
 			expect(asText(asHtml(text, people))).toBe(text)
 		}
+	})
+
+	it('keeps the people it mentions already through a change, also one who isn\'t among the people now', () => {
+		const was = '<p>Ask <mention-user data-id="alex" data-label="Alex Roe"></mention-user> and <mention-user data-id="sam" data-label="Sam Doe"></mention-user></p>'
+		expect(mentionsOf(was)).toEqual([{username: 'alex', name: 'Alex Roe'}, {username: 'sam', name: 'Sam Doe'}])
+		// The people haven't loaded: the mentions are sent as they were.
+		expect(asHtml(`${asText(was)}!`, mentionsOf(was))).toBe(was.replace('</p>', '!</p>'))
+		expect(mentionsOf('<p>No one</p>')).toEqual([])
 	})
 
 	it('is not text when it has more than that: changed here, it would lose it', () => {

@@ -263,6 +263,7 @@
 					may-write
 					:me="user?.id"
 					:people="mentionable"
+					:people-ready="people.data.value !== undefined || people.isError.value"
 					:zone="mine"
 					:today="today"
 					:classic="classic"
@@ -301,6 +302,7 @@
 					:may-write="false"
 					:me="user?.id"
 					:people="[]"
+					people-ready
 					:zone="mine"
 					:today="today"
 					:classic="classic"

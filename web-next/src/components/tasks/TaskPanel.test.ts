@@ -1091,6 +1091,66 @@ describe('comments in the panel', () => {
 		expect(said(wrapper)[1]).toBe('robinToday, 10:30 AM(changed)Yes, @Sam Doe. Twice. Change Delete')
 	})
 
+	it('keeps who a comment names through a change, also someone who isn\'t among the people now', async () => {
+		const world = talked()
+		// Sam can no longer be found among the list's people.
+		world.people = {2: [robin]}
+		const {wrapper, sent} = await open(world)
+		await wrapper.find('[data-comment="2"] [data-comment-change]').trigger('click')
+		await flushPromises()
+		// Saved without the keyboard ever having been in the field.
+		await wrapper.find('[data-comment="2"] form').trigger('submit')
+		await flushPromises()
+		expect(changes(sent)).toEqual(['PUT /tasks/5/comments/2 {"comment":"<p>Yes, <mention-user data-id=\\"sam\\" data-label=\\"Sam Doe\\"></mention-user></p>"}'])
+	})
+
+	it('doesn\'t send what names someone until the people are known: it would go as text, and tell no one', async () => {
+		let letGo = () => {}
+		const held = new Promise<void>(resolve => {
+			letGo = resolve
+		})
+		const {wrapper, sent} = await open({...talked(), holds: path => path.includes('/users/search') ? held : undefined})
+		await box(wrapper).trigger('focus')
+		await write(box(wrapper), 'Hi @sam')
+		expect(wrapper.find('[data-comment-new] [data-comment-send]').attributes('disabled')).toBeDefined()
+		await box(wrapper).trigger('keydown', {key: 'Enter', ctrlKey: true})
+		await flushPromises()
+		expect(sent).toEqual([])
+		letGo()
+		await flushPromises()
+		expect(wrapper.find('[data-comment-new] [data-comment-send]').attributes('disabled')).toBeUndefined()
+		await box(wrapper).trigger('keydown', {key: 'Enter', ctrlKey: true})
+		await flushPromises()
+		expect(changes(sent)).toEqual(['POST /tasks/5/comments {"comment":"<p>Hi <mention-user data-id=\\"sam\\" data-label=\\"Sam Doe\\"></mention-user></p>"}'])
+	})
+
+	it('leaves the keys of an input method that is putting text together to it', async () => {
+		const {wrapper} = await open(talked())
+		await box(wrapper).trigger('focus')
+		await flushPromises()
+		await write(box(wrapper), '@sa')
+		await box(wrapper).trigger('keydown', {key: 'Enter', isComposing: true})
+		await flushPromises()
+		expect((box(wrapper).element as HTMLTextAreaElement).value).toBe('@sa')
+		expect(box(wrapper).attributes('aria-expanded')).toBe('true')
+	})
+
+	it('keeps the keyboard where the person is: in the field of a change, on the second Delete', async () => {
+		const {wrapper} = await open(talked())
+		await wrapper.find('[data-comment="2"] [data-comment-change]').trigger('click')
+		await flushPromises()
+		expect(document.activeElement).toBe(wrapper.find('[data-comment="2"] [data-comment-text]').element)
+		await wrapper.find('[data-comment="2"] [data-comment-cancel]').trigger('click')
+		await flushPromises()
+		expect(document.activeElement).toBe(wrapper.find('[data-comment="2"] [data-comment-change]').element)
+		await wrapper.find('[data-comment="2"] [data-comment-delete]').trigger('click')
+		await flushPromises()
+		expect(document.activeElement).toBe(wrapper.find('[data-comment="2"] [data-comment-delete-yes]').element)
+		await wrapper.find('[data-comment="2"] [data-comment-delete-yes]').trigger('click')
+		await flushPromises()
+		expect(document.activeElement).toBe(wrapper.find('[data-comments] h3').element)
+	})
+
 	it('leaves a change with Cancel or Escape, and the task stays open', async () => {
 		const {wrapper, sent} = await open(talked())
 		await wrapper.find('[data-comment="2"] [data-comment-change]').trigger('click')
@@ -1139,8 +1199,7 @@ describe('comments in the panel', () => {
 
 	it('is brought to the comment its address names, which a notification opens', async () => {
 		const world = talked()
-		const sent = server(world)
-		void sent
+		server(world)
 		await startSession()
 		await flushPromises()
 		const router = createRouter({history: createMemoryHistory(), routes: [{path: '/tasks/:id', name: 'task', component: {template: '<i />'}}]})

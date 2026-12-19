@@ -58,7 +58,7 @@
 				type="submit"
 				look="primary"
 				:busy="busy"
-				:disabled="!modelValue.trim()"
+				:disabled="!modelValue.trim() || waiting"
 				data-comment-send
 			>
 				{{ action }}
@@ -81,9 +81,10 @@
 </template>
 
 <script setup lang="ts">
-import {nextTick, ref, useId, useTemplateRef} from 'vue'
+import {computed, nextTick, ref, useId, useTemplateRef} from 'vue'
 import CButton from '@/components/ui/CButton.vue'
 import {type Mentionable, mentionAt, suggested} from '@/comments/text'
+import {composing} from '@/keys'
 
 /**
  * Where a comment is written: plain text, with the people who can see
@@ -100,6 +101,12 @@ const props = defineProps<{
 	busy?: boolean
 	/** Whether it can be left without sending: a change to a comment. */
 	cancels?: boolean
+	/**
+	 * Whether the people are known (or couldn't be loaded, and won't be).
+	 * Until then, what names someone with an @ isn't sent: it would go as
+	 * text, and tell no one.
+	 */
+	ready: boolean
 }>()
 
 const emit = defineEmits<{
@@ -112,6 +119,7 @@ const emit = defineEmits<{
 
 const uid = useId()
 const field = useTemplateRef<HTMLTextAreaElement>('field')
+const waiting = computed(() => !props.ready && props.modelValue.includes('@'))
 
 /** The people offered for the name at the caret, and which of them the keyboard is on. */
 const offered = ref<Mentionable[]>([])
@@ -145,6 +153,10 @@ async function choose(person: Mentionable): Promise<void> {
 }
 
 function onKey(event: KeyboardEvent): void {
+	// A key that goes to an input method putting text together isn't meant for this.
+	if (composing(event)) {
+		return
+	}
 	if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
 		event.preventDefault()
 		send()
@@ -174,7 +186,7 @@ function onKey(event: KeyboardEvent): void {
 }
 
 function send(): void {
-	if (props.modelValue.trim() && !props.busy) {
+	if (props.modelValue.trim() && !props.busy && !waiting.value) {
 		offered.value = []
 		emit('send')
 	}

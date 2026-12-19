@@ -1,4 +1,4 @@
-import {safeHtml} from '@/notes/html'
+import {inert, safeHtml} from '@/notes/html'
 
 // A comment is HTML, as the classic app's editor writes it. Here one is
 // written as plain text with mentions, and sent as that HTML: paragraphs,
@@ -11,25 +11,12 @@ export interface Mentionable {
 }
 
 /**
- * A comment's HTML, taken apart where it runs nothing and loads nothing:
- * a template's content belongs to a document of its own that is never
- * shown. Nothing of it may be put into the page's document before it is
- * made safe, not even into an element that isn't shown: an image there
- * starts to load, and what it carries for when that fails runs.
- */
-function parsed(html: string): HTMLTemplateElement {
-	const template = document.createElement('template')
-	template.innerHTML = html
-	return template
-}
-
-/**
  * A comment made safe to show, by the rules a task's notes are shown by
  * (notes/html.ts): markup in it can't run and loads nothing. A mention
  * is an empty element of its own kind; it is shown as the name it has.
  */
 export function shownComment(html: string): string {
-	const template = parsed(html)
+	const template = inert(html)
 	for (const mention of template.content.querySelectorAll('mention-user')) {
 		// Made in the template's own document, like everything else in it.
 		const strong = template.content.ownerDocument.createElement('strong')
@@ -47,7 +34,7 @@ export function shownComment(html: string): string {
  */
 export function asText(html: string): string | null {
 	const lines: string[] = []
-	for (const node of parsed(html).content.childNodes) {
+	for (const node of inert(html).content.childNodes) {
 		if (node.nodeType === Node.TEXT_NODE && !node.textContent?.trim()) {
 			continue
 		}
@@ -69,6 +56,19 @@ export function asText(html: string): string | null {
 		lines.push(line)
 	}
 	return lines.join('\n')
+}
+
+/**
+ * The people a comment mentions already, as it says them. A change to
+ * the comment keeps them, also one who isn't among the people now (the
+ * list of them didn't load, or they left the list): leaving out the
+ * mention would be a change no one made.
+ */
+export function mentionsOf(html: string): Mentionable[] {
+	return [...inert(html).content.querySelectorAll('mention-user')].flatMap(mention => {
+		const username = mention.getAttribute('data-id')
+		return username ? [{username, name: mention.getAttribute('data-label') || undefined}] : []
+	})
 }
 
 function escaped(text: string): string {

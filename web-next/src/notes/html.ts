@@ -42,16 +42,22 @@ export function linkable(address: string): boolean {
 	return LINKED.test(address)
 }
 
-function parsed(html: string): DocumentFragment {
+/**
+ * HTML someone else wrote, taken apart where it runs nothing and loads
+ * nothing: a template's content belongs to a document of its own that is
+ * never shown. Nothing of it may be put into the page's document before
+ * it is made safe, not even into an element that isn't shown: an image
+ * there starts to load, and what it carries for when that fails runs.
+ */
+export function inert(html: string): HTMLTemplateElement {
 	const template = document.createElement('template')
-	// A template's content runs nothing and loads nothing.
 	template.innerHTML = html
-	return template.content
+	return template
 }
 
 /** Whether notes have only what this app's editor can hold, so that saving them from here loses nothing. */
 export function editable(html: string): boolean {
-	for (const element of parsed(html).querySelectorAll('*')) {
+	for (const element of inert(html).content.querySelectorAll('*')) {
 		const tag = element.tagName.toLowerCase()
 		if (!HELD.has(tag)) {
 			return false
@@ -84,7 +90,7 @@ export function editable(html: string): boolean {
 
 /** Whether notes say anything: an editor leaves an empty paragraph behind. */
 export function hasText(html: string | undefined | null): boolean {
-	return (parsed(html ?? '').textContent ?? '').trim() !== ''
+	return (inert(html ?? '').content.textContent ?? '').trim() !== ''
 }
 
 /** This module's own sanitiser: its rules are added to no other. */

@@ -1,11 +1,13 @@
 <template>
 	<section
+		ref="root"
 		class="flex flex-col gap-3"
 		:aria-labelledby="uid + '-heading'"
 		data-comments
 	>
 		<h3
 			:id="uid + '-heading'"
+			tabindex="-1"
 			class="text-sm font-medium"
 		>
 			Comments
@@ -72,10 +74,11 @@
 					label="Your comment"
 					action="Save"
 					:people="people"
+					:ready="peopleReady"
 					:busy="changing.busy"
 					cancels
 					@send="saveChange"
-					@cancel="changing = null"
+					@cancel="leaveChange"
 					@people="emit('people')"
 				/>
 				<template v-else>
@@ -104,7 +107,7 @@
 							<CButton
 								look="plain"
 								:disabled="busyDeleting"
-								@click="deleting = null"
+								@click="keep(each.id)"
 							>
 								Keep
 							</CButton>
@@ -130,7 +133,7 @@
 								look="plain"
 								:aria-label="`Delete your comment of ${each.when}`"
 								data-comment-delete
-								@click="deleting = each.id"
+								@click="askDelete(each.id)"
 							>
 								Delete
 							</CButton>
@@ -146,6 +149,7 @@
 			label="Write a comment"
 			action="Comment"
 			:people="people"
+			:ready="peopleReady"
 			:busy="adding"
 			data-comment-new
 			@send="add"
@@ -155,14 +159,14 @@
 </template>
 
 <script setup lang="ts">
-import {computed, nextTick, ref, useId, watch} from 'vue'
+import {computed, nextTick, ref, useId, useTemplateRef, watch} from 'vue'
 import {useRoute} from 'vue-router'
 import {sayProblem} from '@/client/problem'
 import {useCommentChanges, useComments} from '@/client/queries/comments'
 import CommentBox from '@/components/tasks/panel/CommentBox.vue'
 import CButton from '@/components/ui/CButton.vue'
 import {useToasts} from '@/components/ui/toasts'
-import {asHtml, asText, type Mentionable, shownComment} from '@/comments/text'
+import {asHtml, asText, type Mentionable, mentionsOf, shownComment} from '@/comments/text'
 import {type Day, dayIn, dayLabel, timeIn} from '@/tasks/days'
 
 /**
@@ -180,6 +184,8 @@ const props = defineProps<{
 	me: number | undefined
 	/** The people who can see the task, once they are known: those an @ can name. */
 	people: readonly Mentionable[]
+	/** Whether the people are known, or couldn't be loaded. A comment that names someone waits for them. */
+	peopleReady: boolean
 	/** The time zone times are said in, and the day it is there. */
 	zone: string
 	today: Day
@@ -193,6 +199,7 @@ const emit = defineEmits<{
 }>()
 
 const uid = useId()
+const root = useTemplateRef<HTMLElement>('root')
 const route = useRoute()
 const toasts = useToasts()
 const comments = useComments(() => props.task)
@@ -200,6 +207,7 @@ const changes = useCommentChanges()
 
 const shown = computed(() => (comments.data.value ?? []).map(each => {
 	const at = each.created ? new Date(each.created) : null
+	const mine = props.me !== undefined && each.author?.id === props.me
 	return {
 		id: each.id,
 		who: each.author?.name || each.author?.username || 'Someone',
@@ -207,11 +215,18 @@ const shown = computed(() => (comments.data.value ?? []).map(each => {
 		when: at && !Number.isNaN(at.getTime()) ? `${dayLabel(dayIn(at, props.zone), props.today)}, ${timeIn(at, props.zone)}` : '',
 		// The server stamps both when it is written: only a later change counts.
 		edited: Boolean(each.created && each.updated && Date.parse(each.updated) - Date.parse(each.created) > 1000),
-		mine: props.me !== undefined && each.author?.id === props.me,
+		mine,
 		html: shownComment(each.comment ?? ''),
-		text: asText(each.comment ?? ''),
+		// Asked only of a person's own: those are the ones that can be changed.
+		text: mine ? asText(each.comment ?? '') : null,
 	}
 }))
+
+/** The keyboard goes to what took the place of the button it was on, which is gone. */
+async function focusOn(selector: string): Promise<void> {
+	await nextTick()
+	root.value?.querySelector<HTMLElement>(selector)?.focus()
+}
 
 // A comment's own address: #comment-12, which a notification opens. It is
 // brought into view once, when the comments are there.
@@ -238,11 +253,15 @@ const text = ref('')
 const adding = ref(false)
 
 async function add(): Promise<void> {
+	const task = props.task
 	adding.value = true
 	try {
-		await changes.add(props.task, asHtml(text.value, props.people))
+		await changes.add(task, asHtml(text.value, props.people))
 		// Kept until the server has it: what was written isn't lost to a failure.
-		text.value = ''
+		// Not what was written since for another task, opened meanwhile.
+		if (props.task === task) {
+			text.value = ''
+		}
 	} catch (error) {
 		toasts.show(sayProblem(error, 'The comment couldn\'t be sent.'), {problem: true})
 	} finally {
@@ -257,7 +276,16 @@ const changing = ref<{id: number, text: string, busy: boolean} | null>(null)
 function change(id: number, as: string | null): void {
 	if (as !== null) {
 		changing.value = {id, text: as, busy: false}
+		// The people it may name are asked for now: it can be saved without the keyboard ever being in it.
+		emit('people')
+		void focusOn(`[data-comment="${id}"] [data-comment-text]`)
 	}
+}
+
+function leaveChange(): void {
+	const id = changing.value?.id
+	changing.value = null
+	void focusOn(`[data-comment="${id}"] [data-comment-change]`)
 }
 
 async function saveChange(): Promise<void> {
@@ -267,8 +295,12 @@ async function saveChange(): Promise<void> {
 	}
 	now.busy = true
 	try {
-		await changes.edit(props.task, now.id, asHtml(now.text, props.people))
-		changing.value = null
+		// The people it names already stay named, whoever is among the people now.
+		const was = comments.data.value?.find(each => each.id === now.id)?.comment ?? ''
+		await changes.edit(props.task, now.id, asHtml(now.text, [...props.people, ...mentionsOf(was)]))
+		if (changing.value === now) {
+			leaveChange()
+		}
 	} catch (error) {
 		now.busy = false
 		toasts.show(sayProblem(error, 'The comment couldn\'t be saved.'), {problem: true})
@@ -278,11 +310,23 @@ async function saveChange(): Promise<void> {
 const deleting = ref<number | null>(null)
 const busyDeleting = ref(false)
 
+function askDelete(id: number): void {
+	deleting.value = id
+	void focusOn(`[data-comment="${id}"] [data-comment-delete-yes]`)
+}
+
+function keep(id: number): void {
+	deleting.value = null
+	void focusOn(`[data-comment="${id}"] [data-comment-delete]`)
+}
+
 async function remove(id: number): Promise<void> {
 	busyDeleting.value = true
 	try {
 		await changes.remove(props.task, id)
 		deleting.value = null
+		// The comment is gone, and the button with it: the keyboard goes to the comments' heading.
+		void focusOn('h3')
 	} catch (error) {
 		toasts.show(sayProblem(error, 'The comment couldn\'t be deleted.'), {problem: true})
 	} finally {
