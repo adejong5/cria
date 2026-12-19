@@ -66,6 +66,7 @@
 					:movable="movable"
 					:draggable="movable"
 					:class="dropLooks(item.row.task.id)"
+					@fold="fold"
 					@check="checking.set(item.row, $event)"
 					@move="step(item.row, $event)"
 					@indent="indent(item.row, $event)"
@@ -121,6 +122,7 @@
 						v-bind="item.bind"
 						:today="today"
 						:may-check="mayWrite"
+						@fold="fold"
 						@check="checking.set(item.row, $event)"
 					/>
 				</ul>
@@ -211,7 +213,7 @@ const doneRows = computed(() => {
 })
 
 // Subtasks under their parents: the open ones among the open, the finished among the finished.
-const {nest} = useNesting()
+const {nest, fold} = useNesting()
 const openTree = computed(() => treeOf(openRows.value))
 const openNested = computed(() => nest(openRows.value, openTree.value))
 const doneNested = computed(() => nest(doneRows.value))
@@ -249,10 +251,9 @@ function moveTo(row: Row, index: number): boolean {
 	if (position === null) {
 		return false
 	}
-	const top = openTree.value.parentOf.get(row.task.id) === null
 	sayMoved(row, moving.mutateAsync({task: row.task.id, position}), () => {
-		// How many there are is only known once the whole list is loaded.
-		return open.hasNextPage.value && top
+		// How many there are is only known once the whole list is loaded: of subtasks too.
+		return open.hasNextPage.value
 			? `${row.task.title} is now number ${index + 1}.`
 			: `${row.task.title} is now ${index + 1} of ${tasks.length}.`
 	})

@@ -133,7 +133,7 @@
 			:aria-expanded="!folded"
 			:aria-label="folded ? `Show the ${count(under, 'subtask', 'subtasks')} of ${title}` : `Hide the subtasks of ${title}`"
 			data-fold
-			@click="emit('fold', !folded)"
+			@click="emit('fold', row.task.id, !folded)"
 		>
 			<svg
 				viewBox="0 0 16 16"
@@ -198,7 +198,7 @@ const emit = defineEmits<{
 	move: [step: -1 | 1]
 	/** 1: under the task above. -1: out from under its parent. */
 	indent: [by: -1 | 1]
-	fold: [folded: boolean]
+	fold: [task: number, folded: boolean]
 }>()
 
 // A row is indented no further than this: a phone has little width to give.

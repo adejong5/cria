@@ -10,7 +10,6 @@ export interface Placed {
 		parent: Nested['parent']
 		under: number
 		folded: boolean
-		onFold: (to: boolean) => void
 	}
 }
 
@@ -18,7 +17,9 @@ export interface Placed {
  * Subtasks under their parents, the way every list shows them: `nest`
  * puts rows that are shown together in that order (by their `tree`,
  * where the list has built it already). It is for a computed value: the
- * tree is built once for the rows, not each time they are drawn.
+ * tree is built once for the rows, not each time they are drawn. `fold`
+ * is what a row's `fold` is answered with: one function for all rows, so
+ * that folding one doesn't draw the others again.
  */
 export function useNesting() {
 	const {folded, set} = useFolded()
@@ -29,8 +30,7 @@ export function useNesting() {
 			parent: item.parent,
 			under: item.children,
 			folded: item.folded,
-			onFold: (to: boolean) => set(item.row.task.id, to),
 		},
 	}))
-	return {nest}
+	return {nest, fold: set}
 }

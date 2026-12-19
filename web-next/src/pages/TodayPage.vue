@@ -72,6 +72,7 @@
 						:today="today"
 						:list-name="names.get(item.row.task.project_id ?? 0)"
 						:may-check="mayCheck(item.row)"
+						@fold="fold"
 						@check="checking.set(item.row, $event)"
 					/>
 				</ul>
@@ -114,6 +115,7 @@
 						due="time"
 						:list-name="names.get(item.row.task.project_id ?? 0)"
 						:may-check="mayCheck(item.row)"
+						@fold="fold"
 						@check="checking.set(item.row, $event)"
 					/>
 				</ul>
@@ -175,7 +177,7 @@ const hasOverdue = computed(() => groups.value.late.length > 0 || moreLate.value
 const {names, mayCheck} = useListNames()
 const checking = useChecking()
 // A subtask shows under its parent where both are in the same group.
-const {nest} = useNesting()
+const {nest, fold} = useNesting()
 const lateRows = computed(() => nest(groups.value.late))
 const todayRows = computed(() => nest(groups.value.today))
 

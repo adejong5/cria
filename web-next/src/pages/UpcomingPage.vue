@@ -48,6 +48,7 @@
 						due="time"
 						:list-name="names.get(item.row.task.project_id ?? 0)"
 						:may-check="mayCheck(item.row)"
+						@fold="fold"
 						@check="checking.set(item.row, $event)"
 					/>
 				</ul>
@@ -85,7 +86,7 @@ const {user} = useSession()
 const {zone, today} = useNow()
 const tasks = useDueTasks('after', today, zone)
 // A subtask shows under its parent where both are due on the same day.
-const {nest} = useNesting()
+const {nest, fold} = useNesting()
 const days = computed(() => forUpcoming(ownOnly(rowsFrom(tasks.data.value?.pages, zone.value), user.value?.id), today.value)
 	.map(group => ({day: group.day, rows: nest(group.rows)})))
 const {names, mayCheck} = useListNames()
