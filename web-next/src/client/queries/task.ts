@@ -5,7 +5,7 @@ import type {Task as ApiTask, JsonPatchOp, Schedule} from '@/client/generated/ty
 import {ApiProblem} from '@/client/problem'
 import {type KnownLabel, makeLabel} from '@/client/queries/labels'
 import type {Person} from '@/client/queries/people'
-import {askAgain, began, ended, eventKey, taskEverywhere, ofList, type One, oneKey, outOfEveryPage, scheduleEverywhere, TASKS} from '@/client/queries/tasks'
+import {askAgain, began, ended, eventKey, taskEverywhere, unsettled, ofList, type One, oneKey, outOfEveryPage, scheduleEverywhere, TASKS} from '@/client/queries/tasks'
 import {inItsTurn} from '@/client/queries/turns'
 import {isTask, type Task} from '@/tasks/task'
 
@@ -23,10 +23,16 @@ export function useTask(id: MaybeRefOrGetter<number | undefined>) {
 			if (task === undefined) {
 				throw new Error('no task to ask for')
 			}
-			const [read, schedule] = await Promise.all([
+			const [read, first] = await Promise.all([
 				tasksRead({path: {task}}),
 				criaTaskScheduleRead({path: {task}}),
 			])
+			// Whether the rule still gives a next date may not be worked out
+			// yet (see pageOf): asked again, a few times.
+			let schedule = first
+			for (let tries = 0; tries < 3 && unsettled(schedule.data); tries++) {
+				schedule = await criaTaskScheduleRead({path: {task}})
+			}
 			const may = read.data.max_permission ?? 0
 			if (!isTask(read.data)) {
 				throw new Error('the answer is no task')
@@ -178,8 +184,8 @@ function touchedBy(queries: QueryClient, id: number, fields: Fields, timing: Tim
 	return set.includes('title') || set.includes('priority') ? ofList(listOf(queries, id)) : null
 }
 
-/** What of a task's schedule its panel changes: whether the due date has a time, and its time zone. */
-export type Timing = Pick<Schedule, 'has_time' | 'timezone'>
+/** What of a task's schedule its panel changes: whether the due date has a time, its time zone, and how it repeats. */
+export type Timing = Pick<Schedule, 'has_time' | 'timezone' | 'rrule' | 'repeat_from'>
 
 const NO_DATE = '0001-01-01T00:00:00Z'
 
@@ -211,7 +217,8 @@ export function useChangeTask() {
 		return inTurn(queries, id, touchedBy(queries, id, fields, timing), () => {
 			taskEverywhere(queries, id, task => ({...task, ...held(fields)}))
 			if (timing) {
-				scheduleEverywhere(queries, id, schedule => ({...schedule, ...timing}))
+				// Whether a new rule gives a next date is the server's to say.
+				scheduleEverywhere(queries, id, schedule => ({...schedule, ...timing, ...('rrule' in timing ? {rule_stalled: undefined} : {})}))
 			}
 		}, async () => {
 			if (timing) {

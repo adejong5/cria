@@ -196,6 +196,34 @@ describe('a list\'s tasks', () => {
 		expect(sent.at(-1)).toEqual({method: 'PATCH', path: '/tasks/2', body: [{op: 'replace', path: '/done', value: false}]})
 	})
 
+	it('says on the row when a repeat\'s rule gives no next date', async () => {
+		const world = groceries()
+		world.schedules![1] = {has_time: false, timezone: 'UTC', rrule: 'FREQ=MONTHLY;BYMONTHDAY=31', rule_stalled: true}
+		const {wrapper} = await open('/lists/2', world)
+		const mark = row(wrapper, 'Milk').find('[data-mark="repeats"]')
+		expect(mark.attributes('aria-label')).toBe('Repeats, but its rule gives no next date')
+		expect(mark.attributes('data-warns')).toBeDefined()
+	})
+
+	it('asks again for the schedules the server hasn\'t worked out, and only those, a few times', async () => {
+		const world = groceries()
+		world.schedules![1] = {has_time: false, timezone: 'UTC', rrule: 'FREQ=MONTHLY;BYMONTHDAY=31', rule_stalled: true}
+		world.unsettledFor = 2
+		const {wrapper, sent} = await open('/lists/2', world)
+		const asked = sent.asked.filter(address => address.startsWith('/tasks/schedules')).map(address => new URLSearchParams(address.split('?')[1]).get('task_ids'))
+		expect(asked).toEqual(['1,2,3', '1', '1'])
+		expect(row(wrapper, 'Milk').find('[data-mark="repeats"]').attributes('data-warns')).toBeDefined()
+	})
+
+	it('gives up asking after a few times, and marks the repeat without a warning', async () => {
+		const world = groceries()
+		world.schedules![1] = {has_time: false, timezone: 'UTC', rrule: 'FREQ=DAILY'}
+		world.unsettledFor = 99
+		const {wrapper, sent} = await open('/lists/2', world)
+		expect(sent.asked.filter(address => address.startsWith('/tasks/schedules'))).toHaveLength(4)
+		expect(row(wrapper, 'Milk').find('[data-mark="repeats"]').attributes('aria-label')).toBe('Repeats')
+	})
+
 	it('moves a repeating task on to its next date, and takes that back too', async () => {
 		const world = groceries()
 		world.schedules![1] = {has_time: false, timezone: 'UTC', rrule: 'FREQ=DAILY'}

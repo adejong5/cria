@@ -52,13 +52,34 @@ async function pageOf(got: PaginatedTask): Promise<TaskPage> {
 	// The server reads the ids as one value with commas between them ("1,2,3"),
 	// not as the value given once for each, which is how the client writes a list
 	// (issue #75: the API's description should say so, and this goes away).
-	const schedules = tasks.length
+	const ask = async (ids: number[]) => ids.length
 		? (await criaTaskSchedulesList({
-			query: {task_ids: tasks.map(task => task.id)},
+			query: {task_ids: ids},
 			querySerializer: {array: {explode: false, style: 'form'}},
 		})).data ?? []
 		: []
+	let schedules = await ask(tasks.map(task => task.id))
+	// Whether a rule still gives a next date takes the server a moment for
+	// each: one request works out only so many, and leaves the rest out.
+	// Those are asked for again, a few times and no more: a row can do
+	// without the answer, and the task's panel asks for its own.
+	for (let tries = 0; tries < STALLED_TRIES; tries++) {
+		const open = schedules.filter(unsettled)
+		if (!open.length) {
+			break
+		}
+		const now = await ask(open.flatMap(each => each.task_id ?? []))
+		schedules = schedules.map(each => now.find(other => other.task_id === each.task_id) ?? each)
+	}
 	return {tasks, schedules, page: got.page ?? 1, pages: got.total_pages ?? 1}
+}
+
+/** How often the schedules a request left unsettled are asked for again. */
+const STALLED_TRIES = 3
+
+/** Whether the server hasn't yet said if a schedule's rule still gives a next date. */
+export function unsettled(schedule: Schedule | undefined): boolean {
+	return Boolean(schedule?.rrule) && schedule?.rule_stalled === undefined
 }
 
 function nextPage(last: TaskPage): number | undefined {

@@ -101,6 +101,12 @@
 					/>
 				</div>
 
+				<RepeatField
+					v-bind="repeat"
+					:stalled="schedule?.rule_stalled === true"
+					@save="save(() => changes.set(id, {}, $event), 'The repeat couldn\'t be saved.')"
+				/>
+
 				<div class="grid grid-cols-2 gap-3">
 					<div class="flex min-w-0 flex-col gap-1">
 						<label
@@ -244,7 +250,7 @@
 					<template v-if="created">
 						{{ created }}
 					</template>
-					Comments, subtasks, attachments and repeating are in the
+					Comments, subtasks and attachments are in the
 					<a
 						:href="classic"
 						class="text-primary-text underline"
@@ -281,6 +287,7 @@ import {useTaskDates} from '@/components/tasks/panel/dates'
 import {PANEL_FRAME} from '@/components/tasks/panelFrame'
 import PickMany, {type Option} from '@/components/tasks/panel/PickMany.vue'
 import RemindersField from '@/components/tasks/panel/RemindersField.vue'
+import RepeatField from '@/components/tasks/panel/RepeatField.vue'
 import WhenField from '@/components/tasks/panel/WhenField.vue'
 import CButton from '@/components/ui/CButton.vue'
 import CloseIcon from '@/components/ui/CloseIcon.vue'
@@ -294,6 +301,7 @@ import {useChecking} from '@/tasks/checking'
 import {dateLabel, dayIn, dayLabel, timeIn} from '@/tasks/days'
 import {dateOf, levels, priorityOf, type When} from '@/tasks/edit'
 import {useNow} from '@/tasks/now'
+import {sayRepeat} from '@/tasks/repeat'
 import {rowsFrom} from '@/tasks/rows'
 import {instantOf, type Level, levelOf} from '@/tasks/task'
 
@@ -408,6 +416,16 @@ const {zone, hasTime, due, start, end, dated, setDue, setOther, setZone, zones, 
 /** Whether "Start, end and time zone" is folded out. */
 const more = ref(false)
 
+/** How the task repeats, as the repeat field and the sentence about it take it. */
+const repeat = computed(() => ({
+	rrule: schedule.value?.rrule ?? '',
+	from: schedule.value?.repeat_from === 'completion' ? 'completion' as const : 'due' as const,
+	classic: {after: task.value?.repeat_after ?? 0, mode: task.value?.repeat_mode ?? 0},
+	due: due.value.day,
+	zone: zone.value,
+	today: today.value,
+}))
+
 // The list. Moving a task is choosing another.
 const lists = useLists()
 const inbox = computed(() => user.value?.settings?.default_project_id)
@@ -483,6 +501,7 @@ const facts = computed(() => {
 	}
 	return [
 		{name: 'Due', says: [say(due.value), dueHint.value].filter(Boolean).join(' · ')},
+		{name: 'Repeats', says: [sayRepeat(repeat.value), schedule.value?.rule_stalled === true ? 'Its rule gives no next date: completing the task will end the repeat.' : ''].filter(Boolean).join(' · ')},
 		{name: 'List', says: listName.value},
 		{name: 'Priority', says: level.value === 4 ? '' : levels.find(each => each.level === level.value)!.label},
 		{name: 'Labels', says: ownLabels.value.map(label => label.label).join(', ')},

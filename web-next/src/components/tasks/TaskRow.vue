@@ -55,8 +55,10 @@
 					v-for="mark in marks"
 					:key="mark.id"
 					class="inline-flex items-center gap-1"
+					:class="mark.warns ? 'text-danger' : ''"
 					role="img"
 					:aria-label="mark.label"
+					:data-warns="mark.warns ? '' : undefined"
 					:data-mark="mark.id"
 				>
 					<svg
@@ -168,6 +170,8 @@ interface Mark {
 	icon: string
 	/** A count beside the icon. */
 	text: string
+	/** Something about it needs the person. */
+	warns?: boolean
 }
 
 function count(many: number, one: string, more: string): string {
@@ -178,7 +182,8 @@ const marks = computed(() => {
 	const has = props.row.marks
 	const all: Mark[] = []
 	if (has.repeats) {
-		all.push({id: 'repeats', label: 'Repeats', icon: 'M3 7V6a2 2 0 0 1 2-2h7m0 0L10 2m2 2l-2 2m3 3v1a2 2 0 0 1-2 2H4m0 0l2 2m-2-2l2-2', text: ''})
+		// A rule that gives no next date is said where the repeat is: the task's panel says what to do.
+		all.push({id: 'repeats', label: has.stalled ? 'Repeats, but its rule gives no next date' : 'Repeats', warns: has.stalled, icon: 'M3 7V6a2 2 0 0 1 2-2h7m0 0L10 2m2 2l-2 2m3 3v1a2 2 0 0 1-2 2H4m0 0l2 2m-2-2l2-2', text: ''})
 	}
 	if (has.subtasks) {
 		all.push({id: 'subtasks', label: `${has.subtasks.done} of ${count(has.subtasks.all, 'subtask', 'subtasks')} done`, icon: 'M3 3v6a2 2 0 0 0 2 2h3m3-2.5l1.5 1.5L15 8', text: `${has.subtasks.done}/${has.subtasks.all}`})

@@ -515,6 +515,38 @@ describe('the task panel', () => {
 		expect(changes(sent)).toEqual(['PATCH /tasks/5 [{"op":"add","path":"/due_date","value":"2026-12-26T06:00:00.000Z"}]'])
 	})
 
+	it('sets how the task repeats, on its schedule, and says the rule the server gives back', async () => {
+		const world = home({due_date: '2026-12-24T06:00:00Z'})
+		world.schedules = {5: {has_time: false, timezone: 'America/Chicago'}}
+		const {wrapper, sent} = await open(world)
+		// 24 December 2026 is a Thursday.
+		await set(wrapper, '[data-field="repeat"]', 'weekly')
+		expect(changes(sent)).toEqual(['PATCH /tasks/5/schedule [{"op":"add","path":"/rrule","value":"FREQ=WEEKLY;BYDAY=TH"},{"op":"add","path":"/repeat_from","value":"due"}]'])
+		expect(wrapper.find('[data-repeat-says]').text()).toBe('Every Thursday.')
+		expect((wrapper.find('[data-field="repeat"]').element as HTMLSelectElement).value).toBe('weekly')
+		expect(wrapper.find('[data-repeat-stalled]').exists()).toBe(false)
+	})
+
+	it('warns when the server says the rule gives no next date, asking again until it says', async () => {
+		const world = home({due_date: '2026-12-24T06:00:00Z'})
+		world.schedules = {5: {has_time: false, timezone: 'America/Chicago', rrule: 'FREQ=MONTHLY;BYMONTHDAY=31', rule_stalled: true}}
+		world.unsettledFor = 2
+		const {wrapper, sent} = await open(world)
+		expect(sent.asked.filter(address => address === '/tasks/5/schedule')).toHaveLength(3)
+		expect(wrapper.find('[data-repeat-stalled]').text()).toContain('Completing the task will end the repeat.')
+		expect(sent).toEqual([])
+	})
+
+	it('shows a rule it can\'t hold in words, and changes nothing by being opened', async () => {
+		const world = home({due_date: '2026-12-24T06:00:00Z'})
+		world.schedules = {5: {has_time: false, timezone: 'America/Chicago', rrule: 'FREQ=YEARLY;BYMONTH=3;BYMONTHDAY=1', repeat_from: 'completion'}}
+		const {wrapper, sent} = await open(world)
+		expect(wrapper.find('[data-repeat-says]').text()).toBe('By a rule set elsewhere: FREQ=YEARLY;BYMONTH=3;BYMONTHDAY=1, counted from the day it is finished. It stays as it is until you choose another.')
+		wrapper.unmount()
+		await flushPromises()
+		expect(sent).toEqual([])
+	})
+
 	it('closes on Escape, and with its button', async () => {
 		const {wrapper} = await open(home())
 		await wrapper.find('[data-task-panel]').trigger('keydown', {key: 'Escape'})
@@ -566,10 +598,14 @@ describe('a task that can only be read', () => {
 	}
 
 	it('says what the task is', async () => {
-		const {wrapper} = await open(shared())
+		const world = shared()
+		world.schedules![5]!.rrule = 'FREQ=WEEKLY;INTERVAL=2;BYDAY=TH'
+		world.schedules![5]!.rule_stalled = true
+		const {wrapper} = await open(world)
 		expect(wrapper.find('h2').text()).toBe('Water the plants')
 		expect(wrapper.findAll('dt').map(name => `${name.text()}: ${wrapper.find(`[data-fact="${name.text()}"]`).text()}`)).toEqual([
 			'Due: Thursday 5:30 PM',
+			'Repeats: Every other Thursday · Its rule gives no next date: completing the task will end the repeat.',
 			'List: Read only',
 			'Priority: P1 · Urgent',
 			'Labels: Errands',

@@ -61,7 +61,7 @@ describe('levelOf', () => {
 
 describe('marksOf', () => {
 	it('marks nothing on a plain task', () => {
-		expect(marksOf({title: 'Plain', description: '<p></p>'}, undefined)).toEqual({repeats: false, notes: false, comments: 0, attachments: 0, subtasks: null})
+		expect(marksOf({title: 'Plain', description: '<p></p>'}, undefined)).toEqual({repeats: false, stalled: false, notes: false, comments: 0, attachments: 0, subtasks: null})
 	})
 
 	it('marks what a task has', () => {
@@ -70,7 +70,13 @@ describe('marksOf', () => {
 			comment_count: 3,
 			attachments: [{}, {}],
 			related_tasks: {subtask: [{done: true}, {done: false}, {done: false}], related: [{}]},
-		}, {rrule: 'FREQ=WEEKLY'})).toEqual({repeats: true, notes: true, comments: 3, attachments: 2, subtasks: {done: 1, all: 3}})
+		}, {rrule: 'FREQ=WEEKLY'})).toEqual({repeats: true, stalled: false, notes: true, comments: 3, attachments: 2, subtasks: {done: 1, all: 3}})
+	})
+
+	it('marks a rule that gives no next date, once the server says so', () => {
+		expect(marksOf({}, {rrule: 'FREQ=WEEKLY', rule_stalled: true}).stalled).toBe(true)
+		expect(marksOf({}, {rrule: 'FREQ=WEEKLY'}).stalled).toBe(false)
+		expect(marksOf({}, {rrule: '', rule_stalled: true}).stalled).toBe(false)
 	})
 
 	it('knows the classic app\'s repeats too', () => {

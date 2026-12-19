@@ -72,6 +72,8 @@ export function levelOf(priority: number | undefined | null): Level {
 /** What a row marks about a task, besides what it writes out. */
 export interface Marks {
 	repeats: boolean
+	/** Its rule gives no next date from where the task is now: completing it ends the repeat. */
+	stalled: boolean
 	notes: boolean
 	comments: number
 	attachments: number
@@ -84,6 +86,7 @@ export function marksOf(task: ApiTask, schedule: Schedule | undefined): Marks {
 	const notes = (task.description ?? '').replace(/<[^>]*>/g, '').trim() !== ''
 	return {
 		repeats: Boolean(schedule?.rrule) || (task.repeat_after ?? 0) > 0 || task.repeat_mode === 1,
+		stalled: Boolean(schedule?.rrule) && schedule?.rule_stalled === true,
 		notes,
 		comments: task.comment_count ?? 0,
 		attachments: task.attachments?.length ?? 0,
