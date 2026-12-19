@@ -37,3 +37,17 @@ export function saySize(bytes: number): string {
 export function isPicture(mime: string | undefined): boolean {
 	return /^image\//i.test(mime ?? '')
 }
+
+/**
+ * What is said of a file that is over the server's limit, whether it is
+ * turned down here before it is sent or by the server after. `limit` is
+ * null where the server's limit isn't known. A size that reads the same
+ * as the limit is said as "a little over" it.
+ */
+export function sayTooLarge(name: string, size: number, limit: number | null): string {
+	if (limit === null) {
+		return `${name} is ${saySize(size)}, which is more than this server takes.`
+	}
+	const over = saySize(size) === saySize(limit) ? `a little over ${saySize(limit)}` : saySize(size)
+	return `${name} is too large: ${over}. A file can be up to ${saySize(limit)}.`
+}

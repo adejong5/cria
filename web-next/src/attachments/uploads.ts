@@ -1,7 +1,7 @@
 import {ref} from 'vue'
 import type {QueryClient} from '@tanstack/vue-query'
 import {useQueryClient} from '@tanstack/vue-query'
-import {limitBytes, saySize} from '@/attachments/size'
+import {limitBytes, sayTooLarge} from '@/attachments/size'
 import {onPersonChanged} from '@/auth/session'
 import {sayProblem} from '@/client/problem'
 import {Refused, reloadAttachments, uploadAttachment} from '@/client/queries/attachments'
@@ -64,8 +64,7 @@ function sayRefused(each: Sending, file: File, queries: QueryClient, error: unkn
 		return `${each.name} couldn't be added. ${error.message}`.trim()
 	}
 	// The server's own words for this name a limit of 0 bytes: ours are said.
-	const limit = limitBytes(heldServerInfo(queries)?.max_file_size)
-	return `${each.name} is ${saySize(file.size)}, which is more than this server takes${limit === null ? '' : ` (${saySize(limit)})`}.`
+	return sayTooLarge(each.name, file.size, limitBytes(heldServerInfo(queries)?.max_file_size))
 }
 
 /**

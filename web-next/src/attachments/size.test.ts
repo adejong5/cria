@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest'
-import {isPicture, limitBytes, saySize} from '@/attachments/size'
+import {isPicture, limitBytes, saySize, sayTooLarge} from '@/attachments/size'
 
 describe('the server\'s limit for a file', () => {
 	it('is read from its own words, in megabytes of 1024 × 1024 bytes', () => {
@@ -40,5 +40,21 @@ describe('a picture', () => {
 		expect(isPicture('IMAGE/JPEG')).toBe(true)
 		expect(isPicture('text/plain; charset=utf-8')).toBe(false)
 		expect(isPicture(undefined)).toBe(false)
+	})
+})
+
+describe('a file over the limit', () => {
+	const MB = 1024 * 1024
+
+	it('is said with its size and the limit', () => {
+		expect(sayTooLarge('film.mov', 3 * MB, MB)).toBe('film.mov is too large: 3 MB. A file can be up to 1 MB.')
+	})
+
+	it('is a little over a limit its size reads the same as', () => {
+		expect(sayTooLarge('film.mov', MB + 1, MB)).toBe('film.mov is too large: a little over 1 MB. A file can be up to 1 MB.')
+	})
+
+	it('is said without a limit where the server\'s isn\'t known', () => {
+		expect(sayTooLarge('film.mov', 3 * MB, null)).toBe('film.mov is 3 MB, which is more than this server takes.')
 	})
 })

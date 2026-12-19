@@ -230,7 +230,7 @@
 
 <script setup lang="ts">
 import {computed, nextTick, ref, useId, useTemplateRef, watch} from 'vue'
-import {isPicture, limitBytes, saySize} from '@/attachments/size'
+import {isPicture, limitBytes, saySize, sayTooLarge} from '@/attachments/size'
 import {sayProblem} from '@/client/problem'
 import {useAttachmentChanges, useAttachments} from '@/client/queries/attachments'
 import {useServerInfo} from '@/client/queries/info'
@@ -322,16 +322,11 @@ function add(given: Iterable<File>): void {
 	}
 	for (const file of given) {
 		if (limit.value !== null && file.size > limit.value) {
-			toasts.show(`${file.name} is too large: ${overBy(file.size, limit.value)}. A file can be up to ${saySize(limit.value)}.`, {problem: true})
+			toasts.show(sayTooLarge(file.name, file.size, limit.value), {problem: true})
 			continue
 		}
 		uploads.add(props.task, file)
 	}
-}
-
-/** A size that is over the limit, said so that it doesn't read the same as the limit. */
-function overBy(size: number, most: number): string {
-	return saySize(size) === saySize(most) ? `a little over ${saySize(most)}` : saySize(size)
 }
 
 function cancel(key: number): void {
