@@ -75,6 +75,20 @@ export interface World {
 	refuses?: (path: string, method: string) => boolean
 	/** Whether asking for this path, with this filter, fails on the server's side. */
 	fails?: (path: string, filter: string) => boolean
+	/** The files of each task, by the task's id. */
+	attachments?: Record<number, StoredAttachment[]>
+	/** The server's limit for a file, in its own words. "20MB" unless said. */
+	maxFileSize?: string
+	/** Whether the server has attachments turned off. */
+	noAttachments?: boolean
+	/** Holds back an upload before any of it reaches the server, for as long as the promise it gives takes. */
+	holdsUpload?: () => Promise<void> | undefined
+	/** The attachments, by id, that say they are pictures and that the server can't read as one. */
+	unreadable?: number[]
+	/** How many times the server is too busy to make a picture's small copy, before it does. */
+	busyPreviews?: number
+	/** Holds back the server's answer to an upload once all of it has gone and is stored. */
+	holdsSaved?: () => Promise<void> | undefined
 	/** The comments of each task, by the task's id, oldest first. */
 	comments?: Record<number, StoredComment[]>
 	/** The tasks each task is a subtask of, by the subtask's id. */
@@ -82,6 +96,18 @@ export interface World {
 	/** The state of each task's calendar event, by the task's id. */
 	events?: Record<number, {state: string, link?: string, user_id?: number}>
 }
+
+/** An attachment as the stand-in server keeps it. */
+export interface StoredAttachment {
+	id: number
+	task_id: number
+	file: {id: number, name: string, mime: string, size: number}
+	created_by?: {id: number, username: string, name?: string}
+	created?: string
+}
+
+/** The files a request carries. They come by XMLHttpRequest, which the app uploads with to say how far it is. */
+const carried = new WeakMap<Request, File[]>()
 
 /** A comment as the stand-in server keeps it. */
 export interface StoredComment {
@@ -191,12 +217,13 @@ export function server(world: World) {
 		})
 	}
 
-	vi.stubGlobal('fetch', vi.fn(async (input: Request) => {
+	const answers = vi.fn(async (input: Request): Promise<Response> => {
 		const url = new URL(input.url)
 		const path = url.pathname.replace('/api/v2', '')
 		asked.push(path + url.search)
-		const text = await input.clone().text()
-		const body: unknown = text ? JSON.parse(text) : undefined
+		const files = carried.get(input)
+		const text = files ? '' : await input.clone().text()
+		const body: unknown = files ? {files: files.map(file => file.name)} : text ? JSON.parse(text) : undefined
 		const parts = path.split('/').filter(Boolean)
 		const get = input.method === 'GET'
 		const id = Number(parts[1])
@@ -210,6 +237,9 @@ export function server(world: World) {
 		if (get && world.fails?.(path, url.searchParams.get('filter') ?? '')) {
 			return problem(500, 'Internal server error')
 		}
+		if (path === '/info') {
+			return json({version: 'test', max_file_size: world.maxFileSize ?? '20MB', task_attachments_enabled: !world.noAttachments})
+		}
 		if (get && path === '/projects') {
 			return json({items: world.lists, page: 1, total_pages: 1})
 		}
@@ -221,7 +251,7 @@ export function server(world: World) {
 		if (get && path === '/tasks') {
 			return listed(tasks(), url, false)
 		}
-		if (get && parts[0] === 'tasks' && parts.length <= 3 && Number.isInteger(id)) {
+		if (get && parts[0] === 'tasks' && (parts.length <= 3 || parts[2] === 'attachments') && Number.isInteger(id)) {
 			const one = all.find(each => each.id === id)
 			if (!one) {
 				return problem(404, 'This task does not exist')
@@ -237,6 +267,26 @@ export function server(world: World) {
 			}
 			if (parts[2] === 'comments') {
 				return json({items: world.comments?.[id] ?? [], page: 1, total_pages: 1})
+			}
+			if (parts[2] === 'attachments' && parts.length === 3) {
+				return json({items: world.attachments?.[id] ?? [], page: 1, total_pages: 1})
+			}
+			if (parts[2] === 'attachments') {
+				const found = world.attachments?.[id]?.find(each => each.id === Number(parts[3]))
+				if (!found) {
+					return problem(404, 'This task attachment does not exist.')
+				}
+				if (parts[4] === 'preview') {
+					if (world.busyPreviews) {
+						world.busyPreviews--
+						return problem(503, 'The server is busy making other previews.')
+					}
+					// As the server does: a small copy is made of a picture, and of nothing else.
+					return found.file.mime.startsWith('image/') && !world.unreadable?.includes(found.id)
+						? new Response(new Blob([`preview ${url.searchParams.get('size')} of ${found.file.name}`], {type: 'image/jpeg'}), {headers: {'Content-Type': 'image/jpeg'}})
+						: problem(422, 'No preview can be made of this attachment.')
+				}
+				return new Response(new Blob([`bytes of ${found.file.name}`], {type: found.file.mime}), {headers: {'Content-Type': found.file.mime}})
 			}
 			if (parts.length === 2) {
 				const list = world.lists.find(each => each.id === one.project_id)
@@ -299,6 +349,34 @@ export function server(world: World) {
 		if (input.method === 'DELETE' && parts.length === 2) {
 			task.deleted = true
 			return new Response(null, {status: 204})
+		}
+		if (parts[2] === 'attachments') {
+			const held = (world.attachments ??= {})[id] ??= []
+			if (input.method === 'POST') {
+				// As the server does: each file by itself, and the request is taken even when a file isn't.
+				const megabytes = Number.parseInt(world.maxFileSize ?? '20', 10)
+				const success: StoredAttachment[] = []
+				const errors: {code: number, message: string}[] = []
+				for (const file of files ?? []) {
+					if (file.size > megabytes * 1024 * 1024) {
+						errors.push({code: 4012, message: `The task attachment exceeds the configured file size of 0 bytes, filesize was ${file.size}`})
+						continue
+					}
+					const next = Math.max(0, ...Object.values(world.attachments).flat().map(each => each.id)) + 1
+					const made = {id: next, task_id: id, file: {id: next, name: file.name, mime: file.type || 'application/octet-stream', size: file.size}, created_by: {id: 1, username: 'robin'}}
+					held.push(made)
+					success.push(made)
+				}
+				return json({success: success.length ? success : null, errors: errors.length ? errors : null}, 201)
+			}
+			if (input.method === 'DELETE') {
+				const at = held.findIndex(each => each.id === Number(parts[3]))
+				if (at < 0) {
+					return problem(404, 'This task attachment does not exist.')
+				}
+				held.splice(at, 1)
+				return new Response(null, {status: 204})
+			}
 		}
 		if (parts[2] === 'comments') {
 			const comments = (world.comments ??= {})[id] ??= []
@@ -435,7 +513,76 @@ export function server(world: World) {
 			return json({due_date: NO_DATE, ...task, position: 0, comment_count: undefined})
 		}
 		return problem(404, 'Not found')
-	}))
+	})
+	vi.stubGlobal('fetch', answers)
+	// Uploads come by XMLHttpRequest. This one hands them to the stand-in
+	// above, and says how far it is twice: at half, and when all is sent.
+	vi.stubGlobal('XMLHttpRequest', class {
+		upload: {onprogress: ((event: {lengthComputable: boolean, loaded: number, total: number}) => void) | null} = {onprogress: null}
+		onload: (() => void) | null = null
+		onerror: (() => void) | null = null
+		onabort: (() => void) | null = null
+		responseType = ''
+		withCredentials = false
+		status = 0
+		statusText = ''
+		response: Blob | null = null
+		private method = ''
+		private url = ''
+		private headers = new Headers()
+		private answered = new Headers()
+		private aborted = false
+
+		open(method: string, url: string): void {
+			this.method = method
+			this.url = url
+		}
+
+		setRequestHeader(name: string, value: string): void {
+			this.headers.set(name, value)
+		}
+
+		getAllResponseHeaders(): string {
+			return [...this.answered].map(([name, value]) => `${name}: ${value}`).join('\r\n')
+		}
+
+		abort(): void {
+			if (!this.aborted && this.status === 0) {
+				this.aborted = true
+				this.onabort?.()
+			}
+		}
+
+		send(form: FormData): void {
+			void (async () => {
+				const files = form.getAll('files').filter((each): each is File => each instanceof File)
+				const total = files.reduce((sum, file) => sum + file.size, 0)
+				this.upload.onprogress?.({lengthComputable: true, loaded: Math.floor(total / 2), total})
+				await world.holdsUpload?.()
+				// Cancelled on its way: the server never has it.
+				if (this.aborted) {
+					return
+				}
+				this.upload.onprogress?.({lengthComputable: true, loaded: total, total})
+				const request = new Request(this.url, {method: this.method, headers: this.headers})
+				carried.set(request, files)
+				try {
+					const answer = await answers(request)
+					await world.holdsSaved?.()
+					if (this.aborted) {
+						return
+					}
+					this.answered = answer.headers
+					this.response = await answer.blob()
+					this.statusText = answer.statusText
+					this.status = answer.status
+					this.onload?.()
+				} catch {
+					this.onerror?.()
+				}
+			})()
+		}
+	})
 	// Not counted among what was sent, when that is compared.
 	Object.defineProperty(sent, 'asked', {value: asked, enumerable: false})
 	return sent as typeof sent & {asked: string[]}

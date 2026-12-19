@@ -60,6 +60,6 @@ The classic app's editor can do more than Cria's: tables, images, mentions of pe
 
 Images in notes are not loaded. Cria shows `[image]` in their place.
 
-## Still in the classic app
+## Attachments and comments
 
-Attachments are not in the panel yet. The panel links to the task in the classic app for those. [Comments](./comments) are at the end of the panel.
+[Attachments](./attachments) and [comments](./comments) are at the end of the panel.
