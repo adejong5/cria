@@ -5,6 +5,7 @@ import {enableAutoUnmount, flushPromises, mount, type VueWrapper} from '@vue/tes
 import {QueryClient, VueQueryPlugin} from '@tanstack/vue-query'
 import {createMemoryHistory, createRouter} from 'vue-router'
 import {setupClient} from '@/client/http'
+import {type One, oneKey} from '@/client/queries/tasks'
 import {resetSession, startSession} from '@/auth/session'
 import {makeToken} from '@/auth/testToken'
 import {TOKEN_KEY} from '@/auth/token'
@@ -180,6 +181,31 @@ describe('attachments in the panel', () => {
 		await flushPromises()
 		expect(sent.asked.filter(path => path.startsWith('/tasks/5/attachments?'))).toHaveLength(1)
 		expect(listed(wrapper)).toHaveLength(1)
+	})
+
+	it('keeps the task\'s own count of them in step, which a list\'s row shows', async () => {
+		// As the server gives a task: with its attachments on it.
+		const world = filed()
+		world.tasks[0]!.attachments = world.attachments![5]
+		const {wrapper, queryClient} = await open(world)
+		const onTask = () => queryClient.getQueryData<One>(oneKey(5))?.task.attachments?.map(each => each.file?.name)
+		await choose(wrapper, file('list.txt', 10))
+		expect(onTask()).toEqual(['fern.png', 'notes.txt', 'list.txt'])
+		await wrapper.find('[data-attachment="2"] [data-attachment-remove]').trigger('click')
+		await wrapper.find('[data-attachment="2"] [data-attachment-remove-yes]').trigger('click')
+		await flushPromises()
+		expect(onTask()).toEqual(['fern.png', 'list.txt'])
+	})
+
+	it('lets an empty file be cancelled while it waits', async () => {
+		const upload = held()
+		const {wrapper, sent} = await open({...filed(), holdsUpload: upload.holdsUpload})
+		await choose(wrapper, file('one.txt', 2048), file('empty.txt', 0))
+		expect(sending(wrapper)).toEqual(['one.txt: 1 KB of 2 KB', 'empty.txt: Waiting'])
+		await wrapper.find('[data-upload="empty.txt"] [data-upload-cancel]').trigger('click')
+		upload.letGo()
+		await flushPromises()
+		expect(changes(sent)).toEqual(['POST /tasks/5/attachments {"files":["one.txt"]}'])
 	})
 
 	it('turns down a file over the server\'s limit before any of it is sent, and names the limit', async () => {

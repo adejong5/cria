@@ -144,7 +144,7 @@
 				</div>
 				<!-- Not once all of it has gone: the server is saving it, and that can't be stopped. -->
 				<CButton
-					v-if="each.sent < each.of"
+					v-if="!each.started || each.sent < each.of"
 					look="plain"
 					:aria-label="`Cancel uploading ${each.name}`"
 					data-upload-cancel

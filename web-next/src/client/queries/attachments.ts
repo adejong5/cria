@@ -4,6 +4,7 @@ import {formDataBodySerializer} from '@/client/generated/client'
 import {taskAttachmentsDelete, taskAttachmentsDownload, taskAttachmentsList, taskAttachmentsPreview, taskAttachmentsUpload} from '@/client/generated/sdk.gen'
 import type {TaskAttachment} from '@/client/generated/types.gen'
 import {everyPage} from '@/client/pages'
+import {taskEverywhere} from '@/client/queries/tasks'
 import {type Progress, uploadFetch} from '@/client/upload'
 
 /** An attachment the server has: one with an id. */
@@ -55,6 +56,14 @@ export class Refused extends Error {
 	}
 }
 
+/**
+ * The task itself holds its attachments too, wherever it is held: a
+ * list's row marks a task that has some, and counts them.
+ */
+function onTheTask(queries: QueryClient, task: number, change: (held: TaskAttachment[]) => TaskAttachment[]): void {
+	taskEverywhere(queries, task, held => ({...held, attachments: change(held.attachments ?? [])}))
+}
+
 /** Asks for a task's attachments again, where they are shown. */
 export function reloadAttachments(queries: QueryClient, task: number): Promise<void> {
 	return queries.invalidateQueries({queryKey: attachmentsKey(task), exact: true})
@@ -88,6 +97,7 @@ export async function uploadAttachment(queries: QueryClient, task: number, file:
 	} else {
 		void reloadAttachments(queries, task)
 	}
+	onTheTask(queries, task, had => [...had.filter(each => !made.some(one => one.id === each.id)), ...made])
 }
 
 /** Taking from a task's attachments, and getting a file itself. */
@@ -97,6 +107,7 @@ export function useAttachmentChanges() {
 	async function remove(task: number, id: number): Promise<void> {
 		await taskAttachmentsDelete({path: {task, attachment: id}})
 		queries.setQueryData<Attachment[]>(attachmentsKey(task), held => held?.filter(each => each.id !== id))
+		onTheTask(queries, task, had => had.filter(each => each.id !== id))
 	}
 
 	/** The file itself, as bytes: it is given to the person's sign-in only. */
