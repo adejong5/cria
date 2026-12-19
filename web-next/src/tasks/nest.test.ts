@@ -40,7 +40,11 @@ describe('subtasks in a list', () => {
 	})
 
 	it('are all shown when tasks are each other\'s parents, which the server doesn\'t allow', () => {
-		expect(drawn(nested(rows(task(1, [2]), task(2, [1]), task(3, [3])))).map(each => each.trim().split(' ')[0]).sort()).toEqual(['1', '2', '3'])
+		// The first of a ring goes to the top, the rest stay under it.
+		expect(drawn(nested(rows(task(1, [2]), task(2, [1]), task(3, [3]))))).toEqual(['1 (of 2)', '  2', '3 (of 3)'])
+		// A task under the ring stays under it, wherever it comes in the list.
+		expect(drawn(nested(rows(task(3, [1]), task(1, [2]), task(2, [1]))))).toEqual(['1 (of 2)', '  3', '  2'])
+		expect(drawn(nested(rows(task(1, [2]), task(2, [3]), task(3, [1]), task(4, [3]))))).toEqual(['1 (of 2)', '  3', '    2', '    4'])
 	})
 
 	it('know what is under what, at any depth', () => {

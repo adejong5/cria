@@ -32,7 +32,8 @@ export interface Tree {
 /**
  * Sorts rows into a tree. A task with several parents goes under the
  * first that is among the rows. The server refuses a task that would be
- * its own ancestor; should one arrive all the same, it is put at the top.
+ * its own ancestor; should some arrive all the same, the first of them
+ * is put at the top, with the others under it.
  */
 export function treeOf(rows: readonly Row[]): Tree {
 	const here = new Set(rows.map(row => row.task.id))
@@ -40,10 +41,12 @@ export function treeOf(rows: readonly Row[]): Tree {
 	for (const row of rows) {
 		parentOf.set(row.task.id, parentsOf(row.task).find(parent => parent.id !== row.task.id && here.has(parent.id))?.id ?? null)
 	}
+	// A row that comes round to itself by its parents is cut loose, which
+	// opens the ring. One that is merely under such a ring stays under it.
 	for (const row of rows) {
 		const seen = new Set<number>()
-		for (let at: number | null = row.task.id; at !== null; at = parentOf.get(at) ?? null) {
-			if (seen.has(at)) {
+		for (let at = parentOf.get(row.task.id) ?? null; at !== null && !seen.has(at); at = parentOf.get(at) ?? null) {
+			if (at === row.task.id) {
 				parentOf.set(row.task.id, null)
 				break
 			}

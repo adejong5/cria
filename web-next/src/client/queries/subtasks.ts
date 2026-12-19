@@ -29,8 +29,8 @@ function withTask(task: Task, kind: 'parenttask' | 'subtask', other: Task): Task
 
 /** Thrown when a task was made but couldn't be put under its parent: it is there, at the top of its list. */
 export class NotUnder extends Error {
-	constructor(readonly task: Task, readonly why: unknown) {
-		super('The task was added to the list, but couldn\'t be made a subtask.')
+	constructor(why: unknown) {
+		super('The task was added to the list, but couldn\'t be made a subtask.', {cause: why})
 	}
 }
 
@@ -99,7 +99,7 @@ export function useSubtasks() {
 		try {
 			await put(made, parent, [])
 		} catch (error) {
-			throw new NotUnder(made, error)
+			throw new NotUnder(error)
 		}
 		return made
 	}
