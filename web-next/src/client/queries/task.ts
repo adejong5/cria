@@ -5,7 +5,7 @@ import type {Task as ApiTask, JsonPatchOp, Schedule} from '@/client/generated/ty
 import {ApiProblem} from '@/client/problem'
 import {type KnownLabel, makeLabel} from '@/client/queries/labels'
 import type {Person} from '@/client/queries/people'
-import {askAgain, began, ended, eventKey, taskEverywhere, ofList, type One, oneKey, outOfEveryPage, scheduleEverywhere, TASKS} from '@/client/queries/tasks'
+import {askAgain, began, ended, eventKey, taskEverywhere, settling, ofList, type One, oneKey, outOfEveryPage, scheduleEverywhere, TASKS} from '@/client/queries/tasks'
 import {inItsTurn} from '@/client/queries/turns'
 import {isTask, type Task} from '@/tasks/task'
 
@@ -14,8 +14,11 @@ import {isTask, type Task} from '@/tasks/task'
 
 /** One task, with its schedule and what the person may do with it. */
 export function useTask(id: MaybeRefOrGetter<number | undefined>) {
+	const queries = useQueryClient()
+	// Whether the task's rule still gives a next date may not be worked out yet: asked again behind the answer.
+	settling(queries)
 	// Tried again as often as anything else this client asks for, 3 times where that isn't said.
-	const tries = useQueryClient().getDefaultOptions().queries?.retry
+	const tries = queries.getDefaultOptions().queries?.retry
 	const most = tries === false ? 0 : typeof tries === 'number' ? tries : 3
 	return useQuery({
 		queryKey: computed(() => oneKey(toValue(id))),

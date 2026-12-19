@@ -363,6 +363,9 @@ const drafted = computed<Rule | null>(() => {
 	}
 })
 
+/** Where a rule set here counts from: as the task does now. A classic repeat that counted from the day the task was done still does. */
+const countsFrom = computed(() => old.value?.fromDone ? 'completion' as const : props.from)
+
 function choose(value: string): void {
 	if (value === 'custom') {
 		making.value = true
@@ -376,14 +379,13 @@ function choose(value: string): void {
 	}
 	const preset = presets.value.find(each => each.id === value)
 	if (preset) {
-		// A classic repeat that counted from the day the task was done still does.
-		emit('save', {rrule: rruleOf(preset.rule), repeat_from: old.value?.fromDone ? 'completion' : props.from})
+		emit('save', {rrule: rruleOf(preset.rule), repeat_from: countsFrom.value})
 	}
 }
 
 function setCustom(): void {
 	if (drafted.value) {
-		emit('save', {rrule: rruleOf(drafted.value), repeat_from: old.value?.fromDone ? 'completion' : props.from})
+		emit('save', {rrule: rruleOf(drafted.value), repeat_from: countsFrom.value})
 		making.value = false
 	}
 }

@@ -422,8 +422,8 @@ const more = ref(false)
  * repeat" has no rule to save, and takes the classic one away itself.
  */
 function setRepeat(to: {rrule: string, repeat_from: 'due' | 'completion'}): void {
-	const {classic, rrule} = repeat.value
-	const stops = to.rrule === '' && (classic.after > 0 || classic.mode !== 0)
+	const {classic: classicRepeat, rrule} = repeat.value
+	const stops = to.rrule === '' && (classicRepeat.after > 0 || classicRepeat.mode !== 0)
 	// The rule is made for the day the task is due in the zone the panel
 	// shows it in. A schedule that has no zone yet gets that one with the
 	// rule: the server would read the rule in its own otherwise.
