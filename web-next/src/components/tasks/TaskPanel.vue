@@ -7,6 +7,11 @@
 		data-task-panel
 		:class="PANEL_FRAME"
 		@keydown.esc="onEscape"
+		@dragenter="onDragOver"
+		@dragover="onDragOver"
+		@dragleave="onDragLeave"
+		@drop="onDrop"
+		@paste="onPaste"
 	>
 		<header class="flex shrink-0 items-center gap-2 border-b border-border px-2 py-1">
 			<button
@@ -257,6 +262,14 @@
 					</div>
 				</details>
 
+				<AttachmentsField
+					ref="attachments"
+					class="border-t border-border pt-4"
+					:task="id"
+					may-write
+					:dropping="dropping"
+				/>
+
 				<CommentsField
 					class="border-t border-border pt-4"
 					:task="id"
@@ -270,15 +283,11 @@
 					@people="peopleWanted = true"
 				/>
 
-				<p class="border-t border-border pt-3 text-sm text-muted">
-					<template v-if="created">
-						{{ created }}
-					</template>
-					Attachments are in the
-					<a
-						:href="classic"
-						class="text-primary-text underline"
-					>classic app</a> for now.
+				<p
+					v-if="created"
+					class="border-t border-border pt-3 text-sm text-muted"
+				>
+					{{ created }}
 				</p>
 			</div>
 
@@ -296,7 +305,11 @@
 					:may-write="false"
 					:list-name="listNameOf"
 				/>
-				<!-- Someone who can only read the task reads its comments too. -->
+				<!-- Someone who can only read the task sees its files and reads its comments too. -->
+				<AttachmentsField
+					:task="id"
+					:may-write="false"
+				/>
 				<CommentsField
 					:task="id"
 					:may-write="false"
@@ -322,6 +335,7 @@ import {CAN_WRITE, mayChangeTasks, takesTasks, useLists} from '@/client/queries/
 import {useListPeople} from '@/client/queries/people'
 import {NotUnder, useSubtasks} from '@/client/queries/subtasks'
 import {useChangeTask, useTask} from '@/client/queries/task'
+import AttachmentsField from '@/components/tasks/panel/AttachmentsField.vue'
 import CommentsField from '@/components/tasks/panel/CommentsField.vue'
 import EventLine from '@/components/tasks/panel/EventLine.vue'
 import TaskFacts from '@/components/tasks/panel/TaskFacts.vue'
@@ -685,6 +699,46 @@ function onEscape(event: KeyboardEvent): void {
 	// An Escape that drops what an input method offers doesn't close the task.
 	if (!event.defaultPrevented && !composing(event)) {
 		emit('close')
+	}
+}
+
+// Files dropped anywhere on the task, or pasted into it, are added to
+// it. Only by someone who may change it: for anyone else the browser
+// does what it does with them.
+
+const attachments = useTemplateRef<InstanceType<typeof AttachmentsField>>('attachments')
+const dropping = ref(false)
+const carriesFiles = (event: DragEvent) => mayWrite.value && Boolean(event.dataTransfer?.types.includes('Files'))
+
+function onDragOver(event: DragEvent): void {
+	if (carriesFiles(event)) {
+		// Says the files can be dropped here: without it the browser opens them in place of the app.
+		event.preventDefault()
+		dropping.value = true
+	}
+}
+
+function onDragLeave(event: DragEvent): void {
+	// Left the panel, not merely gone from one part of it to another.
+	if (!panel.value?.contains(event.relatedTarget as Node | null)) {
+		dropping.value = false
+	}
+}
+
+function onDrop(event: DragEvent): void {
+	if (carriesFiles(event)) {
+		event.preventDefault()
+		dropping.value = false
+		attachments.value?.add([...event.dataTransfer?.files ?? []])
+	}
+}
+
+function onPaste(event: ClipboardEvent): void {
+	const pasted = [...event.clipboardData?.files ?? []]
+	// Text that comes with a picture of itself (copied from a document) is pasted as text, where the keyboard is.
+	if (mayWrite.value && pasted.length && !event.clipboardData?.getData('text/plain')) {
+		event.preventDefault()
+		attachments.value?.add(pasted)
 	}
 }
 

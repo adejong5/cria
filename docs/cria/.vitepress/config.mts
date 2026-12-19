@@ -137,6 +137,7 @@ export default defineConfig({
 					{text: 'Repeating tasks', link: '/guide/repeating-tasks'},
 					{text: 'Subtasks', link: '/guide/subtasks'},
 					{text: 'Comments', link: '/guide/comments'},
+					{text: 'Attachments', link: '/guide/attachments'},
 					{text: 'Lists, groups and sorting', link: '/guide/lists-and-sorting'},
 					{text: 'Sharing and assignees', link: '/guide/sharing'},
 					{text: 'Grocery lists', link: '/guide/grocery-lists'},
