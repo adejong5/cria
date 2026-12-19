@@ -132,8 +132,8 @@ const props = defineProps<{
 	mayWrite: boolean
 	/** The name of a list, for a subtask that is in another than its parent; empty when it isn't known. */
 	listName: (list: number | undefined) => string
-	/** Makes a subtask. Says whether it was made: what was typed is kept until then. */
-	make: (title: string) => Promise<boolean>
+	/** Makes a subtask, for whoever may. Says whether it was made: what was typed is kept until then. */
+	make?: (title: string) => Promise<boolean>
 }>()
 
 const emit = defineEmits<{
@@ -158,7 +158,7 @@ async function add(): Promise<void> {
 	}
 	adding.value = true
 	try {
-		if (await props.make(wanted)) {
+		if (await props.make?.(wanted)) {
 			// Ready for the next one.
 			title.value = ''
 		}

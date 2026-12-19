@@ -92,8 +92,8 @@
 					:list-name="subtaskList"
 					:make="addSubtask"
 					@check="checkSubtask"
-					@out="subtasks.put($event, null, task)"
-					@leave="subtasks.put(task, null, $event)"
+					@out="takeOut($event, task)"
+					@leave="takeOut(task, $event)"
 				/>
 
 				<div class="flex flex-col gap-1">
@@ -281,10 +281,6 @@
 					:task="task"
 					:may-write="false"
 					:list-name="subtaskList"
-					:make="addSubtask"
-					@check="checkSubtask"
-					@out="subtasks.put($event, null, task)"
-					@leave="subtasks.put(task, null, $event)"
 				/>
 			</TaskFacts>
 		</div>
@@ -432,7 +428,6 @@ function check(done: boolean): void {
 	}
 }
 
-// Its dates, in the task's own time zone.
 // Its subtasks. Each is a task of its own, with a row and a panel like any other.
 
 const subtasks = useSubtasks()
@@ -453,12 +448,19 @@ async function addSubtask(title: string): Promise<boolean> {
 	}
 }
 
+/** Takes a subtask out from under its parent: either is this task. */
+function takeOut(subtask: Task, parent: Task): void {
+	void save(() => subtasks.put(subtask, null, parent), `${subtask.title} couldn't be taken out.`)
+}
+
 function checkSubtask(subtask: Task, done: boolean): void {
 	const [its] = rowsFrom([{tasks: [subtask], schedules: []}], mine.value)
 	if (its) {
 		void checking.set(its, done)
 	}
 }
+
+// Its dates, in the task's own time zone.
 
 const {zone, hasTime, due, start, end, dated, setDue, setOther, setZone, zones, dueHint} = useTaskDates(task, schedule, mine, today,
 	(fields, timing) => void save(() => changes.set(props.id, fields, timing)))

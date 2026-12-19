@@ -84,7 +84,10 @@ export function useSubtasks() {
 
 	/** Makes a task in its parent's list, and puts it under the parent. */
 	async function add(parent: Task, title: string): Promise<Task> {
-		const {task: made} = await adding.mutateAsync({list: parent.project_id ?? 0, title})
+		if (parent.project_id === undefined) {
+			throw new Error('The task\'s list isn\'t known.')
+		}
+		const {task: made} = await adding.mutateAsync({list: parent.project_id, title})
 		if (!isTask(made)) {
 			throw new Error('The server made no task.')
 		}

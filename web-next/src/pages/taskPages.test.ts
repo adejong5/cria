@@ -847,6 +847,46 @@ describe('subtasks', () => {
 		expect(toasts()).toEqual(['Forbidden'])
 	})
 
+	it('leave a parent that is in another list when they are moved: a move leaves one parent, or none', async () => {
+		const world = groceries()
+		world.tasks.push(task(6, 'Slides', {project_id: 3}))
+		world.parents = {5: [1]}
+		const {wrapper, sent} = await open('/lists/3', world)
+		expect(drawn(wrapper)).toEqual(['Report', 'Slides'])
+		// Out from under Milk, which isn't shown here.
+		await key(wrapper, 'Report', 'ArrowLeft')
+		expect(relations(sent)).toEqual(['DELETE /tasks/5/relations/parenttask/1'])
+		expect(said(wrapper)).toBe('Report is no longer a subtask of Milk.')
+		expect(row(wrapper, 'Report').find('[data-parent]').exists()).toBe(false)
+
+		// Under another task here: the parent elsewhere is given up for it.
+		world.parents = {6: [1]}
+		wrapper.unmount()
+		const again = await open('/lists/3', world)
+		await key(again.wrapper, 'Slides', 'ArrowRight')
+		expect(relations(again.sent)).toEqual([
+			'DELETE /tasks/6/relations/parenttask/1',
+			'POST /tasks/6/relations {"other_task_id":5,"relation_kind":"parenttask"}',
+		])
+		expect(drawn(again.wrapper)).toEqual(['Report', '  Slides'])
+		expect(world.parents).toEqual({6: [5]})
+	})
+
+	it('aren\'t moved to a place when they couldn\'t go under the task that is there, and that is said once', async () => {
+		const world = {...groceries(), parents: {3: [1]} as Record<number, number[]>, refuses: (path: string) => path.includes('/relations')}
+		const {wrapper, sent} = await open('/lists/2', world)
+		expect(drawn(wrapper)).toEqual(['Milk', '  Apples', 'Bread'])
+		// Bread, dropped at the lower edge of Apples: beside it, under Milk.
+		at(row(wrapper, 'Apples').element)
+		await row(wrapper, 'Bread').trigger('dragstart')
+		await row(wrapper, 'Apples').trigger('dragover', {clientY: 135})
+		await row(wrapper, 'Apples').trigger('drop')
+		await settled()
+		expect(sent.map(each => each.path)).toEqual(['/tasks/2/relations'])
+		expect(toasts()).toEqual(['Forbidden'])
+		expect(drawn(wrapper)).toEqual(['Milk', '  Apples', 'Bread'])
+	})
+
 	it('are counted as done on their parent as soon as they are checked off', async () => {
 		const world = groceries()
 		world.parents = {2: [1], 3: [1]}

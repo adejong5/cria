@@ -907,6 +907,16 @@ describe('subtasks in the panel', () => {
 		expect(world.tasks.find(task => task.id === 7)?.deleted).toBeFalsy()
 	})
 
+	it('says so when one can\'t be taken out, and shows it again', async () => {
+		const {wrapper} = await open({...plants(), refuses: path => path.includes('/relations')})
+		await wrapper.find('[data-subtask="7"] [data-out]').trigger('click')
+		for (let turn = 0; turn < 6; turn++) {
+			await flushPromises()
+		}
+		expect(useToasts().toasts.value.map(toast => toast.text)).toEqual(['Forbidden'])
+		expect(listed(wrapper)).toEqual(['Fern', 'CactusInbox ✓'])
+	})
+
 	it('says what the task is under itself, and takes it out from there', async () => {
 		const {wrapper, sent} = await open(plants(), 6)
 		const under = wrapper.find('[data-under="5"]')

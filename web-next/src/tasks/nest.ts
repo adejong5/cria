@@ -15,6 +15,12 @@ export function subtasksOf(task: Task): Task[] {
 	return (task.related_tasks?.subtask ?? []).filter((each): each is Task => each.id !== undefined)
 }
 
+/** The parent a task names where none of its parents is shown above it: an open one before a finished one. */
+export function namedParent(task: Task): Task | null {
+	const parents = parentsOf(task)
+	return parents.find(each => !each.done) ?? parents[0] ?? null
+}
+
 /** Which row each row is under, among the rows given, and what is under each. */
 export interface Tree {
 	/** The id of the row a row is under; null for one at the top. */
@@ -90,9 +96,8 @@ export function nested(rows: readonly Row[], folded: ReadonlySet<number> = new S
 	const shown: Nested[] = []
 	const show = (row: Row, depth: number): void => {
 		const children = tree.childrenOf.get(row.task.id) ?? []
-		// At the top with a parent: that one isn't here. An open one before a finished one.
-		const parents = depth === 0 ? parentsOf(row.task) : []
-		const parent = parents.find(each => !each.done) ?? parents[0]
+		// At the top with a parent: that one isn't here.
+		const parent = depth === 0 ? namedParent(row.task) : null
 		const isFolded = children.length > 0 && folded.has(row.task.id)
 		shown.push({
 			row,

@@ -40,9 +40,9 @@
 				</h2>
 				<ul class="flex flex-col">
 					<TaskRow
-						v-for="item in nest(group.rows)"
+						v-for="item in group.rows"
 						:key="item.row.task.id"
-						v-bind="bind(item)"
+						v-bind="item.bind"
 						:today="today"
 						due="time"
 						:list-name="names.get(item.row.task.project_id ?? 0)"
@@ -83,9 +83,10 @@ const id = useId()
 const {user} = useSession()
 const {zone, today} = useNow()
 const tasks = useDueTasks('after', today, zone)
-const days = computed(() => forUpcoming(ownOnly(rowsFrom(tasks.data.value?.pages, zone.value), user.value?.id), today.value))
+// A subtask shows under its parent where both are due on the same day.
+const {nest} = useNesting()
+const days = computed(() => forUpcoming(ownOnly(rowsFrom(tasks.data.value?.pages, zone.value), user.value?.id), today.value)
+	.map(group => ({day: group.day, rows: nest(group.rows)})))
 const {names, mayCheck} = useListNames()
 const checking = useChecking()
-// A subtask shows under its parent where both are due on the same day.
-const {nest, bind} = useNesting()
 </script>

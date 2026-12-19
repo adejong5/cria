@@ -65,9 +65,9 @@
 				</h2>
 				<ul class="flex flex-col">
 					<TaskRow
-						v-for="item in nest(groups.late)"
+						v-for="item in lateRows"
 						:key="item.row.task.id"
-						v-bind="bind(item)"
+						v-bind="item.bind"
 						:today="today"
 						:list-name="names.get(item.row.task.project_id ?? 0)"
 						:may-check="mayCheck(item.row)"
@@ -105,9 +105,9 @@
 					:aria-label="hasOverdue ? undefined : 'Due today'"
 				>
 					<TaskRow
-						v-for="item in nest(groups.today)"
+						v-for="item in todayRows"
 						:key="item.row.task.id"
-						v-bind="bind(item)"
+						v-bind="item.bind"
 						:today="today"
 						due="time"
 						:list-name="names.get(item.row.task.project_id ?? 0)"
@@ -173,7 +173,9 @@ const hasOverdue = computed(() => groups.value.late.length > 0 || moreLate.value
 const {names, mayCheck} = useListNames()
 const checking = useChecking()
 // A subtask shows under its parent where both are in the same group.
-const {nest, bind} = useNesting()
+const {nest} = useNesting()
+const lateRows = computed(() => nest(groups.value.late))
+const todayRows = computed(() => nest(groups.value.today))
 
 const inbox = computed(() => user.value?.settings?.default_project_id || undefined)
 </script>

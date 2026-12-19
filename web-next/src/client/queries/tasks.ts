@@ -283,10 +283,14 @@ export function taskEverywhere(queries: QueryClient, id: number, change: (task: 
 			})])),
 		}
 	}
-	queries.setQueriesData<Pages>({queryKey: TASKS}, held => held && {...held, pages: held.pages.map(page => {
-		const tasks = page.tasks.map(asRelated)
-		return tasks.some((task, at) => task !== page.tasks[at]) ? {...page, tasks} : page
-	})})
+	queries.setQueriesData<Pages>({queryKey: TASKS}, held => {
+		const pages = held?.pages.map(page => {
+			const tasks = page.tasks.map(asRelated)
+			return tasks.some((task, at) => task !== page.tasks[at]) ? {...page, tasks} : page
+		})
+		// A list with nothing related to the task is left as it is held: it isn't drawn again.
+		return held && pages!.some((page, at) => page !== held.pages[at]) ? {...held, pages: pages!} : held
+	})
 	queries.setQueriesData<One>({queryKey: [oneKey(undefined)[0]], predicate: query => query.queryKey.length === 2}, held => {
 		if (!held) {
 			return held

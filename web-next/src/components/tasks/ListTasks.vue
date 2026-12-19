@@ -59,7 +59,7 @@
 				<TaskRow
 					v-for="item in openNested"
 					:key="item.row.task.id"
-					v-bind="bind(item)"
+					v-bind="item.bind"
 					:today="today"
 					:may-check="mayWrite"
 					:movable="movable"
@@ -116,7 +116,7 @@
 					<TaskRow
 						v-for="item in doneNested"
 						:key="item.row.task.id"
-						v-bind="bind(item)"
+						v-bind="item.bind"
 						:today="today"
 						:may-check="mayWrite"
 						@check="checking.set(item.row, $event)"
@@ -154,9 +154,10 @@ import CButton from '@/components/ui/CButton.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import {useToasts} from '@/components/ui/toasts'
 import type {List} from '@/lists/tree'
+import type {Task} from '@/tasks/task'
 import {useChecking} from '@/tasks/checking'
 import {useDoneShown} from '@/tasks/doneShown'
-import {isBelow, treeOf} from '@/tasks/nest'
+import {isBelow, namedParent, treeOf} from '@/tasks/nest'
 import {useNesting} from '@/tasks/nesting'
 import {useNow} from '@/tasks/now'
 import {positionBetween} from '@/lists/tree'
@@ -208,7 +209,7 @@ const doneRows = computed(() => {
 })
 
 // Subtasks under their parents: the open ones among the open, the finished among the finished.
-const {nest, bind} = useNesting()
+const {nest} = useNesting()
 const openTree = computed(() => treeOf(openRows.value))
 const openNested = computed(() => nest(openRows.value))
 const doneNested = computed(() => nest(doneRows.value))
@@ -275,30 +276,47 @@ function rowOf(task: number | null): Row | null {
 }
 
 /**
- * Puts a task under another, or at the top (`to` null), and says so. A
- * task can't go under itself or under what is under it.
+ * What a task is under, as a move takes it out from there: the parent it
+ * is shown under here, or else the one its row names, which is in
+ * another list or finished. A move leaves a task with the one parent it
+ * is moved to, or none.
  */
-function putUnder(row: Row, to: Row | null): boolean {
-	const from = rowOf(openTree.value.parentOf.get(row.task.id) ?? null)
-	if (to?.task.id === from?.task.id || to?.task.id === row.task.id || (to && isBelow(openTree.value, to.task.id, row.task.id))) {
+function parentOf(row: Row): Task | null {
+	return rowOf(openTree.value.parentOf.get(row.task.id) ?? null)?.task ?? namedParent(row.task)
+}
+
+/**
+ * Puts a task under another, or under none (`to` null), and then, when a
+ * `position` is given, at that place in the manual order. One after the
+ * other: a task that couldn't go under its new parent isn't moved
+ * either. It is said once, when all of it is done. A task can't go
+ * under itself or under what is under it.
+ */
+function putUnder(row: Row, to: Row | null, position?: number): boolean {
+	const from = parentOf(row)
+	if (to?.task.id === from?.id || to?.task.id === row.task.id || (to && isBelow(openTree.value, to.task.id, row.task.id))) {
 		return false
 	}
-	sayMoved(row, subtasks.put(row.task, to?.task ?? null, from?.task ?? null), () => to
+	const done = subtasks.put(row.task, to?.task ?? null, from)
+		.then(() => position === undefined ? undefined : moving.mutateAsync({task: row.task.id, position}))
+	sayMoved(row, done, () => to
 		? `${row.task.title} is now a subtask of ${to.task.title}.`
-		: `${row.task.title} is no longer a subtask of ${from?.task.title}.`)
+		: `${row.task.title} is no longer a subtask of ${from?.title}.`)
 	return true
 }
 
-/** With the keyboard: under the task above it among those it is beside, or out from under its parent, to beside that. */
+/**
+ * With the keyboard: under the task above it among those it is beside,
+ * or out from under its parent, to beside that.
+ */
 async function indent(row: Row, by: -1 | 1): Promise<void> {
 	const all = beside(row)
 	const above = all[all.findIndex(each => each.task.id === row.task.id) - 1]
-	const parent = rowOf(openTree.value.parentOf.get(row.task.id) ?? null)
-	const to = by === 1 ? above : rowOf(parent ? openTree.value.parentOf.get(parent.task.id) ?? null : null)
-	if (by === 1 ? to !== undefined : parent !== null) {
-		if (putUnder(row, to ?? null)) {
-			await keepHandle(row)
-		}
+	const shownUnder = rowOf(openTree.value.parentOf.get(row.task.id) ?? null)
+	// Out from under a parent that is shown here: under what that one is under. From one that isn't: under none.
+	const to = by === 1 ? above ?? null : rowOf(shownUnder ? openTree.value.parentOf.get(shownUnder.task.id) ?? null : null)
+	if ((by === 1 ? above !== undefined : parentOf(row) !== null) && putUnder(row, to)) {
+		await keepHandle(row)
 	}
 }
 
@@ -350,13 +368,12 @@ function onDrop(event: DragEvent): void {
 	const parent = openTree.value.parentOf.get(onto.task.id) ?? null
 	const others = (openTree.value.childrenOf.get(parent) ?? []).filter(each => each.task.id !== row.task.id)
 	const index = others.findIndex(each => each.task.id === onto.task.id) + (target.where === 'after' ? 1 : 0)
-	if (parent === (openTree.value.parentOf.get(row.task.id) ?? null)) {
+	// Already under that parent, and no other that isn't shown here: only its place changes.
+	if (parent === (openTree.value.parentOf.get(row.task.id) ?? null) && (parent !== null || namedParent(row.task) === null)) {
 		moveTo(row, index)
 		return
 	}
-	putUnder(row, rowOf(parent))
-	const position = positionBetween(others[index - 1]?.task.position, others[index]?.task.position)
-	sayMoved(row, moving.mutateAsync({task: row.task.id, position}), () => said.value)
+	putUnder(row, rowOf(parent), positionBetween(others[index - 1]?.task.position, others[index]?.task.position))
 }
 
 function endDrag(): void {
