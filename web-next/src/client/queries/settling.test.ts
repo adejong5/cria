@@ -30,6 +30,8 @@ function client() {
 	const queries = new QueryClient({defaultOptions: {queries: {retry: false}}})
 	const asked: Request[] = []
 	const wrote: Schedule[][] = []
+	/** Something to do right after a writing. */
+	const onWrite: {then?: () => void} = {}
 	const turn = () => new Promise<void>(done => setTimeout(done))
 	settleBehind(queries, {
 		schedulesIn: (key, data) => key[0] === 'held' ? data as Schedule[] : [],
@@ -51,10 +53,11 @@ function client() {
 			const held = queries.getQueriesData<Schedule[]>({queryKey: ['held']}).flatMap(([, schedules]) => schedules ?? [])
 			wrote.push(held.map(settle).filter((schedule, at) => schedule !== held[at]))
 			expect(tasks).toEqual([...new Set(wrote.at(-1)!.map(schedule => schedule.task_id))])
+			onWrite.then?.()
 		},
 	})
 	const fetched = (name: string, schedules: Schedule[]) => queries.fetchQuery({queryKey: ['held', name], queryFn: () => schedules, staleTime: 0})
-	return {queries, asked, wrote, fetched}
+	return {queries, asked, wrote, fetched, onWrite}
 }
 
 describe('the schedules an answer left unsettled', () => {
@@ -97,6 +100,20 @@ describe('the schedules an answer left unsettled', () => {
 		}
 		expect(asked).toHaveLength(6)
 		expect(wrote.flat().map(schedule => schedule.task_id)).toEqual(all)
+	})
+
+	it('are asked for when their list arrives just as a round of asking ends', async () => {
+		const {queries, asked, wrote, fetched, onWrite} = client()
+		await fetched('a', [rule(1)])
+		await fetched('b', [])
+		// The next list lands right behind the last answer's writing: the round has ended, and nothing has gone on since.
+		const next = queries.getQueryCache().find<Schedule[]>({queryKey: ['held', 'b']})!
+		onWrite.then = () => queueMicrotask(() => next.setData([rule(2)]))
+		await asked[0]!.answer([rule(1, false)])
+		expect(asked.map(each => each.tasks)).toEqual([[1], [2]])
+		onWrite.then = undefined
+		await asked[1]!.answer([rule(2, true)])
+		expect(wrote.at(-1)).toEqual([rule(2, true)])
 	})
 
 	it('are asked for again when the task was changed meanwhile, and its answer dropped', async () => {

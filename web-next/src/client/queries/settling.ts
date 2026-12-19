@@ -112,6 +112,9 @@ export function settleBehind(queries: QueryClient, held: Held): void {
 		for (;;) {
 			forNow()
 			if (!waiting.size) {
+				// Said here, not once whoever waits for this has gone on: a list
+				// that arrives in between must find that nothing is asking.
+				asking = false
 				return
 			}
 			const tasks = [...waiting.keys()]
