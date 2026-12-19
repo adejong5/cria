@@ -56,6 +56,11 @@ export class Refused extends Error {
 	}
 }
 
+/** What is held with what the server has just made: each once, the new ones last. */
+function withMade<Held extends TaskAttachment>(held: Held[], made: Held[]): Held[] {
+	return [...held.filter(each => !made.some(one => one.id === each.id)), ...made]
+}
+
 /**
  * The task itself holds its attachments too, wherever it is held: a
  * list's row marks a task that has some, and counts them.
@@ -93,11 +98,11 @@ export async function uploadAttachment(queries: QueryClient, task: number, file:
 	// What the server answered is what it has: the list is asked for again only where it isn't held to add to.
 	const held = queries.getQueryData<Attachment[]>(attachmentsKey(task))
 	if (held) {
-		queries.setQueryData<Attachment[]>(attachmentsKey(task), [...held.filter(each => !made.some(one => one.id === each.id)), ...made])
+		queries.setQueryData<Attachment[]>(attachmentsKey(task), withMade(held, made))
 	} else {
 		void reloadAttachments(queries, task)
 	}
-	onTheTask(queries, task, had => [...had.filter(each => !made.some(one => one.id === each.id)), ...made])
+	onTheTask(queries, task, had => withMade(had, made))
 }
 
 /** Taking from a task's attachments, and getting a file itself. */
