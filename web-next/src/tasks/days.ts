@@ -111,7 +111,7 @@ function parts(day: Day): {weekday: string, month: string, date: number} {
 }
 
 /** The day of the month, with the year when it isn't today's: 25 Dec, 3 Jan 2028. */
-function monthDay(day: Day, today: Day): string {
+export function monthDay(day: Day, today: Day): string {
 	const {month, date} = parts(day)
 	return day.slice(0, 4) === today.slice(0, 4) ? `${date} ${month}` : `${date} ${month} ${day.slice(0, 4)}`
 }

@@ -515,6 +515,99 @@ describe('the task panel', () => {
 		expect(changes(sent)).toEqual(['PATCH /tasks/5 [{"op":"add","path":"/due_date","value":"2026-12-26T06:00:00.000Z"}]'])
 	})
 
+	it('sets how the task repeats, on its schedule, and says the rule the server gives back', async () => {
+		const world = home({due_date: '2026-12-24T06:00:00Z'})
+		world.schedules = {5: {has_time: false, timezone: 'America/Chicago'}}
+		const {wrapper, sent} = await open(world)
+		// 24 December 2026 is a Thursday.
+		await set(wrapper, '[data-field="repeat"]', 'weekly')
+		expect(changes(sent)).toEqual(['PATCH /tasks/5/schedule [{"op":"add","path":"/rrule","value":"FREQ=WEEKLY;BYDAY=TH"},{"op":"add","path":"/repeat_from","value":"due"}]'])
+		expect(wrapper.find('[data-repeat-says]').text()).toBe('Every Thursday.')
+		expect((wrapper.find('[data-field="repeat"]').element as HTMLSelectElement).value).toBe('weekly')
+		expect(wrapper.find('[data-repeat-stalled]').exists()).toBe(false)
+	})
+
+	it('gives a schedule that has no time zone the one the rule was made in', async () => {
+		// The task was made elsewhere: it has a due date, and no schedule of its own yet.
+		const {wrapper, sent} = await open(home({due_date: '2026-12-24T06:00:00Z'}))
+		await set(wrapper, '[data-field="repeat"]', 'weekly')
+		expect(changes(sent)).toEqual(['PATCH /tasks/5/schedule ' + JSON.stringify([
+			{op: 'add', path: '/rrule', value: 'FREQ=WEEKLY;BYDAY=TH'},
+			{op: 'add', path: '/repeat_from', value: 'due'},
+			{op: 'add', path: '/has_time', value: false},
+			{op: 'add', path: '/timezone', value: 'America/Chicago'},
+		])])
+	})
+
+	it('saves nothing when a task that doesn\'t repeat is said not to', async () => {
+		const world = home({due_date: '2026-12-24T06:00:00Z'})
+		const {wrapper, sent} = await open(world)
+		await set(wrapper, '[data-field="repeat"]', 'custom')
+		const before = sent.asked.length
+		await set(wrapper, '[data-field="repeat"]', '')
+		expect(sent).toEqual([])
+		// Nor is the task asked for again.
+		expect(sent.asked).toHaveLength(before)
+	})
+
+	it('stops a repeat from the classic app, which has no rule to take away', async () => {
+		const world = home({due_date: '2026-12-24T06:00:00Z', repeat_after: 86_400 * 3})
+		world.schedules = {5: {has_time: false, timezone: 'America/Chicago'}}
+		const {wrapper, sent} = await open(world)
+		expect((wrapper.find('[data-field="repeat"]').element as HTMLSelectElement).value).toBe('classic')
+		await set(wrapper, '[data-field="repeat"]', '')
+		expect(changes(sent)).toEqual(['PATCH /tasks/5 [{"op":"add","path":"/repeat_after","value":0},{"op":"add","path":"/repeat_mode","value":0}]'])
+		expect((wrapper.find('[data-field="repeat"]').element as HTMLSelectElement).value).toBe('')
+		expect(wrapper.find('[data-repeat-says]').exists()).toBe(false)
+	})
+
+	it('warns when the server says the rule gives no next date, asking again until it says', async () => {
+		const world = home({due_date: '2026-12-24T06:00:00Z'})
+		world.schedules = {5: {has_time: false, timezone: 'America/Chicago', rrule: 'FREQ=MONTHLY;BYMONTHDAY=31', rule_stalled: true}}
+		world.unsettledFor = 2
+		const {wrapper, sent} = await open(world)
+		for (let turn = 0; turn < 6; turn++) {
+			await flushPromises()
+		}
+		expect(sent.asked.filter(address => address.startsWith('/tasks/schedules'))).toHaveLength(2)
+		expect(wrapper.find('[data-repeat-stalled]').text()).toContain('Completing the task will end the repeat.')
+		expect(sent).toEqual([])
+	})
+
+	it('takes the warning down when the due date is moved, until the server says again', async () => {
+		const world = home({due_date: '2026-12-24T06:00:00Z'})
+		world.schedules = {5: {has_time: false, timezone: 'America/Chicago', rrule: 'FREQ=MONTHLY;BYMONTHDAY=31', rule_stalled: true}}
+		const {wrapper, sent} = await open(world)
+		expect(wrapper.find('[data-repeat-stalled]').exists()).toBe(true)
+
+		const read = () => sent.asked.filter(address => address === '/tasks/5').length
+		const before = read()
+		const day = wrapper.find('[data-when="day"]')
+		;(day.element as HTMLInputElement).value = '2026-12-31'
+		await day.trigger('change')
+		// Before the task is read again: what the server said was about the date before.
+		for (let turn = 0; turn < 20 && wrapper.find('[data-repeat-stalled]').exists() && read() === before; turn++) {
+			await Promise.resolve()
+		}
+		expect(read()).toBe(before)
+		expect(wrapper.find('[data-repeat-stalled]').exists()).toBe(false)
+
+		// And then as the server has it.
+		await flushPromises()
+		expect(read()).toBeGreaterThan(before)
+		expect(wrapper.find('[data-repeat-stalled]').exists()).toBe(true)
+	})
+
+	it('shows a rule it can\'t hold in words, and changes nothing by being opened', async () => {
+		const world = home({due_date: '2026-12-24T06:00:00Z'})
+		world.schedules = {5: {has_time: false, timezone: 'America/Chicago', rrule: 'FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1', repeat_from: 'completion'}}
+		const {wrapper, sent} = await open(world)
+		expect(wrapper.find('[data-repeat-says]').text()).toBe('By a rule set elsewhere: FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1, counted from the day it is finished. It stays as it is until you choose another.')
+		wrapper.unmount()
+		await flushPromises()
+		expect(sent).toEqual([])
+	})
+
 	it('closes on Escape, and with its button', async () => {
 		const {wrapper} = await open(home())
 		await wrapper.find('[data-task-panel]').trigger('keydown', {key: 'Escape'})
@@ -566,10 +659,14 @@ describe('a task that can only be read', () => {
 	}
 
 	it('says what the task is', async () => {
-		const {wrapper} = await open(shared())
+		const world = shared()
+		world.schedules![5]!.rrule = 'FREQ=WEEKLY;INTERVAL=2;BYDAY=TH'
+		world.schedules![5]!.rule_stalled = true
+		const {wrapper} = await open(world)
 		expect(wrapper.find('h2').text()).toBe('Water the plants')
 		expect(wrapper.findAll('dt').map(name => `${name.text()}: ${wrapper.find(`[data-fact="${name.text()}"]`).text()}`)).toEqual([
 			'Due: Thursday 5:30 PM',
+			'Repeats: Every other Thursday · This rule gives no next date from where the task is now. Completing the task will end the repeat.',
 			'List: Read only',
 			'Priority: P1 · Urgent',
 			'Labels: Errands',

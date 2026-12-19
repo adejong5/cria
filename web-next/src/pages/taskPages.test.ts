@@ -33,8 +33,9 @@ async function open(path: string, world: World) {
 	await flushPromises()
 	const router = createRouter({history: createMemoryHistory(), routes})
 	await router.push(path)
+	const queryClient = new QueryClient({defaultOptions: {queries: {retry: false}}})
 	const wrapper = mount(router.currentRoute.value.matched[0]!.components!.default as typeof ListPage, {
-		global: {plugins: [router, [VueQueryPlugin, {queryClient: new QueryClient({defaultOptions: {queries: {retry: false}}})}]]},
+		global: {plugins: [router, [VueQueryPlugin, {queryClient}]]},
 		attachTo: document.body,
 	})
 	await flushPromises()
@@ -52,6 +53,13 @@ function shown(wrapper: VueWrapper, within = 'section'): string[] {
 		const list = row.find('[data-list]')
 		return row.find('a').text() + (due.exists() ? ` {${due.text()}}` : '') + (list.exists() ? ` @${list.text()}` : '')
 	})
+}
+
+/** Waits for what is asked behind a list that already shows. */
+async function settled(): Promise<void> {
+	for (let turn = 0; turn < 6; turn++) {
+		await flushPromises()
+	}
 }
 
 function row(wrapper: VueWrapper, title: string) {
@@ -194,6 +202,38 @@ describe('a list\'s tasks', () => {
 		await undo()
 		expect(shown(wrapper)).toEqual(['Milk {Today}', 'Bread', 'Apples {Tomorrow 5:00 PM}'])
 		expect(sent.at(-1)).toEqual({method: 'PATCH', path: '/tasks/2', body: [{op: 'replace', path: '/done', value: false}]})
+	})
+
+	it('says on the row when a repeat\'s rule gives no next date', async () => {
+		const world = groceries()
+		world.schedules![1] = {has_time: false, timezone: 'UTC', rrule: 'FREQ=MONTHLY;BYMONTHDAY=31', rule_stalled: true}
+		const {wrapper} = await open('/lists/2', world)
+		const mark = row(wrapper, 'Milk').find('[data-mark="repeats"]')
+		expect(mark.attributes('aria-label')).toBe('Repeats, but its rule gives no next date')
+		expect(mark.attributes('data-warns')).toBeDefined()
+	})
+
+	it('asks again for the schedules the server hasn\'t worked out, and only those, a few times', async () => {
+		const world = groceries()
+		world.schedules![1] = {has_time: false, timezone: 'UTC', rrule: 'FREQ=MONTHLY;BYMONTHDAY=31', rule_stalled: true}
+		world.unsettledFor = 2
+		const {wrapper, sent} = await open('/lists/2', world)
+		// The list shows without waiting for that: the repeat is marked, the warning comes after.
+		expect(row(wrapper, 'Milk').find('[data-mark="repeats"]').exists()).toBe(true)
+		await settled()
+		const asked = sent.asked.filter(address => address.startsWith('/tasks/schedules')).map(address => new URLSearchParams(address.split('?')[1]).get('task_ids'))
+		expect(asked).toEqual(['1,2,3', '1', '1'])
+		expect(row(wrapper, 'Milk').find('[data-mark="repeats"]').attributes('data-warns')).toBeDefined()
+	})
+
+	it('gives up asking after a few times, and marks the repeat without a warning', async () => {
+		const world = groceries()
+		world.schedules![1] = {has_time: false, timezone: 'UTC', rrule: 'FREQ=DAILY'}
+		world.unsettledFor = 99
+		const {wrapper, sent} = await open('/lists/2', world)
+		await settled()
+		expect(sent.asked.filter(address => address.startsWith('/tasks/schedules'))).toHaveLength(4)
+		expect(row(wrapper, 'Milk').find('[data-mark="repeats"]').attributes('aria-label')).toBe('Repeats')
 	})
 
 	it('moves a repeating task on to its next date, and takes that back too', async () => {

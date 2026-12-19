@@ -5,7 +5,7 @@ import type {Task as ApiTask, JsonPatchOp, Schedule} from '@/client/generated/ty
 import {ApiProblem} from '@/client/problem'
 import {type KnownLabel, makeLabel} from '@/client/queries/labels'
 import type {Person} from '@/client/queries/people'
-import {askAgain, began, ended, eventKey, taskEverywhere, ofList, type One, oneKey, outOfEveryPage, scheduleEverywhere, TASKS} from '@/client/queries/tasks'
+import {askAgain, began, ended, eventKey, taskEverywhere, settling, ofList, type One, oneKey, outOfEveryPage, scheduleEverywhere, TASKS} from '@/client/queries/tasks'
 import {inItsTurn} from '@/client/queries/turns'
 import {isTask, type Task} from '@/tasks/task'
 
@@ -14,8 +14,11 @@ import {isTask, type Task} from '@/tasks/task'
 
 /** One task, with its schedule and what the person may do with it. */
 export function useTask(id: MaybeRefOrGetter<number | undefined>) {
+	const queries = useQueryClient()
+	// Whether the task's rule still gives a next date may not be worked out yet: asked again behind the answer.
+	settling(queries)
 	// Tried again as often as anything else this client asks for, 3 times where that isn't said.
-	const tries = useQueryClient().getDefaultOptions().queries?.retry
+	const tries = queries.getDefaultOptions().queries?.retry
 	const most = tries === false ? 0 : typeof tries === 'number' ? tries : 3
 	return useQuery({
 		queryKey: computed(() => oneKey(toValue(id))),
@@ -99,10 +102,13 @@ export function useTaskEvent(id: MaybeRefOrGetter<number | undefined>, wanted: M
  * `inLists: false` is for a change no list shows anything of: a list
  * that is loading is then left to load. `gone` is for the change that
  * puts the task in the trash: unless it is refused, nothing of the task
- * is asked for again, by this change or for an earlier one.
+ * is asked for again, by this change or for an earlier one. `dated` is
+ * for a change to when the task is due or how it repeats: an answer
+ * about its rule that is on its way is then about the task as it was
+ * (see began). A title or notes that are saved leave that answer good.
  */
-async function inTurn<Answer>(queries: QueryClient, id: number, touched: readonly unknown[] | null, show: () => void, send: () => Promise<Answer>, {again = true, event = false, inLists = true, gone = false}: {again?: boolean, event?: boolean, inLists?: boolean, gone?: boolean} = {}): Promise<Answer> {
-	began(queries)
+async function inTurn<Answer>(queries: QueryClient, id: number, touched: readonly unknown[] | null, show: () => void, send: () => Promise<Answer>, {again = true, event = false, inLists = true, gone = false, dated = false}: {again?: boolean, event?: boolean, inLists?: boolean, gone?: boolean, dated?: boolean} = {}): Promise<Answer> {
+	began(queries, dated ? id : undefined)
 	// An answer that is on its way was asked before this change: it mustn't
 	// undo what is shown. A list that was being loaded is given up, and so
 	// every list is asked for again after the change, whatever it touched.
@@ -161,7 +167,7 @@ function listOf(queries: QueryClient, id: number): number | undefined {
 }
 
 /** The fields of a task that its panel changes with a patch. A date that is taken away is sent as null. */
-export type Fields = Partial<Pick<ApiTask, 'title' | 'description' | 'priority' | 'project_id' | 'reminders'>>
+export type Fields = Partial<Pick<ApiTask, 'title' | 'description' | 'priority' | 'project_id' | 'reminders' | 'repeat_after' | 'repeat_mode'>>
 	& {due_date?: string | null, start_date?: string | null, end_date?: string | null}
 
 /**
@@ -178,8 +184,8 @@ function touchedBy(queries: QueryClient, id: number, fields: Fields, timing: Tim
 	return set.includes('title') || set.includes('priority') ? ofList(listOf(queries, id)) : null
 }
 
-/** What of a task's schedule its panel changes: whether the due date has a time, and its time zone. */
-export type Timing = Pick<Schedule, 'has_time' | 'timezone'>
+/** What of a task's schedule its panel changes: whether the due date has a time, its time zone, and how it repeats. */
+export type Timing = Pick<Schedule, 'has_time' | 'timezone' | 'rrule' | 'repeat_from'>
 
 const NO_DATE = '0001-01-01T00:00:00Z'
 
@@ -208,10 +214,15 @@ export function useChangeTask() {
 	 * and the task shows as the server then has it.
 	 */
 	function set(id: number, fields: Fields, timing?: Timing): Promise<void> {
+		// Whether a rule gives a next date goes by the rule, by when the task
+		// is due and by the time zone that is in. After a change to any of
+		// them it is the server's to say again.
+		const dated = Boolean(timing) || 'due_date' in fields
 		return inTurn(queries, id, touchedBy(queries, id, fields, timing), () => {
 			taskEverywhere(queries, id, task => ({...task, ...held(fields)}))
-			if (timing) {
-				scheduleEverywhere(queries, id, schedule => ({...schedule, ...timing}))
+			if (dated) {
+				// What the server said before is no longer shown.
+				scheduleEverywhere(queries, id, schedule => ({...schedule, ...timing, rule_stalled: undefined}))
 			}
 		}, async () => {
 			if (timing) {
@@ -231,7 +242,7 @@ export function useChangeTask() {
 				}
 			}
 			taskEverywhere(queries, id, task => ({...task, ...now}))
-		}, {event: inEvent(fields, timing), again: !notesAlone(fields, timing), inLists: !notesAlone(fields, timing)})
+		}, {event: inEvent(fields, timing), again: !notesAlone(fields, timing), inLists: !notesAlone(fields, timing), dated})
 	}
 
 	/** Puts a label on the task, or takes it off. */

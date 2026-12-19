@@ -4,6 +4,7 @@ import {criaTaskSchedulesList, criaTaskScheduleUpdate, patchTasksRead, projectTa
 import {changesTo} from '@/client/changes'
 import type {Task as ApiTask, JsonPatchOp, LabelWritable, PaginatedTask, Schedule, UserWritable} from '@/client/generated/types.gen'
 import {LABELS, makeLabel} from '@/client/queries/labels'
+import {settleBehind, taskChanged} from '@/client/queries/settling'
 import {inItsTurn, type Owed, settle} from '@/client/queries/turns'
 import {addDays, type Day, instantAt, startOfDay} from '@/tasks/days'
 import {moved} from '@/tasks/rows'
@@ -21,7 +22,16 @@ export const TASKS = ['tasks'] as const
 // by the change: what it did shows already.
 const changes = changesTo(TASKS)
 
-export function began(queries: QueryClient): void {
+/**
+ * A change began. `task` is the task it is to, when it is to what a
+ * task is (its dates, its repeat, whether it is done) and not to where
+ * it stands in a list.
+ */
+export function began(queries: QueryClient, task?: number): void {
+	if (task !== undefined) {
+		// An answer about its rule that is on its way is about the task as it was.
+		taskChanged(queries, task)
+	}
 	changes.began(queries)
 }
 
@@ -47,18 +57,53 @@ export interface TaskPage {
 	pages: number
 }
 
-async function pageOf(got: PaginatedTask): Promise<TaskPage> {
-	const tasks = (got.items ?? []).filter(isTask)
+/** How many tasks the server gives the schedules of in one request. */
+const MOST_SCHEDULES = 250
+
+/** The schedules of tasks: of as many as one request takes (a page of a list has fewer). */
+async function schedulesOf(ids: number[]): Promise<Schedule[]> {
+	if (!ids.length) {
+		return []
+	}
 	// The server reads the ids as one value with commas between them ("1,2,3"),
 	// not as the value given once for each, which is how the client writes a list
 	// (issue #75: the API's description should say so, and this goes away).
-	const schedules = tasks.length
-		? (await criaTaskSchedulesList({
-			query: {task_ids: tasks.map(task => task.id)},
-			querySerializer: {array: {explode: false, style: 'form'}},
-		})).data ?? []
-		: []
-	return {tasks, schedules, page: got.page ?? 1, pages: got.total_pages ?? 1}
+	return (await criaTaskSchedulesList({
+		query: {task_ids: ids},
+		querySerializer: {array: {explode: false, style: 'form'}},
+	})).data ?? []
+}
+
+async function pageOf(got: PaginatedTask): Promise<TaskPage> {
+	const tasks = (got.items ?? []).filter(isTask)
+	return {tasks, schedules: await schedulesOf(tasks.map(task => task.id)), page: got.page ?? 1, pages: got.total_pages ?? 1}
+}
+
+/**
+ * Has the schedules an answer left unsettled asked for again behind it
+ * (settling.ts), for a list's pages and a task's panel. Whatever reads
+ * schedules calls this with its client.
+ */
+export function settling(queries: QueryClient): void {
+	settleBehind(queries, {
+		schedulesIn(key, data) {
+			if (key[0] === TASKS[0]) {
+				return (data as Pages | undefined)?.pages.flatMap(page => page.schedules) ?? []
+			}
+			// The task itself, not what else is kept under its key (its calendar event).
+			return key[0] === oneKey(undefined)[0] && key.length === 2 && data ? [(data as One).schedule] : []
+		},
+		ask: schedulesOf,
+		most: MOST_SCHEDULES,
+		pause: 2000,
+		write(tasks, settle) {
+			// Into the lists that have one of the tasks, and no other.
+			queries.setQueriesData<Pages>({queryKey: TASKS}, held => held?.pages.some(page => page.schedules.some(each => settle(each) !== each))
+				? {...held, pages: held.pages.map(page => ({...page, schedules: page.schedules.map(settle)}))}
+				: held)
+			tasks.forEach(task => inOne(queries, task, one => ({...one, schedule: settle(one.schedule)})))
+		},
+	})
 }
 
 function nextPage(last: TaskPage): number | undefined {
@@ -75,6 +120,7 @@ const expand = ['comment_count'] as ['comment_count']
  * where the manual order puts a new task too.
  */
 export function useListTasks(list: MaybeRefOrGetter<number | undefined>, sort: MaybeRefOrGetter<Sort>, view: MaybeRefOrGetter<number | undefined>) {
+	settling(useQueryClient())
 	return useInfiniteQuery({
 		queryKey: computed(() => [...TASKS, 'list', toValue(list), 'open', toValue(sort), toValue(view)] as const),
 		// What is asked is read from the key the answer is kept under, here and
@@ -97,6 +143,7 @@ export function useListTasks(list: MaybeRefOrGetter<number | undefined>, sort: M
 
 /** A list's finished tasks, the last finished first. Asked for only where they are shown. */
 export function useDoneTasks(list: MaybeRefOrGetter<number | undefined>, wanted: MaybeRefOrGetter<boolean>) {
+	settling(useQueryClient())
 	return useInfiniteQuery({
 		queryKey: computed(() => [...TASKS, 'list', toValue(list), 'done'] as const),
 		queryFn: async ({pageParam, queryKey: [, , project]}) => {
@@ -130,6 +177,7 @@ const ZONES_SPAN = 26 * 3_600_000
  * behind a long list of what is overdue.
  */
 export function useDueTasks(which: 'before' | 'on' | 'after', day: MaybeRefOrGetter<Day>, zone: MaybeRefOrGetter<string>) {
+	settling(useQueryClient())
 	return useInfiniteQuery({
 		queryKey: computed(() => [...TASKS, 'due', which, toValue(day), toValue(zone)] as const),
 		queryFn: async ({pageParam, queryKey: [, , , ofDay, inZone]}) => {
@@ -282,7 +330,7 @@ export function useCheck() {
 			return afterCheck(task, (await inItsTurn(queries, task.id, () => patchTasksRead({path: {task: task.id}, body}))).data)
 		},
 		onMutate: async ({task, done, backTo}: Check) => {
-			began(queries)
+			began(queries, task.id)
 			// An answer on its way was read before the check: it mustn't put the
 			// task back, in a list or in the task's panel.
 			await Promise.all([

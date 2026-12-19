@@ -1,29 +1,61 @@
 # Repeating tasks
 
-## What works today
+<Status milestone="frontend" />
 
-<Status />
+A task with a due date can repeat. When you check off a repeating task, it moves to its next date instead of disappearing, and the message that confirms it says which date that is.
 
-A task can repeat:
+## Setting a repeat
 
-- **every so often**: every day, every 3 days, every 2 weeks
-- **every month** on the same date
-- **from when you finish it**: "water the plants 5 days after I last did it"
+Open the task and use **Repeat**, under the due date. The choices are named for the day the task is due. For a task due on Friday 18 December:
 
-When you check off a repeating task, it jumps to its next date instead of disappearing.
+- Every day
+- Every weekday
+- Every Friday
+- Every month on the 18th
+- Every month on the third Friday
+- Every year on 18 Dec
 
-## Repeat rules
+Choosing one saves it. Under the field, Cria says the repeat in words, like "Every other Friday".
 
-<Status milestone="backend" />
+A task needs a due date before it can repeat. The time of day always comes from the due date.
 
-Cria is adding full repeat rules, the same kind calendars use (RRULE). That covers the patterns people actually need:
+Each choice keeps its day: a task that repeats every Friday, or every year on 18 Dec, goes back to that day after you move its due date by hand.
 
-- every weekday
-- Mondays and Thursdays
-- the second Tuesday of every month
-- the last day of the month
-- every year on March 3
+A task due on the last day of a month is offered "Every month on the last day". A repeat on the 29th, 30th or 31st skips the months that have no such day, and Cria says so under the field. In the same way, a task due on 29 February is offered "Every year on the last day of Feb".
 
-You'll be able to say or type these in plain words, like "every other Friday", and Cria turns them into a rule. Old repeating tasks keep working as they are.
+## A repeat of your own
 
-Repeat rules also pass through cleanly to Home Assistant and other calendar apps that read Cria's CalDAV feed.
+Choose **Custom…** for anything else:
+
+- **Every** so many days, weeks, months or years.
+- For weeks, the days of the week.
+- For months, the date or the weekday ("the third Friday").
+- **Ends**: never, on a day, or after a number of times.
+
+The form says the rule in words as you fill it in. Press **Set** to save it.
+
+## Counting from the day you finish
+
+Tick **Count from the day I finish it** for tasks like "water the plants every 5 days". The next date is then counted from the day you check the task off, not from the date it was due.
+
+Without the tick, the next date is the next one the rule gives after the old due date. Dates you missed while the task was overdue are skipped.
+
+## When a repeat has no next date
+
+A rule can stop fitting the task. For example, the due date was moved to a day the rule never lands on. Completing the task would then end the repeat.
+
+Cria warns you before that happens. The repeat mark on the task's row turns red, and the task's panel says that the rule gives no next date. Change the rule or the due date to fix it.
+
+A repeat that has simply run out, because it reached its last day or its number of times, shows no warning. The task is completed like any other.
+
+## Repeats made elsewhere
+
+Calendar apps can save rules that Cria's form can't show, like "the last weekday of every month". Cria shows such a rule as it is written and leaves it alone. It is replaced only when you choose another repeat.
+
+A repeat set in the classic app ("every 3 days") is shown too. Choose a repeat in Cria to replace it. Until then it keeps working as it is.
+
+Repeat rules pass through to Home Assistant and other calendar apps that read Cria's CalDAV feed.
+
+## Not yet
+
+You can't type a repeat in plain words yet, like "every other Friday" in the add bar. Set the repeat on the task.

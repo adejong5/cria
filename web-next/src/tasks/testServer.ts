@@ -24,6 +24,7 @@ export interface StoredTask {
 	attachments?: unknown[]
 	related_tasks?: Record<string, {done?: boolean}[]>
 	repeat_after?: number
+	repeat_mode?: number
 	created?: string
 	updated?: string
 	created_by?: {id: number, username: string, name?: string}
@@ -35,6 +36,9 @@ export interface StoredSchedule {
 	has_time?: boolean
 	timezone?: string
 	rrule?: string
+	repeat_from?: 'due' | 'completion'
+	/** Whether the rule gives no next date. Left out (undefined): the server hasn't worked it out. */
+	rule_stalled?: boolean
 }
 
 export interface StoredList {
@@ -55,6 +59,8 @@ export interface World {
 	lists: StoredList[]
 	tasks: StoredTask[]
 	schedules?: Record<number, StoredSchedule>
+	/** For how many more answers the server hasn't worked out whether a rule gives a next date. Counted down. */
+	unsettledFor?: number
 	/** The labels there are. */
 	labels?: {id: number, title: string, hex_color?: string, created_by?: {id: number}}[]
 	/** Who can see each list, by the list's id: the people its tasks can be given to. */
@@ -123,6 +129,15 @@ export function server(world: World) {
 	/** The tasks there are: what is in the trash is in no list. */
 	const tasks = () => all.filter(task => !task.deleted)
 	const schedules = (world.schedules ??= {})
+	/** A task's schedule as it is read. As the server does: one that was never saved reads as nothing set. */
+	const scheduleOf = (id: number) => {
+		const read = {task_id: id, has_time: false, rrule: '', repeat_from: 'due', timezone: '', rule_stalled: false as boolean | undefined, ...schedules[id]}
+		if (read.rrule && (world.unsettledFor ?? 0) > 0) {
+			world.unsettledFor!--
+			read.rule_stalled = undefined
+		}
+		return read
+	}
 	const labels = (world.labels ??= [])
 
 	function listed(from: StoredTask[], url: URL, positioned: boolean): Response {
@@ -177,9 +192,7 @@ export function server(world: World) {
 		if (get && path === '/tasks/schedules') {
 			// As the server does: the ids are one value, with commas between them.
 			const ids = (url.searchParams.get('task_ids') ?? '').split(',').map(Number)
-			return json(ids.filter(each => tasks().some(task => task.id === each)).map(each => ({
-				task_id: each, has_time: false, rrule: '', repeat_from: 'due', timezone: '', ...schedules[each],
-			})))
+			return json(ids.filter(each => tasks().some(task => task.id === each)).map(each => scheduleOf(each)))
 		}
 		if (get && path === '/tasks') {
 			return listed(tasks(), url, false)
@@ -193,7 +206,7 @@ export function server(world: World) {
 				return problem(404, 'This task is in the trash.')
 			}
 			if (parts[2] === 'schedule') {
-				return json({task_id: id, has_time: false, rrule: '', repeat_from: 'due', timezone: '', ...schedules[id]})
+				return json(scheduleOf(id))
 			}
 			if (parts[2] === 'calendar-event') {
 				return json({state: 'none', link: '', user_id: 1, ...world.events?.[id]})

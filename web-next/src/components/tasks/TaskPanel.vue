@@ -101,6 +101,12 @@
 					/>
 				</div>
 
+				<RepeatField
+					v-bind="repeat"
+					:stalled="stalled"
+					@save="setRepeat"
+				/>
+
 				<div class="grid grid-cols-2 gap-3">
 					<div class="flex min-w-0 flex-col gap-1">
 						<label
@@ -244,7 +250,7 @@
 					<template v-if="created">
 						{{ created }}
 					</template>
-					Comments, subtasks, attachments and repeating are in the
+					Comments, subtasks and attachments are in the
 					<a
 						:href="classic"
 						class="text-primary-text underline"
@@ -281,6 +287,7 @@ import {useTaskDates} from '@/components/tasks/panel/dates'
 import {PANEL_FRAME} from '@/components/tasks/panelFrame'
 import PickMany, {type Option} from '@/components/tasks/panel/PickMany.vue'
 import RemindersField from '@/components/tasks/panel/RemindersField.vue'
+import RepeatField from '@/components/tasks/panel/RepeatField.vue'
 import WhenField from '@/components/tasks/panel/WhenField.vue'
 import CButton from '@/components/ui/CButton.vue'
 import CloseIcon from '@/components/ui/CloseIcon.vue'
@@ -294,8 +301,9 @@ import {useChecking} from '@/tasks/checking'
 import {dateLabel, dayIn, dayLabel, timeIn} from '@/tasks/days'
 import {dateOf, levels, priorityOf, type When} from '@/tasks/edit'
 import {useNow} from '@/tasks/now'
+import {sayRepeat} from '@/tasks/repeat'
 import {rowsFrom} from '@/tasks/rows'
-import {instantOf, type Level, levelOf} from '@/tasks/task'
+import {instantOf, isStalled, type Level, levelOf, STALLED} from '@/tasks/task'
 
 /**
  * Everything about one task: beside the list on a wide screen, over the
@@ -408,6 +416,41 @@ const {zone, hasTime, due, start, end, dated, setDue, setOther, setZone, zones, 
 /** Whether "Start, end and time zone" is folded out. */
 const more = ref(false)
 
+/**
+ * Sets how the task repeats. A rule replaces a repeat from the classic
+ * app by being saved (the server takes the classic one away); "doesn't
+ * repeat" has no rule to save, and takes the classic one away itself.
+ */
+function setRepeat(to: {rrule: string, repeat_from: 'due' | 'completion'}): void {
+	const {classic: classicRepeat, rrule} = repeat.value
+	const stops = to.rrule === '' && (classicRepeat.after > 0 || classicRepeat.mode !== 0)
+	// The rule is made for the day the task is due in the zone the panel
+	// shows it in. A schedule that has no zone yet gets that one with the
+	// rule: the server would read the rule in its own otherwise.
+	const zoned = schedule.value?.timezone === zone.value ? {} : {has_time: hasTime.value, timezone: zone.value}
+	const timing = to.rrule === '' && rrule === '' ? undefined : {...to, ...zoned}
+	// "Doesn't repeat", of a task that doesn't: nothing to save.
+	if (!stops && !timing) {
+		return
+	}
+	void save(
+		() => changes.set(props.id, stops ? {repeat_after: 0, repeat_mode: 0} : {}, timing),
+		'The repeat couldn\'t be saved.',
+	)
+}
+
+const stalled = computed(() => isStalled(schedule.value))
+
+/** How the task repeats, as the repeat field and the sentence about it take it. */
+const repeat = computed(() => ({
+	rrule: schedule.value?.rrule ?? '',
+	from: schedule.value?.repeat_from === 'completion' ? 'completion' as const : 'due' as const,
+	classic: {after: task.value?.repeat_after ?? 0, mode: task.value?.repeat_mode ?? 0},
+	due: due.value.day,
+	zone: zone.value,
+	today: today.value,
+}))
+
 // The list. Moving a task is choosing another.
 const lists = useLists()
 const inbox = computed(() => user.value?.settings?.default_project_id)
@@ -483,6 +526,7 @@ const facts = computed(() => {
 	}
 	return [
 		{name: 'Due', says: [say(due.value), dueHint.value].filter(Boolean).join(' · ')},
+		{name: 'Repeats', says: [sayRepeat(repeat.value), stalled.value ? STALLED : ''].filter(Boolean).join(' · ')},
 		{name: 'List', says: listName.value},
 		{name: 'Priority', says: level.value === 4 ? '' : levels.find(each => each.level === level.value)!.label},
 		{name: 'Labels', says: ownLabels.value.map(label => label.label).join(', ')},
