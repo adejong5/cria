@@ -4,7 +4,7 @@ import {enableAutoUnmount, flushPromises, mount, type VueWrapper} from '@vue/tes
 import {QueryClient, VueQueryPlugin} from '@tanstack/vue-query'
 import {createMemoryHistory, createRouter} from 'vue-router'
 import {setupClient} from '@/client/http'
-import {taskEverywhere, type One, oneKey} from '@/client/queries/tasks'
+import {taskEverywhere, type One, oneKey, settling} from '@/client/queries/tasks'
 import {resetSession, startSession} from '@/auth/session'
 import {makeToken} from '@/auth/testToken'
 import {TOKEN_KEY} from '@/auth/token'
@@ -35,6 +35,8 @@ async function open(world: World, id = 5) {
 	]})
 	await router.push(`/tasks/${id}`)
 	const queryClient = new QueryClient({defaultOptions: {queries: {retry: false}}})
+	// As the app's client is set up (main.ts).
+	settling(queryClient)
 	const wrapper = mount(TaskPanel, {
 		props: {id},
 		global: {plugins: [router, [VueQueryPlugin, {queryClient}]]},

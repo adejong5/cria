@@ -107,7 +107,7 @@ describe('the repeat of a task', () => {
 		await form.find('[data-repeat-unit]').setValue('MONTHLY')
 		await form.find('input[type="number"]').setValue(3)
 		expect(form.findAll('input[type="radio"]').map(radio => radio.element.parentElement!.textContent!.trim())).toEqual(['On the 18th', 'On the third Friday'])
-		await form.findAll('input[type="radio"]')[1]!.setValue(true)
+		await form.findAll('input[type="radio"]')[1]!.trigger('change')
 		await form.find('[data-repeat-ends]').setValue('after')
 		await form.findAll('input[type="number"]')[1]!.setValue(4)
 		expect(form.find('[data-repeat-draft]').text()).toBe('Every 3 months on the third Friday, 4 more times')
@@ -123,6 +123,27 @@ describe('the repeat of a task', () => {
 		expect((form.findAll('input[type="radio"]')[2]!.element as HTMLInputElement).checked).toBe(true)
 		await form.trigger('submit')
 		expect(saved(wrapper)).toEqual([{rrule: 'FREQ=MONTHLY;INTERVAL=2;BYMONTHDAY=1', repeat_from: 'due'}])
+	})
+
+	it('keeps a rule for months whole when the due date changes under the open form', async () => {
+		const wrapper = field({rrule: 'FREQ=MONTHLY;INTERVAL=2;BYMONTHDAY=1'})
+		// The due date moves to the 1st: what the rule has is now one of the usual offers, and still the one chosen.
+		await wrapper.setProps({due: '2027-01-01'})
+		const form = wrapper.find('[data-repeat-custom]')
+		expect(form.findAll('input[type="radio"]').map(radio => `${radio.element.parentElement!.textContent!.trim()}${(radio.element as HTMLInputElement).checked ? ' ✓' : ''}`)).toEqual(['On the 1st ✓', 'On the first Friday'])
+		await form.trigger('submit')
+		expect(saved(wrapper)).toEqual([{rrule: 'FREQ=MONTHLY;INTERVAL=2;BYMONTHDAY=1', repeat_from: 'due'}])
+
+		// A choice that is no longer offered gives way to the first that is, and the form says so.
+		const other = field()
+		await choose(other, 'custom')
+		await other.find('[data-repeat-unit]').setValue('MONTHLY')
+		await other.findAll('[data-repeat-custom] input[type="radio"]')[1]!.trigger('change')
+		expect(other.find('[data-repeat-draft]').text()).toBe('Every month on the third Friday')
+		await other.setProps({due: '2026-12-21'})
+		expect(other.find('[data-repeat-draft]').text()).toBe('Every month on the 21st')
+		await other.find('[data-repeat-custom]').trigger('submit')
+		expect(saved(other)).toEqual([{rrule: 'FREQ=MONTHLY;BYMONTHDAY=21', repeat_from: 'due'}])
 	})
 
 	it('says a rule it can\'t hold as it is written, and changes nothing by showing it', async () => {

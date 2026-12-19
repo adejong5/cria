@@ -22,8 +22,12 @@ export const TASKS = ['tasks'] as const
 const changes = changesTo(TASKS)
 
 export function began(queries: QueryClient): void {
+	changed.set(queries, (changed.get(queries) ?? 0) + 1)
 	changes.began(queries)
 }
+
+// How many changes to tasks were begun: what was asked before one may be about a task as it no longer is.
+const changed = new WeakMap<QueryClient, number>()
 
 /**
  * `touched` is the key of the tasks the change could have changed: one
@@ -80,10 +84,10 @@ const unsettledOf = new WeakMap<QueryClient, Map<number, number>>()
 /**
  * Whether a rule still gives a next date takes the server a moment for
  * each: one request works out only so many, and leaves the rest out.
- * What was read is shown as it is. Whatever asks for tasks calls this
- * (once is enough for a client): from then on, the schedules an answer
- * left unsettled are asked for again behind it, a few times and no more,
- * and written where the task is held: a list's page, the task's panel.
+ * What was read is shown as it is. Called once for the app's client,
+ * where that is made: from then on, the schedules an answer left
+ * unsettled are asked for again behind it, a few times and no more, and
+ * written where the task is held: a list's page, the task's panel.
  *
  * It goes by what the client comes to hold, so an answer is always
  * written into what it was asked for. One request is on its way at a
@@ -100,6 +104,7 @@ export function settling(queries: QueryClient): void {
 	async function ask(): Promise<void> {
 		while (waiting.size) {
 			const ids = [...waiting.keys()]
+			const before = changed.get(queries)
 			let now: Schedule[]
 			try {
 				now = await schedulesOf(ids)
@@ -107,6 +112,11 @@ export function settling(queries: QueryClient): void {
 				// A row and a panel can do without the answer.
 				waiting.clear()
 				return
+			}
+			// A task was changed meanwhile, its due date maybe, which the answer
+			// goes by: asked again, for the tasks as they are now.
+			if (changed.get(queries) !== before) {
+				continue
 			}
 			for (const id of ids) {
 				const answer = now.find(each => each.task_id === id)
@@ -166,7 +176,6 @@ const expand = ['comment_count'] as ['comment_count']
  * where the manual order puts a new task too.
  */
 export function useListTasks(list: MaybeRefOrGetter<number | undefined>, sort: MaybeRefOrGetter<Sort>, view: MaybeRefOrGetter<number | undefined>) {
-	settling(useQueryClient())
 	return useInfiniteQuery({
 		queryKey: computed(() => [...TASKS, 'list', toValue(list), 'open', toValue(sort), toValue(view)] as const),
 		// What is asked is read from the key the answer is kept under, here and
@@ -189,7 +198,6 @@ export function useListTasks(list: MaybeRefOrGetter<number | undefined>, sort: M
 
 /** A list's finished tasks, the last finished first. Asked for only where they are shown. */
 export function useDoneTasks(list: MaybeRefOrGetter<number | undefined>, wanted: MaybeRefOrGetter<boolean>) {
-	settling(useQueryClient())
 	return useInfiniteQuery({
 		queryKey: computed(() => [...TASKS, 'list', toValue(list), 'done'] as const),
 		queryFn: async ({pageParam, queryKey: [, , project]}) => {
@@ -223,7 +231,6 @@ const ZONES_SPAN = 26 * 3_600_000
  * behind a long list of what is overdue.
  */
 export function useDueTasks(which: 'before' | 'on' | 'after', day: MaybeRefOrGetter<Day>, zone: MaybeRefOrGetter<string>) {
-	settling(useQueryClient())
 	return useInfiniteQuery({
 		queryKey: computed(() => [...TASKS, 'due', which, toValue(day), toValue(zone)] as const),
 		queryFn: async ({pageParam, queryKey: [, , , ofDay, inZone]}) => {

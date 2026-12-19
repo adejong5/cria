@@ -137,10 +137,10 @@
 					class="inline-flex min-h-9 cursor-pointer items-center gap-2"
 				>
 					<input
-						v-model="draft.inMonth"
 						type="radio"
 						:name="uid + '-in-month'"
-						:value="index"
+						:checked="option.inMonth === inMonth"
+						@change="draft.inMonth = option.inMonth"
 					>
 					{{ option.label }}
 				</label>
@@ -305,8 +305,8 @@ const draft = reactive({
 	unit: 'WEEKLY' as Unit,
 	every: 1,
 	days: [] as Weekday[],
-	/** Which of `inMonths`. */
-	inMonth: 0,
+	/** When in a month: one of `inMonths`, as long as it is among them (see `inMonth`). */
+	inMonth: null as InMonth | null,
 	ends: 'never' as 'never' | 'on' | 'after',
 	until: '',
 	times: 5,
@@ -317,7 +317,7 @@ function start(): void {
 	draft.unit = from.unit
 	draft.every = from.every
 	draft.days = from.days.length || !props.due ? [...from.days] : [weekdayOf(props.due)]
-	draft.inMonth = Math.max(0, inMonths.value.findIndex(each => sameInMonth(each.inMonth, from.inMonth)))
+	draft.inMonth = from.inMonth
 	draft.ends = from.ends.kind
 	draft.until = from.ends.kind === 'on' ? from.ends.day : ''
 	draft.times = from.ends.kind === 'after' ? from.ends.times : 5
@@ -328,6 +328,10 @@ watch([custom, () => props.rrule], ([shown]) => {
 		start()
 	}
 }, {immediate: true})
+
+// What was chosen for a month, while it is still offered: the offers go by
+// the due date, which can change under an open form. Otherwise the first.
+const inMonth = computed(() => (inMonths.value.find(each => sameInMonth(each.inMonth, draft.inMonth)) ?? inMonths.value[0])?.inMonth ?? null)
 
 /** The rule the form says, or null while it says none. */
 const drafted = computed<Rule | null>(() => {
@@ -354,7 +358,7 @@ const drafted = computed<Rule | null>(() => {
 		unit: draft.unit,
 		every: draft.every,
 		days: draft.unit === 'WEEKLY' ? WEEK.filter(day => draft.days.includes(day)) : [],
-		inMonth: draft.unit === 'MONTHLY' ? inMonths.value[draft.inMonth]?.inMonth ?? null : null,
+		inMonth: draft.unit === 'MONTHLY' ? inMonth.value : null,
 		ends,
 	}
 })

@@ -3,6 +3,7 @@ import {enableAutoUnmount, flushPromises, mount, type VueWrapper} from '@vue/tes
 import {QueryClient, VueQueryPlugin} from '@tanstack/vue-query'
 import {createMemoryHistory, createRouter} from 'vue-router'
 import {setupClient} from '@/client/http'
+import {settling} from '@/client/queries/tasks'
 import {resetSession, startSession} from '@/auth/session'
 import {makeToken} from '@/auth/testToken'
 import {TOKEN_KEY} from '@/auth/token'
@@ -33,8 +34,11 @@ async function open(path: string, world: World) {
 	await flushPromises()
 	const router = createRouter({history: createMemoryHistory(), routes})
 	await router.push(path)
+	const queryClient = new QueryClient({defaultOptions: {queries: {retry: false}}})
+	// As the app's client is set up (main.ts).
+	settling(queryClient)
 	const wrapper = mount(router.currentRoute.value.matched[0]!.components!.default as typeof ListPage, {
-		global: {plugins: [router, [VueQueryPlugin, {queryClient: new QueryClient({defaultOptions: {queries: {retry: false}}})}]]},
+		global: {plugins: [router, [VueQueryPlugin, {queryClient}]]},
 		attachTo: document.body,
 	})
 	await flushPromises()
