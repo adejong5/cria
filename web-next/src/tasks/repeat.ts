@@ -25,6 +25,9 @@ export interface InYear {
 	date: number
 }
 
+// The most days each month has: February's 29th is in some years.
+const MONTH_DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+
 export type Ends = {kind: 'never'} | {kind: 'on', day: Day} | {kind: 'after', times: number}
 
 /** A rule the editor can hold. */
@@ -126,7 +129,8 @@ export function ruleOf(rrule: string, zone: string): Rule | null {
 	if (unit === 'YEARLY' && byMonth !== undefined && byDate !== undefined && byDay === undefined) {
 		const month = whole(byMonth)
 		const date = whole(byDate)
-		if (!(month >= 1 && month <= 12) || !(date === -1 || (date >= 1 && date <= 31))) {
+		// A date its month never has (30 February) is no time in a year.
+		if (!(month >= 1 && month <= 12) || !(date === -1 || (date >= 1 && date <= MONTH_DAYS[month - 1]!))) {
 			return null
 		}
 		rule.inYear = {month, date}

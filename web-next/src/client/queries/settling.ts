@@ -36,6 +36,12 @@ interface Asking {
 	waiting: Map<number, number>
 	/** Of the tasks being asked about now, those that weren't changed since. */
 	same: Set<number>
+	/**
+	 * The tasks that had their tries without an answer. They aren't asked
+	 * about again each time a list with them is read: only once the task
+	 * is changed.
+	 */
+	givenUp: Set<number>
 }
 
 const askingOf = new WeakMap<QueryClient, Asking>()
@@ -54,7 +60,10 @@ onPersonChanged(() => {
  * is, and is dropped.
  */
 export function taskChanged(queries: QueryClient, task: number): void {
-	askingOf.get(queries)?.same.delete(task)
+	const asking = askingOf.get(queries)
+	asking?.same.delete(task)
+	// Its rule may be another now, or give a next date: worth asking about again.
+	asking?.givenUp.delete(task)
 }
 
 /**
@@ -66,7 +75,7 @@ export function settleBehind(queries: QueryClient, held: Held): void {
 	if (askingOf.has(queries)) {
 		return
 	}
-	const state: Asking = {waiting: new Map(), same: new Set()}
+	const state: Asking = {waiting: new Map(), same: new Set(), givenUp: new Set()}
 	askingOf.set(queries, state)
 	const {waiting} = state
 	let mine = person
@@ -79,6 +88,7 @@ export function settleBehind(queries: QueryClient, held: Held): void {
 			mine = person
 			waiting.clear()
 			state.same.clear()
+			state.givenUp.clear()
 		}
 	}
 
@@ -91,6 +101,7 @@ export function settleBehind(queries: QueryClient, held: Held): void {
 			}
 			if (tries + 1 >= TRIES) {
 				waiting.delete(task)
+				state.givenUp.add(task)
 			} else {
 				waiting.set(task, tries + 1)
 			}
@@ -110,12 +121,13 @@ export function settleBehind(queries: QueryClient, held: Held): void {
 			try {
 				now = await held.ask(tasks)
 			} catch {
+				// A row and a panel can do without the answer. The tasks that
+				// came to wait meanwhile weren't asked about, and still are. So
+				// are those of whoever is here now, when it failed for someone
+				// who is gone.
 				if (asker === person) {
-					// A row and a panel can do without the answer.
-					waiting.clear()
-					return
+					tasks.forEach(task => waiting.delete(task))
 				}
-				// It failed for someone who is gone: whoever is here now is still owed theirs.
 				continue
 			}
 			// Asked for someone who is gone: the answer is nobody's here, and
@@ -160,7 +172,7 @@ export function settleBehind(queries: QueryClient, held: Held): void {
 		}
 		forNow()
 		for (const each of held.schedulesIn(event.query.queryKey, event.query.state.data)) {
-			if (unsettled(each) && each.task_id !== undefined && !waiting.has(each.task_id)) {
+			if (unsettled(each) && each.task_id !== undefined && !waiting.has(each.task_id) && !state.givenUp.has(each.task_id)) {
 				waiting.set(each.task_id, 0)
 			}
 		}

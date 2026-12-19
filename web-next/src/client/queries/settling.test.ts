@@ -59,7 +59,7 @@ function client() {
 
 describe('the schedules an answer left unsettled', () => {
 	it('are asked for again in one request, and only as often as that is worth', async () => {
-		const {asked, wrote, fetched} = client()
+		const {queries, asked, wrote, fetched} = client()
 		await fetched('a', [rule(1), rule(2, false), {task_id: 3, rrule: '', repeat_from: 'due', has_time: false, timezone: 'UTC'}])
 		// Another list with the same task, while the first is asked about: no second request.
 		await fetched('b', [rule(1), rule(4)])
@@ -75,6 +75,15 @@ describe('the schedules an answer left unsettled', () => {
 		}
 		expect(asked).toHaveLength(TRIES + 1)
 		expect(wrote).toHaveLength(1)
+
+		// The list is read again, as after any change: a task that had its tries isn't asked about each time.
+		await fetched('b', [rule(1, true), rule(4)])
+		expect(asked).toHaveLength(TRIES + 1)
+		// It is once the task itself is changed.
+		taskChanged(queries, 4)
+		await fetched('b', [rule(1, true), rule(4)])
+		expect(asked.at(-1)!.tasks).toEqual([4])
+		expect(asked).toHaveLength(TRIES + 2)
 	})
 
 	it('are asked for again when the task was changed meanwhile, and its answer dropped', async () => {
@@ -88,11 +97,14 @@ describe('the schedules an answer left unsettled', () => {
 		expect(wrote[1]).toEqual([rule(1, false)])
 	})
 
-	it('are given up when the request fails', async () => {
+	it('are given up when the request fails, but not those that weren\'t asked about yet', async () => {
 		const {asked, wrote, fetched} = client()
 		await fetched('a', [rule(1)])
+		await fetched('b', [rule(1), rule(2)])
 		await asked[0]!.fail()
-		expect(asked).toHaveLength(1)
+		expect(asked.map(each => each.tasks)).toEqual([[1], [2]])
+		await asked[1]!.fail()
+		expect(asked).toHaveLength(2)
 		expect(wrote).toEqual([])
 	})
 

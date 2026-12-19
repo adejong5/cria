@@ -16,6 +16,7 @@ describe('a rule the editor can hold', () => {
 		// As the server orders a year's date behind how often.
 		expect(ruleOf('FREQ=YEARLY;INTERVAL=2;COUNT=3;BYMONTH=12;BYMONTHDAY=18', ZONE)).toEqual(rule({unit: 'YEARLY', every: 2, inYear: {month: 12, date: 18}, ends: {kind: 'after', times: 3}}))
 		expect(ruleOf('FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=-1', ZONE)).toEqual(rule({unit: 'YEARLY', inYear: {month: 2, date: -1}}))
+		expect(ruleOf('FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=29', ZONE)).toEqual(rule({unit: 'YEARLY', inYear: {month: 2, date: 29}}))
 		// As the server writes a weekday counted from the start of the month.
 		expect(ruleOf('FREQ=MONTHLY;BYDAY=+4FR', ZONE)).toEqual(rule({unit: 'MONTHLY', inMonth: {kind: 'weekday', nth: 4, day: 'FR'}}))
 		expect(ruleOf('FREQ=MONTHLY;BYMONTHDAY=+15', ZONE)).toEqual(rule({unit: 'MONTHLY', inMonth: {kind: 'date', date: 15}}))
@@ -51,6 +52,9 @@ describe('a rule the editor can hold', () => {
 			'FREQ=YEARLY;BYMONTHDAY=3',
 			'FREQ=YEARLY;BYMONTH=3,6;BYMONTHDAY=3',
 			'FREQ=YEARLY;BYMONTH=13;BYMONTHDAY=3',
+			// A date the month never has.
+			'FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=30',
+			'FREQ=YEARLY;BYMONTH=4;BYMONTHDAY=31',
 			'FREQ=YEARLY;BYMONTH=3;BYMONTHDAY=3;BYDAY=MO',
 			'FREQ=MONTHLY;BYMONTH=3;BYMONTHDAY=3',
 			'FREQ=WEEKLY;BYDAY=MO;BYMONTHDAY=3',
