@@ -4,6 +4,7 @@ import {formDataBodySerializer} from '@/client/generated/client'
 import {taskAttachmentsDelete, taskAttachmentsDownload, taskAttachmentsList, taskAttachmentsPreview, taskAttachmentsUpload} from '@/client/generated/sdk.gen'
 import type {TaskAttachment} from '@/client/generated/types.gen'
 import {everyPage} from '@/client/pages'
+import {ApiProblem} from '@/client/problem'
 import {taskEverywhere} from '@/client/queries/tasks'
 import {type Progress, uploadFetch} from '@/client/upload'
 
@@ -27,6 +28,9 @@ export function useAttachments(task: MaybeRefOrGetter<number>, wanted: MaybeRefO
 	})
 }
 
+/** How often a small copy is asked for again. */
+const PREVIEW_TRIES = 3
+
 /** The widths the server makes a small copy of a picture in: 200 and 800 pixels. */
 export type PreviewSize = 'md' | 'xl'
 
@@ -34,7 +38,11 @@ export type PreviewSize = 'md' | 'xl'
  * A picture's small copy, as the server makes it. Asked for with the
  * person's sign-in, so it comes as bytes and not by an address an <img>
  * could load itself. It doesn't change: an attachment is never written
- * over. Not asked for again when the server has none to give.
+ * over. Not asked for again when the server has none to give (it says
+ * so itself: not a picture it can read, or no attachment at all). Asked
+ * for again, a little later each time, when the server is too busy
+ * making other small copies, as it can be for a task with many pictures,
+ * or can't be reached.
  */
 export function usePreview(task: MaybeRefOrGetter<number>, attachment: MaybeRefOrGetter<number>, size: MaybeRefOrGetter<PreviewSize>) {
 	return useQuery({
@@ -42,7 +50,8 @@ export function usePreview(task: MaybeRefOrGetter<number>, attachment: MaybeRefO
 		queryFn: async ({queryKey: [, inTask, id, width]}): Promise<Blob> =>
 			(await taskAttachmentsPreview({path: {task: inTask, attachment: id}, query: {size: width}, parseAs: 'blob'})).data as Blob,
 		staleTime: Infinity,
-		retry: false,
+		retry: (failed, error) => failed < PREVIEW_TRIES && !(error instanceof ApiProblem && error.status < 500),
+		retryDelay: failed => 500 * 2 ** failed,
 	})
 }
 

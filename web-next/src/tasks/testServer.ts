@@ -83,6 +83,10 @@ export interface World {
 	noAttachments?: boolean
 	/** Holds back an upload before any of it reaches the server, for as long as the promise it gives takes. */
 	holdsUpload?: () => Promise<void> | undefined
+	/** The attachments, by id, that say they are pictures and that the server can't read as one. */
+	unreadable?: number[]
+	/** How many times the server is too busy to make a picture's small copy, before it does. */
+	busyPreviews?: number
 	/** Holds back the server's answer to an upload once all of it has gone and is stored. */
 	holdsSaved?: () => Promise<void> | undefined
 	/** The comments of each task, by the task's id, oldest first. */
@@ -273,8 +277,12 @@ export function server(world: World) {
 					return problem(404, 'This task attachment does not exist.')
 				}
 				if (parts[4] === 'preview') {
+					if (world.busyPreviews) {
+						world.busyPreviews--
+						return problem(503, 'The server is busy making other previews.')
+					}
 					// As the server does: a small copy is made of a picture, and of nothing else.
-					return found.file.mime.startsWith('image/')
+					return found.file.mime.startsWith('image/') && !world.unreadable?.includes(found.id)
 						? new Response(new Blob([`preview ${url.searchParams.get('size')} of ${found.file.name}`], {type: 'image/jpeg'}), {headers: {'Content-Type': 'image/jpeg'}})
 						: problem(422, 'No preview can be made of this attachment.')
 				}

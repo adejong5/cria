@@ -279,6 +279,20 @@ describe('attachments in the panel', () => {
 		expect(clicked).toEqual(['notes.txt from blob:made-2'])
 	})
 
+	it('asks again for a small copy the server was too busy to make', async () => {
+		const {wrapper, sent} = await open({...filed(), busyPreviews: 1})
+		expect(wrapper.find('[data-attachment="1"] [data-thumb]').exists()).toBe(false)
+		await vi.waitFor(() => expect(wrapper.find('[data-attachment="1"] [data-thumb]').attributes('src')).toBe('blob:made-1'), {timeout: 3000})
+		expect(sent.asked.filter(path => path.includes('/preview'))).toHaveLength(2)
+	})
+
+	it('doesn\'t ask again for a small copy the server says it can\'t make', async () => {
+		// Said to be a picture, and not one the server can read.
+		const {wrapper, sent} = await open({...filed(), unreadable: [1]})
+		expect(wrapper.find('[data-attachment="1"]').text()).toContain('No preview')
+		expect(sent.asked.filter(path => path.includes('/attachments/1/preview'))).toHaveLength(1)
+	})
+
 	it('opens a picture large', async () => {
 		const {wrapper, sent} = await open(filed())
 		expect(wrapper.find('[data-attachment-large]').exists()).toBe(false)
