@@ -92,6 +92,14 @@ function unsettled(schedule: Schedule): boolean {
 // The tasks whose schedules are being asked for again, with how often each was.
 const unsettledOf = new WeakMap<QueryClient, Map<number, number>>()
 
+// Counts the people who were signed in here, one after another. Heard
+// once, for every client: a client is not held on to for it, and lets go
+// of what was the last person's when it next looks (see settling).
+let person = 0
+onPersonChanged(() => {
+	person++
+})
+
 /**
  * Whether a rule still gives a next date takes the server a moment for
  * each: one request works out only so many, and leaves the rest out.
@@ -115,12 +123,18 @@ export function settling(queries: QueryClient): void {
 	unsettledOf.set(queries, waiting)
 	// Whose tasks these are. Nothing of one person's is asked for, or kept
 	// count of, once another is signed in.
-	let person = 0
-	onPersonChanged(() => {
-		person++
+	let mine = person
+	function samePerson(): boolean {
+		if (mine === person) {
+			return true
+		}
+		mine = person
 		waiting.clear()
 		changed.delete(queries)
-	})
+		return false
+	}
+	/** Whether a round of asking is under way: there is one at a time. */
+	let asking = false
 
 	/** Counts a try for each task, and lets go of those that have had theirs. */
 	function tried(ids: number[]): void {
@@ -135,10 +149,18 @@ export function settling(queries: QueryClient): void {
 	}
 
 	async function ask(): Promise<void> {
+		asking = true
+		try {
+			await rounds()
+		} finally {
+			asking = false
+		}
+	}
+
+	async function rounds(): Promise<void> {
 		while (waiting.size) {
 			const ids = [...waiting.keys()]
 			const before = new Map(ids.map(id => [id, changed.get(queries)?.get(id)]))
-			const asker = person
 			let now: Schedule[]
 			try {
 				now = await schedulesOf(ids)
@@ -148,7 +170,7 @@ export function settling(queries: QueryClient): void {
 				return
 			}
 			// Asked for someone who is gone: the answer is nobody's here.
-			if (asker !== person) {
+			if (!samePerson()) {
 				continue
 			}
 			// A task that was changed meanwhile (its due date maybe, which the
@@ -192,13 +214,13 @@ export function settling(queries: QueryClient): void {
 		} else if (kind === oneKey(undefined)[0] && more === undefined) {
 			schedules = held ? [(held as One).schedule] : []
 		}
-		const idle = waiting.size === 0
+		samePerson()
 		for (const each of schedules) {
 			if (unsettled(each) && each.task_id !== undefined && !waiting.has(each.task_id)) {
 				waiting.set(each.task_id, 0)
 			}
 		}
-		if (idle && waiting.size) {
+		if (!asking && waiting.size) {
 			void ask()
 		}
 	})
