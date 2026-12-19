@@ -55,7 +55,10 @@ export class Refused extends Error {
 	}
 }
 
-const again = (queries: QueryClient, task: number) => queries.invalidateQueries({queryKey: attachmentsKey(task), exact: true})
+/** Asks for a task's attachments again, where they are shown. */
+export function reloadAttachments(queries: QueryClient, task: number): Promise<void> {
+	return queries.invalidateQueries({queryKey: attachmentsKey(task), exact: true})
+}
 
 /**
  * Sends one file, saying how far it is; `signal` cancels it. One file
@@ -83,7 +86,7 @@ export async function uploadAttachment(queries: QueryClient, task: number, file:
 	if (held) {
 		queries.setQueryData<Attachment[]>(attachmentsKey(task), [...held.filter(each => !made.some(one => one.id === each.id)), ...made])
 	} else {
-		void again(queries, task)
+		void reloadAttachments(queries, task)
 	}
 }
 
@@ -94,7 +97,6 @@ export function useAttachmentChanges() {
 	async function remove(task: number, id: number): Promise<void> {
 		await taskAttachmentsDelete({path: {task, attachment: id}})
 		queries.setQueryData<Attachment[]>(attachmentsKey(task), held => held?.filter(each => each.id !== id))
-		void again(queries, task)
 	}
 
 	/** The file itself, as bytes: it is given to the person's sign-in only. */

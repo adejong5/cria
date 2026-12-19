@@ -151,6 +151,37 @@ describe('attachments in the panel', () => {
 		expect(toasts()).toEqual([])
 	})
 
+	it('offers no Cancel once all of a file has gone: the server is saving it', async () => {
+		const saved = held()
+		const {wrapper} = await open({...filed(), holdsSaved: saved.holdsUpload})
+		await choose(wrapper, file('list.txt', 2048))
+		expect(sending(wrapper)).toEqual(['list.txt: Saving…'])
+		expect(wrapper.find('[data-upload-cancel]').exists()).toBe(false)
+		saved.letGo()
+		await flushPromises()
+		expect(sending(wrapper)).toEqual([])
+		expect(listed(wrapper)).toHaveLength(3)
+	})
+
+	it('asks what the server has after a cancel: it may have had all of the file by then', async () => {
+		const upload = held()
+		const {wrapper, sent} = await open({...filed(), holdsUpload: upload.holdsUpload})
+		await choose(wrapper, file('list.txt', 2048))
+		const before = sent.asked.filter(path => path.startsWith('/tasks/5/attachments?')).length
+		await wrapper.find('[data-upload-cancel]').trigger('click')
+		await flushPromises()
+		expect(sent.asked.filter(path => path.startsWith('/tasks/5/attachments?'))).toHaveLength(before + 1)
+	})
+
+	it('removes one without asking for the whole list again', async () => {
+		const {wrapper, sent} = await open(filed())
+		await wrapper.find('[data-attachment="2"] [data-attachment-remove]').trigger('click')
+		await wrapper.find('[data-attachment="2"] [data-attachment-remove-yes]').trigger('click')
+		await flushPromises()
+		expect(sent.asked.filter(path => path.startsWith('/tasks/5/attachments?'))).toHaveLength(1)
+		expect(listed(wrapper)).toHaveLength(1)
+	})
+
 	it('turns down a file over the server\'s limit before any of it is sent, and names the limit', async () => {
 		const {wrapper, sent} = await open({...filed(), maxFileSize: '1MB'})
 		expect(wrapper.find('[data-attachments]').text()).toContain('Up to 1 MB each.')

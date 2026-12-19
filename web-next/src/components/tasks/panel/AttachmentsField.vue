@@ -140,9 +140,11 @@
 					<span
 						class="text-sm text-muted"
 						data-upload-progress
-					>{{ each.started ? `${saySize(each.sent)} of ${saySize(each.of)}` : 'Waiting' }}</span>
+					>{{ !each.started ? 'Waiting' : each.sent >= each.of ? 'Saving…' : `${saySize(each.sent)} of ${saySize(each.of)}` }}</span>
 				</div>
+				<!-- Not once all of it has gone: the server is saving it, and that can't be stopped. -->
 				<CButton
+					v-if="each.sent < each.of"
 					look="plain"
 					:aria-label="`Cancel uploading ${each.name}`"
 					data-upload-cancel

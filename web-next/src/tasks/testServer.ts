@@ -83,6 +83,8 @@ export interface World {
 	noAttachments?: boolean
 	/** Holds back an upload before any of it reaches the server, for as long as the promise it gives takes. */
 	holdsUpload?: () => Promise<void> | undefined
+	/** Holds back the server's answer to an upload once all of it has gone and is stored. */
+	holdsSaved?: () => Promise<void> | undefined
 	/** The comments of each task, by the task's id, oldest first. */
 	comments?: Record<number, StoredComment[]>
 	/** The tasks each task is a subtask of, by the subtask's id. */
@@ -558,6 +560,7 @@ export function server(world: World) {
 				carried.set(request, files)
 				try {
 					const answer = await answers(request)
+					await world.holdsSaved?.()
 					if (this.aborted) {
 						return
 					}

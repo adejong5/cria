@@ -4,7 +4,7 @@ import {useQueryClient} from '@tanstack/vue-query'
 import {limitBytes, saySize} from '@/attachments/size'
 import {onPersonChanged} from '@/auth/session'
 import {sayProblem} from '@/client/problem'
-import {Refused, uploadAttachment} from '@/client/queries/attachments'
+import {Refused, reloadAttachments, uploadAttachment} from '@/client/queries/attachments'
 import {heldServerInfo} from '@/client/queries/info'
 import {useToasts} from '@/components/ui/toasts'
 
@@ -46,10 +46,13 @@ async function send(each: Sending, {file, stop, queries}: Carried): Promise<void
 			each.of = of
 		}, stop.signal)
 	} catch (error) {
-		// Cancelled by the person: nothing to say.
 		if (!stop.signal.aborted) {
 			useToasts().show(sayRefused(each, file, queries, error), {problem: true})
+			return
 		}
+		// Cancelled by the person: nothing to say. The server may have had
+		// all of it by then all the same, so what it has is asked for again.
+		void reloadAttachments(queries, each.task)
 	}
 }
 
@@ -108,7 +111,11 @@ export function useUploads() {
 		next()
 	}
 
-	/** Stops one. One that had begun never reaches the server whole; one that hadn't is simply not sent. */
+	/**
+	 * Stops one. One that hadn't begun is simply not sent; one that is
+	 * stopped part of the way never reaches the server whole. Once all of
+	 * it has gone the server is saving it, and the panel offers no Cancel.
+	 */
 	function cancel(key: number): void {
 		carried.get(key)?.stop.abort()
 		if (queue.value.some(each => each.key === key && !each.started)) {

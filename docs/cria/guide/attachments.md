@@ -13,7 +13,7 @@ Open a task. **Attachments** is near the end of the panel. There are four ways t
 - **Drop** files anywhere on the open task.
 - **Paste** a copied file or picture while the task is open. Copied text that comes with a picture of itself, as from a document, is pasted as text.
 
-Each file shows how much of it has been sent, with **Cancel** beside it. Files are sent one after the other. A cancelled file never reaches the server. If you close the task while files are still going, they keep going; open the task again to see them or cancel one.
+Each file shows how much of it has been sent, with **Cancel** beside it. Files are sent one after the other. A file cancelled part of the way never reaches the server. Once all of a file has gone it says "Saving…" and can no longer be cancelled; remove it afterwards instead. If you close the task while files are still going, they keep going; open the task again to see them or cancel one.
 
 ## The size limit
 
