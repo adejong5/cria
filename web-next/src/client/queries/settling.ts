@@ -108,64 +108,63 @@ export function settleBehind(queries: QueryClient, held: Held): void {
 		}
 	}
 
+	/**
+	 * Asks until nothing waits. That one is under way is said, and unsaid,
+	 * within it: where it ends, in the same breath, however it ends. A list
+	 * that arrives right behind it finds that nothing is asking, and what
+	 * it starts is not taken for ended by this one.
+	 */
 	async function rounds(): Promise<void> {
-		for (;;) {
-			forNow()
-			if (!waiting.size) {
-				// Said here, not once whoever waits for this has gone on: a list
-				// that arrives in between must find that nothing is asking.
-				asking = false
-				return
-			}
-			const tasks = [...waiting.keys()]
-			state.same = new Set(tasks)
-			const asker = person
-			let now: Schedule[]
-			try {
-				now = await held.ask(tasks)
-			} catch {
-				// A row and a panel can do without the answer. The tasks that
-				// came to wait meanwhile weren't asked about, and still are. So
-				// are those of whoever is here now, when it failed for someone
-				// who is gone.
-				if (asker === person) {
-					tasks.forEach(task => waiting.delete(task))
-				}
-				continue
-			}
-			// Asked for someone who is gone: the answer is nobody's here, and
-			// the tasks that wait now are the next person's.
-			if (asker !== person) {
-				continue
-			}
-			// A task that was changed meanwhile is asked about again, as it is now.
-			const answers = new Map(now.flatMap(each => each.task_id !== undefined && !unsettled(each) && state.same.has(each.task_id) ? [[each.task_id, each] as const] : []))
-			// The server works out as many as it has the time for in one
-			// request, and leaves the rest for the next: a round that settled
-			// some is no try for the others. One that settled none is, so that
-			// neither a rule the server never settles nor changes that keep
-			// coming keep this asking.
-			if (!answers.size) {
-				tried(tasks)
-				continue
-			}
-			answers.forEach((_answer, task) => waiting.delete(task))
-			// Written once for all the answers. Only what was asked: not over a
-			// repeat that was changed meanwhile. Whether a rule gives a next
-			// date goes by where it counts from, too.
-			notifyManager.batch(() => held.write([...answers.keys()], schedule => {
-				const answer = schedule.task_id === undefined ? undefined : answers.get(schedule.task_id)
-				return answer && schedule.rrule === answer.rrule && schedule.repeat_from === answer.repeat_from && unsettled(schedule)
-					? {...schedule, rule_stalled: answer.rule_stalled}
-					: schedule
-			}))
-		}
-	}
-
-	async function ask(): Promise<void> {
 		asking = true
 		try {
-			await rounds()
+			for (;;) {
+				forNow()
+				if (!waiting.size) {
+					return
+				}
+				const tasks = [...waiting.keys()]
+				state.same = new Set(tasks)
+				const asker = person
+				let now: Schedule[]
+				try {
+					now = await held.ask(tasks)
+				} catch {
+					// A row and a panel can do without the answer. The tasks that
+					// came to wait meanwhile weren't asked about, and still are. So
+					// are those of whoever is here now, when it failed for someone
+					// who is gone.
+					if (asker === person) {
+						tasks.forEach(task => waiting.delete(task))
+					}
+					continue
+				}
+				// Asked for someone who is gone: the answer is nobody's here, and
+				// the tasks that wait now are the next person's.
+				if (asker !== person) {
+					continue
+				}
+				// A task that was changed meanwhile is asked about again, as it is now.
+				const answers = new Map(now.flatMap(each => each.task_id !== undefined && !unsettled(each) && state.same.has(each.task_id) ? [[each.task_id, each] as const] : []))
+				// The server works out as many as it has the time for in one
+				// request, and leaves the rest for the next: a round that settled
+				// some is no try for the others. One that settled none is, so that
+				// neither a rule the server never settles nor changes that keep
+				// coming keep this asking.
+				if (!answers.size) {
+					tried(tasks)
+					continue
+				}
+				answers.forEach((_answer, task) => waiting.delete(task))
+				// Written once for all the answers. Only what was asked: not over a
+				// repeat that was changed meanwhile. Whether a rule gives a next
+				// date goes by where it counts from, too.
+				notifyManager.batch(() => held.write([...answers.keys()], schedule => {
+					const answer = schedule.task_id === undefined ? undefined : answers.get(schedule.task_id)
+					return answer && schedule.rrule === answer.rrule && schedule.repeat_from === answer.repeat_from && unsettled(schedule)
+						? {...schedule, rule_stalled: answer.rule_stalled}
+						: schedule
+				}))
+			}
 		} finally {
 			asking = false
 		}
@@ -183,7 +182,7 @@ export function settleBehind(queries: QueryClient, held: Held): void {
 			}
 		}
 		if (!asking && waiting.size) {
-			void ask()
+			void rounds()
 		}
 	})
 }

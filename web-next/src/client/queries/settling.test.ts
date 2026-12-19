@@ -112,8 +112,12 @@ describe('the schedules an answer left unsettled', () => {
 		await asked[0]!.answer([rule(1, false)])
 		expect(asked.map(each => each.tasks)).toEqual([[1], [2]])
 		onWrite.then = undefined
+		// The round that started there is the one under way: another list waits for it.
+		await fetched('c', [rule(3)])
+		expect(asked).toHaveLength(2)
 		await asked[1]!.answer([rule(2, true)])
 		expect(wrote.at(-1)).toEqual([rule(2, true)])
+		expect(asked.map(each => each.tasks)).toEqual([[1], [2], [3]])
 	})
 
 	it('are asked for again when the task was changed meanwhile, and its answer dropped', async () => {
