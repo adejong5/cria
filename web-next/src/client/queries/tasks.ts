@@ -1,5 +1,5 @@
 import {computed, type MaybeRefOrGetter, toValue} from 'vue'
-import {type InfiniteData, keepPreviousData, type QueryClient, useInfiniteQuery, useMutation, useQueryClient} from '@tanstack/vue-query'
+import {type InfiniteData, keepPreviousData, notifyManager, type QueryClient, useInfiniteQuery, useMutation, useQueryClient} from '@tanstack/vue-query'
 import {criaTaskSchedulesList, criaTaskScheduleUpdate, patchTasksRead, projectTasksList, projectViewTasksList, taskLabelsBulkReplace, tasksCreate, tasksList, tasksPositionUpdate} from '@/client/generated/sdk.gen'
 import {changesTo} from '@/client/changes'
 import type {Task as ApiTask, JsonPatchOp, LabelWritable, PaginatedTask, Schedule, UserWritable} from '@/client/generated/types.gen'
@@ -101,6 +101,18 @@ export function settling(queries: QueryClient): void {
 	const waiting = new Map<number, number>()
 	unsettledOf.set(queries, waiting)
 
+	/** Counts a try for each task, and lets go of those that have had theirs. */
+	function tried(ids: number[]): void {
+		for (const id of ids) {
+			const tries = (waiting.get(id) ?? 0) + 1
+			if (tries >= STALLED_TRIES) {
+				waiting.delete(id)
+			} else {
+				waiting.set(id, tries)
+			}
+		}
+	}
+
 	async function ask(): Promise<void> {
 		while (waiting.size) {
 			const ids = [...waiting.keys()]
@@ -114,26 +126,33 @@ export function settling(queries: QueryClient): void {
 				return
 			}
 			// A task was changed meanwhile, its due date maybe, which the answer
-			// goes by: asked again, for the tasks as they are now.
+			// goes by: asked again, for the tasks as they are now. That is a try
+			// like any other: changes that keep coming don't keep this asking.
 			if (changed.get(queries) !== before) {
+				tried(ids)
 				continue
 			}
-			for (const id of ids) {
-				const answer = now.find(each => each.task_id === id)
-				const tries = (waiting.get(id) ?? 0) + 1
-				if (answer && !unsettled(answer)) {
-					waiting.delete(id)
-					// Only what was asked: not over a repeat that was changed meanwhile.
-					// Whether a rule gives a next date goes by where it counts from, too.
-					scheduleEverywhere(queries, id, held => held.rrule === answer.rrule && held.repeat_from === answer.repeat_from && unsettled(held)
-						? {...held, rule_stalled: answer.rule_stalled}
-						: held)
-				} else if (!answer || tries >= STALLED_TRIES) {
-					waiting.delete(id)
-				} else {
-					waiting.set(id, tries)
-				}
+			const answers = new Map(now.flatMap(each => each.task_id !== undefined && !unsettled(each) ? [[each.task_id, each] as const] : []))
+			tried(ids.filter(id => !answers.has(id)))
+			answers.forEach((_answer, id) => waiting.delete(id))
+			if (!answers.size) {
+				continue
 			}
+			// Only what was asked: not over a repeat that was changed meanwhile.
+			// Whether a rule gives a next date goes by where it counts from, too.
+			const settledIn = (held: Schedule): Schedule => {
+				const answer = held.task_id === undefined ? undefined : answers.get(held.task_id)
+				return answer && held.rrule === answer.rrule && held.repeat_from === answer.repeat_from && unsettled(held)
+					? {...held, rule_stalled: answer.rule_stalled}
+					: held
+			}
+			// Written once for all the answers, into the lists that have one of the tasks.
+			notifyManager.batch(() => {
+				queries.setQueriesData<Pages>({queryKey: TASKS}, held => held?.pages.some(page => page.schedules.some(each => settledIn(each) !== each))
+					? {...held, pages: held.pages.map(page => ({...page, schedules: page.schedules.map(settledIn)}))}
+					: held)
+				answers.forEach((_answer, id) => inOne(queries, id, one => ({...one, schedule: settledIn(one.schedule)})))
+			})
 		}
 	}
 

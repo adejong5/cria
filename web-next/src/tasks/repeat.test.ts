@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest'
-import {classicRepeat, presetsFor, type Rule, ruleOf, rruleOf, sameRule, sayRepeat, sayRule, weekdayOf} from '@/tasks/repeat'
+import {classicRepeat, presetsFor, type Rule, ruleOf, rruleOf, sameInMonth, sameRule, sayRepeat, sayRule, weekdayOf} from '@/tasks/repeat'
 
 const ZONE = 'America/Chicago'
 const rule = (over: Partial<Rule>): Rule => ({unit: 'WEEKLY', every: 1, days: [], inMonth: null, ends: {kind: 'never'}, ...over})
@@ -129,6 +129,18 @@ describe('the repeats offered', () => {
 		for (const preset of presetsFor('2026-12-18')) {
 			expect(sameRule(ruleOf(rruleOf(preset.rule), ZONE), preset.rule)).toBe(true)
 		}
+	})
+})
+
+describe('a time in a month', () => {
+	it('is the same as another by what it is', () => {
+		expect(sameInMonth({kind: 'date', date: 1}, {kind: 'date', date: 1})).toBe(true)
+		expect(sameInMonth({kind: 'date', date: 1}, {kind: 'date', date: 2})).toBe(false)
+		expect(sameInMonth({kind: 'weekday', nth: -1, day: 'FR'}, {kind: 'weekday', nth: -1, day: 'FR'})).toBe(true)
+		expect(sameInMonth({kind: 'weekday', nth: 1, day: 'FR'}, {kind: 'weekday', nth: 1, day: 'MO'})).toBe(false)
+		expect(sameInMonth({kind: 'weekday', nth: 1, day: 'FR'}, {kind: 'date', date: 1})).toBe(false)
+		expect(sameInMonth(null, null)).toBe(true)
+		expect(sameInMonth(null, {kind: 'date', date: 1})).toBe(false)
 	})
 })
 

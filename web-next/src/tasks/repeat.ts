@@ -229,10 +229,15 @@ export function sayInMonth(inMonth: InMonth): string {
 	return inMonth.date === -1 ? 'the last day' : `the ${ordinal(inMonth.date)}`
 }
 
-/** Whether two say the same time in a month. */
+/** Whether two are the same time in a month. */
 export function sameInMonth(one: InMonth | null, other: InMonth | null): boolean {
-	const said = (inMonth: InMonth | null) => inMonth === null ? '' : sayInMonth(inMonth)
-	return said(one) === said(other)
+	if (one === null || other === null) {
+		return one === other
+	}
+	if (one.kind === 'date') {
+		return other.kind === 'date' && one.date === other.date
+	}
+	return other.kind === 'weekday' && one.nth === other.nth && one.day === other.day
 }
 
 /** "Every week", "Every other week", "Every 3 weeks". */
