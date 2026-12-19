@@ -304,13 +304,12 @@ async function add(): Promise<void> {
 
 const changing = ref<{id: number, text: string, busy: boolean} | null>(null)
 
-function change(id: number, as: string | null): void {
-	if (as !== null) {
-		changing.value = {id, text: as, busy: false}
-		// The people it may name are asked for now: it can be saved without the keyboard ever being in it.
-		emit('people')
-		void focusOn(`[data-comment="${id}"] [data-comment-text]`)
-	}
+/** Begins a change to a comment, from the text it was written as. */
+function change(id: number, as: string): void {
+	changing.value = {id, text: as, busy: false}
+	// The people it may name are asked for now: it can be saved without the keyboard ever being in it.
+	emit('people')
+	void focusOn(`[data-comment="${id}"] [data-comment-text]`)
 }
 
 function leaveChange(): void {

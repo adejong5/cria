@@ -586,9 +586,9 @@ const peopleWanted = ref(false)
 const people = useListPeople(() => task.value?.project_id, peopleWanted)
 const asPerson = (person: {id?: number, name?: string, username?: string}): Option => ({id: person.id ?? 0, label: person.name ? `${person.name} (${person.username ?? ''})` : person.username ?? ''})
 const peopleOptions = computed(() => (people.data.value ?? []).map(asPerson))
-/** The people a comment can mention: those who can see the task's list, by their username. */
 /** For someone who can only read: no one to mention. One list, so the comments aren't given another each time. */
 const NO_ONE: readonly {username: string}[] = []
+/** The people a comment can mention: those who can see the task's list, by their username. */
 const mentionable = computed(() => (people.data.value ?? []).flatMap(person => person.username ? [{username: person.username, name: person.name}] : []))
 const ownPeople = computed(() => (task.value?.assignees ?? []).map(asPerson))
 const peopleIds = computed(() => ownPeople.value.map(person => person.id))
