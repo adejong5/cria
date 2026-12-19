@@ -47,7 +47,8 @@ export function asText(html: string): string | null {
 				line += part.textContent ?? ''
 			} else if (part instanceof Element && part.tagName === 'BR' && !part.attributes.length) {
 				line += '\n'
-			} else if (part instanceof Element && part.tagName === 'MENTION-USER' && !part.childNodes.length && part.getAttribute('data-id')) {
+			} else if (part instanceof Element && part.tagName === 'MENTION-USER' && !part.children.length && part.getAttribute('data-id')) {
+				// Empty, as the editors write it, or with the name as text in it, as the server does. Who it is is in data-id.
 				line += `@${part.getAttribute('data-id')}`
 			} else {
 				return null

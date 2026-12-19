@@ -116,6 +116,10 @@ describe('a comment that is written', () => {
 
 	it('is not text when it has more than that: changed here, it would lose it', () => {
 		expect(asText('<p>Plain<br>lines</p>')).toBe('Plain\nlines')
+		// A mention as the server writes it: with the name as text in it.
+		expect(asText('<p>Ask <mention-user data-id="sam" data-label="Sam Doe">@Sam Doe</mention-user>.</p>')).toBe('Ask @sam.')
+		expect(asText('<p><mention-user data-id="sam"><b>@Sam</b></mention-user></p>')).toBeNull()
+		expect(asText('<p><mention-user>@Sam</mention-user></p>')).toBeNull()
 		expect(asText('<p>Some <strong>bold</strong></p>')).toBeNull()
 		expect(asText('<ul><li>One</li></ul>')).toBeNull()
 		expect(asText('<p class="x">Styled</p>')).toBeNull()

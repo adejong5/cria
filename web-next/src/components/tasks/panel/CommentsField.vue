@@ -211,21 +211,29 @@ const changes = useCommentChanges()
  * a comment says it: the day turning over, or one comment changing,
  * doesn't take all of them apart again.
  */
-let ready = new Map<string, {html: string, text: string | null}>()
-function readied(all: readonly {comment?: string}[]): typeof ready {
-	const now: typeof ready = new Map()
-	for (const {comment = ''} of all) {
-		now.set(comment, ready.get(comment) ?? {html: shownComment(comment), text: asText(comment)})
+const ready = new Map<string, {html: string, text: string | null}>()
+function readied(comment: string): {html: string, text: string | null} {
+	let its = ready.get(comment)
+	if (!its) {
+		its = {html: shownComment(comment), text: asText(comment)}
+		ready.set(comment, its)
 	}
-	ready = now
-	return now
+	return its
 }
-const said = computed(() => readied(comments.data.value ?? []))
+// What no comment says any more is let go.
+watch(() => comments.data.value, all => {
+	const still = new Set((all ?? []).map(each => each.comment ?? ''))
+	for (const comment of [...ready.keys()]) {
+		if (!still.has(comment)) {
+			ready.delete(comment)
+		}
+	}
+})
 
 const shown = computed(() => (comments.data.value ?? []).map(each => {
 	const at = each.created ? new Date(each.created) : null
 	const mine = props.me !== undefined && each.author?.id === props.me
-	const its = said.value.get(each.comment ?? '')!
+	const its = readied(each.comment ?? '')
 	return {
 		id: each.id,
 		who: each.author?.name || each.author?.username || 'Someone',

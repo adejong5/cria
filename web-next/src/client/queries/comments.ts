@@ -11,7 +11,7 @@ export type HeldComment = TaskComment & {id: number}
 const isComment = (comment: TaskComment): comment is HeldComment => comment.id !== undefined
 
 /** The key of a task's comments. */
-export function commentsKey(task: number | undefined): readonly unknown[] {
+export function commentsKey(task: number | undefined): readonly ['comments', number | undefined] {
 	return ['comments', task]
 }
 
@@ -20,7 +20,7 @@ export function useComments(task: MaybeRefOrGetter<number>) {
 	return useQuery({
 		queryKey: computed(() => commentsKey(toValue(task))),
 		queryFn: async ({queryKey: [, id]}): Promise<HeldComment[]> =>
-			(await everyPage(async page => (await taskCommentsList({path: {task: id as number}, query: {page, order_by: 'asc'}})).data)).filter(isComment),
+			(await everyPage(async page => (await taskCommentsList({path: {task: id!}, query: {page, order_by: 'asc'}})).data)).filter(isComment),
 	})
 }
 
