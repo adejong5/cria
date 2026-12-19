@@ -257,10 +257,89 @@ function inPagesWith(queries: QueryClient, id: number, change: (page: TaskPage) 
 	})
 }
 
-/** Changes a task wherever it is held: in every page that lists it, and by itself (its panel). */
+/**
+ * The ids of the tasks that hold a copy of a task: its parents and
+ * subtasks, as any held copy of it says. A task that is held nowhere
+ * itself (a subtask in another list, seen only in its parent's panel)
+ * is looked for in the others.
+ */
+function relatedTo(queries: QueryClient, id: number): Set<number> {
+	const lists = queries.getQueriesData<Pages>({queryKey: TASKS})
+	const copies = [
+		queries.getQueryData<One>(oneKey(id))?.task,
+		...lists.flatMap(([, held]) => held?.pages.map(page => page.tasks.find(task => task.id === id)) ?? []),
+	].filter(copy => copy !== undefined)
+	const ids = new Set<number>()
+	if (!copies.length) {
+		for (const [, held] of lists) {
+			for (const task of held?.pages.flatMap(page => page.tasks) ?? []) {
+				if (Object.values(task.related_tasks ?? {}).some(kind => kind?.some(each => each.id === id))) {
+					ids.add(task.id)
+				}
+			}
+		}
+		return ids
+	}
+	for (const copy of copies) {
+		for (const kind of Object.values(copy?.related_tasks ?? {})) {
+			kind?.forEach(each => each.id !== undefined && ids.add(each.id))
+		}
+	}
+	return ids
+}
+
+/**
+ * Changes a task wherever it is held: in every page that lists it, by
+ * itself (its panel), and as its parents and subtasks hold it, which is
+ * where a parent's count of what is done comes from.
+ */
 export function taskEverywhere(queries: QueryClient, id: number, change: (task: Task) => Task): void {
-	inPagesWith(queries, id, page => ({...page, tasks: page.tasks.map(task => task.id === id ? change(task) : task)}))
+	// Who holds a copy is read before the change: in the lists only those are gone to, not every task there is.
+	const holders = relatedTo(queries, id)
 	inOne(queries, id, one => ({...one, task: change(one.task)}))
+	// Of what a related task holds of it, only what was changed: its own
+	// parents and subtasks, say, are not held there.
+	const asRelated = (task: Task): Task => ({
+		...task,
+		related_tasks: Object.fromEntries(Object.entries(task.related_tasks ?? {}).map(([kind, tasks]) => [kind, tasks === null ? null : tasks.map(each => {
+			if (each.id !== id || !isTask(each)) {
+				return each
+			}
+			return {...change(each), related_tasks: each.related_tasks}
+		})])),
+	})
+	// The lists are gone through once, for the task and for those that hold a
+	// copy alike. One that has none of them is left as it is held, and isn't
+	// drawn again.
+	const inList = (task: Task): Task => task.id === id ? change(task) : holders.has(task.id) ? asRelated(task) : task
+	queries.setQueriesData<Pages>({queryKey: TASKS}, held => {
+		if (!held?.pages.some(page => page.tasks.some(task => task.id === id || holders.has(task.id)))) {
+			return held
+		}
+		return {...held, pages: held.pages.map(page => page.tasks.some(task => task.id === id || holders.has(task.id)) ? {...page, tasks: page.tasks.map(inList)} : page)}
+	})
+	// The tasks held by themselves are few (the panels that were opened), and
+	// one of them can be the only place the task is held at all: a subtask
+	// in its parent's panel. Each is looked at.
+	queries.setQueriesData<One>({queryKey: [oneKey(undefined)[0]], predicate: query => query.queryKey.length === 2}, held => {
+		const holds = held && Object.values(held.task.related_tasks ?? {}).some(kind => kind?.some(each => each.id === id))
+		return holds ? {...held, task: asRelated(held.task)} : held
+	})
+}
+
+/** A task's schedule as it is held, in a list's page or with the task by itself; undefined when it is in neither. */
+export function scheduleHeld(queries: QueryClient, id: number): Schedule | undefined {
+	const one = queries.getQueryData<One>(oneKey(id))
+	if (one) {
+		return one.schedule
+	}
+	for (const [, held] of queries.getQueriesData<Pages>({queryKey: TASKS})) {
+		const found = held?.pages.flatMap(page => page.schedules).find(each => each.task_id === id)
+		if (found) {
+			return found
+		}
+	}
+	return undefined
 }
 
 /** Changes a task's schedule wherever the task is held. */

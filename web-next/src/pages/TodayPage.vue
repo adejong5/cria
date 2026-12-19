@@ -65,13 +65,15 @@
 				</h2>
 				<ul class="flex flex-col">
 					<TaskRow
-						v-for="row in groups.late"
-						:key="row.task.id"
-						:row="row"
+						v-for="item in lateRows"
+						:key="item.row.task.id"
+						:row="item.row"
+						v-bind="item.bind"
 						:today="today"
-						:list-name="names.get(row.task.project_id ?? 0)"
-						:may-check="mayCheck(row)"
-						@check="checking.set(row, $event)"
+						:list-name="names.get(item.row.task.project_id ?? 0)"
+						:may-check="mayCheck(item.row)"
+						@fold="fold"
+						@check="checking.set(item.row, $event)"
 					/>
 				</ul>
 				<MoreTasks
@@ -105,14 +107,16 @@
 					:aria-label="hasOverdue ? undefined : 'Due today'"
 				>
 					<TaskRow
-						v-for="row in groups.today"
-						:key="row.task.id"
-						:row="row"
+						v-for="item in todayRows"
+						:key="item.row.task.id"
+						:row="item.row"
+						v-bind="item.bind"
 						:today="today"
 						due="time"
-						:list-name="names.get(row.task.project_id ?? 0)"
-						:may-check="mayCheck(row)"
-						@check="checking.set(row, $event)"
+						:list-name="names.get(item.row.task.project_id ?? 0)"
+						:may-check="mayCheck(item.row)"
+						@fold="fold"
+						@check="checking.set(item.row, $event)"
 					/>
 				</ul>
 			</section>
@@ -138,6 +142,7 @@ import EmptyState from '@/components/ui/EmptyState.vue'
 import {useChecking} from '@/tasks/checking'
 import {dateLabel} from '@/tasks/days'
 import {useListNames} from '@/tasks/listNames'
+import {useNesting} from '@/tasks/nesting'
 import {useNow} from '@/tasks/now'
 import {forToday, ownOnly, rowsFrom} from '@/tasks/rows'
 
@@ -171,6 +176,10 @@ const moreLate = computed(() => {
 const hasOverdue = computed(() => groups.value.late.length > 0 || moreLate.value)
 const {names, mayCheck} = useListNames()
 const checking = useChecking()
+// A subtask shows under its parent where both are in the same group.
+const {nest, fold} = useNesting()
+const lateRows = computed(() => nest(groups.value.late))
+const todayRows = computed(() => nest(groups.value.today))
 
 const inbox = computed(() => user.value?.settings?.default_project_id || undefined)
 </script>

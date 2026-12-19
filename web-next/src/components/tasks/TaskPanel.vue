@@ -86,6 +86,17 @@
 					@lost="notesLost"
 				/>
 
+				<SubtasksField
+					:task="task"
+					may-write
+					:may-change="mayChange"
+					:list-name="listNameOf"
+					:make="addSubtask"
+					@check="checkSubtask"
+					@out="takeOut($event, task)"
+					@leave="takeOut(task, $event)"
+				/>
+
 				<div class="flex flex-col gap-1">
 					<WhenField
 						label="Due"
@@ -250,7 +261,7 @@
 					<template v-if="created">
 						{{ created }}
 					</template>
-					Comments, subtasks and attachments are in the
+					Comments and attachments are in the
 					<a
 						:href="classic"
 						class="text-primary-text underline"
@@ -266,7 +277,13 @@
 				:zone="mine"
 				:today="today"
 				:dated="dated"
-			/>
+			>
+				<SubtasksField
+					:task="task"
+					:may-write="false"
+					:list-name="listNameOf"
+				/>
+			</TaskFacts>
 		</div>
 	</aside>
 </template>
@@ -277,8 +294,9 @@ import {useRouter} from 'vue-router'
 import {useSession} from '@/auth/session'
 import {ApiProblem, sayProblem} from '@/client/problem'
 import {isKnownLabel, useLabels} from '@/client/queries/labels'
-import {CAN_WRITE, takesTasks, useLists} from '@/client/queries/lists'
+import {CAN_WRITE, mayChangeTasks, takesTasks, useLists} from '@/client/queries/lists'
 import {useListPeople} from '@/client/queries/people'
+import {NotUnder, useSubtasks} from '@/client/queries/subtasks'
 import {useChangeTask, useTask} from '@/client/queries/task'
 import EventLine from '@/components/tasks/panel/EventLine.vue'
 import TaskFacts from '@/components/tasks/panel/TaskFacts.vue'
@@ -288,6 +306,7 @@ import {PANEL_FRAME} from '@/components/tasks/panelFrame'
 import PickMany, {type Option} from '@/components/tasks/panel/PickMany.vue'
 import RemindersField from '@/components/tasks/panel/RemindersField.vue'
 import RepeatField from '@/components/tasks/panel/RepeatField.vue'
+import SubtasksField from '@/components/tasks/panel/SubtasksField.vue'
 import WhenField from '@/components/tasks/panel/WhenField.vue'
 import CButton from '@/components/ui/CButton.vue'
 import CloseIcon from '@/components/ui/CloseIcon.vue'
@@ -303,7 +322,7 @@ import {dateOf, levels, priorityOf, type When} from '@/tasks/edit'
 import {useNow} from '@/tasks/now'
 import {sayRepeat} from '@/tasks/repeat'
 import {rowsFrom} from '@/tasks/rows'
-import {instantOf, isStalled, type Level, levelOf, STALLED} from '@/tasks/task'
+import {instantOf, isStalled, type Level, levelOf, STALLED, type Task} from '@/tasks/task'
 
 /**
  * Everything about one task: beside the list on a wide screen, over the
@@ -410,7 +429,56 @@ function check(done: boolean): void {
 	}
 }
 
+// Its subtasks. Each is a task of its own, with a row and a panel like any other.
+
+const subtasks = useSubtasks()
+
+/** Makes a subtask in this task's list. Says whether it was made. */
+async function addSubtask(title: string): Promise<boolean> {
+	if (!task.value) {
+		return false
+	}
+	try {
+		await subtasks.add(task.value, title)
+		return true
+	} catch (error) {
+		// Made, but not under this task: it is in the list, and isn't made again.
+		const made = error instanceof NotUnder
+		toasts.show(made ? error.message : sayProblem(error, 'The subtask couldn\'t be added.'), {problem: true})
+		return made
+	}
+}
+
+/** Takes a subtask out from under its parent: either is this task. */
+function takeOut(subtask: Task, parent: Task): void {
+	void save(() => subtasks.put(subtask, null, [parent]), `${subtask.title} couldn't be taken out.`)
+}
+
+/**
+ * Whether the person may change a subtask: check it off, take it out.
+ * Each is a task of its own, in a list of its own, and both are changes
+ * to the subtask. In this task's list it is as with this task.
+ */
+function mayChange(subtask: Task): boolean {
+	if (subtask.project_id === task.value?.project_id) {
+		return mayWrite.value
+	}
+	// The same answer as its row has in Today and Upcoming.
+	return mayChangeTasks(lists.data.value?.find(each => each.id === subtask.project_id))
+}
+
+function checkSubtask(subtask: Task, done: boolean): void {
+	// With its schedule where a list has loaded that: a repeating subtask
+	// then says its next date. Without, it says only that it repeats.
+	const schedule = subtasks.scheduleOf(subtask.id)
+	const [its] = rowsFrom([{tasks: [subtask], schedules: schedule ? [{...schedule, task_id: subtask.id}] : []}], mine.value)
+	if (its) {
+		void checking.set(its, done)
+	}
+}
+
 // Its dates, in the task's own time zone.
+
 const {zone, hasTime, due, start, end, dated, setDue, setOther, setZone, zones, dueHint} = useTaskDates(task, schedule, mine, today,
 	(fields, timing) => void save(() => changes.set(props.id, fields, timing)))
 /** Whether "Start, end and time zone" is folded out. */
@@ -455,10 +523,12 @@ const repeat = computed(() => ({
 const lists = useLists()
 const inbox = computed(() => user.value?.settings?.default_project_id)
 const nameOf = (list: {id: number, title?: string}) => list.id === inbox.value ? 'Inbox' : list.title ?? ''
-const listName = computed(() => {
-	const list = lists.data.value?.find(each => each.id === task.value?.project_id)
-	return list ? nameOf(list) : ''
-})
+/** The name of a list: this task's, or that of a subtask in another. Empty while the lists aren't loaded. */
+function listNameOf(list: number | undefined): string {
+	const found = lists.data.value?.find(each => each.id === list)
+	return found ? nameOf(found) : ''
+}
+const listName = computed(() => listNameOf(task.value?.project_id))
 const listOptions = computed(() => {
 	const at = task.value?.project_id
 	const all = (lists.data.value ?? []).filter(list => takesTasks(list) || list.id === at).map(list => ({id: list.id, label: nameOf(list)}))

@@ -23,6 +23,7 @@ If a change can't be saved, Cria says so and shows the task as the server has it
 - **Title** and the checkbox that completes the task.
 - **Notes**, with bold, italics, lists and checklists.
 - **Due** date. Leave the time empty for a task that is due on a day. Fill it in for a task with a time.
+- **Subtasks**. See [Subtasks](/guide/subtasks).
 - **Repeat**. See [Repeating tasks](/guide/repeating-tasks).
 - **List**. Choosing another list moves the task there.
 - **Priority**, P1 to P4.
@@ -61,4 +62,4 @@ Images in notes are not loaded. Cria shows `[image]` in their place.
 
 ## Still in the classic app
 
-Comments, subtasks and attachments are not in the panel yet. The panel links to the task in the classic app for those.
+Comments and attachments are not in the panel yet. The panel links to the task in the classic app for those.

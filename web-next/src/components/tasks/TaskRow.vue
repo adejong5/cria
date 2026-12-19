@@ -1,16 +1,20 @@
 <template>
 	<li
 		class="flex items-start border-b border-border"
+		:style="depth ? {paddingInlineStart: `${Math.min(depth, DEEPEST) * 1.5}rem`} : undefined"
 		:data-task="row.task.id"
+		:data-depth="depth"
 	>
 		<button
 			v-if="movable"
 			type="button"
 			data-handle
 			class="mt-0 inline-flex h-tap w-6 shrink-0 cursor-grab items-center justify-center rounded-card text-muted hover:text-text focus-visible:outline-2 focus-visible:outline-primary-text"
-			:aria-label="`Move ${title}: the up and down arrow keys move it`"
+			:aria-label="`Move ${title}: the up and down arrow keys move it, the right arrow key puts it under the task above, the left one takes it out again`"
 			@keydown.up.prevent="emit('move', -1)"
 			@keydown.down.prevent="emit('move', 1)"
+			@keydown.right.prevent="emit('indent', 1)"
+			@keydown.left.prevent="emit('indent', -1)"
 		>
 			<svg
 				viewBox="0 0 16 16"
@@ -51,6 +55,17 @@
 					v-if="listName"
 					data-list
 				>{{ listName }}</span>
+				<!-- Its parent isn't above it here: in another list, finished, or not loaded. -->
+				<RouterLink
+					v-if="parent"
+					:to="{name: 'task', params: {id: parent.id}}"
+					class="hover:underline"
+					:aria-label="`Subtask of ${parent.title}`"
+					draggable="false"
+					data-parent
+				>
+					<span aria-hidden="true">↳ </span>{{ parent.title }}
+				</RouterLink>
 				<span
 					v-for="mark in marks"
 					:key="mark.id"
@@ -111,6 +126,29 @@
 				</span>
 			</div>
 		</div>
+		<button
+			v-if="under > 0"
+			type="button"
+			class="inline-flex size-tap shrink-0 items-center justify-center rounded-card text-muted hover:text-text focus-visible:outline-2 focus-visible:outline-primary-text"
+			:aria-expanded="!folded"
+			:aria-label="folded ? `Show the ${count(under, 'subtask', 'subtasks')} of ${title}` : `Hide the subtasks of ${title}`"
+			data-fold
+			@click="emit('fold', row.task.id, !folded)"
+		>
+			<svg
+				viewBox="0 0 16 16"
+				class="size-4 transition-transform"
+				:class="folded ? '-rotate-90' : ''"
+				fill="none"
+				stroke="currentColor"
+				stroke-width="1.5"
+				stroke-linecap="round"
+				stroke-linejoin="round"
+				aria-hidden="true"
+			>
+				<path d="M4 6l4 4 4-4" />
+			</svg>
+		</button>
 	</li>
 </template>
 
@@ -122,6 +160,7 @@ import {cssColour} from '@/lists/colours'
 import {dayLabel} from '@/tasks/days'
 import {useClock} from '@/tasks/now'
 import type {Row} from '@/tasks/rows'
+import type {Task} from '@/tasks/task'
 import {isOverdue} from '@/tasks/task'
 
 /**
@@ -139,12 +178,32 @@ const props = withDefaults(defineProps<{
 	mayCheck?: boolean
 	/** Whether the row has a handle to move it by. */
 	movable?: boolean
+	/** How deep the row is under others: 0 at the top (nest.ts). */
+	depth?: number
+	/** A parent of the task that isn't shown above it here: the row names it. */
+	parent?: Task | null
+	/** How many rows are under this one here. */
+	under?: number
+	/** Whether those are folded away. */
+	folded?: boolean
 }>(), {
 	listName: '',
 	due: 'full',
 	mayCheck: true,
+	depth: 0,
+	parent: null,
+	under: 0,
 })
-const emit = defineEmits<{check: [done: boolean], move: [step: -1 | 1]}>()
+const emit = defineEmits<{
+	check: [done: boolean]
+	move: [step: -1 | 1]
+	/** 1: under the task above. -1: out from under its parent. */
+	indent: [by: -1 | 1]
+	fold: [task: number, folded: boolean]
+}>()
+
+// A row is indented no further than this: a phone has little width to give.
+const DEEPEST = 4
 
 const title = computed(() => props.row.task.title ?? '')
 
@@ -204,5 +263,5 @@ const people = computed(() => (props.row.task.assignees ?? [])
 	.map((person, index) => ({id: person.id ?? -index, name: person.name || person.username || ''}))
 	.filter(person => person.name))
 
-const hasDetails = computed(() => Boolean(dueText.value || props.listName || marks.value.length || props.row.task.labels?.length || people.value.length))
+const hasDetails = computed(() => Boolean(dueText.value || props.listName || props.parent || marks.value.length || props.row.task.labels?.length || people.value.length))
 </script>

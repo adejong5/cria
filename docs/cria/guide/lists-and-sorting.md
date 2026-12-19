@@ -47,6 +47,8 @@ Checked-off tasks leave the open ones. In a list, **Show completed** lists them 
 
 Under its title, a task shows when it is due (in red when it is late), and small marks for what it has: a repeat, subtasks, notes, comments, attachments, labels and the people it is assigned to. The colour of its circle is its priority.
 
+A task's [subtasks](/guide/subtasks) show indented under it.
+
 ## Sorting
 
 <Status milestone="frontend" />

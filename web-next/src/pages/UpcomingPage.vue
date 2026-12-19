@@ -40,14 +40,16 @@
 				</h2>
 				<ul class="flex flex-col">
 					<TaskRow
-						v-for="row in group.rows"
-						:key="row.task.id"
-						:row="row"
+						v-for="item in group.rows"
+						:key="item.row.task.id"
+						:row="item.row"
+						v-bind="item.bind"
 						:today="today"
 						due="time"
-						:list-name="names.get(row.task.project_id ?? 0)"
-						:may-check="mayCheck(row)"
-						@check="checking.set(row, $event)"
+						:list-name="names.get(item.row.task.project_id ?? 0)"
+						:may-check="mayCheck(item.row)"
+						@fold="fold"
+						@check="checking.set(item.row, $event)"
 					/>
 				</ul>
 			</section>
@@ -72,6 +74,7 @@ import EmptyState from '@/components/ui/EmptyState.vue'
 import {useChecking} from '@/tasks/checking'
 import {dayHeading} from '@/tasks/days'
 import {useListNames} from '@/tasks/listNames'
+import {useNesting} from '@/tasks/nesting'
 import {useNow} from '@/tasks/now'
 import {forUpcoming, ownOnly, rowsFrom} from '@/tasks/rows'
 
@@ -82,7 +85,11 @@ const id = useId()
 const {user} = useSession()
 const {zone, today} = useNow()
 const tasks = useDueTasks('after', today, zone)
-const days = computed(() => forUpcoming(ownOnly(rowsFrom(tasks.data.value?.pages, zone.value), user.value?.id), today.value))
+// A subtask shows under its parent where both are due on the same day.
+const {nest, fold} = useNesting()
+// The days by themselves: folding a task nests them again, and doesn't make them again.
+const grouped = computed(() => forUpcoming(ownOnly(rowsFrom(tasks.data.value?.pages, zone.value), user.value?.id), today.value))
+const days = computed(() => grouped.value.map(group => ({day: group.day, rows: nest(group.rows)})))
 const {names, mayCheck} = useListNames()
 const checking = useChecking()
 </script>
