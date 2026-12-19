@@ -30,11 +30,11 @@ Checking off a parent does nothing to its subtasks. They stay open, each with it
 
 In a list's manual order:
 
-- **Drag** a task onto the middle of another to make it a subtask. Drop it at the upper or lower edge of a task to put it beside that one, which also takes it out from under its parent.
+- **Drag** a task onto the middle of another to make it a subtask. Drop it at the upper or lower edge of a task to put it beside that one. If that one is under another parent, or under none, the task you dropped goes there too. A drop among the tasks it is already beside only changes its place.
 - **Keyboard:** on a task's handle, the right arrow key puts the task under the one above it, and the left arrow key takes it out again. Up and down move it among the tasks it is beside.
 
 A task can't go under one of its own subtasks.
 
 ## From the classic app
 
-Cria uses the classic app's "subtask" relation, so subtasks made there show here and the other way round. The classic app lets a task have several parents. Cria shows such a task under the first parent that is in view, and its panel lists them all. Moving such a task in a list leaves it with the one parent you moved it to, or none.
+Cria uses the classic app's "subtask" relation, so subtasks made there show here and the other way round. The classic app lets a task have several parents. Cria shows such a task under the first parent that is in view, and its panel lists them all. Putting such a task under another parent in a list, or taking it out, leaves it with the one parent you moved it to, or none. Only changing its place among the tasks it is beside keeps its parents, also one in another list.
