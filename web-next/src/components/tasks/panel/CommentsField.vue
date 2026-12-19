@@ -268,7 +268,8 @@ watch([linked, () => comments.data.value], async ([id, all]) => {
 	}
 	broughtTo = id
 	await nextTick()
-	const element = document.getElementById(`comment-${id}`)
+	// Among this task's comments: not whatever else on the page has that id.
+	const element = root.value?.querySelector<HTMLElement>(`[data-comment="${id}"]`)
 	element?.scrollIntoView?.({block: 'center'})
 	element?.focus({preventScroll: true})
 }, {immediate: true})
@@ -276,11 +277,13 @@ watch([linked, () => comments.data.value], async ([id, all]) => {
 // A new comment.
 
 const text = ref('')
-const adding = ref(false)
+/** The task a comment is being sent for: another task's field, opened meanwhile, isn't held up by it. */
+const sendingFor = ref<number | null>(null)
+const adding = computed(() => sendingFor.value === props.task)
 
 async function add(): Promise<void> {
 	const task = props.task
-	adding.value = true
+	sendingFor.value = task
 	try {
 		await changes.add(task, asHtml(text.value, props.people))
 		// Kept until the server has it: what was written isn't lost to a failure.
@@ -291,7 +294,9 @@ async function add(): Promise<void> {
 	} catch (error) {
 		toasts.show(sayProblem(error, 'The comment couldn\'t be sent.'), {problem: true})
 	} finally {
-		adding.value = false
+		if (sendingFor.value === task) {
+			sendingFor.value = null
+		}
 	}
 }
 

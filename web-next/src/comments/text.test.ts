@@ -23,6 +23,8 @@ describe('a comment that is shown', () => {
 		// Everything is still done as it is: the spies only look on.
 		const put: string[] = []
 		const inPage = (element: Node) => element.ownerDocument === document
+		const adopted = vi.spyOn(document, 'adoptNode')
+		const imported = vi.spyOn(document, 'importNode')
 		const spies = [
 			vi.spyOn(Element.prototype, 'append').mockImplementation(function (this: Element, ...nodes) {
 				if (inPage(this)) {
@@ -55,14 +57,14 @@ describe('a comment that is shown', () => {
 				}
 				innerHTML.set!.call(this, html)
 			}),
-			vi.spyOn(document, 'adoptNode'),
-			vi.spyOn(document, 'importNode'),
+			adopted,
+			imported,
 		]
 		let shown: string
 		try {
 			shown = shownComment('<p>Look<img src="https://example.com/x.png" onerror="alert(1)"> <mention-user data-id="sam"></mention-user></p>')
-			expect(spies[5]).not.toHaveBeenCalled()
-			expect(spies[6]).not.toHaveBeenCalled()
+			expect(adopted).not.toHaveBeenCalled()
+			expect(imported).not.toHaveBeenCalled()
 		} finally {
 			spies.forEach(spy => spy.mockRestore())
 		}
