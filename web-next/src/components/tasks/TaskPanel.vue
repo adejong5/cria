@@ -104,7 +104,7 @@
 				<RepeatField
 					v-bind="repeat"
 					:stalled="schedule?.rule_stalled === true"
-					@save="save(() => changes.set(id, {}, $event), 'The repeat couldn\'t be saved.')"
+					@save="setRepeat"
 				/>
 
 				<div class="grid grid-cols-2 gap-3">
@@ -415,6 +415,20 @@ const {zone, hasTime, due, start, end, dated, setDue, setOther, setZone, zones, 
 	(fields, timing) => void save(() => changes.set(props.id, fields, timing)))
 /** Whether "Start, end and time zone" is folded out. */
 const more = ref(false)
+
+/**
+ * Sets how the task repeats. A rule replaces a repeat from the classic
+ * app by being saved (the server takes the classic one away); "doesn't
+ * repeat" has no rule to save, and takes the classic one away itself.
+ */
+function setRepeat(to: {rrule: string, repeat_from: 'due' | 'completion'}): void {
+	const {classic, rrule} = repeat.value
+	const stops = to.rrule === '' && (classic.after > 0 || classic.mode !== 0)
+	void save(
+		() => changes.set(props.id, stops ? {repeat_after: 0, repeat_mode: 0} : {}, to.rrule === '' && rrule === '' ? undefined : to),
+		'The repeat couldn\'t be saved.',
+	)
+}
 
 /** How the task repeats, as the repeat field and the sentence about it take it. */
 const repeat = computed(() => ({

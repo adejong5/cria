@@ -527,6 +527,17 @@ describe('the task panel', () => {
 		expect(wrapper.find('[data-repeat-stalled]').exists()).toBe(false)
 	})
 
+	it('stops a repeat from the classic app, which has no rule to take away', async () => {
+		const world = home({due_date: '2026-12-24T06:00:00Z', repeat_after: 86_400 * 3})
+		world.schedules = {5: {has_time: false, timezone: 'America/Chicago'}}
+		const {wrapper, sent} = await open(world)
+		expect((wrapper.find('[data-field="repeat"]').element as HTMLSelectElement).value).toBe('classic')
+		await set(wrapper, '[data-field="repeat"]', '')
+		expect(changes(sent)).toEqual(['PATCH /tasks/5 [{"op":"add","path":"/repeat_after","value":0},{"op":"add","path":"/repeat_mode","value":0}]'])
+		expect((wrapper.find('[data-field="repeat"]').element as HTMLSelectElement).value).toBe('')
+		expect(wrapper.find('[data-repeat-says]').exists()).toBe(false)
+	})
+
 	it('warns when the server says the rule gives no next date, asking again until it says', async () => {
 		const world = home({due_date: '2026-12-24T06:00:00Z'})
 		world.schedules = {5: {has_time: false, timezone: 'America/Chicago', rrule: 'FREQ=MONTHLY;BYMONTHDAY=31', rule_stalled: true}}

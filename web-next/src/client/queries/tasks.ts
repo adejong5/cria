@@ -61,14 +61,12 @@ async function schedulesOf(ids: number[]): Promise<Schedule[]> {
 	})).data ?? []
 }
 
-async function pageOf(queries: QueryClient, got: PaginatedTask): Promise<TaskPage> {
+async function pageOf(got: PaginatedTask): Promise<TaskPage> {
 	const tasks = (got.items ?? []).filter(isTask)
-	const schedules = await schedulesOf(tasks.map(task => task.id))
-	settleLater(queries, schedules)
-	return {tasks, schedules, page: got.page ?? 1, pages: got.total_pages ?? 1}
+	return {tasks, schedules: await schedulesOf(tasks.map(task => task.id)), page: got.page ?? 1, pages: got.total_pages ?? 1}
 }
 
-/** How often the schedules an answer left unsettled are asked for again. */
+/** How often a schedule an answer left unsettled is asked for again. */
 const STALLED_TRIES = 3
 
 /** Whether the server hasn't yet said if a schedule's rule still gives a next date. */
@@ -76,34 +74,79 @@ function unsettled(schedule: Schedule): boolean {
 	return Boolean(schedule.rrule) && schedule.rule_stalled === undefined
 }
 
+// The tasks whose schedules are being asked for again, with how often each was.
+const unsettledOf = new WeakMap<QueryClient, Map<number, number>>()
+
 /**
  * Whether a rule still gives a next date takes the server a moment for
- * each: one request works out only so many, and leaves the rest out. The
- * schedules that were read are shown as they are. Those left out are
- * asked for again here, behind that, a few times and no more, and each
- * answer is written where the task is held: a list's page, the task's
- * panel.
+ * each: one request works out only so many, and leaves the rest out.
+ * What was read is shown as it is. Whatever asks for tasks calls this
+ * (once is enough for a client): from then on, the schedules an answer
+ * left unsettled are asked for again behind it, a few times and no more,
+ * and written where the task is held: a list's page, the task's panel.
+ *
+ * It goes by what the client comes to hold, so an answer is always
+ * written into what it was asked for. One request is on its way at a
+ * time, for every task that waits: lists that have the same task don't
+ * each ask.
  */
-export function settleLater(queries: QueryClient, schedules: readonly Schedule[]): void {
-	if (!schedules.some(unsettled)) {
+export function settling(queries: QueryClient): void {
+	if (unsettledOf.has(queries)) {
 		return
 	}
-	void (async () => {
-		// After what was read is held: an answer is written into that.
-		await new Promise(resolve => setTimeout(resolve, 0))
-		let open = schedules.filter(unsettled)
-		for (let tries = 0; tries < STALLED_TRIES && open.length; tries++) {
-			const now = await schedulesOf(open.flatMap(each => each.task_id ?? []))
-			for (const each of now) {
-				if (each.task_id !== undefined && !unsettled(each)) {
+	const waiting = new Map<number, number>()
+	unsettledOf.set(queries, waiting)
+
+	async function ask(): Promise<void> {
+		while (waiting.size) {
+			const ids = [...waiting.keys()]
+			let now: Schedule[]
+			try {
+				now = await schedulesOf(ids)
+			} catch {
+				// A row and a panel can do without the answer.
+				waiting.clear()
+				return
+			}
+			for (const id of ids) {
+				const answer = now.find(each => each.task_id === id)
+				const tries = (waiting.get(id) ?? 0) + 1
+				if (answer && !unsettled(answer)) {
+					waiting.delete(id)
 					// Only what was asked: not over a rule that was changed meanwhile.
-					scheduleEverywhere(queries, each.task_id, held => held.rrule === each.rrule && unsettled(held) ? {...held, rule_stalled: each.rule_stalled} : held)
+					scheduleEverywhere(queries, id, held => held.rrule === answer.rrule && unsettled(held) ? {...held, rule_stalled: answer.rule_stalled} : held)
+				} else if (!answer || tries >= STALLED_TRIES) {
+					waiting.delete(id)
+				} else {
+					waiting.set(id, tries)
 				}
 			}
-			open = now.filter(unsettled)
 		}
-	// A row and a panel can do without the answer.
-	})().catch(() => undefined)
+	}
+
+	queries.getQueryCache().subscribe(event => {
+		// What was fetched, not what was written here (an answer of this, a change shown ahead).
+		if (event.type !== 'updated' || event.action.type !== 'success' || event.action.manual) {
+			return
+		}
+		const [kind, , more] = event.query.queryKey as readonly unknown[]
+		const held: unknown = event.query.state.data
+		let schedules: Schedule[] = []
+		if (kind === TASKS[0]) {
+			schedules = (held as Pages | undefined)?.pages.flatMap(page => page.schedules) ?? []
+		} else if (kind === oneKey(undefined)[0] && more === undefined) {
+			schedules = held ? [(held as One).schedule] : []
+		}
+		const idle = waiting.size === 0
+		for (const each of schedules) {
+			if (unsettled(each) && each.task_id !== undefined && !waiting.has(each.task_id)) {
+				waiting.set(each.task_id, 0)
+			}
+		}
+		if (idle && waiting.size) {
+			void ask()
+		}
+	})
 }
 
 function nextPage(last: TaskPage): number | undefined {
@@ -120,7 +163,7 @@ const expand = ['comment_count'] as ['comment_count']
  * where the manual order puts a new task too.
  */
 export function useListTasks(list: MaybeRefOrGetter<number | undefined>, sort: MaybeRefOrGetter<Sort>, view: MaybeRefOrGetter<number | undefined>) {
-	const queries = useQueryClient()
+	settling(useQueryClient())
 	return useInfiniteQuery({
 		queryKey: computed(() => [...TASKS, 'list', toValue(list), 'open', toValue(sort), toValue(view)] as const),
 		// What is asked is read from the key the answer is kept under, here and
@@ -130,10 +173,10 @@ export function useListTasks(list: MaybeRefOrGetter<number | undefined>, sort: M
 				throw new Error('no list to ask for')
 			}
 			if (order === 'manual' && inView !== undefined) {
-				return pageOf(queries, (await projectViewTasksList({path: {project, view: inView}, query: {page: pageParam, filter: OPEN, expand, ...sortParams('manual')}})).data)
+				return pageOf((await projectViewTasksList({path: {project, view: inView}, query: {page: pageParam, filter: OPEN, expand, ...sortParams('manual')}})).data)
 			}
 			const params = order === 'manual' ? {sort_by: ['id'], order_by: ['desc']} : sortParams(order)
-			return pageOf(queries, (await projectTasksList({path: {project}, query: {page: pageParam, filter: OPEN, expand, ...params}})).data)
+			return pageOf((await projectTasksList({path: {project}, query: {page: pageParam, filter: OPEN, expand, ...params}})).data)
 		},
 		initialPageParam: 1,
 		getNextPageParam: nextPage,
@@ -143,14 +186,14 @@ export function useListTasks(list: MaybeRefOrGetter<number | undefined>, sort: M
 
 /** A list's finished tasks, the last finished first. Asked for only where they are shown. */
 export function useDoneTasks(list: MaybeRefOrGetter<number | undefined>, wanted: MaybeRefOrGetter<boolean>) {
-	const queries = useQueryClient()
+	settling(useQueryClient())
 	return useInfiniteQuery({
 		queryKey: computed(() => [...TASKS, 'list', toValue(list), 'done'] as const),
 		queryFn: async ({pageParam, queryKey: [, , project]}) => {
 			if (project === undefined) {
 				throw new Error('no list to ask for')
 			}
-			return pageOf(queries, (await projectTasksList({
+			return pageOf((await projectTasksList({
 				path: {project},
 				query: {page: pageParam, filter: 'done = true', expand, sort_by: ['done_at', 'id'], order_by: ['desc', 'desc']},
 			})).data)
@@ -177,7 +220,7 @@ const ZONES_SPAN = 26 * 3_600_000
  * behind a long list of what is overdue.
  */
 export function useDueTasks(which: 'before' | 'on' | 'after', day: MaybeRefOrGetter<Day>, zone: MaybeRefOrGetter<string>) {
-	const queries = useQueryClient()
+	settling(useQueryClient())
 	return useInfiniteQuery({
 		queryKey: computed(() => [...TASKS, 'due', which, toValue(day), toValue(zone)] as const),
 		queryFn: async ({pageParam, queryKey: [, , , ofDay, inZone]}) => {
@@ -189,7 +232,7 @@ export function useDueTasks(which: 'before' | 'on' | 'after', day: MaybeRefOrGet
 				on: `due_date >= ${at(start - ZONES_SPAN)} && due_date < ${at(end + ZONES_SPAN)}`,
 				after: `due_date >= ${at(end - ZONES_SPAN)}`,
 			}[which]
-			return pageOf(queries, (await tasksList({query: {page: pageParam, filter: `${OPEN} && ${range}`, expand, sort_by: ['due_date', 'id'], order_by: ['asc', 'asc']}})).data)
+			return pageOf((await tasksList({query: {page: pageParam, filter: `${OPEN} && ${range}`, expand, sort_by: ['due_date', 'id'], order_by: ['asc', 'asc']}})).data)
 		},
 		initialPageParam: 1,
 		getNextPageParam: nextPage,
