@@ -40,14 +40,14 @@
 				</h2>
 				<ul class="flex flex-col">
 					<TaskRow
-						v-for="row in group.rows"
-						:key="row.task.id"
-						:row="row"
+						v-for="item in nest(group.rows)"
+						:key="item.row.task.id"
+						v-bind="bind(item)"
 						:today="today"
 						due="time"
-						:list-name="names.get(row.task.project_id ?? 0)"
-						:may-check="mayCheck(row)"
-						@check="checking.set(row, $event)"
+						:list-name="names.get(item.row.task.project_id ?? 0)"
+						:may-check="mayCheck(item.row)"
+						@check="checking.set(item.row, $event)"
 					/>
 				</ul>
 			</section>
@@ -72,6 +72,7 @@ import EmptyState from '@/components/ui/EmptyState.vue'
 import {useChecking} from '@/tasks/checking'
 import {dayHeading} from '@/tasks/days'
 import {useListNames} from '@/tasks/listNames'
+import {useNesting} from '@/tasks/nesting'
 import {useNow} from '@/tasks/now'
 import {forUpcoming, ownOnly, rowsFrom} from '@/tasks/rows'
 
@@ -85,4 +86,6 @@ const tasks = useDueTasks('after', today, zone)
 const days = computed(() => forUpcoming(ownOnly(rowsFrom(tasks.data.value?.pages, zone.value), user.value?.id), today.value))
 const {names, mayCheck} = useListNames()
 const checking = useChecking()
+// A subtask shows under its parent where both are due on the same day.
+const {nest, bind} = useNesting()
 </script>

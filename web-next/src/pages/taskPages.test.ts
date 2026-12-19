@@ -7,6 +7,7 @@ import {resetSession, startSession} from '@/auth/session'
 import {makeToken} from '@/auth/testToken'
 import {TOKEN_KEY} from '@/auth/token'
 import {useToasts} from '@/components/ui/toasts'
+import {FOLDED_KEY, resetFolded} from '@/tasks/folded'
 import ListPage from '@/pages/ListPage.vue'
 import TodayPage from '@/pages/TodayPage.vue'
 import UpcomingPage from '@/pages/UpcomingPage.vue'
@@ -101,6 +102,7 @@ beforeEach(() => {
 	localStorage.clear()
 	resetSorts()
 	resetDoneShown()
+	resetFolded()
 	resetSession()
 	setupClient()
 	localStorage.setItem(TOKEN_KEY, makeToken({exp: Math.floor(Date.now() / 1000) + 600}))
@@ -312,7 +314,7 @@ describe('a list\'s tasks', () => {
 		expect(sent).toHaveLength(1)
 	})
 
-	it('moves a task by dragging it onto the upper or lower half of another', async () => {
+	it('moves a task by dragging it onto the upper or lower edge of another', async () => {
 		const {wrapper, sent} = await open('/lists/2', groceries())
 		const target = row(wrapper, 'Apples')
 		target.element.getBoundingClientRect = () => ({top: 100, height: 40} as DOMRect)
@@ -699,5 +701,183 @@ describe('Upcoming', () => {
 	it('says so when nothing is coming up', async () => {
 		const {wrapper} = await open('/upcoming', {inbox: 1, lists: [taskList(1, 'Inbox')], tasks: []})
 		expect(wrapper.find('h2').text()).toBe('Nothing coming up')
+	})
+})
+
+describe('subtasks', () => {
+	/** The rows shown, each indented as deep as it is under others. */
+	const drawn = (wrapper: VueWrapper, within = 'section') => wrapper.findAll(`${within} li[data-task]`).map(each => '  '.repeat(Number(each.attributes('data-depth'))) + each.find('a').text())
+	const said = (wrapper: VueWrapper) => wrapper.find('p[aria-live="polite"]').text()
+	const relations = (sent: {method: string, path: string, body: unknown}[]) => sent.filter(each => each.path.includes('/relations')).map(each => `${each.method} ${each.path}${each.body ? ' ' + JSON.stringify(each.body) : ''}`)
+	const at = (on: Element) => {
+		on.getBoundingClientRect = () => ({top: 100, height: 40} as DOMRect)
+	}
+	const key = async (wrapper: VueWrapper, title: string, which: string) => {
+		await row(wrapper, title).find('[data-handle]').trigger('keydown', {key: which})
+		await flushPromises()
+	}
+
+	it('show under their parent, however the list is sorted, and are folded away with it', async () => {
+		const world = groceries()
+		world.parents = {3: [1]}
+		const {wrapper} = await open('/lists/2', world)
+		expect(drawn(wrapper)).toEqual(['Milk', '  Apples', 'Bread'])
+		expect(row(wrapper, 'Milk').find('[data-mark="subtasks"]').attributes('aria-label')).toBe('0 of 1 subtask done')
+		// Under its parent, it doesn't name it.
+		expect(row(wrapper, 'Apples').find('[data-parent]').exists()).toBe(false)
+
+		await sortBy(wrapper, 'A to Z')
+		expect(drawn(wrapper)).toEqual(['Bread', 'Milk', '  Apples'])
+		await sortBy(wrapper, 'Due date')
+		expect(drawn(wrapper)).toEqual(['Milk', '  Apples', 'Bread'])
+
+		const fold = row(wrapper, 'Milk').find('[data-fold]')
+		expect(fold.attributes()).toMatchObject({'aria-expanded': 'true', 'aria-label': 'Hide the subtasks of Milk'})
+		await fold.trigger('click')
+		expect(drawn(wrapper)).toEqual(['Milk', 'Bread'])
+		expect(row(wrapper, 'Milk').find('[data-fold]').attributes()).toMatchObject({'aria-expanded': 'false', 'aria-label': 'Show the 1 subtask of Milk'})
+		expect(localStorage.getItem(FOLDED_KEY)).toBe('[1]')
+		// A task with nothing under it has nothing to fold.
+		expect(row(wrapper, 'Bread').find('[data-fold]').exists()).toBe(false)
+		await row(wrapper, 'Milk').find('[data-fold]').trigger('click')
+		expect(drawn(wrapper)).toEqual(['Milk', '  Apples', 'Bread'])
+	})
+
+	it('show in their own list with a link to a parent that is in another', async () => {
+		const world = groceries()
+		world.parents = {5: [1]}
+		const {wrapper} = await open('/lists/3', world)
+		expect(drawn(wrapper)).toEqual(['Report'])
+		const parent = row(wrapper, 'Report').find('[data-parent]')
+		expect(parent.text()).toBe('↳ Milk')
+		expect(parent.attributes()).toMatchObject({href: '/tasks/1', 'aria-label': 'Subtask of Milk'})
+		// And the parent counts it, in its own list.
+		wrapper.unmount()
+		const there = await open('/lists/2', world)
+		expect(drawn(there.wrapper)).toEqual(['Milk', 'Bread', 'Apples'])
+		expect(row(there.wrapper, 'Milk').find('[data-mark="subtasks"]').text()).toBe('0/1')
+	})
+
+	it('are made and taken out again with the arrow keys on a task\'s handle', async () => {
+		const {wrapper, sent} = await open('/lists/2', groceries())
+		// Nothing is above the first to go under, and it is under nothing.
+		await key(wrapper, 'Milk', 'ArrowRight')
+		await key(wrapper, 'Milk', 'ArrowLeft')
+		expect(sent).toEqual([])
+
+		await key(wrapper, 'Bread', 'ArrowRight')
+		expect(relations(sent)).toEqual(['POST /tasks/2/relations {"other_task_id":1,"relation_kind":"parenttask"}'])
+		expect(drawn(wrapper)).toEqual(['Milk', '  Bread', 'Apples'])
+		expect(said(wrapper)).toBe('Bread is now a subtask of Milk.')
+		expect(document.activeElement).toBe(row(wrapper, 'Bread').find('[data-handle]').element)
+		expect(row(wrapper, 'Milk').find('[data-mark="subtasks"]').text()).toBe('0/1')
+
+		// Apples goes under the task above it among those it is beside: Milk, not Bread.
+		await key(wrapper, 'Apples', 'ArrowRight')
+		expect(drawn(wrapper)).toEqual(['Milk', '  Bread', '  Apples'])
+		// And then under Bread, a level deeper.
+		await key(wrapper, 'Apples', 'ArrowRight')
+		expect(drawn(wrapper)).toEqual(['Milk', '  Bread', '    Apples'])
+		expect(relations(sent).slice(1)).toEqual([
+			'POST /tasks/3/relations {"other_task_id":1,"relation_kind":"parenttask"}',
+			'DELETE /tasks/3/relations/parenttask/1',
+			'POST /tasks/3/relations {"other_task_id":2,"relation_kind":"parenttask"}',
+		])
+
+		// Out again: to beside what it was under.
+		await key(wrapper, 'Apples', 'ArrowLeft')
+		expect(drawn(wrapper)).toEqual(['Milk', '  Bread', '  Apples'])
+		await key(wrapper, 'Bread', 'ArrowLeft')
+		expect(drawn(wrapper)).toEqual(['Milk', '  Apples', 'Bread'])
+		expect(said(wrapper)).toBe('Bread is no longer a subtask of Milk.')
+		expect(relations(sent).at(-1)).toBe('DELETE /tasks/2/relations/parenttask/1')
+	})
+
+	it('move among the subtasks they are beside', async () => {
+		const world = groceries()
+		world.parents = {2: [1], 3: [1]}
+		const {wrapper, sent} = await open('/lists/2', world)
+		expect(drawn(wrapper)).toEqual(['Milk', '  Bread', '  Apples'])
+		await key(wrapper, 'Bread', 'ArrowDown')
+		expect(drawn(wrapper)).toEqual(['Milk', '  Apples', '  Bread'])
+		expect(sent).toEqual([{method: 'PUT', path: '/tasks/2/position', body: {position: 300 + 2 ** 16, project_view_id: 102}}])
+		expect(said(wrapper)).toBe('Bread is now 2 of 2.')
+		// The only task at the top has nowhere to go.
+		await key(wrapper, 'Milk', 'ArrowDown')
+		expect(sent).toHaveLength(1)
+	})
+
+	it('are made by dropping a task onto the middle of another, and taken out by dropping it beside one', async () => {
+		const {wrapper, sent} = await open('/lists/2', groceries())
+		at(row(wrapper, 'Apples').element)
+		await row(wrapper, 'Milk').trigger('dragstart')
+		await row(wrapper, 'Apples').trigger('dragover', {clientY: 120})
+		expect(row(wrapper, 'Apples').classes()).toContain('bg-primary-soft')
+		await row(wrapper, 'Apples').trigger('drop')
+		await flushPromises()
+		expect(relations(sent)).toEqual(['POST /tasks/1/relations {"other_task_id":3,"relation_kind":"parenttask"}'])
+		expect(drawn(wrapper)).toEqual(['Bread', 'Apples', '  Milk'])
+		expect(said(wrapper)).toBe('Milk is now a subtask of Apples.')
+
+		// A task doesn't go under what is under it.
+		at(row(wrapper, 'Milk').element)
+		await row(wrapper, 'Apples').trigger('dragstart')
+		await row(wrapper, 'Milk').trigger('dragover', {clientY: 120})
+		await row(wrapper, 'Milk').trigger('drop')
+		await flushPromises()
+		expect(relations(sent)).toHaveLength(1)
+
+		// Dropped at the upper edge of a task at the top: beside it, and out from under its parent.
+		at(row(wrapper, 'Bread').element)
+		await row(wrapper, 'Milk').trigger('dragstart')
+		await row(wrapper, 'Bread').trigger('dragover', {clientY: 105})
+		await row(wrapper, 'Bread').trigger('drop')
+		await flushPromises()
+		expect(relations(sent).at(-1)).toBe('DELETE /tasks/1/relations/parenttask/3')
+		expect(sent.at(-1)).toEqual({method: 'PUT', path: '/tasks/1/position', body: {position: 100, project_view_id: 102}})
+		expect(drawn(wrapper)).toEqual(['Milk', 'Bread', 'Apples'])
+	})
+
+	it('are put back, and it is said, when the server won\'t have it', async () => {
+		const {wrapper} = await open('/lists/2', {...groceries(), refuses: path => path.endsWith('/relations')})
+		await key(wrapper, 'Bread', 'ArrowRight')
+		await settled()
+		expect(drawn(wrapper)).toEqual(['Milk', 'Bread', 'Apples'])
+		expect(said(wrapper)).toBe('Bread couldn\'t be moved, and is back where it was.')
+		expect(toasts()).toEqual(['Forbidden'])
+	})
+
+	it('are counted as done on their parent as soon as they are checked off', async () => {
+		const world = groceries()
+		world.parents = {2: [1], 3: [1]}
+		const {wrapper} = await open('/lists/2', world)
+		expect(row(wrapper, 'Milk').find('[data-mark="subtasks"]').text()).toBe('0/2')
+		let answer = (): void => undefined
+		world.holdsChange = () => new Promise<void>(done => {
+			answer = done
+		})
+		await row(wrapper, 'Bread').find('input[type="checkbox"]').setValue(true)
+		await settled()
+		// Before the server has answered.
+		expect(row(wrapper, 'Milk').find('[data-mark="subtasks"]').attributes('aria-label')).toBe('1 of 2 subtasks done')
+		answer()
+		await settled()
+		world.holdsChange = undefined
+		// Checking the parent off asks nothing of its subtasks: they stay, each its own task.
+		await check(wrapper, 'Milk')
+		expect(drawn(wrapper)).toEqual(['Apples'])
+		expect(row(wrapper, 'Apples').find('input[type="checkbox"]').element).toHaveProperty('checked', false)
+	})
+
+	it('show under their parent in Today where both are due, and name it in Upcoming where only they are', async () => {
+		const world = groceries()
+		world.tasks.push(task(6, 'Skim', {due_date: '2026-12-18T00:00:00Z'}))
+		world.parents = {6: [1], 3: [1]}
+		const today = await open('/today', world)
+		expect(drawn(today.wrapper)).toEqual(['Milk', '  Skim'])
+		today.wrapper.unmount()
+		const upcoming = await open('/upcoming', world)
+		expect(drawn(upcoming.wrapper)).toEqual(['Apples'])
+		expect(row(upcoming.wrapper, 'Apples').find('[data-parent]').text()).toBe('↳ Milk')
 	})
 })

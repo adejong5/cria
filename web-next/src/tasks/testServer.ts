@@ -75,6 +75,8 @@ export interface World {
 	refuses?: (path: string, method: string) => boolean
 	/** Whether asking for this path, with this filter, fails on the server's side. */
 	fails?: (path: string, filter: string) => boolean
+	/** The tasks each task is a subtask of, by the subtask's id. */
+	parents?: Record<number, number[]>
 	/** The state of each task's calendar event, by the task's id. */
 	events?: Record<number, {state: string, link?: string, user_id?: number}>
 }
@@ -139,6 +141,17 @@ export function server(world: World) {
 		return read
 	}
 	const labels = (world.labels ??= [])
+	const parents = (world.parents ??= {})
+	/** A task as it is sent: with its parents and its subtasks, as far as it has any. One that says its own keeps those. */
+	const withRelated = <Sent extends StoredTask>(task: Sent): Sent => {
+		const brief = (each: number) => all.filter(other => other.id === each && !other.deleted).map(other => ({id: other.id, title: other.title, done: Boolean(other.done), project_id: other.project_id}))
+		const parenttask = (parents[task.id] ?? []).flatMap(brief)
+		const subtask = Object.entries(parents).filter(([, under]) => under.includes(task.id)).flatMap(([child]) => brief(Number(child)))
+		if (task.related_tasks || (!parenttask.length && !subtask.length)) {
+			return task
+		}
+		return {...task, related_tasks: {...(parenttask.length ? {parenttask} : {}), ...(subtask.length ? {subtask} : {})}}
+	}
 
 	function listed(from: StoredTask[], url: URL, positioned: boolean): Response {
 		const sortBy = url.searchParams.getAll('sort_by')
@@ -155,7 +168,7 @@ export function server(world: World) {
 				return 0
 			})
 			// As the server does: a position is only sent when tasks are asked of a view.
-			.map(task => ({due_date: NO_DATE, ...task, position: positioned ? task.position ?? 0 : 0}))
+			.map(task => withRelated({due_date: NO_DATE, ...task, position: positioned ? task.position ?? 0 : 0}))
 		const perPage = world.perPage ?? 50
 		const page = Number(url.searchParams.get('page') ?? 1)
 		return json({
@@ -213,7 +226,7 @@ export function server(world: World) {
 			}
 			if (parts.length === 2) {
 				const list = world.lists.find(each => each.id === one.project_id)
-				return json({due_date: NO_DATE, start_date: NO_DATE, end_date: NO_DATE, ...one, position: 0, max_permission: list?.max_permission ?? 0})
+				return json(withRelated({due_date: NO_DATE, start_date: NO_DATE, end_date: NO_DATE, ...one, position: 0, max_permission: list?.max_permission ?? 0}))
 			}
 		}
 		if (get && path === '/labels') {
@@ -280,6 +293,36 @@ export function server(world: World) {
 				schedules[copy.id] = {...schedules[id]}
 			}
 			return json({duplicated_task: copy}, 201)
+		}
+		if (parts[2] === 'relations') {
+			// As the server does: a relation is made from either side, and is there on both.
+			const post = input.method === 'POST'
+			const {other_task_id: other, relation_kind: kind} = post ? body as {other_task_id: number, relation_kind: string} : {other_task_id: Number(parts[4]), relation_kind: parts[3]!}
+			if (kind !== 'subtask' && kind !== 'parenttask') {
+				throw new Error(`the stand-in server doesn't know the relation "${kind}"`)
+			}
+			const [child, parent] = kind === 'parenttask' ? [id, other] : [other, id]
+			if (!tasks().some(each => each.id === other)) {
+				return problem(404, 'This task does not exist')
+			}
+			const has = (parents[child] ?? []).includes(parent)
+			if (post) {
+				if (has) {
+					return problem(409, 'The task relation already exists.')
+				}
+				// A task under itself, at any depth.
+				const above = (each: number): boolean => each === child || (parents[each] ?? []).some(above)
+				if (above(parent)) {
+					return problem(409, 'This task relation would create a cycle.')
+				}
+				parents[child] = [...(parents[child] ?? []), parent]
+				return json(body, 201)
+			}
+			if (!has) {
+				return problem(404, 'The task relation does not exist.')
+			}
+			parents[child] = parents[child]!.filter(each => each !== parent)
+			return new Response(null, {status: 204})
 		}
 		if (input.method === 'POST' && parts[2] === 'labels') {
 			const label = labels.find(each => each.id === (body as {label_id: number}).label_id)

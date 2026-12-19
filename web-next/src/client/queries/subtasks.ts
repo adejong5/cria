@@ -1,0 +1,100 @@
+import {useQueryClient} from '@tanstack/vue-query'
+import {tasksRelationsCreate, tasksRelationsDelete} from '@/client/generated/sdk.gen'
+import {askAgain, began, ended, oneKey, TASKS, taskEverywhere, useAddTask} from '@/client/queries/tasks'
+import {inItsTurn} from '@/client/queries/turns'
+import {isTask, type Task} from '@/tasks/task'
+
+// Tasks under a task. The server keeps that as a relation between the two
+// ("parenttask" as the subtask has it, "subtask" as the parent does), and
+// sends each task with its parents and its subtasks. A relation is made
+// and taken away from the subtask's side: that asks for the right to
+// change the subtask, and only to see the parent.
+
+/** A task as another holds it among its parents or subtasks: without relations of its own. */
+function brief(task: Task): Task {
+	const rest = {...task}
+	delete rest.related_tasks
+	return rest
+}
+
+function without(task: Task, kind: 'parenttask' | 'subtask', other: number): Task {
+	const related = {...task.related_tasks, [kind]: (task.related_tasks?.[kind] ?? []).filter(each => each.id !== other)}
+	return {...task, related_tasks: related}
+}
+
+function withTask(task: Task, kind: 'parenttask' | 'subtask', other: Task): Task {
+	const cleared = without(task, kind, other.id)
+	return {...cleared, related_tasks: {...cleared.related_tasks, [kind]: [...(cleared.related_tasks?.[kind] ?? []), brief(other)]}}
+}
+
+/** Thrown when a task was made but couldn't be put under its parent: it is there, at the top of its list. */
+export class NotUnder extends Error {
+	constructor(readonly task: Task, readonly why: unknown) {
+		super('The task was added to the list, but couldn\'t be made a subtask.')
+	}
+}
+
+export function useSubtasks() {
+	const queries = useQueryClient()
+	const adding = useAddTask()
+
+	/**
+	 * Puts a task under another (`to`), out from under the one it is under
+	 * (`from`), or both. It shows at once. The tasks are asked for again
+	 * after it, which also puts back what the server refused: a task can't
+	 * go under one that is under it.
+	 */
+	async function put(child: Task, to: Task | null, from: Task | null): Promise<void> {
+		if (to?.id === from?.id) {
+			return
+		}
+		const touched = [child, to, from].filter(each => each !== null)
+		began(queries)
+		// An answer that is on its way was asked before this: it mustn't undo what is shown.
+		const shown = Promise.all([
+			queries.cancelQueries({queryKey: TASKS}),
+			...touched.map(each => queries.cancelQueries({queryKey: oneKey(each.id), exact: true})),
+		]).then(() => {
+			if (from) {
+				taskEverywhere(queries, child.id, task => without(task, 'parenttask', from.id))
+				taskEverywhere(queries, from.id, task => without(task, 'subtask', child.id))
+			}
+			if (to) {
+				taskEverywhere(queries, child.id, task => withTask(task, 'parenttask', to))
+				taskEverywhere(queries, to.id, task => withTask(task, 'subtask', child))
+			}
+		})
+		try {
+			// In its turn among the subtask's other changes (turns.ts).
+			await inItsTurn(queries, child.id, async () => {
+				await shown
+				if (from) {
+					await tasksRelationsDelete({path: {task: child.id, relationKind: 'parenttask', otherTask: from.id}})
+				}
+				if (to) {
+					await tasksRelationsCreate({path: {task: child.id}, body: {other_task_id: to.id, relation_kind: 'parenttask'}})
+				}
+			})
+		} finally {
+			// Each of them by itself too: a panel has its task from nowhere else.
+			touched.forEach(each => askAgain(queries, each.id, ['task']))
+			ended(queries, TASKS)
+		}
+	}
+
+	/** Makes a task in its parent's list, and puts it under the parent. */
+	async function add(parent: Task, title: string): Promise<Task> {
+		const {task: made} = await adding.mutateAsync({list: parent.project_id ?? 0, title})
+		if (!isTask(made)) {
+			throw new Error('The server made no task.')
+		}
+		try {
+			await put(made, parent, null)
+		} catch (error) {
+			throw new NotUnder(made, error)
+		}
+		return made
+	}
+
+	return {put, add}
+}

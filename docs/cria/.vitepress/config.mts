@@ -135,6 +135,7 @@ export default defineConfig({
 					{text: "A task's details", link: '/guide/task-details'},
 					{text: 'Due dates and reminders', link: '/guide/dates-and-reminders'},
 					{text: 'Repeating tasks', link: '/guide/repeating-tasks'},
+					{text: 'Subtasks', link: '/guide/subtasks'},
 					{text: 'Lists, groups and sorting', link: '/guide/lists-and-sorting'},
 					{text: 'Sharing and assignees', link: '/guide/sharing'},
 					{text: 'Grocery lists', link: '/guide/grocery-lists'},

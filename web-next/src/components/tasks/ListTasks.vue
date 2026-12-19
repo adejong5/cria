@@ -57,18 +57,19 @@
 				aria-label="Open tasks"
 			>
 				<TaskRow
-					v-for="row in openRows"
-					:key="row.task.id"
-					:row="row"
+					v-for="item in openNested"
+					:key="item.row.task.id"
+					v-bind="bind(item)"
 					:today="today"
 					:may-check="mayWrite"
 					:movable="movable"
 					:draggable="movable"
-					:class="dropLooks(row.task.id)"
-					@check="checking.set(row, $event)"
-					@move="step(row, $event)"
-					@dragstart="onDragStart($event, row)"
-					@dragover="onDragOver($event, row)"
+					:class="dropLooks(item.row.task.id)"
+					@check="checking.set(item.row, $event)"
+					@move="step(item.row, $event)"
+					@indent="indent(item.row, $event)"
+					@dragstart="onDragStart($event, item.row)"
+					@dragover="onDragOver($event, item.row)"
 					@drop="onDrop($event)"
 					@dragend="endDrag"
 				/>
@@ -113,12 +114,12 @@
 					aria-label="Completed tasks"
 				>
 					<TaskRow
-						v-for="row in doneRows"
-						:key="row.task.id"
-						:row="row"
+						v-for="item in doneNested"
+						:key="item.row.task.id"
+						v-bind="bind(item)"
 						:today="today"
 						:may-check="mayWrite"
-						@check="checking.set(row, $event)"
+						@check="checking.set(item.row, $event)"
 					/>
 				</ul>
 				<MoreTasks
@@ -144,6 +145,7 @@ import {computed, nextTick, ref, useId, useTemplateRef} from 'vue'
 import {useSession} from '@/auth/session'
 import {sayProblem} from '@/client/problem'
 import {CAN_WRITE, takesTasks} from '@/client/queries/lists'
+import {useSubtasks} from '@/client/queries/subtasks'
 import {useDoneTasks, useListTasks, useMoveTask} from '@/client/queries/tasks'
 import QuickAdd from '@/components/tasks/QuickAdd.vue'
 import MoreTasks from '@/components/tasks/MoreTasks.vue'
@@ -154,14 +156,19 @@ import {useToasts} from '@/components/ui/toasts'
 import type {List} from '@/lists/tree'
 import {useChecking} from '@/tasks/checking'
 import {useDoneShown} from '@/tasks/doneShown'
+import {isBelow, treeOf} from '@/tasks/nest'
+import {useNesting} from '@/tasks/nesting'
 import {useNow} from '@/tasks/now'
+import {positionBetween} from '@/lists/tree'
 import {byDue, positionAt, type Row, rowsFrom} from '@/tasks/rows'
 import {setSort, type Sort, sortOf, sorts} from '@/tasks/sorts'
 
 /**
  * The tasks of one list: the open ones in the order chosen for it, then,
- * when they are shown, the finished ones. In its manual order a task is
- * moved by dragging it, or with the arrow keys on its handle.
+ * when they are shown, the finished ones. A subtask shows under its
+ * parent, however the list is sorted. In its manual order a task is
+ * moved by dragging it, or with the arrow keys on its handle: among the
+ * tasks it is beside, under another task, and out again.
  */
 const props = defineProps<{
 	list: List
@@ -200,48 +207,104 @@ const doneRows = computed(() => {
 	return [...justDone.value, ...rowsFrom(done.data.value?.pages, zone.value).filter(row => row.task.done && !just.has(row.task.id))]
 })
 
+// Subtasks under their parents: the open ones among the open, the finished among the finished.
+const {nest, bind} = useNesting()
+const openTree = computed(() => treeOf(openRows.value))
+const openNested = computed(() => nest(openRows.value))
+const doneNested = computed(() => nest(doneRows.value))
+
 const checking = useChecking()
 const toasts = useToasts()
+const subtasks = useSubtasks()
 // Moving a task, in the manual order.
 
 const movable = computed(() => sort.value === 'manual' && view.value !== undefined && mayWrite.value)
 const moving = useMoveTask(listId, view)
 const said = ref('')
 
-/** Puts a task at `index` among the others, and says where it is now. */
-function moveTo(row: Row, index: number): boolean {
-	const tasks = openRows.value.map(each => each.task)
-	const position = positionAt(tasks, row.task.id, index)
-	if (position === null) {
-		return false
-	}
+/** The rows a row is beside: those under the same parent, or at the top with it. */
+function beside(row: Row): Row[] {
+	return openTree.value.childrenOf.get(openTree.value.parentOf.get(row.task.id) ?? null) ?? []
+}
+
+/** Says where a task is now, once the server has it there, or that it is back. */
+function sayMoved(row: Row, moved: Promise<unknown>, says: () => string): void {
 	// Each move hears its own answer: several can be on their way at once,
 	// and what is passed to `mutate` is only told about the last of them.
-	moving.mutateAsync({task: row.task.id, position}).then(() => {
-		// How many there are is only known once the whole list is loaded.
-		said.value = open.hasNextPage.value
-			? `${row.task.title} is now number ${index + 1}.`
-			: `${row.task.title} is now ${index + 1} of ${tasks.length}.`
+	moved.then(() => {
+		said.value = says()
 	}, (error: unknown) => {
 		said.value = `${row.task.title} couldn't be moved, and is back where it was.`
 		toasts.show(sayProblem(error, 'The task couldn\'t be moved.'), {problem: true})
 	})
+}
+
+/** Puts a task at `index` among the tasks it is beside, and says where it is now. */
+function moveTo(row: Row, index: number): boolean {
+	const tasks = beside(row).map(each => each.task)
+	const position = positionAt(tasks, row.task.id, index)
+	if (position === null) {
+		return false
+	}
+	const top = openTree.value.parentOf.get(row.task.id) === null
+	sayMoved(row, moving.mutateAsync({task: row.task.id, position}), () => {
+		// How many there are is only known once the whole list is loaded.
+		return open.hasNextPage.value && top
+			? `${row.task.title} is now number ${index + 1}.`
+			: `${row.task.title} is now ${index + 1} of ${tasks.length}.`
+	})
 	return true
 }
 
-async function step(row: Row, by: -1 | 1): Promise<void> {
-	const from = openRows.value.findIndex(each => each.task.id === row.task.id)
-	if (!moveTo(row, from + by)) {
-		return
-	}
-	// The row is moved in the page, and the keyboard stays on its handle.
+/** After a move with the keyboard: the row is moved in the page, and the keyboard stays on its handle. */
+async function keepHandle(row: Row): Promise<void> {
 	await nextTick()
 	root.value?.querySelector<HTMLElement>(`[data-task="${row.task.id}"] [data-handle]`)?.focus()
 }
 
+async function step(row: Row, by: -1 | 1): Promise<void> {
+	const from = beside(row).findIndex(each => each.task.id === row.task.id)
+	if (moveTo(row, from + by)) {
+		await keepHandle(row)
+	}
+}
+
+/** The row with a task, among the open ones. */
+function rowOf(task: number | null): Row | null {
+	return task === null ? null : openRows.value.find(each => each.task.id === task) ?? null
+}
+
+/**
+ * Puts a task under another, or at the top (`to` null), and says so. A
+ * task can't go under itself or under what is under it.
+ */
+function putUnder(row: Row, to: Row | null): boolean {
+	const from = rowOf(openTree.value.parentOf.get(row.task.id) ?? null)
+	if (to?.task.id === from?.task.id || to?.task.id === row.task.id || (to && isBelow(openTree.value, to.task.id, row.task.id))) {
+		return false
+	}
+	sayMoved(row, subtasks.put(row.task, to?.task ?? null, from?.task ?? null), () => to
+		? `${row.task.title} is now a subtask of ${to.task.title}.`
+		: `${row.task.title} is no longer a subtask of ${from?.task.title}.`)
+	return true
+}
+
+/** With the keyboard: under the task above it among those it is beside, or out from under its parent, to beside that. */
+async function indent(row: Row, by: -1 | 1): Promise<void> {
+	const all = beside(row)
+	const above = all[all.findIndex(each => each.task.id === row.task.id) - 1]
+	const parent = rowOf(openTree.value.parentOf.get(row.task.id) ?? null)
+	const to = by === 1 ? above : rowOf(parent ? openTree.value.parentOf.get(parent.task.id) ?? null : null)
+	if (by === 1 ? to !== undefined : parent !== null) {
+		if (putUnder(row, to ?? null)) {
+			await keepHandle(row)
+		}
+	}
+}
+
 const dragged = ref<Row | null>(null)
-/** The row under the pointer, and whether the dragged one would land before or after it. */
-const over = ref<{task: number, after: boolean} | null>(null)
+/** The row under the pointer, and where the dragged one would land: before it, after it, or under it as a subtask. */
+const over = ref<{task: number, where: 'before' | 'after' | 'under'} | null>(null)
 
 function onDragStart(event: DragEvent, row: Row): void {
 	if (!movable.value) {
@@ -261,10 +324,12 @@ function onDragOver(event: DragEvent, row: Row): void {
 	// Saying so is what allows the drop.
 	event.preventDefault()
 	const box = (event.currentTarget as HTMLElement).getBoundingClientRect()
-	const after = event.clientY > box.top + box.height / 2
+	// The upper and the lower quarter of a row are beside it, the middle is onto it.
+	const at = (event.clientY - box.top) / (box.height || 1)
+	const where = at < 0.25 ? 'before' : at > 0.75 ? 'after' : 'under'
 	// The browser says "over" many times a second: the list is drawn again only when the place changes.
-	if (over.value?.task !== row.task.id || over.value.after !== after) {
-		over.value = {task: row.task.id, after}
+	if (over.value?.task !== row.task.id || over.value.where !== where) {
+		over.value = {task: row.task.id, where}
 	}
 }
 
@@ -273,15 +338,25 @@ function onDrop(event: DragEvent): void {
 	const row = dragged.value
 	const target = over.value
 	endDrag()
-	if (!row || !target || target.task === row.task.id) {
+	const onto = rowOf(target?.task ?? null)
+	if (!row || !target || !onto || onto.task.id === row.task.id || isBelow(openTree.value, onto.task.id, row.task.id)) {
 		return
 	}
-	// Counted without the dragged task, as positionAt wants it.
-	const others = openRows.value.filter(each => each.task.id !== row.task.id)
-	const at = others.findIndex(each => each.task.id === target.task)
-	if (at >= 0) {
-		moveTo(row, target.after ? at + 1 : at)
+	if (target.where === 'under') {
+		putUnder(row, onto)
+		return
 	}
+	// Beside the row it was dropped at: under the same parent, which may be another than before.
+	const parent = openTree.value.parentOf.get(onto.task.id) ?? null
+	const others = (openTree.value.childrenOf.get(parent) ?? []).filter(each => each.task.id !== row.task.id)
+	const index = others.findIndex(each => each.task.id === onto.task.id) + (target.where === 'after' ? 1 : 0)
+	if (parent === (openTree.value.parentOf.get(row.task.id) ?? null)) {
+		moveTo(row, index)
+		return
+	}
+	putUnder(row, rowOf(parent))
+	const position = positionBetween(others[index - 1]?.task.position, others[index]?.task.position)
+	sayMoved(row, moving.mutateAsync({task: row.task.id, position}), () => said.value)
 }
 
 function endDrag(): void {
@@ -294,7 +369,11 @@ function dropLooks(task: number): string {
 		return 'opacity-50'
 	}
 	if (over.value?.task === task) {
-		return over.value.after ? 'shadow-[0_2px_0_0_var(--cria-primary)]' : 'shadow-[0_-2px_0_0_var(--cria-primary)]'
+		return {
+			before: 'shadow-[0_-2px_0_0_var(--cria-primary)]',
+			after: 'shadow-[0_2px_0_0_var(--cria-primary)]',
+			under: 'bg-primary-soft',
+		}[over.value.where]
 	}
 	return ''
 }

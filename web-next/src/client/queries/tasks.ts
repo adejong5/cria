@@ -257,10 +257,43 @@ function inPagesWith(queries: QueryClient, id: number, change: (page: TaskPage) 
 	})
 }
 
-/** Changes a task wherever it is held: in every page that lists it, and by itself (its panel). */
+/**
+ * Changes a task wherever it is held: in every page that lists it, by
+ * itself (its panel), and as its parents and subtasks hold it, which is
+ * where a parent's count of what is done comes from.
+ */
 export function taskEverywhere(queries: QueryClient, id: number, change: (task: Task) => Task): void {
 	inPagesWith(queries, id, page => ({...page, tasks: page.tasks.map(task => task.id === id ? change(task) : task)}))
 	inOne(queries, id, one => ({...one, task: change(one.task)}))
+	// Of what a related task holds of it, only what was changed: its own
+	// parents and subtasks, say, are not held there.
+	const asRelated = (task: Task): Task => {
+		const related = task.related_tasks
+		if (!related || !Object.values(related).some(kind => kind?.some(each => each.id === id))) {
+			return task
+		}
+		return {
+			...task,
+			related_tasks: Object.fromEntries(Object.entries(related).map(([kind, tasks]) => [kind, tasks === null ? null : tasks.map(each => {
+				if (each.id !== id || !isTask(each)) {
+					return each
+				}
+				const now = change(each)
+				return {...now, related_tasks: each.related_tasks}
+			})])),
+		}
+	}
+	queries.setQueriesData<Pages>({queryKey: TASKS}, held => held && {...held, pages: held.pages.map(page => {
+		const tasks = page.tasks.map(asRelated)
+		return tasks.some((task, at) => task !== page.tasks[at]) ? {...page, tasks} : page
+	})})
+	queries.setQueriesData<One>({queryKey: [oneKey(undefined)[0]], predicate: query => query.queryKey.length === 2}, held => {
+		if (!held) {
+			return held
+		}
+		const task = asRelated(held.task)
+		return task !== held.task ? {...held, task} : held
+	})
 }
 
 /** Changes a task's schedule wherever the task is held. */

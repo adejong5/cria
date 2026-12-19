@@ -251,7 +251,7 @@ describe('the task panel', () => {
 		expect(wrapper.findAll('[data-reminders] li').map(chip => chip.text())).toEqual(['Wednesday 9:00 AM'])
 		await set(wrapper, 'select[aria-label="When to remind"]', 'due_date')
 		await wrapper.find('input[aria-label="How long"]').setValue('2')
-		await wrapper.find('form').trigger('submit')
+		await wrapper.findAll('form').find(form => form.find('input[aria-label="How long"]').exists())!.trigger('submit')
 		await flushPromises()
 		expect(changes(sent)).toEqual(['PATCH /tasks/5 [{"op":"add","path":"/reminders","value":[{"reminder":"2026-12-23T15:00:00Z","relative_to":"","relative_period":0},{"relative_to":"due_date","relative_period":-7200}]}]'])
 		expect(wrapper.findAll('[data-reminders] li').map(chip => chip.text())).toEqual(['Wednesday 9:00 AM', '2 hours before it is due'])
@@ -824,5 +824,114 @@ describe('notes', () => {
 		expect(wrapper.find('[data-notes="foreign"] a').attributes('href')).toBe('/classic/tasks/5')
 		expect(wrapper.find('[data-notes="shown"]').text()).toContain('Fern')
 		expect(wrapper.find('[data-notes="shown"]').html()).not.toContain('onclick')
+	})
+})
+
+describe('subtasks in the panel', () => {
+	/** Water the plants (5) with Fern under it in its list, and Cactus, finished, in the inbox. */
+	const plants = (): World => {
+		const world = home()
+		world.tasks.push({id: 6, title: 'Fern', project_id: 2, priority: 4}, {id: 7, title: 'Cactus', project_id: 1, done: true})
+		world.parents = {6: [5], 7: [5]}
+		return world
+	}
+	const listed = (wrapper: VueWrapper) => wrapper.findAll('[data-subtask]').map(each => each.text().replace(/\s+/g, ' ') + ((each.find('input[type="checkbox"]').element as HTMLInputElement).checked ? ' ✓' : ''))
+
+	it('lists them, each checked off and opened as a task of its own', async () => {
+		const world = plants()
+		const {wrapper, sent} = await open(world)
+		expect(listed(wrapper)).toEqual(['Fern', 'CactusInbox ✓'])
+		expect(wrapper.find('[data-subtasks] h3').text().replace(/\s+/g, ' ')).toBe('Subtasks 1 of 2 done')
+		expect(wrapper.find('[data-subtask="6"] a').attributes('href')).toBe('/tasks/6')
+		// The task is under nothing itself.
+		expect(wrapper.find('[data-under]').exists()).toBe(false)
+
+		await wrapper.find('[data-subtask="6"] input[type="checkbox"]').setValue(true)
+		await flushPromises()
+		expect(changes(sent)).toEqual(['PATCH /tasks/6 [{"op":"replace","path":"/done","value":true}]'])
+		expect(listed(wrapper)).toEqual(['Fern ✓', 'CactusInbox ✓'])
+		expect(wrapper.find('[data-subtasks] h3').text()).toContain('2 of 2 done')
+		// The task itself is as it was.
+		expect(world.tasks[0]!.done).toBeFalsy()
+	})
+
+	it('adds one in the task\'s own list, and is ready for the next', async () => {
+		const {wrapper, sent} = await open(plants())
+		const form = wrapper.find('[data-add-subtask]')
+		expect(form.find('button').attributes('disabled')).toBeDefined()
+		await form.find('input').setValue('  Ficus ')
+		await form.trigger('submit')
+		await flushPromises()
+		expect(changes(sent)).toEqual([
+			'POST /projects/2/tasks {"title":"Ficus"}',
+			'POST /tasks/8/relations {"other_task_id":5,"relation_kind":"parenttask"}',
+		])
+		expect(listed(wrapper)).toEqual(['Fern', 'CactusInbox ✓', 'Ficus'])
+		expect((form.find('input').element as HTMLInputElement).value).toBe('')
+	})
+
+	it('keeps what was typed when the task can\'t be made, and says when it was made but not put under', async () => {
+		const failing = await open({...plants(), refuses: path => path.endsWith('/tasks')})
+		const form = failing.wrapper.find('[data-add-subtask]')
+		await form.find('input').setValue('Ficus')
+		await form.trigger('submit')
+		await flushPromises()
+		expect((form.find('input').element as HTMLInputElement).value).toBe('Ficus')
+		expect(useToasts().toasts.value.map(toast => toast.text)).toEqual(['Forbidden'])
+		failing.wrapper.unmount()
+		useToasts().toasts.value.forEach(toast => useToasts().dismiss(toast.id))
+
+		const world = {...plants(), refuses: (path: string) => path.endsWith('/relations')}
+		const half = await open(world)
+		await half.wrapper.find('[data-add-subtask] input').setValue('Ficus')
+		await half.wrapper.find('[data-add-subtask]').trigger('submit')
+		for (let turn = 0; turn < 6; turn++) {
+			await flushPromises()
+		}
+		// It is in the list, and isn't made a second time by trying again.
+		expect(world.tasks.map(task => task.title)).toContain('Ficus')
+		expect((half.wrapper.find('[data-add-subtask] input').element as HTMLInputElement).value).toBe('')
+		expect(useToasts().toasts.value.map(toast => toast.text)).toEqual(['The task was added to the list, but couldn\'t be made a subtask.'])
+		expect(listed(half.wrapper)).toEqual(['Fern', 'CactusInbox ✓'])
+	})
+
+	it('takes one out, which leaves it a task', async () => {
+		const world = plants()
+		const {wrapper, sent} = await open(world)
+		const out = wrapper.find('[data-subtask="7"] [data-out]')
+		expect(out.attributes('aria-label')).toBe('Take Cactus out: it stays a task, and is no longer a subtask')
+		await out.trigger('click')
+		await flushPromises()
+		expect(changes(sent)).toEqual(['DELETE /tasks/7/relations/parenttask/5 undefined'])
+		expect(listed(wrapper)).toEqual(['Fern'])
+		expect(world.tasks.find(task => task.id === 7)?.deleted).toBeFalsy()
+	})
+
+	it('says what the task is under itself, and takes it out from there', async () => {
+		const {wrapper, sent} = await open(plants(), 6)
+		const under = wrapper.find('[data-under="5"]')
+		expect(under.text().replace(/\s+/g, ' ')).toBe('Subtask ofWater the plants Take out')
+		expect(under.find('a').attributes('href')).toBe('/tasks/5')
+		await under.find('[data-leave]').trigger('click')
+		await flushPromises()
+		expect(changes(sent)).toEqual(['DELETE /tasks/6/relations/parenttask/5 undefined'])
+		expect(wrapper.find('[data-under]').exists()).toBe(false)
+	})
+
+	it('shows them to someone who may only read the task, with nothing to change them', async () => {
+		const world = plants()
+		world.tasks[0]!.project_id = 3
+		const {wrapper, sent} = await open(world)
+		expect(wrapper.find('[data-read-only]').exists()).toBe(true)
+		expect(listed(wrapper)).toEqual(['FernHouse', 'CactusInbox ✓'])
+		expect(wrapper.find('[data-add-subtask]').exists()).toBe(false)
+		expect(wrapper.find('[data-out]').exists()).toBe(false)
+		expect(wrapper.find('[data-subtask="6"] input[type="checkbox"]').attributes('disabled')).toBeDefined()
+		expect(sent).toEqual([])
+
+		// And nothing at all of subtasks where there are none to show.
+		wrapper.unmount()
+		const none = await open(home({project_id: 3}))
+		expect(none.wrapper.find('[data-subtasks] h3').exists()).toBe(false)
 	})
 })

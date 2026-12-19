@@ -20,6 +20,8 @@
 			:may-write="false"
 			:classic="classic"
 		/>
+		<!-- What else of the task is shown as it is, with nothing to change it: its subtasks. -->
+		<slot />
 		<dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2">
 			<template
 				v-for="fact in facts"
