@@ -541,6 +541,17 @@ describe('the task panel', () => {
 		])])
 	})
 
+	it('saves nothing when a task that doesn\'t repeat is said not to', async () => {
+		const world = home({due_date: '2026-12-24T06:00:00Z'})
+		const {wrapper, sent} = await open(world)
+		await set(wrapper, '[data-field="repeat"]', 'custom')
+		const before = sent.asked.length
+		await set(wrapper, '[data-field="repeat"]', '')
+		expect(sent).toEqual([])
+		// Nor is the task asked for again.
+		expect(sent.asked).toHaveLength(before)
+	})
+
 	it('stops a repeat from the classic app, which has no rule to take away', async () => {
 		const world = home({due_date: '2026-12-24T06:00:00Z', repeat_after: 86_400 * 3})
 		world.schedules = {5: {has_time: false, timezone: 'America/Chicago'}}

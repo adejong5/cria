@@ -180,6 +180,11 @@ export function weekdayOf(day: Day): Weekday {
 	return WEEK[(new Date(Date.UTC(year, month - 1, date)).getUTCDay() + 6) % 7]!
 }
 
+function daysInMonth(day: Day): number {
+	const {year, month} = parted(day)
+	return new Date(Date.UTC(year, month, 0)).getUTCDate()
+}
+
 const NO_END: Ends = {kind: 'never'}
 
 export interface Preset {
@@ -198,11 +203,14 @@ export function presetsFor(due: Day): Preset[] {
 	const {date} = parted(due)
 	// The fifth of a weekday isn't in every month: the last is.
 	const nth = date > 28 ? -1 : Math.ceil(date / 7)
+	// A rule for the 31st skips every month that has none. A task due on
+	// the last day of its month is offered the last day of each.
+	const onDate = date > 28 && date === daysInMonth(due) ? -1 : date
 	const rules: Pick<Preset, 'id' | 'rule'>[] = [
 		{id: 'daily', rule: {unit: 'DAILY', every: 1, days: [], inMonth: null, ends: NO_END}},
 		{id: 'weekdays', rule: {unit: 'WEEKLY', every: 1, days: ['MO', 'TU', 'WE', 'TH', 'FR'], inMonth: null, ends: NO_END}},
 		{id: 'weekly', rule: {unit: 'WEEKLY', every: 1, days: [day], inMonth: null, ends: NO_END}},
-		{id: 'monthly-date', rule: {unit: 'MONTHLY', every: 1, days: [], inMonth: {kind: 'date', date}, ends: NO_END}},
+		{id: 'monthly-date', rule: {unit: 'MONTHLY', every: 1, days: [], inMonth: {kind: 'date', date: onDate}, ends: NO_END}},
 		{id: 'monthly-weekday', rule: {unit: 'MONTHLY', every: 1, days: [], inMonth: {kind: 'weekday', nth, day}, ends: NO_END}},
 		{id: 'yearly', rule: {unit: 'YEARLY', every: 1, days: [], inMonth: null, ends: NO_END}},
 	]
@@ -291,6 +299,18 @@ export function sayRule(rule: Rule, due: Day | '', today: Day | '' = ''): string
 		says += rule.ends.times === 1 ? ', once more' : `, ${rule.ends.times} more times`
 	}
 	return says
+}
+
+/**
+ * What a rule for a date late in the month leaves out, said: the months
+ * that have no such date are skipped. Empty for any other rule.
+ */
+export function sayShortMonths(rule: Rule, due: Day | ''): string {
+	if (rule.unit !== 'MONTHLY') {
+		return ''
+	}
+	const date = rule.inMonth?.kind === 'date' ? rule.inMonth.date : rule.inMonth === null && due ? parted(due).date : 0
+	return date > 28 ? `Months without a ${ordinal(date)} are skipped.` : ''
 }
 
 /** A repeat set in the classic app, which the rules here replace: so many seconds after the due date, or monthly. */

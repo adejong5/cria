@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest'
-import {classicRepeat, presetsFor, type Rule, ruleOf, rruleOf, sameInMonth, sameRule, sayRepeat, sayRule, weekdayOf} from '@/tasks/repeat'
+import {classicRepeat, presetsFor, type Rule, ruleOf, rruleOf, sameInMonth, sameRule, sayRepeat, sayRule, sayShortMonths, weekdayOf} from '@/tasks/repeat'
 
 const ZONE = 'America/Chicago'
 const rule = (over: Partial<Rule>): Rule => ({unit: 'WEEKLY', every: 1, days: [], inMonth: null, ends: {kind: 'never'}, ...over})
@@ -123,6 +123,21 @@ describe('the repeats offered', () => {
 		// The fourth Friday, with no fifth after it, is still the fourth.
 		expect(rruleOf(presetsFor('2026-12-25').find(preset => preset.id === 'monthly-weekday')!.rule)).toBe('FREQ=MONTHLY;BYDAY=4FR')
 		expect(rruleOf(presetsFor('2027-02-28').find(preset => preset.id === 'monthly-weekday')!.rule)).toBe('FREQ=MONTHLY;BYDAY=4SU')
+	})
+
+	it('offer the last day of the month for a task due on one, and say what a late date skips', () => {
+		const monthly = (due: string) => presetsFor(due).find(preset => preset.id === 'monthly-date')!
+		expect([monthly('2026-12-31').label, rruleOf(monthly('2026-12-31').rule)]).toEqual(['Every month on the last day', 'FREQ=MONTHLY;BYMONTHDAY=-1'])
+		expect(rruleOf(monthly('2026-11-30').rule)).toBe('FREQ=MONTHLY;BYMONTHDAY=-1')
+		// The 28th of a February that ends there is in every month.
+		expect(rruleOf(monthly('2027-02-28').rule)).toBe('FREQ=MONTHLY;BYMONTHDAY=28')
+		// The 30th of a month with 31 days is the 30th.
+		expect(rruleOf(monthly('2026-12-30').rule)).toBe('FREQ=MONTHLY;BYMONTHDAY=30')
+		expect(sayShortMonths(monthly('2026-12-30').rule, '2026-12-30')).toBe('Months without a 30th are skipped.')
+		expect(sayShortMonths(ruleOf('FREQ=MONTHLY', ZONE)!, '2026-12-29')).toBe('Months without a 29th are skipped.')
+		expect(sayShortMonths(monthly('2026-12-31').rule, '2026-12-31')).toBe('')
+		expect(sayShortMonths(monthly('2026-12-18').rule, '2026-12-18')).toBe('')
+		expect(sayShortMonths(ruleOf('FREQ=YEARLY', ZONE)!, '2026-12-31')).toBe('')
 	})
 
 	it('read back as themselves', () => {

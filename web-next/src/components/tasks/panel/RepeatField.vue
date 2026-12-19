@@ -189,7 +189,7 @@
 				class="text-sm text-muted"
 				data-repeat-draft
 			>
-				{{ drafted ? sayRule(drafted, due, today) : 'Choose at least one day.' }}
+				{{ drafted ? [sayRule(drafted, due, today), sayShortMonths(drafted, due)].filter(Boolean).join('. ') : 'Choose at least one day.' }}
 			</p>
 			<CButton
 				type="submit"
@@ -219,7 +219,7 @@
 import {computed, reactive, ref, useId, watch} from 'vue'
 import CButton from '@/components/ui/CButton.vue'
 import type {Day} from '@/tasks/days'
-import {type Classic, classicRepeat, type InMonth, presetsFor, type Rule, ruleOf, rruleOf, sameInMonth, sameRule, sayInMonth, sayRepeat, sayRule, type Unit, WEEK, type Weekday, weekdayName, weekdayOf} from '@/tasks/repeat'
+import {type Classic, classicRepeat, type InMonth, presetsFor, type Rule, ruleOf, rruleOf, sameInMonth, sameRule, sayInMonth, sayRepeat, sayRule, sayShortMonths, type Unit, WEEK, type Weekday, weekdayName, weekdayOf} from '@/tasks/repeat'
 
 /**
  * How a task repeats: a choice among the usual ones, named for the day
@@ -278,7 +278,7 @@ const says = computed(() => {
 		return ''
 	}
 	if (held.value) {
-		return `${said}.`
+		return [`${said}.`, sayShortMonths(held.value, props.due)].filter(Boolean).join(' ')
 	}
 	return props.rrule ? `${said}. It stays as it is until you choose another.` : `${said}. Choose a repeat here to replace it.`
 })

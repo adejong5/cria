@@ -146,6 +146,11 @@ describe('the repeat of a task', () => {
 		expect(saved(other)).toEqual([{rrule: 'FREQ=MONTHLY;BYMONTHDAY=21', repeat_from: 'due'}])
 	})
 
+	it('says that a rule for a late date skips the months without one', () => {
+		expect(says(field({rrule: 'FREQ=MONTHLY;BYMONTHDAY=30', due: '2026-12-30'}))).toBe('Every month on the 30th. Months without a 30th are skipped.')
+		expect(says(field({rrule: 'FREQ=MONTHLY;BYMONTHDAY=-1', due: '2026-12-31'}))).toBe('Every month on the last day.')
+	})
+
 	it('says a rule it can\'t hold as it is written, and changes nothing by showing it', async () => {
 		const wrapper = field({rrule: 'FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1'})
 		expect(choice(wrapper)).toBe('kept')

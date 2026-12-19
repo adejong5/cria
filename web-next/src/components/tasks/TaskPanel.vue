@@ -428,8 +428,13 @@ function setRepeat(to: {rrule: string, repeat_from: 'due' | 'completion'}): void
 	// shows it in. A schedule that has no zone yet gets that one with the
 	// rule: the server would read the rule in its own otherwise.
 	const zoned = schedule.value?.timezone === zone.value ? {} : {has_time: hasTime.value, timezone: zone.value}
+	const timing = to.rrule === '' && rrule === '' ? undefined : {...to, ...zoned}
+	// "Doesn't repeat", of a task that doesn't: nothing to save.
+	if (!stops && !timing) {
+		return
+	}
 	void save(
-		() => changes.set(props.id, stops ? {repeat_after: 0, repeat_mode: 0} : {}, to.rrule === '' && rrule === '' ? undefined : {...to, ...zoned}),
+		() => changes.set(props.id, stops ? {repeat_after: 0, repeat_mode: 0} : {}, timing),
 		'The repeat couldn\'t be saved.',
 	)
 }
