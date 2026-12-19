@@ -27,6 +27,8 @@ export interface Held {
 	/** The schedules in what a query fetched; none for a query that holds no tasks. */
 	schedulesIn(key: readonly unknown[], data: unknown): Schedule[]
 	ask(tasks: number[]): Promise<Schedule[]>
+	/** How many tasks one request may ask about. */
+	most: number
 	/** Puts each held schedule of these tasks through `settle`, wherever it is held. */
 	write(tasks: number[], settle: (held: Schedule) => Schedule): void
 }
@@ -122,19 +124,20 @@ export function settleBehind(queries: QueryClient, held: Held): void {
 				if (!waiting.size) {
 					return
 				}
-				const tasks = [...waiting.keys()]
+				// As many as one request takes: the rest wait for the next.
+				const tasks = [...waiting.keys()].slice(0, held.most)
 				state.same = new Set(tasks)
 				const asker = person
 				let now: Schedule[]
 				try {
 					now = await held.ask(tasks)
 				} catch {
-					// A row and a panel can do without the answer. The tasks that
-					// came to wait meanwhile weren't asked about, and still are. So
-					// are those of whoever is here now, when it failed for someone
-					// who is gone.
+					// A try like any other, for the tasks that were asked about: a
+					// request that keeps failing is given up, and a row and a panel
+					// can do without the answer. Not when it failed for someone who
+					// is gone: whoever is here now is still owed theirs.
 					if (asker === person) {
-						tasks.forEach(task => waiting.delete(task))
+						tried(tasks)
 					}
 					continue
 				}

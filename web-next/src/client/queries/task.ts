@@ -214,15 +214,15 @@ export function useChangeTask() {
 	 * and the task shows as the server then has it.
 	 */
 	function set(id: number, fields: Fields, timing?: Timing): Promise<void> {
+		// Whether a rule gives a next date goes by the rule, by when the task
+		// is due and by the time zone that is in. After a change to any of
+		// them it is the server's to say again.
+		const dated = Boolean(timing) || 'due_date' in fields
 		return inTurn(queries, id, touchedBy(queries, id, fields, timing), () => {
 			taskEverywhere(queries, id, task => ({...task, ...held(fields)}))
-			// Whether a rule gives a next date goes by the rule, by when the
-			// task is due and by the time zone that is in: after a change to
-			// any of them it is the server's to say again, and what it said
-			// before is no longer shown.
-			const unsaid = timing || 'due_date' in fields ? {rule_stalled: undefined} : {}
-			if (timing || 'rule_stalled' in unsaid) {
-				scheduleEverywhere(queries, id, schedule => ({...schedule, ...timing, ...unsaid}))
+			if (dated) {
+				// What the server said before is no longer shown.
+				scheduleEverywhere(queries, id, schedule => ({...schedule, ...timing, rule_stalled: undefined}))
 			}
 		}, async () => {
 			if (timing) {
@@ -242,7 +242,7 @@ export function useChangeTask() {
 				}
 			}
 			taskEverywhere(queries, id, task => ({...task, ...now}))
-		}, {event: inEvent(fields, timing), again: !notesAlone(fields, timing), inLists: !notesAlone(fields, timing), dated: Boolean(timing) || 'due_date' in fields})
+		}, {event: inEvent(fields, timing), again: !notesAlone(fields, timing), inLists: !notesAlone(fields, timing), dated})
 	}
 
 	/** Puts a label on the task, or takes it off. */

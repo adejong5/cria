@@ -35,6 +35,7 @@ function client() {
 	const turn = () => new Promise<void>(done => setTimeout(done))
 	settleBehind(queries, {
 		schedulesIn: (key, data) => key[0] === 'held' ? data as Schedule[] : [],
+		most: 5,
 		ask: tasks => new Promise<Schedule[]>((answer, fail) => {
 			asked.push({
 				tasks,
@@ -91,14 +92,14 @@ describe('the schedules an answer left unsettled', () => {
 
 	it('are asked for as long as each request settles some: the server does as many as it has the time for', async () => {
 		const {asked, wrote, fetched} = client()
-		const all = Array.from({length: 12}, (_each, at) => at + 1)
+		const all = Array.from({length: 5}, (_each, at) => at + 1)
 		await fetched('a', all.map(task => rule(task)))
-		// Two at a time: six requests, twice as many as a task has tries.
-		for (let round = 0; round < 6; round++) {
-			expect(asked.at(-1)!.tasks).toEqual(all.slice(round * 2))
-			await asked.at(-1)!.answer(all.slice(round * 2).map((task, at) => at < 2 ? rule(task, task % 2 === 0) : rule(task)))
+		// One at a time: five requests, more than a task has tries.
+		for (let round = 0; round < 5; round++) {
+			expect(asked.at(-1)!.tasks).toEqual(all.slice(round))
+			await asked.at(-1)!.answer(all.slice(round).map((task, at) => at < 1 ? rule(task, task % 2 === 0) : rule(task)))
 		}
-		expect(asked).toHaveLength(6)
+		expect(asked).toHaveLength(5)
 		expect(wrote.flat().map(schedule => schedule.task_id)).toEqual(all)
 	})
 
@@ -131,15 +132,31 @@ describe('the schedules an answer left unsettled', () => {
 		expect(wrote[1]).toEqual([rule(1, false)])
 	})
 
-	it('are given up when the request fails, but not those that weren\'t asked about yet', async () => {
+	it('are given up when the request keeps failing: a failure is a try for the tasks it asked about', async () => {
 		const {asked, wrote, fetched} = client()
 		await fetched('a', [rule(1)])
 		await fetched('b', [rule(1), rule(2)])
-		await asked[0]!.fail()
-		expect(asked.map(each => each.tasks)).toEqual([[1], [2]])
-		await asked[1]!.fail()
-		expect(asked).toHaveLength(2)
+		for (let round = 0; round < TRIES + 1; round++) {
+			await asked.at(-1)!.fail()
+		}
+		// The task that came to wait later has a try more to go.
+		expect(asked.map(each => each.tasks)).toEqual([[1], [1, 2], [1, 2], [2]])
 		expect(wrote).toEqual([])
+		// And then nothing is asked each time a list is read again.
+		await fetched('b', [rule(1), rule(2)])
+		expect(asked).toHaveLength(TRIES + 1)
+	})
+
+	it('are asked for in requests of as many as the server takes in one', async () => {
+		const {asked, wrote, fetched} = client()
+		const all = Array.from({length: 12}, (_each, at) => at + 1)
+		await fetched('a', all.map(task => rule(task)))
+		for (const part of [all.slice(0, 5), all.slice(5, 10), all.slice(10)]) {
+			expect(asked.at(-1)!.tasks).toEqual(part)
+			await asked.at(-1)!.answer(part.map(task => rule(task, false)))
+		}
+		expect(asked).toHaveLength(3)
+		expect(wrote.flat()).toHaveLength(12)
 	})
 
 	it('are nobody\'s once someone else signs in while they are asked for', async () => {

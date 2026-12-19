@@ -57,7 +57,10 @@ export interface TaskPage {
 	pages: number
 }
 
-/** The schedules of tasks. */
+/** How many tasks the server gives the schedules of in one request. */
+const MOST_SCHEDULES = 250
+
+/** The schedules of tasks: of as many as one request takes (a page of a list has fewer). */
 async function schedulesOf(ids: number[]): Promise<Schedule[]> {
 	if (!ids.length) {
 		return []
@@ -91,6 +94,7 @@ export function settling(queries: QueryClient): void {
 			return key[0] === oneKey(undefined)[0] && key.length === 2 && data ? [(data as One).schedule] : []
 		},
 		ask: schedulesOf,
+		most: MOST_SCHEDULES,
 		write(tasks, settle) {
 			// Into the lists that have one of the tasks, and no other.
 			queries.setQueriesData<Pages>({queryKey: TASKS}, held => held?.pages.some(page => page.schedules.some(each => settle(each) !== each))
