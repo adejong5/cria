@@ -34,6 +34,18 @@ export class NotUnder extends Error {
 	}
 }
 
+/**
+ * Thrown when a move was done in part: its steps are requests of their
+ * own, and one that the server has taken isn't undone when a later one
+ * fails. The message says where the task is now; `cause` is why the rest
+ * failed.
+ */
+export class Partly extends Error {
+	constructor(now: string, why: unknown) {
+		super(now, {cause: why})
+	}
+}
+
 export function useSubtasks() {
 	const queries = useQueryClient()
 	const adding = useAddTask()
@@ -45,7 +57,9 @@ export function useSubtasks() {
 	 * go under one that is under it.
 	 *
 	 * The new parent is given first and the old ones are given up after: a
-	 * task that can't go under its new parent stays where it was.
+	 * task that can't go under its new parent stays where it was. Where a
+	 * later step fails, the task is left as far as it got, and that is
+	 * what is thrown (Partly).
 	 */
 	async function put(child: Task, to: Task | null, from: readonly Task[]): Promise<void> {
 		const leaves = from.filter(each => each.id !== to?.id)
@@ -76,8 +90,21 @@ export function useSubtasks() {
 				if (joins) {
 					await tasksRelationsCreate({path: {task: child.id}, body: {other_task_id: joins.id, relation_kind: 'parenttask'}})
 				}
-				for (const each of leaves) {
-					await tasksRelationsDelete({path: {task: child.id, relationKind: 'parenttask', otherTask: each.id}})
+				const still = [...leaves]
+				try {
+					for (const each of leaves) {
+						await tasksRelationsDelete({path: {task: child.id, relationKind: 'parenttask', otherTask: each.id}})
+						still.shift()
+					}
+				} catch (error) {
+					// Nothing was done yet: it is where it was, and the failure says so by itself.
+					if (!joins && still.length === leaves.length) {
+						throw error
+					}
+					const under = still.map(each => each.title).join(', ')
+					throw new Partly(joins
+						? `${child.title} is now a subtask of ${joins.title}, and still a subtask of ${under} too.`
+						: `${child.title} is still a subtask of ${under}.`, error)
 				}
 			})
 		} finally {

@@ -149,7 +149,7 @@ import {computed, nextTick, ref, useId, useTemplateRef} from 'vue'
 import {useSession} from '@/auth/session'
 import {sayProblem} from '@/client/problem'
 import {CAN_WRITE, takesTasks} from '@/client/queries/lists'
-import {useSubtasks} from '@/client/queries/subtasks'
+import {Partly, useSubtasks} from '@/client/queries/subtasks'
 import {useDoneTasks, useListTasks, useMoveTask} from '@/client/queries/tasks'
 import QuickAdd from '@/components/tasks/QuickAdd.vue'
 import MoreTasks from '@/components/tasks/MoreTasks.vue'
@@ -232,13 +232,19 @@ function beside(row: Row): Row[] {
 	return openTree.value.childrenOf.get(openTree.value.parentOf.get(row.task.id) ?? null) ?? []
 }
 
-/** Says where a task is now, once the server has it there, or that it is back. */
+/** Says where a task is now, once the server has it there, or that it is back, or how far it got. */
 function sayMoved(row: Row, moved: Promise<unknown>, says: () => string): void {
 	// Each move hears its own answer: several can be on their way at once,
 	// and what is passed to `mutate` is only told about the last of them.
 	moved.then(() => {
 		said.value = says()
 	}, (error: unknown) => {
+		// A move done in part says where the task is now: it isn't back.
+		if (error instanceof Partly) {
+			said.value = error.message
+			toasts.show(`${error.message} ${sayProblem(error.cause, '')}`.trim(), {problem: true})
+			return
+		}
 		said.value = `${row.task.title} couldn't be moved, and is back where it was.`
 		toasts.show(sayProblem(error, 'The task couldn\'t be moved.'), {problem: true})
 	})
@@ -287,8 +293,9 @@ function parentOf(row: Row): Task | null {
  * Puts a task under another, or under none (`to` null), and then, when a
  * `position` is given, at that place in the manual order. One after the
  * other: a task that couldn't go under its new parent isn't moved
- * either. It is said once, when all of it is done. A task can't go
- * under itself or under what is under it.
+ * either. It is said once, when all of it is done, or how far it got
+ * when a later step failed. A task can't go under itself or under what
+ * is under it.
  */
 function putUnder(row: Row, to: Row | null, position?: number): boolean {
 	const from = parentOf(row)
@@ -300,11 +307,21 @@ function putUnder(row: Row, to: Row | null, position?: number): boolean {
 	if (there || to?.task.id === row.task.id || (to && isBelow(openTree.value, to.task.id, row.task.id))) {
 		return false
 	}
-	const done = subtasks.put(row.task, to?.task ?? null, all)
-		.then(() => position === undefined ? undefined : moving.mutateAsync({task: row.task.id, position}))
-	sayMoved(row, done, () => to
-		? `${row.task.title} is now a subtask of ${to.task.title}.`
-		: `${row.task.title} is no longer a subtask of ${from?.title}.`)
+	const now = to
+		? `${row.task.title} is now a subtask of ${to.task.title}`
+		: `${row.task.title} is no longer a subtask of ${from?.title}`
+	const done = subtasks.put(row.task, to?.task ?? null, all).then(async () => {
+		if (position === undefined) {
+			return
+		}
+		try {
+			await moving.mutateAsync({task: row.task.id, position})
+		} catch (error) {
+			// Its parent is changed all the same.
+			throw new Partly(`${now}, but couldn't be put in its place.`, error)
+		}
+	})
+	sayMoved(row, done, () => `${now}.`)
 	return true
 }
 

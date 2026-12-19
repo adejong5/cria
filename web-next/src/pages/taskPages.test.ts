@@ -916,6 +916,33 @@ describe('subtasks', () => {
 		expect(drawn(wrapper)).toEqual(['Milk', '  Apples', 'Bread'])
 	})
 
+	it('say how far a move got when a later step of it failed: the task isn\'t back where it was', async () => {
+		// The old parent can't be given up.
+		const world = {...groceries(), parents: {3: [1]} as Record<number, number[]>, refuses: (path: string, method: string) => method === 'DELETE' && path.includes('/relations')}
+		const {wrapper} = await open('/lists/2', world)
+		at(row(wrapper, 'Bread').element)
+		await row(wrapper, 'Apples').trigger('dragstart')
+		await row(wrapper, 'Bread').trigger('dragover', {clientY: 120})
+		await row(wrapper, 'Bread').trigger('drop')
+		await settled()
+		expect(world.parents).toEqual({3: [1, 2]})
+		expect(said(wrapper)).toBe('Apples is now a subtask of Bread, and still a subtask of Milk too.')
+		expect(toasts()).toEqual(['Apples is now a subtask of Bread, and still a subtask of Milk too. Forbidden'])
+		wrapper.unmount()
+
+		// The parent is changed, the place isn't.
+		const placed = {...groceries(), parents: {3: [1]} as Record<number, number[]>, refuses: (path: string) => path.endsWith('/position')}
+		const again = await open('/lists/2', placed)
+		at(row(again.wrapper, 'Apples').element)
+		await row(again.wrapper, 'Bread').trigger('dragstart')
+		await row(again.wrapper, 'Apples').trigger('dragover', {clientY: 135})
+		await row(again.wrapper, 'Apples').trigger('drop')
+		await settled()
+		expect(placed.parents).toEqual({3: [1], 2: [1]})
+		expect(said(again.wrapper)).toBe('Bread is now a subtask of Milk, but couldn\'t be put in its place.')
+		expect(toasts().slice(-1)).toEqual(['Bread is now a subtask of Milk, but couldn\'t be put in its place. Forbidden'])
+	})
+
 	it('are counted as done on their parent as soon as they are checked off', async () => {
 		const world = groceries()
 		world.parents = {2: [1], 3: [1]}
