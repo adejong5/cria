@@ -42,6 +42,7 @@
 					<TaskRow
 						v-for="item in group.rows"
 						:key="item.row.task.id"
+						:row="item.row"
 						v-bind="item.bind"
 						:today="today"
 						due="time"

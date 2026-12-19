@@ -59,6 +59,7 @@
 				<TaskRow
 					v-for="item in openNested"
 					:key="item.row.task.id"
+					:row="item.row"
 					v-bind="item.bind"
 					:today="today"
 					:may-check="mayWrite"
@@ -116,6 +117,7 @@
 					<TaskRow
 						v-for="item in doneNested"
 						:key="item.row.task.id"
+						:row="item.row"
 						v-bind="item.bind"
 						:today="today"
 						:may-check="mayWrite"
@@ -310,12 +312,19 @@ function putUnder(row: Row, to: Row | null, position?: number): boolean {
  * or out from under its parent, to beside that.
  */
 async function indent(row: Row, by: -1 | 1): Promise<void> {
-	const all = beside(row)
-	const above = all[all.findIndex(each => each.task.id === row.task.id) - 1]
-	const shownUnder = rowOf(openTree.value.parentOf.get(row.task.id) ?? null)
-	// Out from under a parent that is shown here: under what that one is under. From one that isn't: under none.
-	const to = by === 1 ? above ?? null : rowOf(shownUnder ? openTree.value.parentOf.get(shownUnder.task.id) ?? null : null)
-	if ((by === 1 ? above !== undefined : parentOf(row) !== null) && putUnder(row, to)) {
+	let moved: boolean
+	if (by === 1) {
+		const all = beside(row)
+		const above = all[all.findIndex(each => each.task.id === row.task.id) - 1]
+		moved = above !== undefined && putUnder(row, above)
+	} else {
+		// Out from under a parent that is shown here: under what that one is
+		// under. From one that isn't shown: under none.
+		const shownUnder = rowOf(openTree.value.parentOf.get(row.task.id) ?? null)
+		const to = shownUnder ? rowOf(openTree.value.parentOf.get(shownUnder.task.id) ?? null) : null
+		moved = parentOf(row) !== null && putUnder(row, to)
+	}
+	if (moved) {
 		await keepHandle(row)
 	}
 }

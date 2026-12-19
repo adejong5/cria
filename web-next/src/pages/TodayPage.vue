@@ -67,6 +67,7 @@
 					<TaskRow
 						v-for="item in lateRows"
 						:key="item.row.task.id"
+						:row="item.row"
 						v-bind="item.bind"
 						:today="today"
 						:list-name="names.get(item.row.task.project_id ?? 0)"
@@ -107,6 +108,7 @@
 					<TaskRow
 						v-for="item in todayRows"
 						:key="item.row.task.id"
+						:row="item.row"
 						v-bind="item.bind"
 						:today="today"
 						due="time"

@@ -1,7 +1,8 @@
 <template>
 	<section
 		class="flex flex-col gap-2"
-		:aria-labelledby="uid + '-heading'"
+		:aria-labelledby="subtasks.length || mayWrite ? uid + '-heading' : undefined"
+		:aria-label="subtasks.length || mayWrite ? undefined : 'Subtask of'"
 		data-subtasks
 	>
 		<!-- What the task is under itself. Usually one; the classic app allows several. -->
