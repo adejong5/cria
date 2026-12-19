@@ -780,8 +780,9 @@ describe('subtasks', () => {
 		expect(drawn(wrapper)).toEqual(['Milk', '  Bread', '    Apples'])
 		expect(relations(sent).slice(1)).toEqual([
 			'POST /tasks/3/relations {"other_task_id":1,"relation_kind":"parenttask"}',
-			'DELETE /tasks/3/relations/parenttask/1',
+			// The new parent first, and then the old one is given up.
 			'POST /tasks/3/relations {"other_task_id":2,"relation_kind":"parenttask"}',
+			'DELETE /tasks/3/relations/parenttask/1',
 		])
 
 		// Out again: to beside what it was under.
@@ -865,11 +866,39 @@ describe('subtasks', () => {
 		const again = await open('/lists/3', world)
 		await key(again.wrapper, 'Slides', 'ArrowRight')
 		expect(relations(again.sent)).toEqual([
-			'DELETE /tasks/6/relations/parenttask/1',
 			'POST /tasks/6/relations {"other_task_id":5,"relation_kind":"parenttask"}',
+			'DELETE /tasks/6/relations/parenttask/1',
 		])
 		expect(drawn(again.wrapper)).toEqual(['Report', '  Slides'])
 		expect(world.parents).toEqual({6: [5]})
+	})
+
+	it('give up every other parent when they are moved, also several from the classic app', async () => {
+		const world = groceries()
+		// Apples is under Milk and under Report, which is in another list.
+		world.parents = {3: [1, 5]}
+		const {wrapper, sent} = await open('/lists/2', world)
+		expect(drawn(wrapper)).toEqual(['Milk', '  Apples', 'Bread'])
+		await key(wrapper, 'Apples', 'ArrowLeft')
+		expect(relations(sent)).toEqual(['DELETE /tasks/3/relations/parenttask/1', 'DELETE /tasks/3/relations/parenttask/5'])
+		expect(drawn(wrapper)).toEqual(['Milk', 'Bread', 'Apples'])
+		expect(row(wrapper, 'Apples').find('[data-parent]').exists()).toBe(false)
+	})
+
+	it('stay under their parent when they can\'t go under another', async () => {
+		const world = {...groceries(), parents: {3: [1]} as Record<number, number[]>, refuses: (path: string, method: string) => method === 'POST' && path.includes('/relations')}
+		const {wrapper, sent} = await open('/lists/2', world)
+		// Apples, onto the middle of Bread.
+		at(row(wrapper, 'Bread').element)
+		await row(wrapper, 'Apples').trigger('dragstart')
+		await row(wrapper, 'Bread').trigger('dragover', {clientY: 120})
+		await row(wrapper, 'Bread').trigger('drop')
+		await settled()
+		// The old parent wasn't given up for one it couldn't have: it is back where it was.
+		expect(relations(sent)).toEqual(['POST /tasks/3/relations {"other_task_id":2,"relation_kind":"parenttask"}'])
+		expect(world.parents).toEqual({3: [1]})
+		expect(drawn(wrapper)).toEqual(['Milk', '  Apples', 'Bread'])
+		expect(said(wrapper)).toBe('Apples couldn\'t be moved, and is back where it was.')
 	})
 
 	it('aren\'t moved to a place when they couldn\'t go under the task that is there, and that is said once', async () => {

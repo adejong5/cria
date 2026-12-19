@@ -1,5 +1,5 @@
 import {useFolded} from '@/tasks/folded'
-import {type Nested, nested} from '@/tasks/nest'
+import {type Nested, nested, type Tree} from '@/tasks/nest'
 import type {Row} from '@/tasks/rows'
 
 /** A row in its place among subtasks and parents, with what its TaskRow is given (`bind`). */
@@ -17,13 +17,13 @@ export interface Placed {
 
 /**
  * Subtasks under their parents, the way every list shows them: `nest`
- * puts rows that are shown together in that order. It is for a computed
- * value: the tree is built once for the rows, not each time they are
- * drawn.
+ * puts rows that are shown together in that order (by their `tree`,
+ * where the list has built it already). It is for a computed value: the
+ * tree is built once for the rows, not each time they are drawn.
  */
 export function useNesting() {
 	const {folded, set} = useFolded()
-	const nest = (rows: readonly Row[]): Placed[] => nested(rows, folded.value).map(item => ({
+	const nest = (rows: readonly Row[], tree?: Tree): Placed[] => nested(rows, folded.value, tree).map(item => ({
 		row: item.row,
 		bind: {
 			row: item.row,

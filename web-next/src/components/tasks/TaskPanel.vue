@@ -450,7 +450,7 @@ async function addSubtask(title: string): Promise<boolean> {
 
 /** Takes a subtask out from under its parent: either is this task. */
 function takeOut(subtask: Task, parent: Task): void {
-	void save(() => subtasks.put(subtask, null, parent), `${subtask.title} couldn't be taken out.`)
+	void save(() => subtasks.put(subtask, null, [parent]), `${subtask.title} couldn't be taken out.`)
 }
 
 function checkSubtask(subtask: Task, done: boolean): void {

@@ -37,4 +37,4 @@ A task can't go under one of its own subtasks.
 
 ## From the classic app
 
-Cria uses the classic app's "subtask" relation, so subtasks made there show here and the other way round. The classic app lets a task have several parents. Cria shows such a task under the first parent that is in view, and its panel lists them all.
+Cria uses the classic app's "subtask" relation, so subtasks made there show here and the other way round. The classic app lets a task have several parents. Cria shows such a task under the first parent that is in view, and its panel lists them all. Moving such a task in a list leaves it with the one parent you moved it to, or none.

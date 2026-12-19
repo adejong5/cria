@@ -89,10 +89,10 @@ export interface Nested {
 /**
  * Rows in the order they are shown: each followed by what is under it,
  * unless that is folded away. Among the same parent, rows keep the order
- * they were given in: that of the list, however it is sorted.
+ * they were given in: that of the list, however it is sorted. `tree` is
+ * the rows' tree where that is built already.
  */
-export function nested(rows: readonly Row[], folded: ReadonlySet<number> = new Set()): Nested[] {
-	const tree = treeOf(rows)
+export function nested(rows: readonly Row[], folded: ReadonlySet<number> = new Set(), tree: Tree = treeOf(rows)): Nested[] {
 	const shown: Nested[] = []
 	const show = (row: Row, depth: number): void => {
 		const children = tree.childrenOf.get(row.task.id) ?? []

@@ -157,7 +157,7 @@ import type {List} from '@/lists/tree'
 import type {Task} from '@/tasks/task'
 import {useChecking} from '@/tasks/checking'
 import {useDoneShown} from '@/tasks/doneShown'
-import {isBelow, namedParent, treeOf} from '@/tasks/nest'
+import {isBelow, namedParent, parentsOf, treeOf} from '@/tasks/nest'
 import {useNesting} from '@/tasks/nesting'
 import {useNow} from '@/tasks/now'
 import {positionBetween} from '@/lists/tree'
@@ -211,7 +211,7 @@ const doneRows = computed(() => {
 // Subtasks under their parents: the open ones among the open, the finished among the finished.
 const {nest} = useNesting()
 const openTree = computed(() => treeOf(openRows.value))
-const openNested = computed(() => nest(openRows.value))
+const openNested = computed(() => nest(openRows.value, openTree.value))
 const doneNested = computed(() => nest(doneRows.value))
 
 const checking = useChecking()
@@ -275,12 +275,7 @@ function rowOf(task: number | null): Row | null {
 	return task === null ? null : openRows.value.find(each => each.task.id === task) ?? null
 }
 
-/**
- * What a task is under, as a move takes it out from there: the parent it
- * is shown under here, or else the one its row names, which is in
- * another list or finished. A move leaves a task with the one parent it
- * is moved to, or none.
- */
+/** The parent a task is said to be under: the one it is shown under here, or else the one its row names. */
 function parentOf(row: Row): Task | null {
 	return rowOf(openTree.value.parentOf.get(row.task.id) ?? null)?.task ?? namedParent(row.task)
 }
@@ -294,10 +289,15 @@ function parentOf(row: Row): Task | null {
  */
 function putUnder(row: Row, to: Row | null, position?: number): boolean {
 	const from = parentOf(row)
-	if (to?.task.id === from?.id || to?.task.id === row.task.id || (to && isBelow(openTree.value, to.task.id, row.task.id))) {
+	// A move leaves a task with the one parent it is moved to, or none:
+	// every other is given up, also one that isn't shown here (in another
+	// list, or one of several from the classic app).
+	const all = parentsOf(row.task)
+	const there = all.length === (to ? 1 : 0) && all[0]?.id === to?.task.id
+	if (there || to?.task.id === row.task.id || (to && isBelow(openTree.value, to.task.id, row.task.id))) {
 		return false
 	}
-	const done = subtasks.put(row.task, to?.task ?? null, from)
+	const done = subtasks.put(row.task, to?.task ?? null, all)
 		.then(() => position === undefined ? undefined : moving.mutateAsync({task: row.task.id, position}))
 	sayMoved(row, done, () => to
 		? `${row.task.title} is now a subtask of ${to.task.title}.`
@@ -368,8 +368,8 @@ function onDrop(event: DragEvent): void {
 	const parent = openTree.value.parentOf.get(onto.task.id) ?? null
 	const others = (openTree.value.childrenOf.get(parent) ?? []).filter(each => each.task.id !== row.task.id)
 	const index = others.findIndex(each => each.task.id === onto.task.id) + (target.where === 'after' ? 1 : 0)
-	// Already under that parent, and no other that isn't shown here: only its place changes.
-	if (parent === (openTree.value.parentOf.get(row.task.id) ?? null) && (parent !== null || namedParent(row.task) === null)) {
+	// Already under that parent and no other: only its place changes.
+	if (parent === (openTree.value.parentOf.get(row.task.id) ?? null) && parentsOf(row.task).length === (parent === null ? 0 : 1)) {
 		moveTo(row, index)
 		return
 	}

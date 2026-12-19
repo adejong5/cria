@@ -39,40 +39,45 @@ export function useSubtasks() {
 	const adding = useAddTask()
 
 	/**
-	 * Puts a task under another (`to`), out from under the one it is under
+	 * Puts a task under another (`to`), out from under those it is under
 	 * (`from`), or both. It shows at once. The tasks are asked for again
 	 * after it, which also puts back what the server refused: a task can't
 	 * go under one that is under it.
+	 *
+	 * The new parent is given first and the old ones are given up after: a
+	 * task that can't go under its new parent stays where it was.
 	 */
-	async function put(child: Task, to: Task | null, from: Task | null): Promise<void> {
-		if (to?.id === from?.id) {
+	async function put(child: Task, to: Task | null, from: readonly Task[]): Promise<void> {
+		const leaves = from.filter(each => each.id !== to?.id)
+		const joins = to && !from.some(each => each.id === to.id) ? to : null
+		if (!leaves.length && !joins) {
 			return
 		}
-		const touched = [child, to, from].filter(each => each !== null)
+		const touched = [child, ...leaves, ...(joins ? [joins] : [])]
 		began(queries)
 		// An answer that is on its way was asked before this: it mustn't undo what is shown.
 		const shown = Promise.all([
 			queries.cancelQueries({queryKey: TASKS}),
 			...touched.map(each => queries.cancelQueries({queryKey: oneKey(each.id), exact: true})),
 		]).then(() => {
-			if (from) {
-				taskEverywhere(queries, child.id, task => without(task, 'parenttask', from.id))
-				taskEverywhere(queries, from.id, task => without(task, 'subtask', child.id))
+			for (const each of leaves) {
+				taskEverywhere(queries, child.id, task => without(task, 'parenttask', each.id))
+				taskEverywhere(queries, each.id, task => without(task, 'subtask', child.id))
 			}
-			if (to) {
-				taskEverywhere(queries, child.id, task => withTask(task, 'parenttask', to))
-				taskEverywhere(queries, to.id, task => withTask(task, 'subtask', child))
+			if (joins) {
+				taskEverywhere(queries, child.id, task => withTask(task, 'parenttask', joins))
+				taskEverywhere(queries, joins.id, task => withTask(task, 'subtask', child))
 			}
 		})
 		try {
 			// In its turn among the subtask's other changes (turns.ts).
 			await inItsTurn(queries, child.id, async () => {
 				await shown
-				if (from) {
-					await tasksRelationsDelete({path: {task: child.id, relationKind: 'parenttask', otherTask: from.id}})
+				if (joins) {
+					await tasksRelationsCreate({path: {task: child.id}, body: {other_task_id: joins.id, relation_kind: 'parenttask'}})
 				}
-				if (to) {
-					await tasksRelationsCreate({path: {task: child.id}, body: {other_task_id: to.id, relation_kind: 'parenttask'}})
+				for (const each of leaves) {
+					await tasksRelationsDelete({path: {task: child.id, relationKind: 'parenttask', otherTask: each.id}})
 				}
 			})
 		} finally {
@@ -92,7 +97,7 @@ export function useSubtasks() {
 			throw new Error('The server made no task.')
 		}
 		try {
-			await put(made, parent, null)
+			await put(made, parent, [])
 		} catch (error) {
 			throw new NotUnder(made, error)
 		}
