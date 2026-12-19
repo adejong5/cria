@@ -87,8 +87,9 @@ const {zone, today} = useNow()
 const tasks = useDueTasks('after', today, zone)
 // A subtask shows under its parent where both are due on the same day.
 const {nest, fold} = useNesting()
-const days = computed(() => forUpcoming(ownOnly(rowsFrom(tasks.data.value?.pages, zone.value), user.value?.id), today.value)
-	.map(group => ({day: group.day, rows: nest(group.rows)})))
+// The days by themselves: folding a task nests them again, and doesn't make them again.
+const grouped = computed(() => forUpcoming(ownOnly(rowsFrom(tasks.data.value?.pages, zone.value), user.value?.id), today.value))
+const days = computed(() => grouped.value.map(group => ({day: group.day, rows: nest(group.rows)})))
 const {names, mayCheck} = useListNames()
 const checking = useChecking()
 </script>

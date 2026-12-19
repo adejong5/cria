@@ -90,7 +90,7 @@
 					:task="task"
 					may-write
 					:may-change="mayChange"
-					:list-name="subtaskList"
+					:list-name="listNameOf"
 					:make="addSubtask"
 					@check="checkSubtask"
 					@out="takeOut($event, task)"
@@ -281,7 +281,7 @@
 				<SubtasksField
 					:task="task"
 					:may-write="false"
-					:list-name="subtaskList"
+					:list-name="listNameOf"
 				/>
 			</TaskFacts>
 		</div>
@@ -524,11 +524,11 @@ const lists = useLists()
 const inbox = computed(() => user.value?.settings?.default_project_id)
 const nameOf = (list: {id: number, title?: string}) => list.id === inbox.value ? 'Inbox' : list.title ?? ''
 /** The name of a list: this task's, or that of a subtask in another. Empty while the lists aren't loaded. */
-function subtaskList(list: number | undefined): string {
+function listNameOf(list: number | undefined): string {
 	const found = lists.data.value?.find(each => each.id === list)
 	return found ? nameOf(found) : ''
 }
-const listName = computed(() => subtaskList(task.value?.project_id))
+const listName = computed(() => listNameOf(task.value?.project_id))
 const listOptions = computed(() => {
 	const at = task.value?.project_id
 	const all = (lists.data.value ?? []).filter(list => takesTasks(list) || list.id === at).map(list => ({id: list.id, label: nameOf(list)}))
