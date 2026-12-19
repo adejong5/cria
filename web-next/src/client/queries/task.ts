@@ -102,7 +102,7 @@ export function useTaskEvent(id: MaybeRefOrGetter<number | undefined>, wanted: M
  * is asked for again, by this change or for an earlier one.
  */
 async function inTurn<Answer>(queries: QueryClient, id: number, touched: readonly unknown[] | null, show: () => void, send: () => Promise<Answer>, {again = true, event = false, inLists = true, gone = false}: {again?: boolean, event?: boolean, inLists?: boolean, gone?: boolean} = {}): Promise<Answer> {
-	began(queries)
+	began(queries, id)
 	// An answer that is on its way was asked before this change: it mustn't
 	// undo what is shown. A list that was being loaded is given up, and so
 	// every list is asked for again after the change, whatever it touched.

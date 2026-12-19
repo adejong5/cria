@@ -21,13 +21,23 @@ export const TASKS = ['tasks'] as const
 // by the change: what it did shows already.
 const changes = changesTo(TASKS)
 
-export function began(queries: QueryClient): void {
-	changed.set(queries, (changed.get(queries) ?? 0) + 1)
+/**
+ * A change began. `task` is the task it is to, when it is to what a
+ * task is (its dates, its repeat, whether it is done) and not to where
+ * it stands in a list.
+ */
+export function began(queries: QueryClient, task?: number): void {
+	if (task !== undefined) {
+		const all = changed.get(queries) ?? new Map<number, number>()
+		changed.set(queries, all)
+		all.set(task, (all.get(task) ?? 0) + 1)
+	}
 	changes.began(queries)
 }
 
-// How many changes to tasks were begun: what was asked before one may be about a task as it no longer is.
-const changed = new WeakMap<QueryClient, number>()
+// How many changes to each task were begun: what was asked about a task
+// before one may be about the task as it no longer is.
+const changed = new WeakMap<QueryClient, Map<number, number>>()
 
 /**
  * `touched` is the key of the tasks the change could have changed: one
@@ -116,7 +126,7 @@ export function settling(queries: QueryClient): void {
 	async function ask(): Promise<void> {
 		while (waiting.size) {
 			const ids = [...waiting.keys()]
-			const before = changed.get(queries)
+			const before = new Map(ids.map(id => [id, changed.get(queries)?.get(id)]))
 			let now: Schedule[]
 			try {
 				now = await schedulesOf(ids)
@@ -125,14 +135,11 @@ export function settling(queries: QueryClient): void {
 				waiting.clear()
 				return
 			}
-			// A task was changed meanwhile, its due date maybe, which the answer
-			// goes by: asked again, for the tasks as they are now. That is a try
+			// A task that was changed meanwhile (its due date maybe, which the
+			// answer goes by) is asked about again, as it is now. That is a try
 			// like any other: changes that keep coming don't keep this asking.
-			if (changed.get(queries) !== before) {
-				tried(ids)
-				continue
-			}
-			const answers = new Map(now.flatMap(each => each.task_id !== undefined && !unsettled(each) ? [[each.task_id, each] as const] : []))
+			const same = (id: number) => changed.get(queries)?.get(id) === before.get(id)
+			const answers = new Map(now.flatMap(each => each.task_id !== undefined && !unsettled(each) && same(each.task_id) ? [[each.task_id, each] as const] : []))
 			tried(ids.filter(id => !answers.has(id)))
 			answers.forEach((_answer, id) => waiting.delete(id))
 			if (!answers.size) {
@@ -402,7 +409,7 @@ export function useCheck() {
 			return afterCheck(task, (await inItsTurn(queries, task.id, () => patchTasksRead({path: {task: task.id}, body}))).data)
 		},
 		onMutate: async ({task, done, backTo}: Check) => {
-			began(queries)
+			began(queries, task.id)
 			// An answer on its way was read before the check: it mustn't put the
 			// task back, in a list or in the task's panel.
 			await Promise.all([

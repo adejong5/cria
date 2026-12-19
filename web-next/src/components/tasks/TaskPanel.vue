@@ -103,7 +103,7 @@
 
 				<RepeatField
 					v-bind="repeat"
-					:stalled="schedule?.rule_stalled === true"
+					:stalled="stalled"
 					@save="setRepeat"
 				/>
 
@@ -430,6 +430,9 @@ function setRepeat(to: {rrule: string, repeat_from: 'due' | 'completion'}): void
 	)
 }
 
+/** The task has a rule, and the server says it gives no next date from where the task is. */
+const stalled = computed(() => Boolean(schedule.value?.rrule) && schedule.value?.rule_stalled === true)
+
 /** How the task repeats, as the repeat field and the sentence about it take it. */
 const repeat = computed(() => ({
 	rrule: schedule.value?.rrule ?? '',
@@ -515,7 +518,7 @@ const facts = computed(() => {
 	}
 	return [
 		{name: 'Due', says: [say(due.value), dueHint.value].filter(Boolean).join(' · ')},
-		{name: 'Repeats', says: [sayRepeat(repeat.value), schedule.value?.rule_stalled === true ? 'Its rule gives no next date: completing the task will end the repeat.' : ''].filter(Boolean).join(' · ')},
+		{name: 'Repeats', says: [sayRepeat(repeat.value), stalled.value ? 'Its rule gives no next date: completing the task will end the repeat.' : ''].filter(Boolean).join(' · ')},
 		{name: 'List', says: listName.value},
 		{name: 'Priority', says: level.value === 4 ? '' : levels.find(each => each.level === level.value)!.label},
 		{name: 'Labels', says: ownLabels.value.map(label => label.label).join(', ')},
