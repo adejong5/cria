@@ -1,0 +1,132 @@
+import {describe, expect, it, vi} from 'vitest'
+import {QueryClient} from '@tanstack/vue-query'
+import type {Schedule} from '@/client/generated/types.gen'
+
+const people = vi.hoisted(() => ({heard: [] as (() => void)[]}))
+vi.mock('@/auth/session', () => ({
+	onPersonChanged: (listener: () => void) => {
+		people.heard.push(listener)
+		return () => undefined
+	},
+}))
+
+import {settleBehind, taskChanged, TRIES} from '@/client/queries/settling'
+
+/** Someone else signs in. */
+function nextPerson(): void {
+	people.heard.forEach(listener => listener())
+}
+
+const rule = (task: number, stalled?: boolean): Schedule => ({task_id: task, rrule: 'FREQ=DAILY', repeat_from: 'due', has_time: false, timezone: 'UTC', ...(stalled === undefined ? {} : {rule_stalled: stalled})})
+
+interface Request {
+	tasks: number[]
+	answer(schedules: Schedule[]): Promise<void>
+	fail(): Promise<void>
+}
+
+/** A client whose lists are held under ['held', name], and what it was asked and made to write. */
+function client() {
+	const queries = new QueryClient({defaultOptions: {queries: {retry: false}}})
+	const asked: Request[] = []
+	const wrote: Schedule[][] = []
+	const turn = () => new Promise<void>(done => setTimeout(done))
+	settleBehind(queries, {
+		schedulesIn: (key, data) => key[0] === 'held' ? data as Schedule[] : [],
+		ask: tasks => new Promise<Schedule[]>((answer, fail) => {
+			asked.push({
+				tasks,
+				answer: async schedules => {
+					answer(schedules)
+					await turn()
+				},
+				fail: async () => {
+					fail(new Error('no answer'))
+					await turn()
+				},
+			})
+		}),
+		write(tasks, settle) {
+			// As the lists do: every schedule that is held goes through it.
+			const held = queries.getQueriesData<Schedule[]>({queryKey: ['held']}).flatMap(([, schedules]) => schedules ?? [])
+			wrote.push(held.map(settle).filter((schedule, at) => schedule !== held[at]))
+			expect(tasks).toEqual([...new Set(wrote.at(-1)!.map(schedule => schedule.task_id))])
+		},
+	})
+	const fetched = (name: string, schedules: Schedule[]) => queries.fetchQuery({queryKey: ['held', name], queryFn: () => schedules, staleTime: 0})
+	return {queries, asked, wrote, fetched}
+}
+
+describe('the schedules an answer left unsettled', () => {
+	it('are asked for again in one request, and only as often as that is worth', async () => {
+		const {asked, wrote, fetched} = client()
+		await fetched('a', [rule(1), rule(2, false), {task_id: 3, rrule: '', repeat_from: 'due', has_time: false, timezone: 'UTC'}])
+		// Another list with the same task, while the first is asked about: no second request.
+		await fetched('b', [rule(1), rule(4)])
+		expect(asked.map(each => each.tasks)).toEqual([[1]])
+
+		await asked[0]!.answer([rule(1, true)])
+		expect(wrote).toEqual([[rule(1, true), rule(1, true)]])
+		// The task that came to wait meanwhile is asked about next, and then until it has had its tries.
+		for (let round = 1; round <= TRIES; round++) {
+			expect(asked.map(each => each.tasks)).toHaveLength(round + 1)
+			expect(asked.at(-1)!.tasks).toEqual([4])
+			await asked.at(-1)!.answer([rule(4)])
+		}
+		expect(asked).toHaveLength(TRIES + 1)
+		expect(wrote).toHaveLength(1)
+	})
+
+	it('are asked for again when the task was changed meanwhile, and its answer dropped', async () => {
+		const {queries, asked, wrote, fetched} = client()
+		await fetched('a', [rule(1), rule(2)])
+		taskChanged(queries, 1)
+		await asked[0]!.answer([rule(1, true), rule(2, false)])
+		expect(wrote).toEqual([[rule(2, false)]])
+		expect(asked.map(each => each.tasks)).toEqual([[1, 2], [1]])
+		await asked[1]!.answer([rule(1, false)])
+		expect(wrote[1]).toEqual([rule(1, false)])
+	})
+
+	it('are given up when the request fails', async () => {
+		const {asked, wrote, fetched} = client()
+		await fetched('a', [rule(1)])
+		await asked[0]!.fail()
+		expect(asked).toHaveLength(1)
+		expect(wrote).toEqual([])
+	})
+
+	it('are nobody\'s once someone else signs in while they are asked for', async () => {
+		const {queries, asked, wrote, fetched} = client()
+		await fetched('a', [rule(1), rule(2)])
+		expect(asked.map(each => each.tasks)).toEqual([[1, 2]])
+
+		// Someone else signs in: what was held is dropped (main.ts), and their list arrives.
+		nextPerson()
+		queries.clear()
+		await fetched('a', [rule(7)])
+		// One request at a time, also now.
+		expect(asked).toHaveLength(1)
+
+		// The answer for the person before says nothing of one task, and is written nowhere.
+		await asked[0]!.answer([rule(1, true)])
+		expect(wrote).toEqual([])
+		// Their tasks aren't asked about again: only the tasks of whoever is here.
+		expect(asked.map(each => each.tasks)).toEqual([[1, 2], [7]])
+		await asked[1]!.answer([rule(7, true)])
+		expect(wrote).toEqual([[rule(7, true)]])
+		expect(asked).toHaveLength(2)
+	})
+
+	it('are still asked for when the request of the person before fails', async () => {
+		const {queries, asked, wrote, fetched} = client()
+		await fetched('a', [rule(1)])
+		nextPerson()
+		queries.clear()
+		await fetched('a', [rule(7)])
+		await asked[0]!.fail()
+		expect(asked.map(each => each.tasks)).toEqual([[1], [7]])
+		await asked[1]!.answer([rule(7, false)])
+		expect(wrote).toEqual([[rule(7, false)]])
+	})
+})

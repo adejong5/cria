@@ -1,10 +1,10 @@
 import {computed, type MaybeRefOrGetter, toValue} from 'vue'
-import {type InfiniteData, keepPreviousData, notifyManager, type QueryClient, useInfiniteQuery, useMutation, useQueryClient} from '@tanstack/vue-query'
+import {type InfiniteData, keepPreviousData, type QueryClient, useInfiniteQuery, useMutation, useQueryClient} from '@tanstack/vue-query'
 import {criaTaskSchedulesList, criaTaskScheduleUpdate, patchTasksRead, projectTasksList, projectViewTasksList, taskLabelsBulkReplace, tasksCreate, tasksList, tasksPositionUpdate} from '@/client/generated/sdk.gen'
-import {onPersonChanged} from '@/auth/session'
 import {changesTo} from '@/client/changes'
 import type {Task as ApiTask, JsonPatchOp, LabelWritable, PaginatedTask, Schedule, UserWritable} from '@/client/generated/types.gen'
 import {LABELS, makeLabel} from '@/client/queries/labels'
+import {settleBehind, taskChanged} from '@/client/queries/settling'
 import {inItsTurn, type Owed, settle} from '@/client/queries/turns'
 import {addDays, type Day, instantAt, startOfDay} from '@/tasks/days'
 import {moved} from '@/tasks/rows'
@@ -29,16 +29,11 @@ const changes = changesTo(TASKS)
  */
 export function began(queries: QueryClient, task?: number): void {
 	if (task !== undefined) {
-		const all = changed.get(queries) ?? new Map<number, number>()
-		changed.set(queries, all)
-		all.set(task, (all.get(task) ?? 0) + 1)
+		// An answer about its rule that is on its way is about the task as it was.
+		taskChanged(queries, task)
 	}
 	changes.began(queries)
 }
-
-// How many changes to each task were begun: what was asked about a task
-// before one may be about the task as it no longer is.
-const changed = new WeakMap<QueryClient, Map<number, number>>()
 
 /**
  * `touched` is the key of the tasks the change could have changed: one
@@ -81,148 +76,28 @@ async function pageOf(got: PaginatedTask): Promise<TaskPage> {
 	return {tasks, schedules: await schedulesOf(tasks.map(task => task.id)), page: got.page ?? 1, pages: got.total_pages ?? 1}
 }
 
-/** How often a schedule an answer left unsettled is asked for again. */
-const STALLED_TRIES = 3
-
-/** Whether the server hasn't yet said if a schedule's rule still gives a next date. */
-function unsettled(schedule: Schedule): boolean {
-	return Boolean(schedule.rrule) && schedule.rule_stalled === undefined
-}
-
-// The tasks whose schedules are being asked for again, with how often each was.
-const unsettledOf = new WeakMap<QueryClient, Map<number, number>>()
-
-// Counts the people who were signed in here, one after another. Heard
-// once, for every client: a client is not held on to for it, and lets go
-// of what was the last person's when it next looks (see settling).
-let person = 0
-onPersonChanged(() => {
-	person++
-})
-
 /**
- * Whether a rule still gives a next date takes the server a moment for
- * each: one request works out only so many, and leaves the rest out.
- * What was read is shown as it is. Whatever reads schedules calls this
- * with its client (the first call sets it up, the rest do nothing, so
- * no client is left without): from then on, the schedules an answer
- * left unsettled are asked for again behind it, a few times and no
- * more, and written where the task is held: a list's page, the task's
- * panel.
- *
- * It goes by what the client comes to hold, so an answer is always
- * written into what it was asked for. One request is on its way at a
- * time, for every task that waits: lists that have the same task don't
- * each ask.
+ * Has the schedules an answer left unsettled asked for again behind it
+ * (settling.ts), for a list's pages and a task's panel. Whatever reads
+ * schedules calls this with its client.
  */
 export function settling(queries: QueryClient): void {
-	if (unsettledOf.has(queries)) {
-		return
-	}
-	const waiting = new Map<number, number>()
-	unsettledOf.set(queries, waiting)
-	// Whose tasks these are. Nothing of one person's is asked for, or kept
-	// count of, once another is signed in.
-	let mine = person
-	function samePerson(): boolean {
-		if (mine === person) {
-			return true
-		}
-		mine = person
-		waiting.clear()
-		changed.delete(queries)
-		return false
-	}
-	/** Whether a round of asking is under way: there is one at a time. */
-	let asking = false
-
-	/** Counts a try for each task, and lets go of those that have had theirs. */
-	function tried(ids: number[]): void {
-		for (const id of ids) {
-			const tries = (waiting.get(id) ?? 0) + 1
-			if (tries >= STALLED_TRIES) {
-				waiting.delete(id)
-			} else {
-				waiting.set(id, tries)
+	settleBehind(queries, {
+		schedulesIn(key, data) {
+			if (key[0] === TASKS[0]) {
+				return (data as Pages | undefined)?.pages.flatMap(page => page.schedules) ?? []
 			}
-		}
-	}
-
-	async function ask(): Promise<void> {
-		asking = true
-		try {
-			await rounds()
-		} finally {
-			asking = false
-		}
-	}
-
-	async function rounds(): Promise<void> {
-		while (waiting.size) {
-			const ids = [...waiting.keys()]
-			const before = new Map(ids.map(id => [id, changed.get(queries)?.get(id)]))
-			let now: Schedule[]
-			try {
-				now = await schedulesOf(ids)
-			} catch {
-				// A row and a panel can do without the answer.
-				waiting.clear()
-				return
-			}
-			// Asked for someone who is gone: the answer is nobody's here.
-			if (!samePerson()) {
-				continue
-			}
-			// A task that was changed meanwhile (its due date maybe, which the
-			// answer goes by) is asked about again, as it is now. That is a try
-			// like any other: changes that keep coming don't keep this asking.
-			const same = (id: number) => changed.get(queries)?.get(id) === before.get(id)
-			const answers = new Map(now.flatMap(each => each.task_id !== undefined && !unsettled(each) && same(each.task_id) ? [[each.task_id, each] as const] : []))
-			tried(ids.filter(id => !answers.has(id)))
-			answers.forEach((_answer, id) => waiting.delete(id))
-			if (!answers.size) {
-				continue
-			}
-			// Only what was asked: not over a repeat that was changed meanwhile.
-			// Whether a rule gives a next date goes by where it counts from, too.
-			const settledIn = (held: Schedule): Schedule => {
-				const answer = held.task_id === undefined ? undefined : answers.get(held.task_id)
-				return answer && held.rrule === answer.rrule && held.repeat_from === answer.repeat_from && unsettled(held)
-					? {...held, rule_stalled: answer.rule_stalled}
-					: held
-			}
-			// Written once for all the answers, into the lists that have one of the tasks.
-			notifyManager.batch(() => {
-				queries.setQueriesData<Pages>({queryKey: TASKS}, held => held?.pages.some(page => page.schedules.some(each => settledIn(each) !== each))
-					? {...held, pages: held.pages.map(page => ({...page, schedules: page.schedules.map(settledIn)}))}
-					: held)
-				answers.forEach((_answer, id) => inOne(queries, id, one => ({...one, schedule: settledIn(one.schedule)})))
-			})
-		}
-	}
-
-	queries.getQueryCache().subscribe(event => {
-		// What was fetched, not what was written here (an answer of this, a change shown ahead).
-		if (event.type !== 'updated' || event.action.type !== 'success' || event.action.manual) {
-			return
-		}
-		const [kind, , more] = event.query.queryKey as readonly unknown[]
-		const held: unknown = event.query.state.data
-		let schedules: Schedule[] = []
-		if (kind === TASKS[0]) {
-			schedules = (held as Pages | undefined)?.pages.flatMap(page => page.schedules) ?? []
-		} else if (kind === oneKey(undefined)[0] && more === undefined) {
-			schedules = held ? [(held as One).schedule] : []
-		}
-		samePerson()
-		for (const each of schedules) {
-			if (unsettled(each) && each.task_id !== undefined && !waiting.has(each.task_id)) {
-				waiting.set(each.task_id, 0)
-			}
-		}
-		if (!asking && waiting.size) {
-			void ask()
-		}
+			// The task itself, not what else is kept under its key (its calendar event).
+			return key[0] === oneKey(undefined)[0] && key.length === 2 && data ? [(data as One).schedule] : []
+		},
+		ask: schedulesOf,
+		write(tasks, settle) {
+			// Into the lists that have one of the tasks, and no other.
+			queries.setQueriesData<Pages>({queryKey: TASKS}, held => held?.pages.some(page => page.schedules.some(each => settle(each) !== each))
+				? {...held, pages: held.pages.map(page => ({...page, schedules: page.schedules.map(settle)}))}
+				: held)
+			tasks.forEach(task => inOne(queries, task, one => ({...one, schedule: settle(one.schedule)})))
+		},
 	})
 }
 

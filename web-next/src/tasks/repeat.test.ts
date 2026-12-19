@@ -1,8 +1,8 @@
 import {describe, expect, it} from 'vitest'
-import {classicRepeat, presetsFor, type Rule, ruleOf, rruleOf, sameInMonth, sameRule, sayRepeat, sayRule, sayShortMonths, weekdayOf} from '@/tasks/repeat'
+import {classicRepeat, presetsFor, type Rule, ruleOf, rruleOf, sameInMonth, sameRule, sayRepeat, sayRule, saySkips, weekdayOf} from '@/tasks/repeat'
 
 const ZONE = 'America/Chicago'
-const rule = (over: Partial<Rule>): Rule => ({unit: 'WEEKLY', every: 1, days: [], inMonth: null, ends: {kind: 'never'}, ...over})
+const rule = (over: Partial<Rule>): Rule => ({unit: 'WEEKLY', every: 1, days: [], inMonth: null, inYear: null, ends: {kind: 'never'}, ...over})
 
 describe('a rule the editor can hold', () => {
 	it('is read from what the server keeps, whatever the order of its parts', () => {
@@ -13,6 +13,9 @@ describe('a rule the editor can hold', () => {
 		expect(ruleOf('FREQ=MONTHLY;BYDAY=2TU', ZONE)).toEqual(rule({unit: 'MONTHLY', inMonth: {kind: 'weekday', nth: 2, day: 'TU'}}))
 		expect(ruleOf('FREQ=MONTHLY;BYDAY=-1FR', ZONE)).toEqual(rule({unit: 'MONTHLY', inMonth: {kind: 'weekday', nth: -1, day: 'FR'}}))
 		expect(ruleOf('FREQ=YEARLY;WKST=MO', ZONE)).toEqual(rule({unit: 'YEARLY'}))
+		// As the server orders a year's date behind how often.
+		expect(ruleOf('FREQ=YEARLY;INTERVAL=2;COUNT=3;BYMONTH=12;BYMONTHDAY=18', ZONE)).toEqual(rule({unit: 'YEARLY', every: 2, inYear: {month: 12, date: 18}, ends: {kind: 'after', times: 3}}))
+		expect(ruleOf('FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=-1', ZONE)).toEqual(rule({unit: 'YEARLY', inYear: {month: 2, date: -1}}))
 		// As the server writes a weekday counted from the start of the month.
 		expect(ruleOf('FREQ=MONTHLY;BYDAY=+4FR', ZONE)).toEqual(rule({unit: 'MONTHLY', inMonth: {kind: 'weekday', nth: 4, day: 'FR'}}))
 		expect(ruleOf('FREQ=MONTHLY;BYMONTHDAY=+15', ZONE)).toEqual(rule({unit: 'MONTHLY', inMonth: {kind: 'date', date: 15}}))
@@ -33,6 +36,7 @@ describe('a rule the editor can hold', () => {
 			[rule({unit: 'MONTHLY', inMonth: {kind: 'date', date: 31}}), 'FREQ=MONTHLY;BYMONTHDAY=31'],
 			[rule({unit: 'MONTHLY', every: 3, inMonth: {kind: 'weekday', nth: -1, day: 'FR'}}), 'FREQ=MONTHLY;INTERVAL=3;BYDAY=-1FR'],
 			[rule({unit: 'YEARLY', ends: {kind: 'after', times: 3}}), 'FREQ=YEARLY;COUNT=3'],
+			[rule({unit: 'YEARLY', every: 2, inYear: {month: 12, date: 18}}), 'FREQ=YEARLY;INTERVAL=2;BYMONTH=12;BYMONTHDAY=18'],
 			[rule({unit: 'DAILY', ends: {kind: 'on', day: '2027-01-05'}}), 'FREQ=DAILY;UNTIL=20270105T235959'],
 		] as const) {
 			expect(rruleOf(made)).toBe(written)
@@ -44,6 +48,12 @@ describe('a rule the editor can hold', () => {
 		for (const more of [
 			'FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1',
 			'FREQ=YEARLY;BYMONTH=3',
+			'FREQ=YEARLY;BYMONTHDAY=3',
+			'FREQ=YEARLY;BYMONTH=3,6;BYMONTHDAY=3',
+			'FREQ=YEARLY;BYMONTH=13;BYMONTHDAY=3',
+			'FREQ=YEARLY;BYMONTH=3;BYMONTHDAY=3;BYDAY=MO',
+			'FREQ=MONTHLY;BYMONTH=3;BYMONTHDAY=3',
+			'FREQ=WEEKLY;BYDAY=MO;BYMONTHDAY=3',
 			'FREQ=MONTHLY;BYMONTHDAY=1,15',
 			'FREQ=MONTHLY;BYDAY=1MO,3MO',
 			'FREQ=MONTHLY;BYDAY=5MO',
@@ -89,6 +99,9 @@ describe('a rule in words', () => {
 			['FREQ=MONTHLY;BYDAY=-1FR', 'Every month on the last Friday'],
 			['FREQ=YEARLY', 'Every year on 18 Dec'],
 			['FREQ=YEARLY;INTERVAL=4', 'Every 4 years on 18 Dec'],
+			// A year's own date, whenever the task is due now.
+			['FREQ=YEARLY;BYMONTH=3;BYMONTHDAY=1', 'Every year on 1 Mar'],
+			['FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=-1', 'Every year on the last day of Feb'],
 			['FREQ=DAILY;COUNT=5', 'Every day, 5 more times'],
 			['FREQ=DAILY;COUNT=1', 'Every day, once more'],
 			['FREQ=DAILY;UNTIL=20261231', 'Every day, until 31 Dec'],
@@ -113,7 +126,7 @@ describe('the repeats offered', () => {
 			['weekly', 'Every Friday', 'FREQ=WEEKLY;BYDAY=FR'],
 			['monthly-date', 'Every month on the 18th', 'FREQ=MONTHLY;BYMONTHDAY=18'],
 			['monthly-weekday', 'Every month on the third Friday', 'FREQ=MONTHLY;BYDAY=3FR'],
-			['yearly', 'Every year on 18 Dec', 'FREQ=YEARLY'],
+			['yearly', 'Every year on 18 Dec', 'FREQ=YEARLY;BYMONTH=12;BYMONTHDAY=18'],
 		])
 	})
 
@@ -133,11 +146,20 @@ describe('the repeats offered', () => {
 		expect(rruleOf(monthly('2027-02-28').rule)).toBe('FREQ=MONTHLY;BYMONTHDAY=28')
 		// The 30th of a month with 31 days is the 30th.
 		expect(rruleOf(monthly('2026-12-30').rule)).toBe('FREQ=MONTHLY;BYMONTHDAY=30')
-		expect(sayShortMonths(monthly('2026-12-30').rule, '2026-12-30')).toBe('Months without a 30th are skipped.')
-		expect(sayShortMonths(ruleOf('FREQ=MONTHLY', ZONE)!, '2026-12-29')).toBe('Months without a 29th are skipped.')
-		expect(sayShortMonths(monthly('2026-12-31').rule, '2026-12-31')).toBe('')
-		expect(sayShortMonths(monthly('2026-12-18').rule, '2026-12-18')).toBe('')
-		expect(sayShortMonths(ruleOf('FREQ=YEARLY', ZONE)!, '2026-12-31')).toBe('')
+		expect(saySkips(monthly('2026-12-30').rule, '2026-12-30')).toBe('Months without a 30th are skipped.')
+		expect(saySkips(ruleOf('FREQ=MONTHLY', ZONE)!, '2026-12-29')).toBe('Months without a 29th are skipped.')
+		expect(saySkips(monthly('2026-12-31').rule, '2026-12-31')).toBe('')
+		expect(saySkips(monthly('2026-12-18').rule, '2026-12-18')).toBe('')
+		expect(saySkips(ruleOf('FREQ=YEARLY', ZONE)!, '2026-12-31')).toBe('')
+	})
+
+	it('name a year\'s date, and the last day of February for a task due on the 29th', () => {
+		const yearly = (due: string) => presetsFor(due).find(preset => preset.id === 'yearly')!
+		expect([yearly('2028-02-29').label, rruleOf(yearly('2028-02-29').rule)]).toEqual(['Every year on the last day of Feb', 'FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=-1'])
+		expect(rruleOf(yearly('2027-02-28').rule)).toBe('FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=28')
+		expect(saySkips(ruleOf('FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=29', ZONE)!, '2026-12-18')).toBe('Years without a 29 Feb are skipped.')
+		expect(saySkips(ruleOf('FREQ=YEARLY', ZONE)!, '2028-02-29')).toBe('Years without a 29 Feb are skipped.')
+		expect(saySkips(yearly('2028-02-29').rule, '2028-02-29')).toBe('')
 	})
 
 	it('read back as themselves', () => {

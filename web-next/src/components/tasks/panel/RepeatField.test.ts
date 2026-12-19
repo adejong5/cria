@@ -32,7 +32,7 @@ describe('the repeat of a task', () => {
 			['weekly', 'FREQ=WEEKLY;BYDAY=FR', 'Every Friday.'],
 			['monthly-date', 'FREQ=MONTHLY;BYMONTHDAY=18', 'Every month on the 18th.'],
 			['monthly-weekday', 'FREQ=MONTHLY;BYDAY=3FR', 'Every month on the third Friday.'],
-			['yearly', 'FREQ=YEARLY', 'Every year on 18 Dec.'],
+			['yearly', 'FREQ=YEARLY;BYMONTH=12;BYMONTHDAY=18', 'Every year on 18 Dec.'],
 		] as const) {
 			const wrapper = field()
 			await choose(wrapper, id)
@@ -144,6 +144,22 @@ describe('the repeat of a task', () => {
 		expect(other.find('[data-repeat-draft]').text()).toBe('Every month on the 21st')
 		await other.find('[data-repeat-custom]').trigger('submit')
 		expect(saved(other)).toEqual([{rrule: 'FREQ=MONTHLY;BYMONTHDAY=21', repeat_from: 'due'}])
+	})
+
+	it('keeps the date a yearly rule names, and gives one without the date the task is due', async () => {
+		// The task was moved to March by hand: its rule still says December.
+		const moved = field({rrule: 'FREQ=YEARLY;BYMONTH=12;BYMONTHDAY=18', due: '2027-03-10'})
+		expect(says(moved)).toBe('Every year on 18 Dec.')
+		await moved.find('[data-repeat-custom] input[type="number"]').setValue(2)
+		expect(moved.find('[data-repeat-draft]').text()).toBe('Every other year on 18 Dec')
+		await moved.find('[data-repeat-custom]').trigger('submit')
+		expect(saved(moved)).toEqual([{rrule: 'FREQ=YEARLY;INTERVAL=2;BYMONTH=12;BYMONTHDAY=18', repeat_from: 'due'}])
+
+		const made = field()
+		await choose(made, 'custom')
+		await made.find('[data-repeat-unit]').setValue('YEARLY')
+		await made.find('[data-repeat-custom]').trigger('submit')
+		expect(saved(made)).toEqual([{rrule: 'FREQ=YEARLY;BYMONTH=12;BYMONTHDAY=18', repeat_from: 'due'}])
 	})
 
 	it('says that a rule for a late date skips the months without one', () => {

@@ -19,6 +19,12 @@ export function weekdayName(day: Weekday): string {
 /** When in a month: on a date (-1 is the last day), or on a weekday counted from the start (1 to 4) or the end (-1). */
 export type InMonth = {kind: 'date', date: number} | {kind: 'weekday', nth: number, day: Weekday}
 
+/** When in a year: a date (-1 is the last day) of a month (1 to 12). */
+export interface InYear {
+	month: number
+	date: number
+}
+
 export type Ends = {kind: 'never'} | {kind: 'on', day: Day} | {kind: 'after', times: number}
 
 /** A rule the editor can hold. */
@@ -30,6 +36,8 @@ export interface Rule {
 	days: Weekday[]
 	/** For months. None: the date the task is due. */
 	inMonth: InMonth | null
+	/** For years. None: the date the task is due. */
+	inYear: InYear | null
 	ends: Ends
 }
 
@@ -87,7 +95,7 @@ export function ruleOf(rrule: string, zone: string): Rule | null {
 		return null
 	}
 
-	const rule: Rule = {unit, every, days: [], inMonth: null, ends: {kind: 'never'}}
+	const rule: Rule = {unit, every, days: [], inMonth: null, inYear: null, ends: {kind: 'never'}}
 
 	const until = take('UNTIL')
 	const count = take('COUNT')
@@ -111,7 +119,20 @@ export function ruleOf(rrule: string, zone: string): Rule | null {
 
 	const byDay = take('BYDAY')
 	const byDate = take('BYMONTHDAY')
-	if (unit === 'WEEKLY' && byDay !== undefined) {
+	const byMonth = take('BYMONTH')
+	if (byMonth !== undefined && unit !== 'YEARLY') {
+		return null
+	}
+	if (unit === 'YEARLY' && byMonth !== undefined && byDate !== undefined && byDay === undefined) {
+		const month = whole(byMonth)
+		const date = whole(byDate)
+		if (!(month >= 1 && month <= 12) || !(date === -1 || (date >= 1 && date <= 31))) {
+			return null
+		}
+		rule.inYear = {month, date}
+	} else if (byMonth !== undefined) {
+		return null
+	} else if (unit === 'WEEKLY' && byDay !== undefined && byDate === undefined) {
 		const days = byDay.split(',')
 		if (!days.every(isWeekday) || new Set(days).size !== days.length) {
 			return null
@@ -155,6 +176,9 @@ export function rruleOf(rule: Rule): string {
 	if (rule.unit === 'MONTHLY' && rule.inMonth?.kind === 'weekday') {
 		parts.push(`BYDAY=${rule.inMonth.nth}${rule.inMonth.day}`)
 	}
+	if (rule.unit === 'YEARLY' && rule.inYear) {
+		parts.push(`BYMONTH=${rule.inYear.month}`, `BYMONTHDAY=${rule.inYear.date}`)
+	}
 	if (rule.ends.kind === 'on') {
 		parts.push(`UNTIL=${rule.ends.day.replaceAll('-', '')}T235959`)
 	}
@@ -195,24 +219,25 @@ export interface Preset {
 
 /**
  * The repeats offered for a task due on a day. Each names its day: a
- * task that is due on a Friday repeats on Fridays, also after its date is
- * moved by hand.
+ * task that is due on a Friday repeats on Fridays, and one due on 18
+ * December every year then, also after its date is moved by hand.
  */
 export function presetsFor(due: Day): Preset[] {
 	const day = weekdayOf(due)
-	const {date} = parted(due)
+	const {month, date} = parted(due)
 	// The fifth of a weekday isn't in every month: the last is.
 	const nth = date > 28 ? -1 : Math.ceil(date / 7)
 	// A rule for the 31st skips every month that has none. A task due on
 	// the last day of its month is offered the last day of each.
 	const onDate = date > 28 && date === daysInMonth(due) ? -1 : date
 	const rules: Pick<Preset, 'id' | 'rule'>[] = [
-		{id: 'daily', rule: {unit: 'DAILY', every: 1, days: [], inMonth: null, ends: NO_END}},
-		{id: 'weekdays', rule: {unit: 'WEEKLY', every: 1, days: ['MO', 'TU', 'WE', 'TH', 'FR'], inMonth: null, ends: NO_END}},
-		{id: 'weekly', rule: {unit: 'WEEKLY', every: 1, days: [day], inMonth: null, ends: NO_END}},
-		{id: 'monthly-date', rule: {unit: 'MONTHLY', every: 1, days: [], inMonth: {kind: 'date', date: onDate}, ends: NO_END}},
-		{id: 'monthly-weekday', rule: {unit: 'MONTHLY', every: 1, days: [], inMonth: {kind: 'weekday', nth, day}, ends: NO_END}},
-		{id: 'yearly', rule: {unit: 'YEARLY', every: 1, days: [], inMonth: null, ends: NO_END}},
+		{id: 'daily', rule: {unit: 'DAILY', every: 1, days: [], inMonth: null, inYear: null, ends: NO_END}},
+		{id: 'weekdays', rule: {unit: 'WEEKLY', every: 1, days: ['MO', 'TU', 'WE', 'TH', 'FR'], inMonth: null, inYear: null, ends: NO_END}},
+		{id: 'weekly', rule: {unit: 'WEEKLY', every: 1, days: [day], inMonth: null, inYear: null, ends: NO_END}},
+		{id: 'monthly-date', rule: {unit: 'MONTHLY', every: 1, days: [], inMonth: {kind: 'date', date: onDate}, inYear: null, ends: NO_END}},
+		{id: 'monthly-weekday', rule: {unit: 'MONTHLY', every: 1, days: [], inMonth: {kind: 'weekday', nth, day}, inYear: null, ends: NO_END}},
+		// 29 February isn't in every year: the last day of February is.
+		{id: 'yearly', rule: {unit: 'YEARLY', every: 1, days: [], inMonth: null, inYear: {month, date: month === 2 && date === 29 ? -1 : date}, ends: NO_END}},
 	]
 	return rules.map(each => ({...each, label: sayRule(each.rule, due)}))
 }
@@ -235,6 +260,16 @@ export function sayInMonth(inMonth: InMonth): string {
 		return `the ${NTH[inMonth.nth]} ${NAMES[inMonth.day]}`
 	}
 	return inMonth.date === -1 ? 'the last day' : `the ${ordinal(inMonth.date)}`
+}
+
+const pad = (count: number) => String(count).padStart(2, '0')
+
+/** When in a year, in words, without a year: "24 Dec", "the last day of Feb". */
+export function sayInYear(inYear: InYear): string {
+	// A year that has every date.
+	const day = `2000-${pad(inYear.month)}-${pad(Math.max(1, inYear.date))}`
+	const said = monthDay(day, day)
+	return inYear.date === -1 ? `the last day of ${said.slice(said.indexOf(' ') + 1)}` : said
 }
 
 /** Whether two are the same time in a month. */
@@ -286,10 +321,10 @@ export function sayRule(rule: Rule, due: Day | '', today: Day | '' = ''): string
 			says += ` on ${sayInMonth(inMonth)}`
 		}
 	} else {
+		const inYear = rule.inYear ?? (due ? {month: parted(due).month, date: parted(due).date} : null)
 		says = span(rule.every, 'year')
-		if (due) {
-			// The date without a year: 24 Dec.
-			says += ` on ${monthDay(due, due)}`
+		if (inYear) {
+			says += ` on ${sayInYear(inYear)}`
 		}
 	}
 	if (rule.ends.kind === 'on') {
@@ -302,10 +337,15 @@ export function sayRule(rule: Rule, due: Day | '', today: Day | '' = ''): string
 }
 
 /**
- * What a rule for a date late in the month leaves out, said: the months
- * that have no such date are skipped. Empty for any other rule.
+ * What a rule for a date that isn't in every month or year leaves out,
+ * said: the months, or years, that have no such date are skipped. Empty
+ * for any other rule.
  */
-export function sayShortMonths(rule: Rule, due: Day | ''): string {
+export function saySkips(rule: Rule, due: Day | ''): string {
+	if (rule.unit === 'YEARLY') {
+		const inYear = rule.inYear ?? (due ? parted(due) : null)
+		return inYear?.month === 2 && inYear.date === 29 ? 'Years without a 29 Feb are skipped.' : ''
+	}
 	if (rule.unit !== 'MONTHLY') {
 		return ''
 	}
@@ -328,7 +368,7 @@ export function classicRepeat(classic: Classic): {says: string, rule: Rule | nul
 	const fromDone = classic.mode === 2
 	const tail = fromDone ? ', counted from the day it is finished' : ''
 	if (classic.mode === 1) {
-		const rule: Rule = {unit: 'MONTHLY', every: 1, days: [], inMonth: null, ends: NO_END}
+		const rule: Rule = {unit: 'MONTHLY', every: 1, days: [], inMonth: null, inYear: null, ends: NO_END}
 		return {says: 'Every month', rule, fromDone: false}
 	}
 	if (!(classic.after > 0)) {
@@ -336,7 +376,7 @@ export function classicRepeat(classic: Classic): {says: string, rule: Rule | nul
 	}
 	for (const [unit, seconds, one] of [['WEEKLY', 7 * DAY, 'week'], ['DAILY', DAY, 'day']] as const) {
 		if (classic.after % seconds === 0) {
-			const rule: Rule = {unit, every: classic.after / seconds, days: [], inMonth: null, ends: NO_END}
+			const rule: Rule = {unit, every: classic.after / seconds, days: [], inMonth: null, inYear: null, ends: NO_END}
 			return {says: span(rule.every, one) + tail, rule, fromDone}
 		}
 	}

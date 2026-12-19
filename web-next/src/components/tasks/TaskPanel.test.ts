@@ -576,9 +576,9 @@ describe('the task panel', () => {
 
 	it('shows a rule it can\'t hold in words, and changes nothing by being opened', async () => {
 		const world = home({due_date: '2026-12-24T06:00:00Z'})
-		world.schedules = {5: {has_time: false, timezone: 'America/Chicago', rrule: 'FREQ=YEARLY;BYMONTH=3;BYMONTHDAY=1', repeat_from: 'completion'}}
+		world.schedules = {5: {has_time: false, timezone: 'America/Chicago', rrule: 'FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1', repeat_from: 'completion'}}
 		const {wrapper, sent} = await open(world)
-		expect(wrapper.find('[data-repeat-says]').text()).toBe('By a rule set elsewhere: FREQ=YEARLY;BYMONTH=3;BYMONTHDAY=1, counted from the day it is finished. It stays as it is until you choose another.')
+		expect(wrapper.find('[data-repeat-says]').text()).toBe('By a rule set elsewhere: FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1, counted from the day it is finished. It stays as it is until you choose another.')
 		wrapper.unmount()
 		await flushPromises()
 		expect(sent).toEqual([])

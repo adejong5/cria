@@ -19,7 +19,9 @@ Choosing one saves it. Under the field, Cria says the repeat in words, like "Eve
 
 A task needs a due date before it can repeat. The time of day always comes from the due date.
 
-A task due on the last day of a month is offered "Every month on the last day". A repeat on the 29th, 30th or 31st skips the months that have no such day, and Cria says so under the field.
+Each choice keeps its day: a task that repeats every Friday, or every year on 18 Dec, goes back to that day after you move its due date by hand.
+
+A task due on the last day of a month is offered "Every month on the last day". A repeat on the 29th, 30th or 31st skips the months that have no such day, and Cria says so under the field. In the same way, a task due on 29 February is offered "Every year on the last day of Feb".
 
 ## A repeat of your own
 

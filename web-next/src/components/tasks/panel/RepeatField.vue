@@ -189,7 +189,7 @@
 				class="text-sm text-muted"
 				data-repeat-draft
 			>
-				{{ drafted ? [sayRule(drafted, due, today), sayShortMonths(drafted, due)].filter(Boolean).join('. ') : 'Choose at least one day.' }}
+				{{ drafted ? [sayRule(drafted, due, today), saySkips(drafted, due)].filter(Boolean).join('. ') : 'Choose at least one day.' }}
 			</p>
 			<CButton
 				type="submit"
@@ -219,7 +219,7 @@
 import {computed, reactive, ref, useId, watch} from 'vue'
 import CButton from '@/components/ui/CButton.vue'
 import type {Day} from '@/tasks/days'
-import {type Classic, classicRepeat, type InMonth, presetsFor, type Rule, ruleOf, rruleOf, sameInMonth, sameRule, sayInMonth, sayRepeat, sayRule, sayShortMonths, type Unit, WEEK, type Weekday, weekdayName, weekdayOf} from '@/tasks/repeat'
+import {type Classic, classicRepeat, type InMonth, type InYear, presetsFor, type Rule, ruleOf, rruleOf, sameInMonth, sameRule, sayInMonth, sayRepeat, sayRule, saySkips, type Unit, WEEK, type Weekday, weekdayName, weekdayOf} from '@/tasks/repeat'
 
 /**
  * How a task repeats: a choice among the usual ones, named for the day
@@ -278,7 +278,7 @@ const says = computed(() => {
 		return ''
 	}
 	if (held.value) {
-		return [`${said}.`, sayShortMonths(held.value, props.due)].filter(Boolean).join(' ')
+		return [`${said}.`, saySkips(held.value, props.due)].filter(Boolean).join(' ')
 	}
 	return props.rrule ? `${said}. It stays as it is until you choose another.` : `${said}. Choose a repeat here to replace it.`
 })
@@ -307,17 +307,20 @@ const draft = reactive({
 	days: [] as Weekday[],
 	/** When in a month: one of `inMonths`, as long as it is among them (see `inMonth`). */
 	inMonth: null as InMonth | null,
+	/** When in a year: what the rule this started from has. None: the date the task is due. */
+	inYear: null as InYear | null,
 	ends: 'never' as 'never' | 'on' | 'after',
 	until: '',
 	times: 5,
 })
 
 function start(): void {
-	const from: Rule = held.value ?? old.value?.rule ?? {unit: 'WEEKLY', every: 1, days: [], inMonth: null, ends: {kind: 'never'}}
+	const from: Rule = held.value ?? old.value?.rule ?? {unit: 'WEEKLY', every: 1, days: [], inMonth: null, inYear: null, ends: {kind: 'never'}}
 	draft.unit = from.unit
 	draft.every = from.every
 	draft.days = from.days.length || !props.due ? [...from.days] : [weekdayOf(props.due)]
 	draft.inMonth = from.inMonth
+	draft.inYear = from.inYear
 	draft.ends = from.ends.kind
 	draft.until = from.ends.kind === 'on' ? from.ends.day : ''
 	draft.times = from.ends.kind === 'after' ? from.ends.times : 5
@@ -359,6 +362,7 @@ const drafted = computed<Rule | null>(() => {
 		every: draft.every,
 		days: draft.unit === 'WEEKLY' ? WEEK.filter(day => draft.days.includes(day)) : [],
 		inMonth: draft.unit === 'MONTHLY' ? inMonth.value : null,
+		inYear: draft.unit === 'YEARLY' ? draft.inYear ?? presets.value.find(preset => preset.id === 'yearly')?.rule.inYear ?? null : null,
 		ends,
 	}
 })
