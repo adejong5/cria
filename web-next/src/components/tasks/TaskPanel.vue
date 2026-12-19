@@ -88,7 +88,8 @@
 
 				<SubtasksField
 					:task="task"
-					:may-write="true"
+					may-write
+					:may-change="mayChange"
 					:list-name="subtaskList"
 					:make="addSubtask"
 					@check="checkSubtask"
@@ -453,8 +454,24 @@ function takeOut(subtask: Task, parent: Task): void {
 	void save(() => subtasks.put(subtask, null, [parent]), `${subtask.title} couldn't be taken out.`)
 }
 
+/**
+ * Whether the person may change a subtask: check it off, take it out.
+ * Each is a task of its own, in a list of its own, and both are changes
+ * to the subtask. In this task's list it is as with this task.
+ */
+function mayChange(subtask: Task): boolean {
+	if (subtask.project_id === task.value?.project_id) {
+		return mayWrite.value
+	}
+	const list = lists.data.value?.find(each => each.id === subtask.project_id)
+	return list !== undefined && (list.max_permission ?? 0) >= CAN_WRITE && takesTasks(list)
+}
+
 function checkSubtask(subtask: Task, done: boolean): void {
-	const [its] = rowsFrom([{tasks: [subtask], schedules: []}], mine.value)
+	// With its schedule where a list has loaded that: a repeating subtask
+	// then says its next date. Without, it says only that it repeats.
+	const schedule = subtasks.scheduleOf(subtask.id)
+	const [its] = rowsFrom([{tasks: [subtask], schedules: schedule ? [{...schedule, task_id: subtask.id}] : []}], mine.value)
 	if (its) {
 		void checking.set(its, done)
 	}

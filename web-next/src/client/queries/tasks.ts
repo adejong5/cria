@@ -300,6 +300,21 @@ export function taskEverywhere(queries: QueryClient, id: number, change: (task: 
 	})
 }
 
+/** A task's schedule as it is held, in a list's page or with the task by itself; undefined when it is in neither. */
+export function scheduleHeld(queries: QueryClient, id: number): Schedule | undefined {
+	const one = queries.getQueryData<One>(oneKey(id))
+	if (one) {
+		return one.schedule
+	}
+	for (const [, held] of queries.getQueriesData<Pages>({queryKey: TASKS})) {
+		const found = held?.pages.flatMap(page => page.schedules).find(each => each.task_id === id)
+		if (found) {
+			return found
+		}
+	}
+	return undefined
+}
+
 /** Changes a task's schedule wherever the task is held. */
 export function scheduleEverywhere(queries: QueryClient, id: number, change: (schedule: Schedule) => Schedule): void {
 	inPagesWith(queries, id, page => ({

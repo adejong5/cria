@@ -55,7 +55,7 @@
 						:model-value="Boolean(each.done)"
 						:label="`Done: ${each.title}`"
 						:priority="levelOf(each.priority)"
-						:disabled="!mayWrite"
+						:disabled="!changeable(each)"
 						@update:model-value="emit('check', each, $event)"
 					/>
 					<div class="flex min-w-0 flex-1 flex-col py-2.5">
@@ -73,7 +73,7 @@
 						>{{ listName(each.project_id) }}</span>
 					</div>
 					<button
-						v-if="mayWrite"
+						v-if="changeable(each)"
 						type="button"
 						class="inline-flex size-tap shrink-0 items-center justify-center rounded-card text-muted hover:text-text focus-visible:outline-2 focus-visible:outline-primary-text"
 						:aria-label="`Take ${each.title} out: it stays a task, and is no longer a subtask`"
@@ -129,7 +129,10 @@ import {levelOf, type Task} from '@/tasks/task'
  */
 const props = defineProps<{
 	task: Task
+	/** Whether the person may change this task: add subtasks, take it out from under a parent. */
 	mayWrite: boolean
+	/** Whether the person may change a subtask: check it off, take it out. Each is in a list of its own. */
+	mayChange?: (subtask: Task) => boolean
 	/** The name of a list, for a subtask that is in another than its parent; empty when it isn't known. */
 	listName: (list: number | undefined) => string
 	/** Makes a subtask, for whoever may. Says whether it was made: what was typed is kept until then. */
@@ -147,6 +150,8 @@ const emit = defineEmits<{
 const uid = useId()
 const parents = computed(() => parentsOf(props.task))
 const subtasks = computed(() => subtasksOf(props.task))
+
+const changeable = (subtask: Task) => props.mayWrite && (props.mayChange?.(subtask) ?? true)
 
 const title = ref('')
 const adding = ref(false)

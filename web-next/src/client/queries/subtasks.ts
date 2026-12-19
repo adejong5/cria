@@ -1,6 +1,6 @@
 import {useQueryClient} from '@tanstack/vue-query'
 import {tasksRelationsCreate, tasksRelationsDelete} from '@/client/generated/sdk.gen'
-import {askAgain, began, ended, oneKey, TASKS, taskEverywhere, useAddTask} from '@/client/queries/tasks'
+import {askAgain, began, ended, oneKey, scheduleHeld, TASKS, taskEverywhere, useAddTask} from '@/client/queries/tasks'
 import {inItsTurn} from '@/client/queries/turns'
 import {isTask, type Task} from '@/tasks/task'
 
@@ -104,5 +104,11 @@ export function useSubtasks() {
 		return made
 	}
 
-	return {put, add}
+	/**
+	 * A subtask's schedule, as far as a list or its own panel has loaded
+	 * it: a parent is sent its subtasks without theirs.
+	 */
+	const scheduleOf = (task: number) => scheduleHeld(queries, task)
+
+	return {put, add, scheduleOf}
 }

@@ -907,6 +907,33 @@ describe('subtasks in the panel', () => {
 		expect(world.tasks.find(task => task.id === 7)?.deleted).toBeFalsy()
 	})
 
+	it('has nothing to change a subtask with that is in a list the person can only read', async () => {
+		const world = plants()
+		world.tasks.push({id: 9, title: 'Orchid', project_id: 3}, {id: 10, title: 'Moss', project_id: 4})
+		world.parents = {...world.parents, 9: [5], 10: [5]}
+		const {wrapper} = await open(world)
+		expect(listed(wrapper)).toEqual(['Fern', 'CactusInbox ✓', 'OrchidRead only', 'MossPut away'])
+		// Read only, and archived: checking off and taking out are changes to the subtask.
+		for (const id of [9, 10]) {
+			expect(wrapper.find(`[data-subtask="${id}"] input[type="checkbox"]`).attributes('disabled')).toBeDefined()
+			expect(wrapper.find(`[data-subtask="${id}"] [data-out]`).exists()).toBe(false)
+		}
+		expect(wrapper.find('[data-subtask="7"] [data-out]').exists()).toBe(true)
+		expect(wrapper.find('[data-subtask="6"] input[type="checkbox"]').attributes('disabled')).toBeUndefined()
+	})
+
+	it('says the next date of a repeating subtask that a list has loaded', async () => {
+		const world = plants()
+		world.tasks[1]!.due_date = '2026-12-24T06:00:00Z'
+		world.schedules = {6: {has_time: false, timezone: 'America/Chicago', rrule: 'FREQ=DAILY'}}
+		const {wrapper, queryClient} = await open(world)
+		// As a list that shows it holds it.
+		queryClient.setQueryData(['tasks', 'list', 2, 'open', 'manual'], {pageParams: [1], pages: [{tasks: [], schedules: [{task_id: 6, ...world.schedules[6]}], page: 1, pages: 1}]})
+		await wrapper.find('[data-subtask="6"] input[type="checkbox"]').setValue(true)
+		await flushPromises()
+		expect(useToasts().toasts.value.map(toast => toast.text)).toEqual(['Done. Next: Fri 25 Dec'])
+	})
+
 	it('says so when one can\'t be taken out, and shows it again', async () => {
 		const {wrapper} = await open({...plants(), refuses: path => path.includes('/relations')})
 		await wrapper.find('[data-subtask="7"] [data-out]').trigger('click')
