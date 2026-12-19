@@ -916,6 +916,23 @@ describe('subtasks', () => {
 		expect(drawn(wrapper)).toEqual(['Milk', '  Apples', 'Bread'])
 	})
 
+	it('keep a parent that is in another list when they are only put at another place', async () => {
+		const world = groceries()
+		// Bread is under Report, which is in another list.
+		world.parents = {2: [5]}
+		const {wrapper, sent} = await open('/lists/2', world)
+		expect(drawn(wrapper)).toEqual(['Milk', 'Bread', 'Apples'])
+		at(row(wrapper, 'Milk').element)
+		await row(wrapper, 'Bread').trigger('dragstart')
+		await row(wrapper, 'Milk').trigger('dragover', {clientY: 105})
+		await row(wrapper, 'Milk').trigger('drop')
+		await settled()
+		expect(relations(sent)).toEqual([])
+		expect(sent.map(each => each.path)).toEqual(['/tasks/2/position'])
+		expect(world.parents).toEqual({2: [5]})
+		expect(drawn(wrapper)).toEqual(['Bread', 'Milk', 'Apples'])
+	})
+
 	it('say how far a move got when a later step of it failed: the task isn\'t back where it was', async () => {
 		// The old parent can't be given up.
 		const world = {...groceries(), parents: {3: [1]} as Record<number, number[]>, refuses: (path: string, method: string) => method === 'DELETE' && path.includes('/relations')}

@@ -82,7 +82,7 @@ export interface Nested {
 	/** 0 at the top. */
 	depth: number
 	/** A parent that isn't shown above the row here: the row names it. */
-	parent: {id: number, title: string} | null
+	parent: Task | null
 	/** How many rows are under it here, shown or folded away. */
 	children: number
 	/** Whether what is under it is folded away. */
@@ -99,13 +99,14 @@ export function nested(rows: readonly Row[], folded: ReadonlySet<number> = new S
 	const shown: Nested[] = []
 	const show = (row: Row, depth: number): void => {
 		const children = tree.childrenOf.get(row.task.id) ?? []
-		// At the top with a parent: that one isn't here.
+		// At the top with a parent: that one isn't here. As the task holds it,
+		// so that a row is given the same one each time and isn't drawn again.
 		const parent = depth === 0 ? namedParent(row.task) : null
 		const isFolded = children.length > 0 && folded.has(row.task.id)
 		shown.push({
 			row,
 			depth,
-			parent: parent ? {id: parent.id, title: parent.title ?? ''} : null,
+			parent,
 			children: children.length,
 			folded: isFolded,
 		})

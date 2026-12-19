@@ -257,13 +257,29 @@ function inPagesWith(queries: QueryClient, id: number, change: (page: TaskPage) 
 	})
 }
 
-/** The ids of the tasks that hold a copy of a task: its parents and subtasks, as far as any held copy of it says. */
+/**
+ * The ids of the tasks that hold a copy of a task: its parents and
+ * subtasks, as any held copy of it says. A task that is held nowhere
+ * itself (a subtask in another list, seen only in its parent's panel)
+ * is looked for in the others.
+ */
 function relatedTo(queries: QueryClient, id: number): Set<number> {
+	const lists = queries.getQueriesData<Pages>({queryKey: TASKS})
 	const copies = [
 		queries.getQueryData<One>(oneKey(id))?.task,
-		...queries.getQueriesData<Pages>({queryKey: TASKS}).flatMap(([, held]) => held?.pages.map(page => page.tasks.find(task => task.id === id)) ?? []),
-	]
+		...lists.flatMap(([, held]) => held?.pages.map(page => page.tasks.find(task => task.id === id)) ?? []),
+	].filter(copy => copy !== undefined)
 	const ids = new Set<number>()
+	if (!copies.length) {
+		for (const [, held] of lists) {
+			for (const task of held?.pages.flatMap(page => page.tasks) ?? []) {
+				if (Object.values(task.related_tasks ?? {}).some(kind => kind?.some(each => each.id === id))) {
+					ids.add(task.id)
+				}
+			}
+		}
+		return ids
+	}
 	for (const copy of copies) {
 		for (const kind of Object.values(copy?.related_tasks ?? {})) {
 			kind?.forEach(each => each.id !== undefined && ids.add(each.id))

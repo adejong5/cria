@@ -160,6 +160,7 @@ import {cssColour} from '@/lists/colours'
 import {dayLabel} from '@/tasks/days'
 import {useClock} from '@/tasks/now'
 import type {Row} from '@/tasks/rows'
+import type {Task} from '@/tasks/task'
 import {isOverdue} from '@/tasks/task'
 
 /**
@@ -180,7 +181,7 @@ const props = withDefaults(defineProps<{
 	/** How deep the row is under others: 0 at the top (nest.ts). */
 	depth?: number
 	/** A parent of the task that isn't shown above it here: the row names it. */
-	parent?: {id: number, title: string} | null
+	parent?: Task | null
 	/** How many rows are under this one here. */
 	under?: number
 	/** Whether those are folded away. */

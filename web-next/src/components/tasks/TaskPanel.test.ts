@@ -934,6 +934,19 @@ describe('subtasks in the panel', () => {
 		expect(useToasts().toasts.value.map(toast => toast.text)).toEqual(['Done. Next: Fri 25 Dec'])
 	})
 
+	it('brings a checked subtask to its parent\'s row in a list, also when the subtask is held nowhere itself', async () => {
+		const {wrapper, queryClient} = await open(plants())
+		// A list holds the parent; the subtask is only in the parent's copies.
+		const parent = queryClient.getQueryData<One>(oneKey(5))!.task
+		const key = ['tasks', 'list', 2, 'open', 'manual']
+		queryClient.setQueryData(key, {pageParams: [1], pages: [{tasks: [parent], schedules: [], page: 1, pages: 1}]})
+		const inList = () => queryClient.getQueryData<{pages: {tasks: One['task'][]}[]}>(key)!.pages[0]!.tasks[0]!.related_tasks?.subtask?.find(each => each.id === 6)?.done
+		expect(inList()).toBeFalsy()
+		await wrapper.find('[data-subtask="6"] input[type="checkbox"]').setValue(true)
+		await flushPromises()
+		expect(inList()).toBe(true)
+	})
+
 	it('says so when one can\'t be taken out, and shows it again', async () => {
 		const {wrapper} = await open({...plants(), refuses: path => path.includes('/relations')})
 		await wrapper.find('[data-subtask="7"] [data-out]').trigger('click')

@@ -395,8 +395,9 @@ function onDrop(event: DragEvent): void {
 	const parent = openTree.value.parentOf.get(onto.task.id) ?? null
 	const others = (openTree.value.childrenOf.get(parent) ?? []).filter(each => each.task.id !== row.task.id)
 	const index = others.findIndex(each => each.task.id === onto.task.id) + (target.where === 'after' ? 1 : 0)
-	// Already under that parent and no other: only its place changes.
-	if (parent === (openTree.value.parentOf.get(row.task.id) ?? null) && parentsOf(row.task).length === (parent === null ? 0 : 1)) {
+	// Already beside it: only its place changes, as with the arrow keys. What
+	// it is under that isn't shown here (in another list) is left alone.
+	if (parent === (openTree.value.parentOf.get(row.task.id) ?? null)) {
 		moveTo(row, index)
 		return
 	}
