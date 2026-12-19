@@ -189,7 +189,7 @@
 				class="text-sm text-muted"
 				data-repeat-draft
 			>
-				{{ drafted ? [sayRule(drafted, due, today), saySkips(drafted, due)].filter(Boolean).join('. ') : 'Choose at least one day.' }}
+				{{ drafted ? [sayRule(drafted, due, today), saySkips(drafted, due)].filter(Boolean).join('. ') : missing }}
 			</p>
 			<CButton
 				type="submit"
@@ -337,25 +337,33 @@ watch([custom, () => props.rrule], ([shown]) => {
 // the due date, which can change under an open form. Otherwise the first.
 const inMonth = computed(() => (inMonths.value.find(each => sameInMonth(each.inMonth, draft.inMonth)) ?? inMonths.value[0])?.inMonth ?? null)
 
-/** The rule the form says, or null while it says none. */
-const drafted = computed<Rule | null>(() => {
+/** What the form still needs before it says a rule; empty when it says one. */
+const missing = computed(() => {
 	if (!(Number.isInteger(draft.every) && draft.every >= 1)) {
-		return null
+		return 'Say how often with a whole number, 1 or more.'
 	}
 	if (draft.unit === 'WEEKLY' && draft.days.length === 0) {
+		return 'Choose at least one day.'
+	}
+	if (draft.ends === 'on' && !/^\d{4}-\d{2}-\d{2}$/.test(draft.until)) {
+		return 'Choose the day it ends on.'
+	}
+	if (draft.ends === 'after' && !(Number.isInteger(draft.times) && draft.times >= 1)) {
+		return 'Say how many more times with a whole number, 1 or more.'
+	}
+	return ''
+})
+
+/** The rule the form says, or null while it says none (see `missing`). */
+const drafted = computed<Rule | null>(() => {
+	if (missing.value) {
 		return null
 	}
 	let ends: Rule['ends'] = {kind: 'never'}
 	if (draft.ends === 'on') {
-		if (!/^\d{4}-\d{2}-\d{2}$/.test(draft.until)) {
-			return null
-		}
 		ends = {kind: 'on', day: draft.until}
 	}
 	if (draft.ends === 'after') {
-		if (!(Number.isInteger(draft.times) && draft.times >= 1)) {
-			return null
-		}
 		ends = {kind: 'after', times: draft.times}
 	}
 	return {

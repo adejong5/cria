@@ -29,6 +29,8 @@ export interface Held {
 	ask(tasks: number[]): Promise<Schedule[]>
 	/** How many tasks one request may ask about. */
 	most: number
+	/** How long to wait after a request that failed before the next, in milliseconds. */
+	pause: number
 	/** Puts each held schedule of these tasks through `settle`, wherever it is held. */
 	write(tasks: number[], settle: (held: Schedule) => Schedule): void
 }
@@ -138,6 +140,9 @@ export function settleBehind(queries: QueryClient, held: Held): void {
 					// is gone: whoever is here now is still owed theirs.
 					if (asker === person) {
 						tried(tasks)
+						// Not at once: whatever failed it (no network, a server
+						// that is down) is likely still so.
+						await new Promise(done => setTimeout(done, held.pause))
 					}
 					continue
 				}

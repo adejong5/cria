@@ -79,9 +79,14 @@ describe('the repeat of a task', () => {
 		const form = wrapper.find('[data-repeat-custom]')
 		expect(form.find('[data-repeat-draft]').text()).toBe('Every Friday')
 
+		await form.find('input[type="number"]').setValue('')
+		expect(form.find('[data-repeat-draft]').text()).toBe('Say how often with a whole number, 1 or more.')
 		await form.find('input[type="number"]').setValue(2)
 		await form.find('input[type="checkbox"][value="MO"]').setValue(true)
 		await form.find('[data-repeat-ends]').setValue('on')
+		// What is still missing is said, each thing by its name.
+		expect(form.find('[data-repeat-draft]').text()).toBe('Choose the day it ends on.')
+		expect(form.find('button[type="submit"]').attributes('disabled')).toBeDefined()
 		await form.find('input[type="date"]').setValue('2027-03-01')
 		expect(form.find('[data-repeat-draft]').text()).toBe('Every other week on Monday and Friday, until 1 Mar 2027')
 		await form.trigger('submit')

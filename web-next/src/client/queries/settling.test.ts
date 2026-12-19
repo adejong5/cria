@@ -26,16 +26,21 @@ interface Request {
 }
 
 /** A client whose lists are held under ['held', name], and what it was asked and made to write. */
-function client() {
+function client(pause = 0) {
 	const queries = new QueryClient({defaultOptions: {queries: {retry: false}}})
 	const asked: Request[] = []
 	const wrote: Schedule[][] = []
 	/** Something to do right after a writing. */
 	const onWrite: {then?: () => void} = {}
-	const turn = () => new Promise<void>(done => setTimeout(done))
+	// Long enough for what follows an answer, a pause of no length included.
+	const turn = async () => {
+		await new Promise<void>(done => setTimeout(done))
+		await new Promise<void>(done => setTimeout(done))
+	}
 	settleBehind(queries, {
 		schedulesIn: (key, data) => key[0] === 'held' ? data as Schedule[] : [],
 		most: 5,
+		pause,
 		ask: tasks => new Promise<Schedule[]>((answer, fail) => {
 			asked.push({
 				tasks,
@@ -145,6 +150,15 @@ describe('the schedules an answer left unsettled', () => {
 		// And then nothing is asked each time a list is read again.
 		await fetched('b', [rule(1), rule(2)])
 		expect(asked).toHaveLength(TRIES + 1)
+	})
+
+	it('are asked for again after a failure only once a while has passed', async () => {
+		const {asked, fetched} = client(40)
+		await fetched('a', [rule(1)])
+		await asked[0]!.fail()
+		expect(asked).toHaveLength(1)
+		await new Promise(done => setTimeout(done, 80))
+		expect(asked).toHaveLength(2)
 	})
 
 	it('are asked for in requests of as many as the server takes in one', async () => {

@@ -95,6 +95,7 @@ export function settling(queries: QueryClient): void {
 		},
 		ask: schedulesOf,
 		most: MOST_SCHEDULES,
+		pause: 2000,
 		write(tasks, settle) {
 			// Into the lists that have one of the tasks, and no other.
 			queries.setQueriesData<Pages>({queryKey: TASKS}, held => held?.pages.some(page => page.schedules.some(each => settle(each) !== each))
