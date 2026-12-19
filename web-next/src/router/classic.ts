@@ -26,6 +26,12 @@ const handedOver = [
 ]
 
 /**
+ * A task by its number is this app's: the task panel. The classic app's
+ * other task addresses (/tasks/PROJ-12, /tasks/by/upcoming) stay its own.
+ */
+const ownTask = /^\/tasks\/\d+\/?$/
+
+/**
  * Links in emails carry these, in the query or after the #, at any address.
  * The classic app's are SENSITIVE_QUERY_PARAMS
  * (frontend/src/helpers/sensitiveQueryParams.ts). The ones for a password
@@ -44,7 +50,7 @@ export function classicAddress(path: string, fullPath: string): string | null {
 	if (!path.startsWith('/') || !fullPath.startsWith(path)) {
 		return null
 	}
-	const handed = handedOver.some(prefix => path === prefix || path.startsWith(prefix + '/'))
+	const handed = !ownTask.test(path) && handedOver.some(prefix => path === prefix || path.startsWith(prefix + '/'))
 	const rest = fullPath.slice(path.length)
 	const token = handedOverToken.test(rest)
 	return handed || token ? CLASSIC_PREFIX + fullPath : null

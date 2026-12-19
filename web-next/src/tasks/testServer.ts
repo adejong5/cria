@@ -24,6 +24,11 @@ export interface StoredTask {
 	attachments?: unknown[]
 	related_tasks?: Record<string, {done?: boolean}[]>
 	repeat_after?: number
+	created?: string
+	updated?: string
+	created_by?: {id: number, username: string, name?: string}
+	/** In the trash. */
+	deleted?: boolean
 }
 
 export interface StoredSchedule {
@@ -58,10 +63,14 @@ export interface World {
 	holds?: (path: string, filter: string) => Promise<void> | undefined
 	/** How many tasks a page has. */
 	perPage?: number
+	/** Holds back the answer to a change (never a GET) for as long as the promise it gives takes. */
+	holdsChange?: (path: string, body: unknown) => Promise<void> | undefined
 	/** Whether a change (never a GET) to this path is refused. Asked once for each change. */
 	refuses?: (path: string, method: string) => boolean
 	/** Whether asking for this path, with this filter, fails on the server's side. */
 	fails?: (path: string, filter: string) => boolean
+	/** The state of each task's calendar event, by the task's id. */
+	events?: Record<number, {state: string, link?: string, user_id?: number}>
 }
 
 const NO_DATE = '0001-01-01T00:00:00Z'
@@ -109,7 +118,10 @@ function compare(a: StoredTask, b: StoredTask, field: string): number {
 export function server(world: World) {
 	const asked: string[] = []
 	const sent: {method: string, path: string, body: unknown}[] = []
-	const {tasks} = world
+	const all = world.tasks
+	let stamps = 0
+	/** The tasks there are: what is in the trash is in no list. */
+	const tasks = () => all.filter(task => !task.deleted)
 	const schedules = (world.schedules ??= {})
 	const labels = (world.labels ??= [])
 
@@ -165,12 +177,31 @@ export function server(world: World) {
 		if (get && path === '/tasks/schedules') {
 			// As the server does: the ids are one value, with commas between them.
 			const ids = (url.searchParams.get('task_ids') ?? '').split(',').map(Number)
-			return json(ids.filter(each => tasks.some(task => task.id === each)).map(each => ({
+			return json(ids.filter(each => tasks().some(task => task.id === each)).map(each => ({
 				task_id: each, has_time: false, rrule: '', repeat_from: 'due', timezone: '', ...schedules[each],
 			})))
 		}
 		if (get && path === '/tasks') {
-			return listed(tasks, url, false)
+			return listed(tasks(), url, false)
+		}
+		if (get && parts[0] === 'tasks' && parts.length <= 3 && Number.isInteger(id)) {
+			const one = all.find(each => each.id === id)
+			if (!one) {
+				return problem(404, 'This task does not exist')
+			}
+			if (one.deleted) {
+				return problem(404, 'This task is in the trash.')
+			}
+			if (parts[2] === 'schedule') {
+				return json({task_id: id, has_time: false, rrule: '', repeat_from: 'due', timezone: '', ...schedules[id]})
+			}
+			if (parts[2] === 'calendar-event') {
+				return json({state: 'none', link: '', user_id: 1, ...world.events?.[id]})
+			}
+			if (parts.length === 2) {
+				const list = world.lists.find(each => each.id === one.project_id)
+				return json({due_date: NO_DATE, start_date: NO_DATE, end_date: NO_DATE, ...one, position: 0, max_permission: list?.max_permission ?? 0})
+			}
 		}
 		if (get && path === '/labels') {
 			return json({items: labels, page: 1, total_pages: 1})
@@ -179,15 +210,16 @@ export function server(world: World) {
 			return json({items: world.people?.[id] ?? [{id: 1, username: 'robin'}], page: 1, total_pages: 1})
 		}
 		if (get && parts[0] === 'projects' && parts[2] === 'views' && parts[4] === 'tasks') {
-			return listed(tasks.filter(task => task.project_id === id), url, true)
+			return listed(tasks().filter(task => task.project_id === id), url, true)
 		}
 		if (get && parts[0] === 'projects' && parts[2] === 'tasks') {
-			return listed(tasks.filter(task => task.project_id === id), url, false)
+			return listed(tasks().filter(task => task.project_id === id), url, false)
 		}
 		if (get) {
 			return problem(404, 'Not found')
 		}
 
+		await world.holdsChange?.(path, body)
 		sent.push({method: input.method, path, body})
 		if (world.refuses?.(path, input.method)) {
 			return problem(403, 'Forbidden')
@@ -199,12 +231,12 @@ export function server(world: World) {
 				...given,
 				// As the server does: people are told apart by their id.
 				...(assignees ? {assignees: assignees.map(each => (world.people?.[id] ?? []).find(person => person.id === each.id) ?? {id: each.id, username: ''})} : {}),
-				id: Math.max(0, ...tasks.map(task => task.id)) + 1,
+				id: Math.max(0, ...all.map(task => task.id)) + 1,
 				project_id: id,
 				// As the server does: a new task goes to the top of the manual order.
-				position: Math.min(2 ** 17, ...tasks.filter(task => task.project_id === id).map(task => task.position ?? 0)) / 2,
+				position: Math.min(2 ** 17, ...tasks().filter(task => task.project_id === id).map(task => task.position ?? 0)) / 2,
 			}
-			tasks.push(made)
+			all.push(made)
 			return json(made, 201)
 		}
 		if (input.method === 'POST' && path === '/labels') {
@@ -212,9 +244,59 @@ export function server(world: World) {
 			labels.push(made)
 			return json(made, 201)
 		}
-		const task = tasks.find(each => each.id === id)
+		if (input.method === 'POST' && parts[0] === 'tasks' && parts[2] === 'restore') {
+			const gone = all.find(each => each.id === id && each.deleted)
+			if (!gone) {
+				return problem(404, 'Not found')
+			}
+			gone.deleted = false
+			return json(gone)
+		}
+		const task = tasks().find(each => each.id === id)
 		if (parts[0] !== 'tasks' || !task) {
 			return problem(404, 'Not found')
+		}
+		if (input.method === 'DELETE' && parts.length === 2) {
+			task.deleted = true
+			return new Response(null, {status: 204})
+		}
+		if (input.method === 'POST' && parts[2] === 'duplicate') {
+			const copy: StoredTask = {...task, id: Math.max(0, ...all.map(each => each.id)) + 1}
+			all.push(copy)
+			if (schedules[id]) {
+				schedules[copy.id] = {...schedules[id]}
+			}
+			return json({duplicated_task: copy}, 201)
+		}
+		if (input.method === 'POST' && parts[2] === 'labels') {
+			const label = labels.find(each => each.id === (body as {label_id: number}).label_id)
+			if (!label) {
+				return problem(404, 'This label does not exist')
+			}
+			task.labels = [...(task.labels ?? []), label]
+			return json(body, 201)
+		}
+		if (input.method === 'DELETE' && parts[2] === 'labels') {
+			task.labels = (task.labels ?? []).filter(each => each.id !== Number(parts[3]))
+			return new Response(null, {status: 204})
+		}
+		if (input.method === 'POST' && parts[2] === 'assignees') {
+			const who = (body as {user_id: number}).user_id
+			task.assignees = [...(task.assignees ?? []), (world.people?.[task.project_id] ?? []).find(person => person.id === who) ?? {id: who, username: ''}]
+			return json(body, 201)
+		}
+		if (input.method === 'DELETE' && parts[2] === 'assignees') {
+			task.assignees = (task.assignees ?? []).filter(each => each.id !== Number(parts[3]))
+			return new Response(null, {status: 204})
+		}
+		if (input.method === 'PATCH' && parts[2] === 'schedule') {
+			// As the server does: a schedule that was never saved starts from what is read of it.
+			const now: StoredSchedule = {has_time: false, timezone: '', rrule: '', ...schedules[id]}
+			for (const {path: field, value} of body as {path: string, value: unknown}[]) {
+				Object.assign(now, {[field.slice(1)]: value})
+			}
+			schedules[id] = now
+			return json({task_id: id, ...now})
 		}
 		if (input.method === 'PUT' && parts[2] === 'schedule') {
 			schedules[id] = body as StoredSchedule
@@ -233,7 +315,8 @@ export function server(world: World) {
 				if (op !== 'replace' && op !== 'add') {
 					throw new Error(`the stand-in server doesn't know the patch "${op}"`)
 				}
-				Object.assign(task, {[field.slice(1)]: value})
+				// As the server does: a date that is taken away is "no date".
+				Object.assign(task, {[field.slice(1)]: value === null && field.endsWith('_date') ? NO_DATE : value})
 			}
 			if (task.done && (schedules[id]?.rrule || task.repeat_after)) {
 				// As the server does: a repeating task moves on a day and stays open.
@@ -241,6 +324,8 @@ export function server(world: World) {
 				task.due_date = new Date(Date.parse(task.due_date!) + 86_400_000).toISOString().replace('.000Z', 'Z')
 			}
 			task.done_at = task.done ? '2026-12-18T12:00:00Z' : NO_DATE
+			// As the server does: every change is stamped, each later than the last.
+			task.updated = new Date(Date.parse('2026-12-18T12:00:00Z') + ++stamps * 1000).toISOString()
 			// As the server does: a task that isn't asked of a view has no position, and no count of comments.
 			return json({due_date: NO_DATE, ...task, position: 0, comment_count: undefined})
 		}

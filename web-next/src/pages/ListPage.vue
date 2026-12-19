@@ -33,7 +33,7 @@
 
 <script setup lang="ts">
 import {computed, watchEffect} from 'vue'
-import {useRoute} from 'vue-router'
+import {useRoute, useRouter} from 'vue-router'
 import {useSession} from '@/auth/session'
 import {sayProblem} from '@/client/problem'
 import {useLists} from '@/client/queries/lists'
@@ -52,8 +52,11 @@ const list = computed(() => lists.data.value?.find(each => each.id === wanted.va
 const colour = computed(() => cssColour(list.value?.hex_color))
 const heading = computed(() => inbox.value ? 'Inbox' : list.value?.title ?? (lists.isSuccess.value ? 'This list isn\'t here' : ''))
 
+// The tab says the list's name. Said again whenever the address changes:
+// a task's panel, open over this screen, says the task's meanwhile.
+const router = useRouter()
 watchEffect(() => {
-	if (!inbox.value && list.value?.title) {
+	if (router.currentRoute.value.name !== 'task' && !inbox.value && list.value?.title) {
 		document.title = `${list.value.title} · Cria`
 	}
 })

@@ -42,6 +42,28 @@ describe('changes on their way', () => {
 		expect(keys()).toEqual([['things', 1], ['things']])
 	})
 
+	it('counts a change that touched nothing listed, and asks for nothing on its account', () => {
+		const {queries, keys} = client()
+		const changes = changesTo(['things'])
+		changes.began(queries)
+		expect(changes.ended(queries, null)).toBeUndefined()
+		expect(keys()).toEqual([])
+
+		// Beside another, it adds nothing to what that one touched, whichever has its answer last.
+		changes.began(queries)
+		changes.began(queries)
+		void changes.ended(queries, ['things', 1])
+		expect(keys()).toEqual([])
+		void changes.ended(queries, null)
+		expect(keys()).toEqual([['things', 1]])
+
+		changes.began(queries)
+		changes.began(queries)
+		void changes.ended(queries, null)
+		void changes.ended(queries, ['things', 2])
+		expect(keys()).toEqual([['things', 1], ['things', 2]])
+	})
+
 	it('leaves the asking to a change that is on its way', () => {
 		const {queries, keys} = client()
 		const changes = changesTo(['things'])

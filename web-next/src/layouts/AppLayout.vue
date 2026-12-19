@@ -41,7 +41,8 @@
 					<RouterLink
 						:to="{name: item.name}"
 						class="flex min-h-tap items-center gap-3 rounded-card px-3 text-muted hover:bg-primary-soft hover:text-text"
-						active-class="bg-primary-soft font-medium !text-primary-text"
+						:class="marked === item.name ? 'bg-primary-soft font-medium !text-primary-text' : ''"
+						:aria-current="marked === item.name ? 'page' : undefined"
 					>
 						<NavIcon :path="item.icon" />
 						{{ item.label }}
@@ -81,10 +82,29 @@
 			class="min-h-0 flex-1 overflow-y-auto"
 			tabindex="-1"
 		>
-			<PersonGate :needed="route.meta.needsPerson === true">
-				<RouterView />
+			<!-- By the screen that shows: one that needs no account stays as it is behind a task's panel. -->
+			<PersonGate :needed="screen.meta.needsPerson === true">
+				<!-- While a task's panel is open, the screen it was opened from stays. -->
+				<RouterView :route="screen" />
 			</PersonGate>
 		</main>
+
+		<!-- The panel reads the person's time zone: it waits for their account, and says so when that can't be loaded. -->
+		<template v-if="task !== undefined">
+			<component
+				:is="TaskPanel"
+				v-if="user && TaskPanel"
+				:id="task"
+				:key="task"
+				@close="closeTask"
+			/>
+			<TaskPanelFailed
+				v-else-if="userFailed || (user && panelFailed)"
+				:id="task"
+				:why="userFailed ? 'account' : 'code'"
+				@close="closeTask"
+			/>
+		</template>
 
 		<QuickAddBar v-model:open="adding" />
 
@@ -100,7 +120,8 @@
 				:key="item.name"
 				:to="{name: item.name}"
 				class="flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-xs text-muted"
-				active-class="font-medium !text-primary-text"
+				:class="marked === item.name ? 'font-medium !text-primary-text' : ''"
+				:aria-current="marked === item.name ? 'page' : undefined"
 			>
 				<NavIcon :path="item.icon" />
 				{{ item.label }}
@@ -110,11 +131,12 @@
 </template>
 
 <script setup lang="ts">
-import {ref} from 'vue'
-import {RouterLink, RouterView, useRoute} from 'vue-router'
+import {type Component, computed, nextTick, onScopeDispose, ref, shallowRef, watch} from 'vue'
+import {type RouteLocationNormalizedLoaded, RouterLink, RouterView, useRoute, useRouter} from 'vue-router'
 import NavIcon from '@/components/NavIcon.vue'
 import PersonGate from '@/components/PersonGate.vue'
 import QuickAddBar from '@/components/tasks/QuickAddBar.vue'
+import TaskPanelFailed from '@/components/tasks/TaskPanelFailed.vue'
 import CButton from '@/components/ui/CButton.vue'
 import CToasts from '@/components/ui/CToasts.vue'
 import {navigation, phoneNavigation, secondaryNavigation} from '@/layouts/navigation'
@@ -122,12 +144,76 @@ import SignOutButton from '@/components/SignOutButton.vue'
 import ListTree from '@/components/lists/ListTree.vue'
 import {useSession} from '@/auth/session'
 import {CLASSIC_HOME} from '@/router/classic'
+import {provideScreen} from '@/layouts/screen'
 import {useWide} from '@/layouts/wide'
 
-const {name} = useSession()
+// The panel's code is loaded when a task is first opened: its editor is
+// the largest part of the app. When that fails (an update took the file
+// away, the connection dropped) it is said in the panel's place, and
+// tried again with the next task.
+const TaskPanel = shallowRef<Component>()
+const panelFailed = ref(false)
+
+const {name, user, userFailed} = useSession()
 const route = useRoute()
 const adding = ref(false)
 // The sidebar's lists are made only where the sidebar shows: on a phone they are the Lists screen.
 const wide = useWide()
+
+// A task has an address of its own (/tasks/12) and is shown as a panel
+// beside the screen it was opened from: that screen stays where it is,
+// as the last address that wasn't a task's. A task opened by its address
+// alone has none, and the route's own screen shows (Today).
+const router = useRouter()
+const task = computed(() => route.name === 'task' ? Number(route.params.id) : undefined)
+const behind = shallowRef<RouteLocationNormalizedLoaded>()
+watch(task, async id => {
+	if (id === undefined || TaskPanel.value) {
+		return
+	}
+	panelFailed.value = false
+	try {
+		TaskPanel.value = (await import('@/components/tasks/TaskPanel.vue')).default
+	} catch {
+		panelFailed.value = true
+	}
+}, {immediate: true})
+onScopeDispose(router.afterEach((to, from, failure) => {
+	if (failure) {
+		return
+	}
+	if (to.name !== 'task') {
+		behind.value = undefined
+	} else if (from.name !== 'task' && from.matched.length > 0) {
+		behind.value = from
+	}
+}))
+
+// What goes by the screen that shows, not by the task's address, asks
+// for it (layouts/screen.ts): the navigation marks that screen (each
+// entry is a screen by its name), and quick add puts a task in the list
+// that is looked at.
+const screen = computed(() => behind.value ?? route)
+provideScreen(screen)
+// A task opened by its address alone has Today behind it.
+const marked = computed(() => screen.value.name === 'task' ? 'today' : screen.value.name)
+
+/**
+ * Closes the panel: back to the screen it was opened from. That is one
+ * step back when the panel was opened from it just now, so that "back"
+ * doesn't open the task again.
+ */
+async function closeTask(): Promise<void> {
+	const id = task.value
+	const to = behind.value
+	if (to && window.history.state?.back === to.fullPath) {
+		router.back()
+	} else {
+		await router.replace(to?.fullPath ?? {name: 'today'})
+	}
+	// The keyboard returns to the row the task was opened from, when it is still there.
+	await nextTick()
+	document.querySelector<HTMLElement>(`li[data-task="${id}"] a`)?.focus()
+}
 
 </script>

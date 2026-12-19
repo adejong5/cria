@@ -1,9 +1,10 @@
 import {computed, type MaybeRefOrGetter, toValue} from 'vue'
 import {type InfiniteData, keepPreviousData, type QueryClient, useInfiniteQuery, useMutation, useQueryClient} from '@tanstack/vue-query'
-import {criaTaskSchedulesList, criaTaskScheduleUpdate, labelsCreate, patchTasksRead, projectTasksList, projectViewTasksList, taskLabelsBulkReplace, tasksCreate, tasksList, tasksPositionUpdate} from '@/client/generated/sdk.gen'
+import {criaTaskSchedulesList, criaTaskScheduleUpdate, patchTasksRead, projectTasksList, projectViewTasksList, taskLabelsBulkReplace, tasksCreate, tasksList, tasksPositionUpdate} from '@/client/generated/sdk.gen'
 import {changesTo} from '@/client/changes'
 import type {Task as ApiTask, JsonPatchOp, LabelWritable, PaginatedTask, Schedule, UserWritable} from '@/client/generated/types.gen'
-import {isKnownLabel, type KnownLabel, LABELS} from '@/client/queries/labels'
+import {LABELS, makeLabel} from '@/client/queries/labels'
+import {inItsTurn, type Owed, settle} from '@/client/queries/turns'
 import {addDays, type Day, instantAt, startOfDay} from '@/tasks/days'
 import {moved} from '@/tasks/rows'
 import {type Sort, sortParams} from '@/tasks/sorts'
@@ -12,28 +13,29 @@ import {isTask, type Task} from '@/tasks/task'
 // Tasks, as the screens list them: a page at a time, each with the
 // schedules of its tasks (whether a due date has a time, and the repeat).
 
-const TASKS = ['tasks'] as const
+/** The key of every page of tasks that is held. */
+export const TASKS = ['tasks'] as const
 
 // Checks, moves and new tasks alike are counted together: the tasks are
 // asked for again after the last of them (see changesTo). Not waited for
 // by the change: what it did shows already.
 const changes = changesTo(TASKS)
 
-function began(queries: QueryClient): void {
+export function began(queries: QueryClient): void {
 	changes.began(queries)
 }
 
 /**
  * `touched` is the key of the tasks the change could have changed: one
  * list's for a move, every list's for a check (a task is in its list and
- * in Today).
+ * in Today), null for a change that no list goes by.
  */
-function ended(queries: QueryClient, touched: readonly unknown[] = TASKS): void {
+export function ended(queries: QueryClient, touched: readonly unknown[] | null = TASKS): void {
 	void changes.ended(queries, touched)
 }
 
 /** The key of everything that is held of one list's tasks. */
-function ofList(list: number | undefined): readonly unknown[] {
+export function ofList(list: number | undefined): readonly unknown[] {
 	return [...TASKS, 'list', list]
 }
 
@@ -151,14 +153,80 @@ export function useDueTasks(which: 'before' | 'on' | 'after', day: MaybeRefOrGet
 
 type Pages = InfiniteData<TaskPage, number>
 
-/** Changes a task in every page that is held, wherever it is listed. */
-function inEveryPage(queries: QueryClient, id: number, change: (task: Task) => Task): void {
+/**
+ * One task by itself, as its panel has it: with its schedule, and what
+ * the person may do with it (as the server counts it: 0 read, 1 write).
+ * Kept apart from the pages of tasks, under a key of its own.
+ */
+export interface One {
+	task: Task
+	schedule: Schedule
+	may: number
+}
+
+/** The key of everything held of one task by itself. */
+export function oneKey(id: number | undefined): readonly ['task', number | undefined] {
+	return ['task', id]
+}
+
+/** The key of a task's event in the calendar, as its panel holds it: under the task's own. */
+export function eventKey(id: number | undefined) {
+	return [...oneKey(id), 'event'] as const
+}
+
+/**
+ * After a change to a task: asks again for the task by itself (its panel
+ * has it from nowhere else) and for its event in the calendar, as far as
+ * this change or an earlier one leaves them to ask, once none of the
+ * task's changes are on their way (turns.ts). Whatever takes a turn among
+ * a task's changes calls this when it ends, also with nothing to ask
+ * itself: it may be the last. For a task that is `gone` (in the trash)
+ * nothing is asked, and nothing is left to ask.
+ */
+export function askAgain(queries: QueryClient, id: number, leaves: readonly Owed[], gone = false): void {
+	for (const each of settle(queries, id, leaves)) {
+		if (gone) {
+			continue
+		}
+		if (each === 'task') {
+			void queries.invalidateQueries({queryKey: oneKey(id), exact: true})
+		} else {
+			void queries.invalidateQueries({queryKey: eventKey(id)})
+		}
+	}
+}
+
+/** Changes a task where it is held by itself. */
+function inOne(queries: QueryClient, id: number, change: (one: One) => One): void {
+	queries.setQueryData<One>(oneKey(id), held => held && change(held))
+}
+
+/** Changes every page that is held and lists a task. */
+function inPagesWith(queries: QueryClient, id: number, change: (page: TaskPage) => TaskPage): void {
 	queries.setQueriesData<Pages>({queryKey: TASKS}, held => held && {
 		...held,
-		pages: held.pages.map(page => page.tasks.some(task => task.id === id)
-			? {...page, tasks: page.tasks.map(task => task.id === id ? change(task) : task)}
-			: page),
+		pages: held.pages.map(page => page.tasks.some(task => task.id === id) ? change(page) : page),
 	})
+}
+
+/** Changes a task wherever it is held: in every page that lists it, and by itself (its panel). */
+export function taskEverywhere(queries: QueryClient, id: number, change: (task: Task) => Task): void {
+	inPagesWith(queries, id, page => ({...page, tasks: page.tasks.map(task => task.id === id ? change(task) : task)}))
+	inOne(queries, id, one => ({...one, task: change(one.task)}))
+}
+
+/** Changes a task's schedule wherever the task is held. */
+export function scheduleEverywhere(queries: QueryClient, id: number, change: (schedule: Schedule) => Schedule): void {
+	inPagesWith(queries, id, page => ({
+		...page,
+		schedules: [...page.schedules.filter(each => each.task_id !== id), change(page.schedules.find(each => each.task_id === id) ?? {task_id: id})],
+	}))
+	inOne(queries, id, one => ({...one, schedule: change(one.schedule)}))
+}
+
+/** Takes a task out of every page that lists it. */
+export function outOfEveryPage(queries: QueryClient, id: number): void {
+	inPagesWith(queries, id, page => ({...page, tasks: page.tasks.filter(task => task.id !== id)}))
 }
 
 /**
@@ -209,19 +277,31 @@ export function useCheck() {
 					body.push({op: 'add', path: `/${field}`, value: backTo[field] ?? null})
 				}
 			}
-			return afterCheck(task, (await patchTasksRead({path: {task: task.id}, body})).data)
+			// In its turn among the task's other changes (turns.ts): a title that
+			// is on its way from the task's panel isn't written over by the check.
+			return afterCheck(task, (await inItsTurn(queries, task.id, () => patchTasksRead({path: {task: task.id}, body}))).data)
 		},
 		onMutate: async ({task, done, backTo}: Check) => {
 			began(queries)
-			await queries.cancelQueries({queryKey: TASKS})
+			// An answer on its way was read before the check: it mustn't put the
+			// task back, in a list or in the task's panel.
+			await Promise.all([
+				queries.cancelQueries({queryKey: TASKS}),
+				queries.cancelQueries({queryKey: oneKey(task.id), exact: true}),
+			])
 			// Only what a check changes goes from one copy of the task to the others:
 			// the copy at hand may be Today's, which has no place in a manual order.
-			inEveryPage(queries, task.id, held => ({...held, ...(backTo ? checkFields(backTo) : {}), done}))
+			taskEverywhere(queries, task.id, held => ({...held, ...(backTo ? checkFields(backTo) : {}), done}))
 		},
-		onSuccess: answer => inEveryPage(queries, answer.id, held => afterCheck(held, answer)),
+		onSuccess: answer => taskEverywhere(queries, answer.id, held => afterCheck(held, answer)),
 		// Refused: back to the task as it was when it was checked.
-		onError: (_error, {task}) => inEveryPage(queries, task.id, held => afterCheck(held, task)),
-		onSettled: () => ended(queries),
+		onError: (_error, {task}) => taskEverywhere(queries, task.id, held => afterCheck(held, task)),
+		onSettled: (_answer, _error, {task}) => {
+			// As after any other change to the task (task.ts). Its event in the
+			// calendar too: a task that is done is marked there.
+			askAgain(queries, task.id, ['task', 'event'])
+			ended(queries)
+		},
 	})
 }
 
@@ -263,11 +343,7 @@ async function label(queries: QueryClient, task: number, wanted: (number | strin
 		if (typeof each === 'number') {
 			return each
 		}
-		const label = (await labelsCreate({body: {title: each}})).data
-		// Known at once, not when the labels have been asked for again: the
-		// next task with this label, added right after, mustn't make it anew.
-		queries.setQueryData<KnownLabel[]>(LABELS, held => held && isKnownLabel(label) ? [...held, label] : held)
-		return label.id
+		return (await makeLabel(queries, each)).id
 	}))
 	const ids = made.map(each => each.status === 'fulfilled' ? each.value : undefined).filter(id => id !== undefined)
 	if (ids.length) {

@@ -13,6 +13,7 @@ type Key = readonly unknown[]
 
 interface Underway {
 	count: number
+	/** What the changes that have their answer touched, together; null while that is nothing. */
 	touched: Key | null
 }
 
@@ -34,10 +35,13 @@ export interface Changes {
 	/**
 	 * A change has its answer: the last one asks again for what the changes
 	 * touched. `touched` is the key of what this one could have changed,
-	 * everything of the kind when it isn't said. The promise is the asking
-	 * again: a caller whose change shows already need not wait for it.
+	 * everything of the kind when it isn't said, and null when it is
+	 * nothing that is listed: it is counted, so that nothing is asked for
+	 * while it is on its way, and adds nothing to what is asked for. The
+	 * promise is the asking again: a caller whose change shows already
+	 * need not wait for it.
 	 */
-	ended: (queries: QueryClient, touched?: Key) => Promise<void> | undefined
+	ended: (queries: QueryClient, touched?: Key | null) => Promise<void> | undefined
 	/**
 	 * Asks again for everything of the kind, unless a change is on its way:
 	 * the last of those asks. For what changes the answer without being
@@ -56,10 +60,12 @@ export function changesTo(all: Key): Changes {
 		ended(queries, touched = all) {
 			const now = held(queries, all)
 			// Changes to different parts: together they touched more than either key says.
-			const both = now.touched === null || JSON.stringify(now.touched) === JSON.stringify(touched) ? touched : all
+			const both = touched === null || now.touched === null
+				? touched ?? now.touched
+				: JSON.stringify(now.touched) === JSON.stringify(touched) ? touched : all
 			const left = Math.max(0, now.count - 1)
 			hold(queries, all, {count: left, touched: left === 0 ? null : both})
-			return left === 0 ? queries.invalidateQueries({queryKey: both}) : undefined
+			return left === 0 && both !== null ? queries.invalidateQueries({queryKey: both}) : undefined
 		},
 		again(queries) {
 			return held(queries, all).count === 0 ? queries.invalidateQueries({queryKey: all}) : undefined

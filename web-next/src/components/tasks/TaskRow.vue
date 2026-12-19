@@ -29,13 +29,15 @@
 			@update:model-value="emit('check', $event)"
 		/>
 		<div class="flex min-w-0 flex-1 flex-col gap-0.5 py-2.5">
-			<!-- A task's own screen comes with the task panel; until then the classic app has it. -->
-			<a
-				:href="`${CLASSIC_PREFIX}/tasks/${row.task.id}`"
+			<!-- Opens the task's panel, beside the list. -->
+			<RouterLink
+				:to="{name: 'task', params: {id: row.task.id}}"
 				class="break-words hover:underline"
 				:class="row.task.done ? 'text-muted line-through' : ''"
 				draggable="false"
-			>{{ title }}</a>
+			>
+				{{ title }}
+			</RouterLink>
 			<div
 				v-if="hasDetails"
 				class="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-sm text-muted"
@@ -112,9 +114,9 @@
 
 <script setup lang="ts">
 import {computed} from 'vue'
+import {RouterLink} from 'vue-router'
 import TaskCheckbox from '@/components/ui/TaskCheckbox.vue'
 import {cssColour} from '@/lists/colours'
-import {CLASSIC_PREFIX} from '@/router/classic'
 import {dayLabel} from '@/tasks/days'
 import {useClock} from '@/tasks/now'
 import type {Row} from '@/tasks/rows'

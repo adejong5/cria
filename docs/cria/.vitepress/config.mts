@@ -132,6 +132,7 @@ export default defineConfig({
 				text: 'Using Cria',
 				items: [
 					{text: 'Adding tasks', link: '/guide/adding-tasks'},
+					{text: "A task's details", link: '/guide/task-details'},
 					{text: 'Due dates and reminders', link: '/guide/dates-and-reminders'},
 					{text: 'Repeating tasks', link: '/guide/repeating-tasks'},
 					{text: 'Lists, groups and sorting', link: '/guide/lists-and-sorting'},
