@@ -62,7 +62,7 @@
 		</p>
 		<!-- #34: completing the task would end the repeat without a word. -->
 		<p
-			v-if="stalled && rrule"
+			v-if="stalled"
 			class="rounded-control border border-danger px-3 py-2 text-sm text-danger"
 			role="alert"
 			data-repeat-stalled
@@ -237,7 +237,7 @@ const props = defineProps<{
 	/** The task's time zone: where the day a rule ends on is read. */
 	zone: string
 	today: Day
-	/** The server says the rule gives no next date from where the task is. */
+	/** The task's rule gives no next date from where the task is (isStalled). */
 	stalled: boolean
 	/** A repeat set in the classic app, which a rule set here replaces. */
 	classic: Classic

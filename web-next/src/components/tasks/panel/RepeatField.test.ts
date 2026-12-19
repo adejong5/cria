@@ -175,8 +175,6 @@ describe('the repeat of a task', () => {
 		const stalled = field({rrule: 'FREQ=WEEKLY;BYDAY=FR', stalled: true}).find('[data-repeat-stalled]')
 		expect(stalled.attributes('role')).toBe('alert')
 		expect(stalled.text()).toBe('This rule gives no next date from where the task is now. Completing the task will end the repeat. Change the rule or the due date.')
-		// Nothing to warn about without a rule.
-		expect(field({stalled: true}).find('[data-repeat-stalled]').exists()).toBe(false)
 	})
 
 	it('offers no new repeat to a task without a due date, and still lets one be taken off', async () => {

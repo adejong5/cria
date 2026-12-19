@@ -80,13 +80,22 @@ export interface Marks {
 	subtasks: {done: number, all: number} | null
 }
 
+/**
+ * Whether a task's repeat has stalled: it has a rule, and the server
+ * says the rule gives no next date from where the task is now.
+ * Completing the task then ends the repeat.
+ */
+export function isStalled(schedule: Schedule | undefined): boolean {
+	return Boolean(schedule?.rrule) && schedule?.rule_stalled === true
+}
+
 export function marksOf(task: ApiTask, schedule: Schedule | undefined): Marks {
 	const subtasks = task.related_tasks?.subtask ?? []
 	// An editor leaves an empty paragraph behind: that is no note.
 	const notes = (task.description ?? '').replace(/<[^>]*>/g, '').trim() !== ''
 	return {
 		repeats: Boolean(schedule?.rrule) || (task.repeat_after ?? 0) > 0 || task.repeat_mode === 1,
-		stalled: Boolean(schedule?.rrule) && schedule?.rule_stalled === true,
+		stalled: isStalled(schedule),
 		notes,
 		comments: task.comment_count ?? 0,
 		attachments: task.attachments?.length ?? 0,

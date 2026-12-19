@@ -529,6 +529,18 @@ describe('the task panel', () => {
 		expect(wrapper.find('[data-repeat-stalled]').exists()).toBe(false)
 	})
 
+	it('gives a schedule that has no time zone the one the rule was made in', async () => {
+		// The task was made elsewhere: it has a due date, and no schedule of its own yet.
+		const {wrapper, sent} = await open(home({due_date: '2026-12-24T06:00:00Z'}))
+		await set(wrapper, '[data-field="repeat"]', 'weekly')
+		expect(changes(sent)).toEqual(['PATCH /tasks/5/schedule ' + JSON.stringify([
+			{op: 'add', path: '/rrule', value: 'FREQ=WEEKLY;BYDAY=TH'},
+			{op: 'add', path: '/repeat_from', value: 'due'},
+			{op: 'add', path: '/has_time', value: false},
+			{op: 'add', path: '/timezone', value: 'America/Chicago'},
+		])])
+	})
+
 	it('stops a repeat from the classic app, which has no rule to take away', async () => {
 		const world = home({due_date: '2026-12-24T06:00:00Z', repeat_after: 86_400 * 3})
 		world.schedules = {5: {has_time: false, timezone: 'America/Chicago'}}

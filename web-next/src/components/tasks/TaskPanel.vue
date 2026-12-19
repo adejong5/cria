@@ -303,7 +303,7 @@ import {dateOf, levels, priorityOf, type When} from '@/tasks/edit'
 import {useNow} from '@/tasks/now'
 import {sayRepeat} from '@/tasks/repeat'
 import {rowsFrom} from '@/tasks/rows'
-import {instantOf, type Level, levelOf} from '@/tasks/task'
+import {instantOf, isStalled, type Level, levelOf} from '@/tasks/task'
 
 /**
  * Everything about one task: beside the list on a wide screen, over the
@@ -424,14 +424,17 @@ const more = ref(false)
 function setRepeat(to: {rrule: string, repeat_from: 'due' | 'completion'}): void {
 	const {classic, rrule} = repeat.value
 	const stops = to.rrule === '' && (classic.after > 0 || classic.mode !== 0)
+	// The rule is made for the day the task is due in the zone the panel
+	// shows it in. A schedule that has no zone yet gets that one with the
+	// rule: the server would read the rule in its own otherwise.
+	const zoned = schedule.value?.timezone === zone.value ? {} : {has_time: hasTime.value, timezone: zone.value}
 	void save(
-		() => changes.set(props.id, stops ? {repeat_after: 0, repeat_mode: 0} : {}, to.rrule === '' && rrule === '' ? undefined : to),
+		() => changes.set(props.id, stops ? {repeat_after: 0, repeat_mode: 0} : {}, to.rrule === '' && rrule === '' ? undefined : {...to, ...zoned}),
 		'The repeat couldn\'t be saved.',
 	)
 }
 
-/** The task has a rule, and the server says it gives no next date from where the task is. */
-const stalled = computed(() => Boolean(schedule.value?.rrule) && schedule.value?.rule_stalled === true)
+const stalled = computed(() => isStalled(schedule.value))
 
 /** How the task repeats, as the repeat field and the sentence about it take it. */
 const repeat = computed(() => ({
