@@ -237,13 +237,15 @@ import CButton from '@/components/ui/CButton.vue'
 import CDialog from '@/components/ui/CDialog.vue'
 import CloseIcon from '@/components/ui/CloseIcon.vue'
 import {useToasts} from '@/components/ui/toasts'
+import {type Sending, useUploads} from '@/attachments/uploads'
 
 /**
  * A task's files and photos. Pictures show small and open large; any
  * file is downloaded. Someone who may change the task adds files (by
  * choosing them, from a phone's camera, or dropped or pasted, which the
  * panel hands on through `add`) and removes them. A file over the
- * server's limit is turned down here, before any of it is sent.
+ * server's limit is turned down here, before any of it is sent. The
+ * panel asks `takes` whether files given to the task are taken at all.
  */
 const props = defineProps<{
 	/** The task's id. */
@@ -301,60 +303,11 @@ const isLarge = computed({
 	},
 })
 
-// Adding. Each file is a request of its own, one after the other: a
-// server that keeps its data in one file (SQLite) can't take two at once,
-// and turns one of them down.
+// Adding. Each file is a request of its own, and what is on its way is
+// kept for the whole app (attachments/uploads.ts): it goes on when the
+// task is closed.
 
-interface Sending {
-	key: number
-	task: number
-	name: string
-	file: File
-	sent: number
-	of: number
-	started: boolean
-	stop: AbortController
-}
-
-const AT_ONCE = 1
-let keys = 0
-const queue = ref<Sending[]>([])
-/** What is on its way for this task: another task's uploads go on, and are shown with it. */
-const sending = computed(() => queue.value.filter(each => each.task === props.task))
-
-/** Takes files to add. One over the limit isn't sent at all: the limit is said, with the file's size. */
-function add(given: Iterable<File>): void {
-	if (!props.mayWrite || !enabled.value) {
-		return
-	}
-	for (const file of given) {
-		if (limit.value !== null && file.size > limit.value) {
-			toasts.show(`${file.name} is too large: ${overBy(file.size, limit.value)}. A file can be up to ${saySize(limit.value)}.`, {problem: true})
-			continue
-		}
-		queue.value.push({key: ++keys, task: props.task, name: file.name, file, sent: 0, of: file.size, started: false, stop: new AbortController()})
-	}
-	next()
-}
-
-/** A size that is over the limit, said so that it doesn't read the same as the limit. */
-function overBy(size: number, most: number): string {
-	return saySize(size) === saySize(most) ? `a little over ${saySize(most)}` : saySize(size)
-}
-
-function next(): void {
-	for (const each of queue.value) {
-		if (queue.value.filter(one => one.started).length >= AT_ONCE) {
-			return
-		}
-		if (!each.started) {
-			each.started = true
-			void send(each)
-		}
-	}
-}
-
-async function send(each: Sending): Promise<void> {
+const uploads = useUploads(async each => {
 	try {
 		await changes.upload(each.task, each.file, (sent, of) => {
 			each.sent = sent
@@ -365,10 +318,35 @@ async function send(each: Sending): Promise<void> {
 		if (!each.stop.signal.aborted) {
 			toasts.show(sayRefused(each, error), {problem: true})
 		}
-	} finally {
-		queue.value = queue.value.filter(one => one.key !== each.key)
-		next()
 	}
+}, task => {
+	// A file that was begun before this panel was opened has landed: its task's files are asked for again.
+	if (task === props.task) {
+		void attachments.refetch()
+	}
+})
+/** What is on its way for this task. */
+const sending = computed(() => uploads.queue.value.filter(each => each.task === props.task))
+/** Whether files given to the task are taken: by someone who may change it, on a server that has attachments. */
+const takes = computed(() => props.mayWrite && enabled.value)
+
+/** Takes files to add. One over the limit isn't sent at all: the limit is said, with the file's size. */
+function add(given: Iterable<File>): void {
+	if (!takes.value) {
+		return
+	}
+	for (const file of given) {
+		if (limit.value !== null && file.size > limit.value) {
+			toasts.show(`${file.name} is too large: ${overBy(file.size, limit.value)}. A file can be up to ${saySize(limit.value)}.`, {problem: true})
+			continue
+		}
+		uploads.add(props.task, file)
+	}
+}
+
+/** A size that is over the limit, said so that it doesn't read the same as the limit. */
+function overBy(size: number, most: number): string {
+	return saySize(size) === saySize(most) ? `a little over ${saySize(most)}` : saySize(size)
 }
 
 function sayRefused(each: Sending, error: unknown): string {
@@ -382,12 +360,7 @@ function sayRefused(each: Sending, error: unknown): string {
 }
 
 function cancel(key: number): void {
-	const each = queue.value.find(one => one.key === key)
-	each?.stop.abort()
-	// One that hadn't begun is simply not sent.
-	if (each && !each.started) {
-		queue.value = queue.value.filter(one => one.key !== key)
-	}
+	uploads.cancel(key)
 	void focusOn('[data-attachment-add]')
 }
 
@@ -405,7 +378,10 @@ const downloading = ref<number | null>(null)
 async function download(id: number, name: string): Promise<void> {
 	downloading.value = id
 	try {
-		const address = URL.createObjectURL(await changes.file(props.task, id))
+		// Handed over as plain bytes, whatever kind the file says it is: the
+		// address stands in this app's own place, and a page or a drawing with
+		// a script in it must not be opened there, only saved.
+		const address = URL.createObjectURL(new Blob([await changes.file(props.task, id)], {type: 'application/octet-stream'}))
 		const link = document.createElement('a')
 		link.href = address
 		link.download = name
@@ -455,5 +431,5 @@ watch(() => props.task, () => {
 	removing.value = null
 })
 
-defineExpose({add})
+defineExpose({add, takes})
 </script>

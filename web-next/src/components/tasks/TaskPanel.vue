@@ -703,12 +703,14 @@ function onEscape(event: KeyboardEvent): void {
 }
 
 // Files dropped anywhere on the task, or pasted into it, are added to
-// it. Only by someone who may change it: for anyone else the browser
-// does what it does with them.
+// it. Only where they are taken (by someone who may change the task, on
+// a server that has attachments): anywhere else the browser does what it
+// does with them, and none is lost without a word.
 
 const attachments = useTemplateRef<InstanceType<typeof AttachmentsField>>('attachments')
 const dropping = ref(false)
-const carriesFiles = (event: DragEvent) => mayWrite.value && Boolean(event.dataTransfer?.types.includes('Files'))
+const takesFiles = () => attachments.value?.takes === true
+const carriesFiles = (event: DragEvent) => takesFiles() && Boolean(event.dataTransfer?.types.includes('Files'))
 
 function onDragOver(event: DragEvent): void {
 	if (carriesFiles(event)) {
@@ -736,7 +738,7 @@ function onDrop(event: DragEvent): void {
 function onPaste(event: ClipboardEvent): void {
 	const pasted = [...event.clipboardData?.files ?? []]
 	// Text that comes with a picture of itself (copied from a document) is pasted as text, where the keyboard is.
-	if (mayWrite.value && pasted.length && !event.clipboardData?.getData('text/plain')) {
+	if (takesFiles() && pasted.length && !event.clipboardData?.getData('text/plain')) {
 		event.preventDefault()
 		attachments.value?.add(pasted)
 	}

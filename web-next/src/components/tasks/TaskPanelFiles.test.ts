@@ -9,6 +9,7 @@ import {resetSession, startSession} from '@/auth/session'
 import {makeToken} from '@/auth/testToken'
 import {TOKEN_KEY} from '@/auth/token'
 import TaskPanel from '@/components/tasks/TaskPanel.vue'
+import {resetUploads} from '@/attachments/uploads'
 import {useToasts} from '@/components/ui/toasts'
 import {setNow} from '@/tasks/now'
 import {server, type StoredTask, taskList, type World} from '@/tasks/testServer'
@@ -87,6 +88,7 @@ describe('attachments in the panel', () => {
 	}
 
 	beforeEach(() => {
+		resetUploads()
 		// The test DOM has no addresses for bytes held in the page.
 		let made = 0
 		vi.stubGlobal('URL', Object.assign(URL, {createObjectURL: vi.fn(() => `blob:made-${++made}`), revokeObjectURL: vi.fn()}))
@@ -242,9 +244,48 @@ describe('attachments in the panel', () => {
 		expect(over.defaultPrevented).toBe(false)
 	})
 
-	it('isn\'t there on a server that has attachments turned off', async () => {
+	it('isn\'t there on a server that has attachments turned off, and files given to the task are left to the browser', async () => {
 		const {wrapper, sent} = await open({...filed(), noAttachments: true})
 		expect(wrapper.find('[data-attachments]').exists()).toBe(false)
 		expect(sent.asked.filter(path => path.includes('attachments'))).toEqual([])
+		const over = new Event('dragover', {bubbles: true, cancelable: true})
+		Object.assign(over, {dataTransfer: {types: ['Files'], files: [file('dropped.txt', 3)]}})
+		wrapper.find('[aria-label="Title"]').element.dispatchEvent(over)
+		expect(over.defaultPrevented).toBe(false)
+		const paste = new Event('paste', {bubbles: true, cancelable: true})
+		Object.assign(paste, {clipboardData: {files: [file('pasted.txt', 3)], getData: () => ''}})
+		wrapper.find('[aria-label="Title"]').element.dispatchEvent(paste)
+		expect(paste.defaultPrevented).toBe(false)
+		expect(sent).toEqual([])
+	})
+
+	it('goes on sending when the task is closed, and shows what is on its way when it is opened again', async () => {
+		const upload = held()
+		const world = {...filed(), holdsUpload: upload.holdsUpload}
+		const first = await open(world)
+		await choose(first.wrapper, file('one.txt', 2048), file('two.txt', 4096))
+		first.wrapper.unmount()
+		const again = await open(world)
+		// Each still with its Cancel.
+		expect(sending(again.wrapper)).toEqual(['one.txt: 1 KB of 2 KB', 'two.txt: Waiting'])
+		await again.wrapper.findAll('[data-upload-cancel]')[1]!.trigger('click')
+		upload.letGo()
+		await flushPromises()
+		expect(world.attachments![5]!.map(each => each.file.name)).toEqual(['fern.png', 'notes.txt', 'one.txt'])
+		expect(sending(again.wrapper)).toEqual([])
+		expect(listed(again.wrapper)).toHaveLength(3)
+	})
+
+	it('hands a download to the browser as plain bytes, whatever kind the file says it is', async () => {
+		const world = filed()
+		world.attachments![5]!.push({id: 3, task_id: 5, file: {id: 3, name: 'page.html', mime: 'text/html', size: 20}})
+		const {wrapper} = await open(world)
+		const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+		await wrapper.find('[data-attachment="3"] [data-attachment-download]').trigger('click')
+		await flushPromises()
+		click.mockRestore()
+		// Not as a page that the address would open in this app's own place.
+		const handed = vi.mocked(URL.createObjectURL).mock.calls.map(([bytes]) => (bytes as Blob).type)
+		expect(handed.at(-1)).toBe('application/octet-stream')
 	})
 })
