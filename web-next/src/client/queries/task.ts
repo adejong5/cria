@@ -14,10 +14,10 @@ import {isTask, type Task} from '@/tasks/task'
 
 /** One task, with its schedule and what the person may do with it. */
 export function useTask(id: MaybeRefOrGetter<number | undefined>) {
-	// Tried again as often as anything else this client asks for, 3 times where that isn't said.
 	const queries = useQueryClient()
 	// Whether the task's rule still gives a next date may not be worked out yet: asked again behind the answer.
 	settling(queries)
+	// Tried again as often as anything else this client asks for, 3 times where that isn't said.
 	const tries = queries.getDefaultOptions().queries?.retry
 	const most = tries === false ? 0 : typeof tries === 'number' ? tries : 3
 	return useQuery({

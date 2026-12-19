@@ -113,8 +113,11 @@ export function settling(queries: QueryClient): void {
 				const tries = (waiting.get(id) ?? 0) + 1
 				if (answer && !unsettled(answer)) {
 					waiting.delete(id)
-					// Only what was asked: not over a rule that was changed meanwhile.
-					scheduleEverywhere(queries, id, held => held.rrule === answer.rrule && unsettled(held) ? {...held, rule_stalled: answer.rule_stalled} : held)
+					// Only what was asked: not over a repeat that was changed meanwhile.
+					// Whether a rule gives a next date goes by where it counts from, too.
+					scheduleEverywhere(queries, id, held => held.rrule === answer.rrule && held.repeat_from === answer.repeat_from && unsettled(held)
+						? {...held, rule_stalled: answer.rule_stalled}
+						: held)
 				} else if (!answer || tries >= STALLED_TRIES) {
 					waiting.delete(id)
 				} else {
