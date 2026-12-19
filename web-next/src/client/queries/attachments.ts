@@ -1,5 +1,6 @@
 import {computed, type MaybeRefOrGetter, toValue} from 'vue'
-import {useQuery, useQueryClient} from '@tanstack/vue-query'
+import {type QueryClient, useQuery, useQueryClient} from '@tanstack/vue-query'
+import {formDataBodySerializer} from '@/client/generated/client'
 import {taskAttachmentsDelete, taskAttachmentsDownload, taskAttachmentsList, taskAttachmentsPreview, taskAttachmentsUpload} from '@/client/generated/sdk.gen'
 import type {TaskAttachment} from '@/client/generated/types.gen'
 import {everyPage} from '@/client/pages'
@@ -54,33 +55,46 @@ export class Refused extends Error {
 	}
 }
 
-/** Adding to a task's attachments, taking from them, and getting a file itself. */
+const again = (queries: QueryClient, task: number) => queries.invalidateQueries({queryKey: attachmentsKey(task), exact: true})
+
+/**
+ * Sends one file, saying how far it is; `signal` cancels it. One file
+ * to a request: the server's limit for a whole request is barely more
+ * than its limit for a file, and each file has its own progress. Not
+ * tied to a component: an upload goes on when its task is closed.
+ */
+export async function uploadAttachment(queries: QueryClient, task: number, file: File, progress: Progress, signal: AbortSignal): Promise<void> {
+	// One body: the form the generated client makes of what it is given is the form that is sent.
+	let form: FormData | undefined
+	const result = (await taskAttachmentsUpload({
+		path: {task},
+		body: {files: [file]},
+		signal,
+		bodySerializer: body => (form = formDataBodySerializer.bodySerializer(body)),
+		fetch: uploadFetch(() => form, progress),
+	})).data
+	const [failed] = result.errors ?? []
+	if (failed) {
+		throw new Refused(failed.code === TOO_LARGE, failed.message ?? '')
+	}
+	const made = (result.success ?? []).filter(isAttachment)
+	// What the server answered is what it has: the list is asked for again only where it isn't held to add to.
+	const held = queries.getQueryData<Attachment[]>(attachmentsKey(task))
+	if (held) {
+		queries.setQueryData<Attachment[]>(attachmentsKey(task), [...held.filter(each => !made.some(one => one.id === each.id)), ...made])
+	} else {
+		void again(queries, task)
+	}
+}
+
+/** Taking from a task's attachments, and getting a file itself. */
 export function useAttachmentChanges() {
 	const queries = useQueryClient()
-	const again = (task: number) => queries.invalidateQueries({queryKey: attachmentsKey(task), exact: true})
-
-	/**
-	 * Sends one file, saying how far it is; `signal` cancels it. One file
-	 * to a request: the server's limit for a whole request is barely more
-	 * than its limit for a file, and each file has its own progress.
-	 */
-	async function upload(task: number, file: File, progress: Progress, signal: AbortSignal): Promise<void> {
-		const form = new FormData()
-		form.append('files', file, file.name)
-		const result = (await taskAttachmentsUpload({path: {task}, body: {files: [file]}, signal, fetch: uploadFetch(form, progress)})).data
-		const [failed] = result.errors ?? []
-		if (failed) {
-			throw new Refused(failed.code === TOO_LARGE, failed.message ?? '')
-		}
-		const made = (result.success ?? []).filter(isAttachment)
-		queries.setQueryData<Attachment[]>(attachmentsKey(task), held => held && [...held.filter(each => !made.some(one => one.id === each.id)), ...made])
-		void again(task)
-	}
 
 	async function remove(task: number, id: number): Promise<void> {
 		await taskAttachmentsDelete({path: {task, attachment: id}})
 		queries.setQueryData<Attachment[]>(attachmentsKey(task), held => held?.filter(each => each.id !== id))
-		void again(task)
+		void again(queries, task)
 	}
 
 	/** The file itself, as bytes: it is given to the person's sign-in only. */
@@ -88,5 +102,5 @@ export function useAttachmentChanges() {
 		return (await taskAttachmentsDownload({path: {task, attachment: id}, parseAs: 'blob'})).data as Blob
 	}
 
-	return {upload, remove, file}
+	return {remove, file}
 }

@@ -6,10 +6,11 @@ export type Progress = (sent: number, of: number) => void
  * how far it is. The browser's own fetch doesn't; its older way of
  * asking does (XMLHttpRequest). The address, the method and the headers
  * are the ones the generated client made, sign-in included; the body is
- * the form given here, sent as it is and not copied into memory first.
+ * the form `form` gives when it is time to send (the one the client
+ * made), sent as it is and not copied into memory first.
  * It is cancelled by the request's own signal.
  */
-export function uploadFetch(form: FormData, progress: Progress): typeof fetch {
+export function uploadFetch(form: () => FormData | undefined, progress: Progress): typeof fetch {
 	return (input, init) => new Promise<Response>((resolve, reject) => {
 		const request = input instanceof Request ? input : new Request(input, init)
 		// Not a request written by hand: this is what the generated client sends its own request with.
@@ -49,6 +50,6 @@ export function uploadFetch(form: FormData, progress: Progress): typeof fetch {
 			return
 		}
 		request.signal.addEventListener('abort', () => sender.abort(), {once: true})
-		sender.send(form)
+		sender.send(form())
 	})
 }

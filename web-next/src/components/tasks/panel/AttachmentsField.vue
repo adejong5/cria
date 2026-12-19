@@ -230,14 +230,14 @@
 import {computed, nextTick, ref, useId, useTemplateRef, watch} from 'vue'
 import {isPicture, limitBytes, saySize} from '@/attachments/size'
 import {sayProblem} from '@/client/problem'
-import {Refused, useAttachmentChanges, useAttachments} from '@/client/queries/attachments'
+import {useAttachmentChanges, useAttachments} from '@/client/queries/attachments'
 import {useServerInfo} from '@/client/queries/info'
 import AttachmentThumb from '@/components/tasks/panel/AttachmentThumb.vue'
 import CButton from '@/components/ui/CButton.vue'
 import CDialog from '@/components/ui/CDialog.vue'
 import CloseIcon from '@/components/ui/CloseIcon.vue'
 import {useToasts} from '@/components/ui/toasts'
-import {type Sending, useUploads} from '@/attachments/uploads'
+import {useUploads} from '@/attachments/uploads'
 
 /**
  * A task's files and photos. Pictures show small and open large; any
@@ -307,24 +307,7 @@ const isLarge = computed({
 // kept for the whole app (attachments/uploads.ts): it goes on when the
 // task is closed.
 
-const uploads = useUploads(async each => {
-	try {
-		await changes.upload(each.task, each.file, (sent, of) => {
-			each.sent = sent
-			each.of = of
-		}, each.stop.signal)
-	} catch (error) {
-		// Cancelled by the person: nothing to say.
-		if (!each.stop.signal.aborted) {
-			toasts.show(sayRefused(each, error), {problem: true})
-		}
-	}
-}, task => {
-	// A file that was begun before this panel was opened has landed: its task's files are asked for again.
-	if (task === props.task) {
-		void attachments.refetch()
-	}
-})
+const uploads = useUploads()
 /** What is on its way for this task. */
 const sending = computed(() => uploads.queue.value.filter(each => each.task === props.task))
 /** Whether files given to the task are taken: by someone who may change it, on a server that has attachments. */
@@ -347,16 +330,6 @@ function add(given: Iterable<File>): void {
 /** A size that is over the limit, said so that it doesn't read the same as the limit. */
 function overBy(size: number, most: number): string {
 	return saySize(size) === saySize(most) ? `a little over ${saySize(most)}` : saySize(size)
-}
-
-function sayRefused(each: Sending, error: unknown): string {
-	if (error instanceof Refused) {
-		// The server's own words for this name a limit of 0 bytes: ours are said.
-		return error.tooLarge
-			? `${each.name} is ${saySize(each.file.size)}, which is more than this server takes${limit.value === null ? '' : ` (${saySize(limit.value)})`}.`
-			: `${each.name} couldn't be added. ${error.message}`.trim()
-	}
-	return `${each.name} couldn't be added. ${sayProblem(error, '')}`.trim()
 }
 
 function cancel(key: number): void {

@@ -25,7 +25,7 @@ const home = (task: Partial<StoredTask> = {}): World => ({
 	people: {2: [{id: 1, username: 'robin'}, {id: 2, username: 'sam', name: 'Sam Doe'}]},
 })
 
-async function open(world: World, id = 5) {
+async function open(world: World, id = 5, queryClient = new QueryClient({defaultOptions: {queries: {retry: false}}})) {
 	const sent = server(world)
 	await startSession()
 	await flushPromises()
@@ -34,7 +34,6 @@ async function open(world: World, id = 5) {
 		{path: '/tasks/:id', name: 'task', component: {template: '<i />'}},
 	]})
 	await router.push(`/tasks/${id}`)
-	const queryClient = new QueryClient({defaultOptions: {queries: {retry: false}}})
 	const wrapper = mount(TaskPanel, {
 		props: {id},
 		global: {plugins: [router, [VueQueryPlugin, {queryClient}]]},
@@ -118,6 +117,8 @@ describe('attachments in the panel', () => {
 		expect(sending(wrapper)).toEqual([])
 		expect(changes(sent)).toEqual(['POST /tasks/5/attachments {"files":["list.txt"]}'])
 		expect(listed(wrapper)[2]).toBe('list.txt2 KB · added by robin Download')
+		// What the server answered is added to the list: the list isn't asked for again.
+		expect(sent.asked.filter(path => path.startsWith('/tasks/5/attachments?'))).toHaveLength(1)
 		expect(toasts()).toEqual([])
 	})
 
@@ -265,7 +266,8 @@ describe('attachments in the panel', () => {
 		const first = await open(world)
 		await choose(first.wrapper, file('one.txt', 2048), file('two.txt', 4096))
 		first.wrapper.unmount()
-		const again = await open(world)
+		// The app has one place where what the server has is held.
+		const again = await open(world, 5, first.queryClient)
 		// Each still with its Cancel.
 		expect(sending(again.wrapper)).toEqual(['one.txt: 1 KB of 2 KB', 'two.txt: Waiting'])
 		await again.wrapper.findAll('[data-upload-cancel]')[1]!.trigger('click')
