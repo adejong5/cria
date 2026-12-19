@@ -5,7 +5,7 @@ import type {Task as ApiTask, JsonPatchOp, Schedule} from '@/client/generated/ty
 import {ApiProblem} from '@/client/problem'
 import {type KnownLabel, makeLabel} from '@/client/queries/labels'
 import type {Person} from '@/client/queries/people'
-import {askAgain, began, ended, eventKey, taskEverywhere, unsettled, ofList, type One, oneKey, outOfEveryPage, scheduleEverywhere, TASKS} from '@/client/queries/tasks'
+import {askAgain, began, ended, eventKey, taskEverywhere, settleLater, ofList, type One, oneKey, outOfEveryPage, scheduleEverywhere, TASKS} from '@/client/queries/tasks'
 import {inItsTurn} from '@/client/queries/turns'
 import {isTask, type Task} from '@/tasks/task'
 
@@ -15,7 +15,8 @@ import {isTask, type Task} from '@/tasks/task'
 /** One task, with its schedule and what the person may do with it. */
 export function useTask(id: MaybeRefOrGetter<number | undefined>) {
 	// Tried again as often as anything else this client asks for, 3 times where that isn't said.
-	const tries = useQueryClient().getDefaultOptions().queries?.retry
+	const queries = useQueryClient()
+	const tries = queries.getDefaultOptions().queries?.retry
 	const most = tries === false ? 0 : typeof tries === 'number' ? tries : 3
 	return useQuery({
 		queryKey: computed(() => oneKey(toValue(id))),
@@ -23,16 +24,12 @@ export function useTask(id: MaybeRefOrGetter<number | undefined>) {
 			if (task === undefined) {
 				throw new Error('no task to ask for')
 			}
-			const [read, first] = await Promise.all([
+			const [read, schedule] = await Promise.all([
 				tasksRead({path: {task}}),
 				criaTaskScheduleRead({path: {task}}),
 			])
-			// Whether the rule still gives a next date may not be worked out
-			// yet (see pageOf): asked again, a few times.
-			let schedule = first
-			for (let tries = 0; tries < 3 && unsettled(schedule.data); tries++) {
-				schedule = await criaTaskScheduleRead({path: {task}})
-			}
+			// Whether the rule still gives a next date may not be worked out yet: asked again behind this.
+			settleLater(queries, [schedule.data])
 			const may = read.data.max_permission ?? 0
 			if (!isTask(read.data)) {
 				throw new Error('the answer is no task')

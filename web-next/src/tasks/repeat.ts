@@ -180,11 +180,6 @@ export function weekdayOf(day: Day): Weekday {
 	return WEEK[(new Date(Date.UTC(year, month - 1, date)).getUTCDay() + 6) % 7]!
 }
 
-function daysInMonth(day: Day): number {
-	const {year, month} = parted(day)
-	return new Date(Date.UTC(year, month, 0)).getUTCDate()
-}
-
 const NO_END: Ends = {kind: 'never'}
 
 export interface Preset {
@@ -202,7 +197,7 @@ export function presetsFor(due: Day): Preset[] {
 	const day = weekdayOf(due)
 	const {date} = parted(due)
 	// The fifth of a weekday isn't in every month: the last is.
-	const nth = date + 7 > daysInMonth(due) && date > 28 ? -1 : Math.ceil(date / 7)
+	const nth = date > 28 ? -1 : Math.ceil(date / 7)
 	const rules: Pick<Preset, 'id' | 'rule'>[] = [
 		{id: 'daily', rule: {unit: 'DAILY', every: 1, days: [], inMonth: null, ends: NO_END}},
 		{id: 'weekdays', rule: {unit: 'WEEKLY', every: 1, days: ['MO', 'TU', 'WE', 'TH', 'FR'], inMonth: null, ends: NO_END}},
@@ -224,6 +219,20 @@ const NTH: Record<number, string> = {1: 'first', 2: 'second', 3: 'third', 4: 'fo
 
 function list(words: string[]): string {
 	return words.length < 3 ? words.join(' and ') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`
+}
+
+/** When in a month, in words: "the 18th", "the last day", "the third Friday". */
+export function sayInMonth(inMonth: InMonth): string {
+	if (inMonth.kind === 'weekday') {
+		return `the ${NTH[inMonth.nth]} ${NAMES[inMonth.day]}`
+	}
+	return inMonth.date === -1 ? 'the last day' : `the ${ordinal(inMonth.date)}`
+}
+
+/** Whether two say the same time in a month. */
+export function sameInMonth(one: InMonth | null, other: InMonth | null): boolean {
+	const said = (inMonth: InMonth | null) => inMonth === null ? '' : sayInMonth(inMonth)
+	return said(one) === said(other)
 }
 
 /** "Every week", "Every other week", "Every 3 weeks". */
@@ -260,10 +269,8 @@ export function sayRule(rule: Rule, due: Day | '', today: Day | '' = ''): string
 	} else if (rule.unit === 'MONTHLY') {
 		const inMonth = rule.inMonth ?? (due ? {kind: 'date' as const, date: parted(due).date} : null)
 		says = span(rule.every, 'month')
-		if (inMonth?.kind === 'date') {
-			says += inMonth.date === -1 ? ' on the last day' : ` on the ${ordinal(inMonth.date)}`
-		} else if (inMonth) {
-			says += ` on the ${NTH[inMonth.nth]} ${NAMES[inMonth.day]}`
+		if (inMonth) {
+			says += ` on ${sayInMonth(inMonth)}`
 		}
 	} else {
 		says = span(rule.every, 'year')

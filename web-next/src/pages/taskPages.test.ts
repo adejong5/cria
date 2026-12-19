@@ -54,6 +54,13 @@ function shown(wrapper: VueWrapper, within = 'section'): string[] {
 	})
 }
 
+/** Waits for what is asked behind a list that already shows. */
+async function settled(): Promise<void> {
+	for (let turn = 0; turn < 6; turn++) {
+		await flushPromises()
+	}
+}
+
 function row(wrapper: VueWrapper, title: string) {
 	return wrapper.findAll('li[data-task]').find(each => each.find('a').text() === title)!
 }
@@ -210,6 +217,9 @@ describe('a list\'s tasks', () => {
 		world.schedules![1] = {has_time: false, timezone: 'UTC', rrule: 'FREQ=MONTHLY;BYMONTHDAY=31', rule_stalled: true}
 		world.unsettledFor = 2
 		const {wrapper, sent} = await open('/lists/2', world)
+		// The list shows without waiting for that: the repeat is marked, the warning comes after.
+		expect(row(wrapper, 'Milk').find('[data-mark="repeats"]').exists()).toBe(true)
+		await settled()
 		const asked = sent.asked.filter(address => address.startsWith('/tasks/schedules')).map(address => new URLSearchParams(address.split('?')[1]).get('task_ids'))
 		expect(asked).toEqual(['1,2,3', '1', '1'])
 		expect(row(wrapper, 'Milk').find('[data-mark="repeats"]').attributes('data-warns')).toBeDefined()
@@ -220,6 +230,7 @@ describe('a list\'s tasks', () => {
 		world.schedules![1] = {has_time: false, timezone: 'UTC', rrule: 'FREQ=DAILY'}
 		world.unsettledFor = 99
 		const {wrapper, sent} = await open('/lists/2', world)
+		await settled()
 		expect(sent.asked.filter(address => address.startsWith('/tasks/schedules'))).toHaveLength(4)
 		expect(row(wrapper, 'Milk').find('[data-mark="repeats"]').attributes('aria-label')).toBe('Repeats')
 	})

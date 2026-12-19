@@ -47,39 +47,63 @@ export interface TaskPage {
 	pages: number
 }
 
-async function pageOf(got: PaginatedTask): Promise<TaskPage> {
-	const tasks = (got.items ?? []).filter(isTask)
+/** The schedules of tasks. */
+async function schedulesOf(ids: number[]): Promise<Schedule[]> {
+	if (!ids.length) {
+		return []
+	}
 	// The server reads the ids as one value with commas between them ("1,2,3"),
 	// not as the value given once for each, which is how the client writes a list
 	// (issue #75: the API's description should say so, and this goes away).
-	const ask = async (ids: number[]) => ids.length
-		? (await criaTaskSchedulesList({
-			query: {task_ids: ids},
-			querySerializer: {array: {explode: false, style: 'form'}},
-		})).data ?? []
-		: []
-	let schedules = await ask(tasks.map(task => task.id))
-	// Whether a rule still gives a next date takes the server a moment for
-	// each: one request works out only so many, and leaves the rest out.
-	// Those are asked for again, a few times and no more: a row can do
-	// without the answer, and the task's panel asks for its own.
-	for (let tries = 0; tries < STALLED_TRIES; tries++) {
-		const open = schedules.filter(unsettled)
-		if (!open.length) {
-			break
-		}
-		const now = await ask(open.flatMap(each => each.task_id ?? []))
-		schedules = schedules.map(each => now.find(other => other.task_id === each.task_id) ?? each)
-	}
+	return (await criaTaskSchedulesList({
+		query: {task_ids: ids},
+		querySerializer: {array: {explode: false, style: 'form'}},
+	})).data ?? []
+}
+
+async function pageOf(queries: QueryClient, got: PaginatedTask): Promise<TaskPage> {
+	const tasks = (got.items ?? []).filter(isTask)
+	const schedules = await schedulesOf(tasks.map(task => task.id))
+	settleLater(queries, schedules)
 	return {tasks, schedules, page: got.page ?? 1, pages: got.total_pages ?? 1}
 }
 
-/** How often the schedules a request left unsettled are asked for again. */
+/** How often the schedules an answer left unsettled are asked for again. */
 const STALLED_TRIES = 3
 
 /** Whether the server hasn't yet said if a schedule's rule still gives a next date. */
-export function unsettled(schedule: Schedule | undefined): boolean {
-	return Boolean(schedule?.rrule) && schedule?.rule_stalled === undefined
+function unsettled(schedule: Schedule): boolean {
+	return Boolean(schedule.rrule) && schedule.rule_stalled === undefined
+}
+
+/**
+ * Whether a rule still gives a next date takes the server a moment for
+ * each: one request works out only so many, and leaves the rest out. The
+ * schedules that were read are shown as they are. Those left out are
+ * asked for again here, behind that, a few times and no more, and each
+ * answer is written where the task is held: a list's page, the task's
+ * panel.
+ */
+export function settleLater(queries: QueryClient, schedules: readonly Schedule[]): void {
+	if (!schedules.some(unsettled)) {
+		return
+	}
+	void (async () => {
+		// After what was read is held: an answer is written into that.
+		await new Promise(resolve => setTimeout(resolve, 0))
+		let open = schedules.filter(unsettled)
+		for (let tries = 0; tries < STALLED_TRIES && open.length; tries++) {
+			const now = await schedulesOf(open.flatMap(each => each.task_id ?? []))
+			for (const each of now) {
+				if (each.task_id !== undefined && !unsettled(each)) {
+					// Only what was asked: not over a rule that was changed meanwhile.
+					scheduleEverywhere(queries, each.task_id, held => held.rrule === each.rrule && unsettled(held) ? {...held, rule_stalled: each.rule_stalled} : held)
+				}
+			}
+			open = now.filter(unsettled)
+		}
+	// A row and a panel can do without the answer.
+	})().catch(() => undefined)
 }
 
 function nextPage(last: TaskPage): number | undefined {
@@ -96,6 +120,7 @@ const expand = ['comment_count'] as ['comment_count']
  * where the manual order puts a new task too.
  */
 export function useListTasks(list: MaybeRefOrGetter<number | undefined>, sort: MaybeRefOrGetter<Sort>, view: MaybeRefOrGetter<number | undefined>) {
+	const queries = useQueryClient()
 	return useInfiniteQuery({
 		queryKey: computed(() => [...TASKS, 'list', toValue(list), 'open', toValue(sort), toValue(view)] as const),
 		// What is asked is read from the key the answer is kept under, here and
@@ -105,10 +130,10 @@ export function useListTasks(list: MaybeRefOrGetter<number | undefined>, sort: M
 				throw new Error('no list to ask for')
 			}
 			if (order === 'manual' && inView !== undefined) {
-				return pageOf((await projectViewTasksList({path: {project, view: inView}, query: {page: pageParam, filter: OPEN, expand, ...sortParams('manual')}})).data)
+				return pageOf(queries, (await projectViewTasksList({path: {project, view: inView}, query: {page: pageParam, filter: OPEN, expand, ...sortParams('manual')}})).data)
 			}
 			const params = order === 'manual' ? {sort_by: ['id'], order_by: ['desc']} : sortParams(order)
-			return pageOf((await projectTasksList({path: {project}, query: {page: pageParam, filter: OPEN, expand, ...params}})).data)
+			return pageOf(queries, (await projectTasksList({path: {project}, query: {page: pageParam, filter: OPEN, expand, ...params}})).data)
 		},
 		initialPageParam: 1,
 		getNextPageParam: nextPage,
@@ -118,13 +143,14 @@ export function useListTasks(list: MaybeRefOrGetter<number | undefined>, sort: M
 
 /** A list's finished tasks, the last finished first. Asked for only where they are shown. */
 export function useDoneTasks(list: MaybeRefOrGetter<number | undefined>, wanted: MaybeRefOrGetter<boolean>) {
+	const queries = useQueryClient()
 	return useInfiniteQuery({
 		queryKey: computed(() => [...TASKS, 'list', toValue(list), 'done'] as const),
 		queryFn: async ({pageParam, queryKey: [, , project]}) => {
 			if (project === undefined) {
 				throw new Error('no list to ask for')
 			}
-			return pageOf((await projectTasksList({
+			return pageOf(queries, (await projectTasksList({
 				path: {project},
 				query: {page: pageParam, filter: 'done = true', expand, sort_by: ['done_at', 'id'], order_by: ['desc', 'desc']},
 			})).data)
@@ -151,6 +177,7 @@ const ZONES_SPAN = 26 * 3_600_000
  * behind a long list of what is overdue.
  */
 export function useDueTasks(which: 'before' | 'on' | 'after', day: MaybeRefOrGetter<Day>, zone: MaybeRefOrGetter<string>) {
+	const queries = useQueryClient()
 	return useInfiniteQuery({
 		queryKey: computed(() => [...TASKS, 'due', which, toValue(day), toValue(zone)] as const),
 		queryFn: async ({pageParam, queryKey: [, , , ofDay, inZone]}) => {
@@ -162,7 +189,7 @@ export function useDueTasks(which: 'before' | 'on' | 'after', day: MaybeRefOrGet
 				on: `due_date >= ${at(start - ZONES_SPAN)} && due_date < ${at(end + ZONES_SPAN)}`,
 				after: `due_date >= ${at(end - ZONES_SPAN)}`,
 			}[which]
-			return pageOf((await tasksList({query: {page: pageParam, filter: `${OPEN} && ${range}`, expand, sort_by: ['due_date', 'id'], order_by: ['asc', 'asc']}})).data)
+			return pageOf(queries, (await tasksList({query: {page: pageParam, filter: `${OPEN} && ${range}`, expand, sort_by: ['due_date', 'id'], order_by: ['asc', 'asc']}})).data)
 		},
 		initialPageParam: 1,
 		getNextPageParam: nextPage,

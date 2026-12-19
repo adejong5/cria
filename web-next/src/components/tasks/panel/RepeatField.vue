@@ -219,7 +219,7 @@
 import {computed, reactive, ref, useId, watch} from 'vue'
 import CButton from '@/components/ui/CButton.vue'
 import type {Day} from '@/tasks/days'
-import {type Classic, classicRepeat, type InMonth, presetsFor, type Rule, ruleOf, rruleOf, sameRule, sayRepeat, sayRule, type Unit, WEEK, type Weekday, weekdayName, weekdayOf} from '@/tasks/repeat'
+import {type Classic, classicRepeat, type InMonth, presetsFor, type Rule, ruleOf, rruleOf, sameInMonth, sameRule, sayInMonth, sayRepeat, sayRule, type Unit, WEEK, type Weekday, weekdayName, weekdayOf} from '@/tasks/repeat'
 
 /**
  * How a task repeats: a choice among the usual ones, named for the day
@@ -294,11 +294,10 @@ const units: readonly {value: Unit, one: string, more: string}[] = [
 const inMonths = computed(() => {
 	const all: InMonth[] = presets.value.flatMap(preset => preset.rule.inMonth ?? [])
 	const has = held.value?.inMonth
-	if (has && !all.some(each => JSON.stringify(each) === JSON.stringify(has))) {
+	if (has && !all.some(each => sameInMonth(each, has))) {
 		all.push(has)
 	}
-	const label = (inMonth: InMonth) => sayRule({unit: 'MONTHLY', every: 1, days: [], inMonth, ends: {kind: 'never'}}, props.due).replace('Every month on', 'On')
-	return all.map(inMonth => ({inMonth, label: label(inMonth)}))
+	return all.map(inMonth => ({inMonth, label: `On ${sayInMonth(inMonth)}`}))
 })
 
 // The rule being made. It starts from the task's, or the classic one, or a week.
@@ -318,7 +317,7 @@ function start(): void {
 	draft.unit = from.unit
 	draft.every = from.every
 	draft.days = from.days.length || !props.due ? [...from.days] : [weekdayOf(props.due)]
-	draft.inMonth = Math.max(0, inMonths.value.findIndex(each => JSON.stringify(each.inMonth) === JSON.stringify(from.inMonth)))
+	draft.inMonth = Math.max(0, inMonths.value.findIndex(each => sameInMonth(each.inMonth, from.inMonth)))
 	draft.ends = from.ends.kind
 	draft.until = from.ends.kind === 'on' ? from.ends.day : ''
 	draft.times = from.ends.kind === 'after' ? from.ends.times : 5

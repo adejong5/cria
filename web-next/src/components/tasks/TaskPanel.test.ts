@@ -532,7 +532,10 @@ describe('the task panel', () => {
 		world.schedules = {5: {has_time: false, timezone: 'America/Chicago', rrule: 'FREQ=MONTHLY;BYMONTHDAY=31', rule_stalled: true}}
 		world.unsettledFor = 2
 		const {wrapper, sent} = await open(world)
-		expect(sent.asked.filter(address => address === '/tasks/5/schedule')).toHaveLength(3)
+		for (let turn = 0; turn < 6; turn++) {
+			await flushPromises()
+		}
+		expect(sent.asked.filter(address => address.startsWith('/tasks/schedules'))).toHaveLength(2)
 		expect(wrapper.find('[data-repeat-stalled]').text()).toContain('Completing the task will end the repeat.')
 		expect(sent).toEqual([])
 	})
