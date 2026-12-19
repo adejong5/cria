@@ -219,7 +219,7 @@
 import {computed, reactive, ref, useId, watch} from 'vue'
 import CButton from '@/components/ui/CButton.vue'
 import type {Day} from '@/tasks/days'
-import {type Classic, classicRepeat, type InMonth, type InYear, presetsFor, type Rule, ruleOf, rruleOf, sameInMonth, sameRule, sayInMonth, sayRepeat, sayRule, saySkips, type Unit, WEEK, type Weekday, weekdayName, weekdayOf} from '@/tasks/repeat'
+import {type Classic, classicRepeat, type InMonth, type InYear, presetsFor, type Rule, ruleOf, ruleWith, rruleOf, sameInMonth, sameRule, sayInMonth, sayRepeat, sayRule, saySkips, type Unit, WEEK, type Weekday, weekdayName, weekdayOf} from '@/tasks/repeat'
 
 /**
  * How a task repeats: a choice among the usual ones, named for the day
@@ -315,7 +315,7 @@ const draft = reactive({
 })
 
 function start(): void {
-	const from: Rule = held.value ?? old.value?.rule ?? {unit: 'WEEKLY', every: 1, days: [], inMonth: null, inYear: null, ends: {kind: 'never'}}
+	const from: Rule = held.value ?? old.value?.rule ?? ruleWith('WEEKLY')
 	draft.unit = from.unit
 	draft.every = from.every
 	draft.days = from.days.length || !props.due ? [...from.days] : [weekdayOf(props.due)]

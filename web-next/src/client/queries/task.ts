@@ -102,10 +102,13 @@ export function useTaskEvent(id: MaybeRefOrGetter<number | undefined>, wanted: M
  * `inLists: false` is for a change no list shows anything of: a list
  * that is loading is then left to load. `gone` is for the change that
  * puts the task in the trash: unless it is refused, nothing of the task
- * is asked for again, by this change or for an earlier one.
+ * is asked for again, by this change or for an earlier one. `dated` is
+ * for a change to when the task is due or how it repeats: an answer
+ * about its rule that is on its way is then about the task as it was
+ * (see began). A title or notes that are saved leave that answer good.
  */
-async function inTurn<Answer>(queries: QueryClient, id: number, touched: readonly unknown[] | null, show: () => void, send: () => Promise<Answer>, {again = true, event = false, inLists = true, gone = false}: {again?: boolean, event?: boolean, inLists?: boolean, gone?: boolean} = {}): Promise<Answer> {
-	began(queries, id)
+async function inTurn<Answer>(queries: QueryClient, id: number, touched: readonly unknown[] | null, show: () => void, send: () => Promise<Answer>, {again = true, event = false, inLists = true, gone = false, dated = false}: {again?: boolean, event?: boolean, inLists?: boolean, gone?: boolean, dated?: boolean} = {}): Promise<Answer> {
+	began(queries, dated ? id : undefined)
 	// An answer that is on its way was asked before this change: it mustn't
 	// undo what is shown. A list that was being loaded is given up, and so
 	// every list is asked for again after the change, whatever it touched.
@@ -235,7 +238,7 @@ export function useChangeTask() {
 				}
 			}
 			taskEverywhere(queries, id, task => ({...task, ...now}))
-		}, {event: inEvent(fields, timing), again: !notesAlone(fields, timing), inLists: !notesAlone(fields, timing)})
+		}, {event: inEvent(fields, timing), again: !notesAlone(fields, timing), inLists: !notesAlone(fields, timing), dated: Boolean(timing) || 'due_date' in fields})
 	}
 
 	/** Puts a label on the task, or takes it off. */

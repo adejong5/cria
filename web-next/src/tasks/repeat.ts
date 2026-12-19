@@ -44,6 +44,16 @@ export interface Rule {
 	ends: Ends
 }
 
+const NO_END: Ends = {kind: 'never'}
+
+/** A rule that says no more than how often, and whatever `more` says. */
+export function ruleWith(unit: Unit, more: Partial<Omit<Rule, 'unit'>> = {}): Rule {
+	return {unit, every: 1, days: [], inMonth: null, inYear: null, ends: NO_END, ...more}
+}
+
+// Said of a repeat whose next date is counted from the day the task is finished.
+const FROM_DONE = ', counted from the day it is finished'
+
 function isWeekday(text: string): text is Weekday {
 	return (WEEK as readonly string[]).includes(text)
 }
@@ -98,7 +108,7 @@ export function ruleOf(rrule: string, zone: string): Rule | null {
 		return null
 	}
 
-	const rule: Rule = {unit, every, days: [], inMonth: null, inYear: null, ends: {kind: 'never'}}
+	const rule = ruleWith(unit, {every})
 
 	const until = take('UNTIL')
 	const count = take('COUNT')
@@ -213,8 +223,6 @@ function daysInMonth(day: Day): number {
 	return new Date(Date.UTC(year, month, 0)).getUTCDate()
 }
 
-const NO_END: Ends = {kind: 'never'}
-
 export interface Preset {
 	id: 'daily' | 'weekdays' | 'weekly' | 'monthly-date' | 'monthly-weekday' | 'yearly'
 	label: string
@@ -235,13 +243,13 @@ export function presetsFor(due: Day): Preset[] {
 	// the last day of its month is offered the last day of each.
 	const onDate = date > 28 && date === daysInMonth(due) ? -1 : date
 	const rules: Pick<Preset, 'id' | 'rule'>[] = [
-		{id: 'daily', rule: {unit: 'DAILY', every: 1, days: [], inMonth: null, inYear: null, ends: NO_END}},
-		{id: 'weekdays', rule: {unit: 'WEEKLY', every: 1, days: ['MO', 'TU', 'WE', 'TH', 'FR'], inMonth: null, inYear: null, ends: NO_END}},
-		{id: 'weekly', rule: {unit: 'WEEKLY', every: 1, days: [day], inMonth: null, inYear: null, ends: NO_END}},
-		{id: 'monthly-date', rule: {unit: 'MONTHLY', every: 1, days: [], inMonth: {kind: 'date', date: onDate}, inYear: null, ends: NO_END}},
-		{id: 'monthly-weekday', rule: {unit: 'MONTHLY', every: 1, days: [], inMonth: {kind: 'weekday', nth, day}, inYear: null, ends: NO_END}},
+		{id: 'daily', rule: ruleWith('DAILY')},
+		{id: 'weekdays', rule: ruleWith('WEEKLY', {days: ['MO', 'TU', 'WE', 'TH', 'FR']})},
+		{id: 'weekly', rule: ruleWith('WEEKLY', {days: [day]})},
+		{id: 'monthly-date', rule: ruleWith('MONTHLY', {inMonth: {kind: 'date', date: onDate}})},
+		{id: 'monthly-weekday', rule: ruleWith('MONTHLY', {inMonth: {kind: 'weekday', nth, day}})},
 		// 29 February isn't in every year: the last day of February is.
-		{id: 'yearly', rule: {unit: 'YEARLY', every: 1, days: [], inMonth: null, inYear: {month, date: month === 2 && date === 29 ? -1 : date}, ends: NO_END}},
+		{id: 'yearly', rule: ruleWith('YEARLY', {inYear: {month, date: month === 2 && date === 29 ? -1 : date}})},
 	]
 	return rules.map(each => ({...each, label: sayRule(each.rule, due)}))
 }
@@ -370,17 +378,16 @@ const DAY = 86_400
 /** A classic repeat in words, and as the rule it comes to when there is one (none repeats more often than daily). */
 export function classicRepeat(classic: Classic): {says: string, rule: Rule | null, fromDone: boolean} | null {
 	const fromDone = classic.mode === 2
-	const tail = fromDone ? ', counted from the day it is finished' : ''
+	const tail = fromDone ? FROM_DONE : ''
 	if (classic.mode === 1) {
-		const rule: Rule = {unit: 'MONTHLY', every: 1, days: [], inMonth: null, inYear: null, ends: NO_END}
-		return {says: 'Every month', rule, fromDone: false}
+		return {says: 'Every month', rule: ruleWith('MONTHLY'), fromDone: false}
 	}
 	if (!(classic.after > 0)) {
 		return null
 	}
 	for (const [unit, seconds, one] of [['WEEKLY', 7 * DAY, 'week'], ['DAILY', DAY, 'day']] as const) {
 		if (classic.after % seconds === 0) {
-			const rule: Rule = {unit, every: classic.after / seconds, days: [], inMonth: null, inYear: null, ends: NO_END}
+			const rule = ruleWith(unit, {every: classic.after / seconds})
 			return {says: span(rule.every, one) + tail, rule, fromDone}
 		}
 	}
@@ -398,6 +405,6 @@ export function sayRepeat(has: {rrule: string, from: 'due' | 'completion', class
 		return classicRepeat(has.classic)?.says ?? ''
 	}
 	const rule = ruleOf(has.rrule, has.zone)
-	const tail = has.from === 'completion' ? ', counted from the day it is finished' : ''
+	const tail = has.from === 'completion' ? FROM_DONE : ''
 	return `${rule ? sayRule(rule, has.due, has.today) : `By a rule set elsewhere: ${has.rrule}`}${tail}`
 }

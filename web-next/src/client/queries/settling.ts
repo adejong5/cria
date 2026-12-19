@@ -135,15 +135,18 @@ export function settleBehind(queries: QueryClient, held: Held): void {
 			if (asker !== person) {
 				continue
 			}
-			// A task that was changed meanwhile is asked about again, as it is
-			// now. That is a try like any other: changes that keep coming
-			// don't keep this asking.
+			// A task that was changed meanwhile is asked about again, as it is now.
 			const answers = new Map(now.flatMap(each => each.task_id !== undefined && !unsettled(each) && state.same.has(each.task_id) ? [[each.task_id, each] as const] : []))
-			tried(tasks.filter(task => !answers.has(task)))
-			answers.forEach((_answer, task) => waiting.delete(task))
+			// The server works out as many as it has the time for in one
+			// request, and leaves the rest for the next: a round that settled
+			// some is no try for the others. One that settled none is, so that
+			// neither a rule the server never settles nor changes that keep
+			// coming keep this asking.
 			if (!answers.size) {
+				tried(tasks)
 				continue
 			}
+			answers.forEach((_answer, task) => waiting.delete(task))
 			// Written once for all the answers. Only what was asked: not over a
 			// repeat that was changed meanwhile. Whether a rule gives a next
 			// date goes by where it counts from, too.

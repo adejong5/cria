@@ -86,6 +86,19 @@ describe('the schedules an answer left unsettled', () => {
 		expect(asked).toHaveLength(TRIES + 2)
 	})
 
+	it('are asked for as long as each request settles some: the server does as many as it has the time for', async () => {
+		const {asked, wrote, fetched} = client()
+		const all = Array.from({length: 12}, (_each, at) => at + 1)
+		await fetched('a', all.map(task => rule(task)))
+		// Two at a time: six requests, twice as many as a task has tries.
+		for (let round = 0; round < 6; round++) {
+			expect(asked.at(-1)!.tasks).toEqual(all.slice(round * 2))
+			await asked.at(-1)!.answer(all.slice(round * 2).map((task, at) => at < 2 ? rule(task, task % 2 === 0) : rule(task)))
+		}
+		expect(asked).toHaveLength(6)
+		expect(wrote.flat().map(schedule => schedule.task_id)).toEqual(all)
+	})
+
 	it('are asked for again when the task was changed meanwhile, and its answer dropped', async () => {
 		const {queries, asked, wrote, fetched} = client()
 		await fetched('a', [rule(1), rule(2)])
