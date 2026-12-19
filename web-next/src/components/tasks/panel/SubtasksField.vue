@@ -1,5 +1,7 @@
 <template>
+	<!-- Nothing at all for a task that has neither, where nothing can be added. -->
 	<section
+		v-if="parents.length || subtasks.length || mayWrite"
 		class="flex flex-col gap-2"
 		:aria-labelledby="subtasks.length || mayWrite ? uid + '-heading' : undefined"
 		:aria-label="subtasks.length || mayWrite ? undefined : 'Subtask of'"

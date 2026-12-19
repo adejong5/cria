@@ -969,6 +969,6 @@ describe('subtasks in the panel', () => {
 		// And nothing at all of subtasks where there are none to show.
 		wrapper.unmount()
 		const none = await open(home({project_id: 3}))
-		expect(none.wrapper.find('[data-subtasks] h3').exists()).toBe(false)
+		expect(none.wrapper.find('[data-subtasks]').exists()).toBe(false)
 	})
 })

@@ -280,7 +280,6 @@ function relatedTo(queries: QueryClient, id: number): Set<number> {
 export function taskEverywhere(queries: QueryClient, id: number, change: (task: Task) => Task): void {
 	// Who holds a copy is read before the change: in the lists only those are gone to, not every task there is.
 	const holders = relatedTo(queries, id)
-	inPagesWith(queries, id, page => ({...page, tasks: page.tasks.map(task => task.id === id ? change(task) : task)}))
 	inOne(queries, id, one => ({...one, task: change(one.task)}))
 	// Of what a related task holds of it, only what was changed: its own
 	// parents and subtasks, say, are not held there.
@@ -293,9 +292,16 @@ export function taskEverywhere(queries: QueryClient, id: number, change: (task: 
 			return {...change(each), related_tasks: each.related_tasks}
 		})])),
 	})
-	for (const holder of holders) {
-		inPagesWith(queries, holder, page => ({...page, tasks: page.tasks.map(task => task.id === holder ? asRelated(task) : task)}))
-	}
+	// The lists are gone through once, for the task and for those that hold a
+	// copy alike. One that has none of them is left as it is held, and isn't
+	// drawn again.
+	const inList = (task: Task): Task => task.id === id ? change(task) : holders.has(task.id) ? asRelated(task) : task
+	queries.setQueriesData<Pages>({queryKey: TASKS}, held => {
+		if (!held?.pages.some(page => page.tasks.some(task => task.id === id || holders.has(task.id)))) {
+			return held
+		}
+		return {...held, pages: held.pages.map(page => page.tasks.some(task => task.id === id || holders.has(task.id)) ? {...page, tasks: page.tasks.map(inList)} : page)}
+	})
 	// The tasks held by themselves are few (the panels that were opened), and
 	// one of them can be the only place the task is held at all: a subtask
 	// in its parent's panel. Each is looked at.
