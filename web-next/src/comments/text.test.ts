@@ -2,6 +2,13 @@
 import {describe, expect, it, vi} from 'vitest'
 import {asHtml, asText, mentionAt, mentionsOf, shownComment, suggested} from '@/comments/text'
 
+// The DOM's own, for the spies that look on while a comment is made ready.
+const ParentAppend = Element.prototype.append
+const appendChild = Node.prototype.appendChild
+const insertBefore = Node.prototype.insertBefore
+const insertAdjacentHTML = Element.prototype.insertAdjacentHTML
+const innerHTML = Object.getOwnPropertyDescriptor(Element.prototype, 'innerHTML')!
+
 const people = [{username: 'sam', name: 'Sam Doe'}, {username: 'robin'}, {username: 'j.doe', name: 'Jo "J" Doe'}]
 
 describe('a comment that is shown', () => {
@@ -12,33 +19,56 @@ describe('a comment that is shown', () => {
 	})
 
 	it('is never put into the page before it is safe: an image there would load, and run what it carries', () => {
-		// Whatever is added to an element of the page's own document while a comment is made ready.
-		const added: Node[] = []
-		const spied = [
+		// Whatever is put into an element of the page's own document while a comment is made ready.
+		// Everything is still done as it is: the spies only look on.
+		const put: string[] = []
+		const inPage = (element: Node) => element.ownerDocument === document
+		const spies = [
 			vi.spyOn(Element.prototype, 'append').mockImplementation(function (this: Element, ...nodes) {
-				if (this.ownerDocument === document) {
-					added.push(...nodes.filter(node => typeof node !== 'string'))
+				if (inPage(this)) {
+					put.push('append')
 				}
+				return ParentAppend.apply(this, nodes)
 			}),
-			vi.spyOn(Node.prototype, 'appendChild').mockImplementation(function (this: Node, node) {
-				if (this.ownerDocument === document) {
-					added.push(node)
+			vi.spyOn(Node.prototype, 'appendChild').mockImplementation(function <T extends Node>(this: Node, node: T): T {
+				if (inPage(this)) {
+					put.push('appendChild')
 				}
-				return node
+				return appendChild.call(this, node) as T
 			}),
+			vi.spyOn(Node.prototype, 'insertBefore').mockImplementation(function <T extends Node>(this: Node, node: T, before: Node | null): T {
+				if (inPage(this)) {
+					put.push('insertBefore')
+				}
+				return insertBefore.call(this, node, before) as T
+			}),
+			vi.spyOn(Element.prototype, 'insertAdjacentHTML').mockImplementation(function (this: Element, where, html) {
+				if (inPage(this)) {
+					put.push('insertAdjacentHTML')
+				}
+				insertAdjacentHTML.call(this, where, html)
+			}),
+			// A template's own content is the one place that is inert.
+			vi.spyOn(Element.prototype, 'innerHTML', 'set').mockImplementation(function (this: Element, html: string) {
+				if (inPage(this) && !(this instanceof HTMLTemplateElement)) {
+					put.push('innerHTML')
+				}
+				innerHTML.set!.call(this, html)
+			}),
+			vi.spyOn(document, 'adoptNode'),
+			vi.spyOn(document, 'importNode'),
 		]
-		const adopted = vi.spyOn(document, 'adoptNode')
-		const imported = vi.spyOn(document, 'importNode')
+		let shown: string
 		try {
-			shownComment('<p>Look<img src="https://example.com/x.png" onerror="alert(1)"> <mention-user data-id="sam"></mention-user></p>')
+			shown = shownComment('<p>Look<img src="https://example.com/x.png" onerror="alert(1)"> <mention-user data-id="sam"></mention-user></p>')
+			expect(spies[5]).not.toHaveBeenCalled()
+			expect(spies[6]).not.toHaveBeenCalled()
 		} finally {
-			spied.forEach(spy => spy.mockRestore())
+			spies.forEach(spy => spy.mockRestore())
 		}
-		expect(added).toEqual([])
-		expect(adopted).not.toHaveBeenCalled()
-		expect(imported).not.toHaveBeenCalled()
-		adopted.mockRestore()
-		imported.mockRestore()
+		// It ran as it does: the comment came out whole.
+		expect(shown).toBe('<p>Look[image] <strong>@sam</strong></p>')
+		expect(put).toEqual([])
 	})
 
 	it('shows a mention by the name it has', () => {

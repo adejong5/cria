@@ -205,9 +205,27 @@ const toasts = useToasts()
 const comments = useComments(() => props.task)
 const changes = useCommentChanges()
 
+/**
+ * What each comment says, made ready once: safe to show, and as the
+ * text it was written as. Kept by what the comment says, for as long as
+ * a comment says it: the day turning over, or one comment changing,
+ * doesn't take all of them apart again.
+ */
+let ready = new Map<string, {html: string, text: string | null}>()
+function readied(all: readonly {comment?: string}[]): typeof ready {
+	const now: typeof ready = new Map()
+	for (const {comment = ''} of all) {
+		now.set(comment, ready.get(comment) ?? {html: shownComment(comment), text: asText(comment)})
+	}
+	ready = now
+	return now
+}
+const said = computed(() => readied(comments.data.value ?? []))
+
 const shown = computed(() => (comments.data.value ?? []).map(each => {
 	const at = each.created ? new Date(each.created) : null
 	const mine = props.me !== undefined && each.author?.id === props.me
+	const its = said.value.get(each.comment ?? '')!
 	return {
 		id: each.id,
 		who: each.author?.name || each.author?.username || 'Someone',
@@ -216,9 +234,9 @@ const shown = computed(() => (comments.data.value ?? []).map(each => {
 		// The server stamps both when it is written: only a later change counts.
 		edited: Boolean(each.created && each.updated && Date.parse(each.updated) - Date.parse(each.created) > 1000),
 		mine,
-		html: shownComment(each.comment ?? ''),
-		// Asked only of a person's own: those are the ones that can be changed.
-		text: mine ? asText(each.comment ?? '') : null,
+		html: its.html,
+		// Only a person's own can be changed.
+		text: mine ? its.text : null,
 	}
 }))
 

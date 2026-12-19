@@ -1030,11 +1030,14 @@ describe('comments in the panel', () => {
 		const {wrapper, sent} = await open(talked())
 		await box(wrapper).trigger('focus')
 		await flushPromises()
+		;(box(wrapper).element as HTMLTextAreaElement).focus()
 		await write(box(wrapper), 'Thanks @sam!\n<b>Done</b>')
 		await wrapper.find('[data-comment-new]').trigger('submit')
 		await flushPromises()
 		expect(changes(sent)).toEqual(['POST /tasks/5/comments {"comment":"<p>Thanks <mention-user data-id=\\"sam\\" data-label=\\"Sam Doe\\"></mention-user>!</p><p>&lt;b&gt;Done&lt;/b&gt;</p>"}'])
 		expect(said(wrapper)[2]).toBe('robinToday, 12:01 PMThanks @Sam Doe!<b>Done</b> Change Delete')
+		// The keyboard is still in the field: the next comment is written without reaching for it.
+		expect(document.activeElement).toBe(box(wrapper).element)
 		expect((box(wrapper).element as HTMLTextAreaElement).value).toBe('')
 	})
 
@@ -1058,7 +1061,9 @@ describe('comments in the panel', () => {
 		await box(wrapper).trigger('focus')
 		await flushPromises()
 		await write(box(wrapper), '@')
+		// As a key is pressed: down, and up again.
 		await box(wrapper).trigger('keydown', {key: 'Escape'})
+		await box(wrapper).trigger('keyup', {key: 'Escape'})
 		expect(box(wrapper).attributes('aria-expanded')).toBe('false')
 		expect(wrapper.emitted('close')).toBeUndefined()
 		expect((box(wrapper).element as HTMLTextAreaElement).value).toBe('@')

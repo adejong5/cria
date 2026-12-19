@@ -15,12 +15,13 @@
 				:aria-controls="uid + '-people'"
 				:aria-activedescendant="offered.length ? `${uid}-person-${at}` : undefined"
 				:aria-describedby="uid + '-hint'"
-				:disabled="busy"
+				:readonly="busy"
+				:aria-busy="busy"
 				class="field-sizing-content min-h-tap w-full resize-none rounded-control border border-border-strong bg-surface px-3 py-2 text-base text-text"
 				data-comment-text
 				@input="onInput"
 				@keydown="onKey"
-				@keyup="look"
+				@keyup="onKeyup"
 				@click="look"
 				@focus="emit('people')"
 				@blur="offered = []"
@@ -89,7 +90,9 @@ import {composing} from '@/keys'
 /**
  * Where a comment is written: plain text, with the people who can see
  * the task offered after an @. Enter makes a new line; Ctrl or ⌘ with
- * Enter sends, as the button does.
+ * Enter sends, as the button does. While it is being sent it can't be
+ * written in, and the keyboard stays in it: a field that is turned off
+ * lets go of it.
  */
 const props = defineProps<{
 	modelValue: string
@@ -130,6 +133,21 @@ function look(): void {
 	const name = element && element.selectionStart === element.selectionEnd ? mentionAt(element.value, element.selectionStart) : null
 	offered.value = name ? suggested(name.letters, props.people) : []
 	at.value = Math.min(at.value, Math.max(0, offered.value.length - 1))
+}
+
+/** The keys that move the caret, which can put it in a name or take it out of one. */
+const MOVES = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown']
+
+/**
+ * Looks again once a key has moved the caret. Not after any other key:
+ * the Escape that closed the offer would open it again, and what is
+ * typed is looked at as it comes in.
+ */
+function onKeyup(event: KeyboardEvent): void {
+	// Up and down move among the people while they are offered, not the caret.
+	if (MOVES.includes(event.key) && !(offered.value.length && (event.key === 'ArrowUp' || event.key === 'ArrowDown'))) {
+		look()
+	}
 }
 
 function onInput(event: Event): void {
