@@ -257,11 +257,23 @@
 					</div>
 				</details>
 
+				<CommentsField
+					class="border-t border-border pt-4"
+					:task="id"
+					may-write
+					:me="user?.id"
+					:people="mentionable"
+					:zone="mine"
+					:today="today"
+					:classic="classic"
+					@people="peopleWanted = true"
+				/>
+
 				<p class="border-t border-border pt-3 text-sm text-muted">
 					<template v-if="created">
 						{{ created }}
 					</template>
-					Comments and attachments are in the
+					Attachments are in the
 					<a
 						:href="classic"
 						class="text-primary-text underline"
@@ -283,6 +295,16 @@
 					:may-write="false"
 					:list-name="listNameOf"
 				/>
+				<!-- Someone who can only read the task reads its comments too. -->
+				<CommentsField
+					:task="id"
+					:may-write="false"
+					:me="user?.id"
+					:people="[]"
+					:zone="mine"
+					:today="today"
+					:classic="classic"
+				/>
 			</TaskFacts>
 		</div>
 	</aside>
@@ -298,6 +320,7 @@ import {CAN_WRITE, mayChangeTasks, takesTasks, useLists} from '@/client/queries/
 import {useListPeople} from '@/client/queries/people'
 import {NotUnder, useSubtasks} from '@/client/queries/subtasks'
 import {useChangeTask, useTask} from '@/client/queries/task'
+import CommentsField from '@/components/tasks/panel/CommentsField.vue'
 import EventLine from '@/components/tasks/panel/EventLine.vue'
 import TaskFacts from '@/components/tasks/panel/TaskFacts.vue'
 import TaskNotes from '@/components/tasks/panel/TaskNotes.vue'
@@ -561,6 +584,8 @@ const peopleWanted = ref(false)
 const people = useListPeople(() => task.value?.project_id, peopleWanted)
 const asPerson = (person: {id?: number, name?: string, username?: string}): Option => ({id: person.id ?? 0, label: person.name ? `${person.name} (${person.username ?? ''})` : person.username ?? ''})
 const peopleOptions = computed(() => (people.data.value ?? []).map(asPerson))
+/** The people a comment can mention: those who can see the task's list, by their username. */
+const mentionable = computed(() => (people.data.value ?? []).flatMap(person => person.username ? [{username: person.username, name: person.name}] : []))
 const ownPeople = computed(() => (task.value?.assignees ?? []).map(asPerson))
 const peopleIds = computed(() => ownPeople.value.map(person => person.id))
 

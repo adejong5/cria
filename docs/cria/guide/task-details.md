@@ -62,4 +62,4 @@ Images in notes are not loaded. Cria shows `[image]` in their place.
 
 ## Still in the classic app
 
-Comments and attachments are not in the panel yet. The panel links to the task in the classic app for those.
+Attachments are not in the panel yet. The panel links to the task in the classic app for those. [Comments](./comments) are at the end of the panel.

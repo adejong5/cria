@@ -75,10 +75,21 @@ export interface World {
 	refuses?: (path: string, method: string) => boolean
 	/** Whether asking for this path, with this filter, fails on the server's side. */
 	fails?: (path: string, filter: string) => boolean
+	/** The comments of each task, by the task's id, oldest first. */
+	comments?: Record<number, StoredComment[]>
 	/** The tasks each task is a subtask of, by the subtask's id. */
 	parents?: Record<number, number[]>
 	/** The state of each task's calendar event, by the task's id. */
 	events?: Record<number, {state: string, link?: string, user_id?: number}>
+}
+
+/** A comment as the stand-in server keeps it. */
+export interface StoredComment {
+	id: number
+	comment: string
+	author: {id: number, username: string, name?: string}
+	created: string
+	updated: string
 }
 
 const NO_DATE = '0001-01-01T00:00:00Z'
@@ -224,6 +235,9 @@ export function server(world: World) {
 			if (parts[2] === 'calendar-event') {
 				return json({state: 'none', link: '', user_id: 1, ...world.events?.[id]})
 			}
+			if (parts[2] === 'comments') {
+				return json({items: world.comments?.[id] ?? [], page: 1, total_pages: 1})
+			}
 			if (parts.length === 2) {
 				const list = world.lists.find(each => each.id === one.project_id)
 				return json(withRelated({due_date: NO_DATE, start_date: NO_DATE, end_date: NO_DATE, ...one, position: 0, max_permission: list?.max_permission ?? 0}))
@@ -285,6 +299,41 @@ export function server(world: World) {
 		if (input.method === 'DELETE' && parts.length === 2) {
 			task.deleted = true
 			return new Response(null, {status: 204})
+		}
+		if (parts[2] === 'comments') {
+			const comments = (world.comments ??= {})[id] ??= []
+			const stamp = () => new Date(Date.parse('2026-12-18T18:00:00Z') + ++stamps * 60_000).toISOString().replace('.000Z', 'Z')
+			if (input.method === 'POST') {
+				const made: StoredComment = {
+					id: Math.max(0, ...Object.values(world.comments).flat().map(each => each.id)) + 1,
+					comment: (body as {comment: string}).comment,
+					// As the server does: it is by who asks.
+					author: {id: 1, username: 'robin'},
+					created: stamp(),
+					updated: '',
+				}
+				made.updated = made.created
+				comments.push(made)
+				return json(made, 201)
+			}
+			const comment = comments.find(each => each.id === Number(parts[3]))
+			if (!comment) {
+				return problem(404, 'This task comment does not exist.')
+			}
+			// As the server does: a comment is changed and deleted by who wrote it.
+			if (comment.author.id !== 1) {
+				return problem(403, 'Forbidden')
+			}
+			if (input.method === 'DELETE') {
+				comments.splice(comments.indexOf(comment), 1)
+				return new Response(null, {status: 204})
+			}
+			if (input.method === 'PUT') {
+				comment.comment = (body as {comment: string}).comment
+				comment.updated = stamp()
+				// As the server does: the answer is the comment without who wrote it.
+				return json({id: comment.id, comment: comment.comment, created: comment.created, updated: comment.updated})
+			}
 		}
 		if (input.method === 'POST' && parts[2] === 'duplicate') {
 			const copy: StoredTask = {...task, id: Math.max(0, ...all.map(each => each.id)) + 1}

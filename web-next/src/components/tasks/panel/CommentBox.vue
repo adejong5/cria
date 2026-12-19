@@ -1,0 +1,184 @@
+<template>
+	<form
+		class="flex flex-col gap-2"
+		@submit.prevent="send"
+	>
+		<div class="relative flex flex-col">
+			<textarea
+				ref="field"
+				:value="modelValue"
+				rows="2"
+				role="combobox"
+				aria-autocomplete="list"
+				:aria-label="label"
+				:aria-expanded="offered.length > 0"
+				:aria-controls="uid + '-people'"
+				:aria-activedescendant="offered.length ? `${uid}-person-${at}` : undefined"
+				:aria-describedby="uid + '-hint'"
+				:disabled="busy"
+				class="field-sizing-content min-h-tap w-full resize-none rounded-control border border-border-strong bg-surface px-3 py-2 text-base text-text"
+				data-comment-text
+				@input="onInput"
+				@keydown="onKey"
+				@keyup="look"
+				@click="look"
+				@focus="emit('people')"
+				@blur="offered = []"
+			/>
+			<!-- The people a name being written could be. -->
+			<ul
+				v-show="offered.length"
+				:id="uid + '-people'"
+				role="listbox"
+				aria-label="People to mention"
+				class="absolute inset-x-0 top-full z-10 mt-1 flex flex-col rounded-card border border-border bg-surface py-1 shadow-lg"
+				data-mentions
+			>
+				<li
+					v-for="(person, index) in offered"
+					:id="`${uid}-person-${index}`"
+					:key="person.username"
+					role="option"
+					:aria-selected="index === at"
+					class="flex min-h-tap cursor-pointer items-center gap-2 px-3"
+					:class="index === at ? 'bg-primary-soft' : ''"
+					:data-mention="person.username"
+					@mousedown.prevent="choose(person)"
+				>
+					<span>{{ person.name || person.username }}</span>
+					<span
+						v-if="person.name"
+						class="text-sm text-muted"
+					>@{{ person.username }}</span>
+				</li>
+			</ul>
+		</div>
+		<div class="flex flex-wrap items-center gap-2">
+			<CButton
+				type="submit"
+				look="primary"
+				:busy="busy"
+				:disabled="!modelValue.trim()"
+				data-comment-send
+			>
+				{{ action }}
+			</CButton>
+			<CButton
+				v-if="cancels"
+				look="plain"
+				:disabled="busy"
+				data-comment-cancel
+				@click="emit('cancel')"
+			>
+				Cancel
+			</CButton>
+			<span
+				:id="uid + '-hint'"
+				class="text-sm text-muted"
+			>Type @ to mention someone, which tells them.</span>
+		</div>
+	</form>
+</template>
+
+<script setup lang="ts">
+import {nextTick, ref, useId, useTemplateRef} from 'vue'
+import CButton from '@/components/ui/CButton.vue'
+import {type Mentionable, mentionAt, suggested} from '@/comments/text'
+
+/**
+ * Where a comment is written: plain text, with the people who can see
+ * the task offered after an @. Enter makes a new line; Ctrl or ⌘ with
+ * Enter sends, as the button does.
+ */
+const props = defineProps<{
+	modelValue: string
+	/** The field's name, for someone who can't see it. */
+	label: string
+	/** What the button says: Comment, Save. */
+	action: string
+	people: readonly Mentionable[]
+	busy?: boolean
+	/** Whether it can be left without sending: a change to a comment. */
+	cancels?: boolean
+}>()
+
+const emit = defineEmits<{
+	'update:modelValue': [text: string]
+	send: []
+	cancel: []
+	/** The people are wanted: they are asked for only once someone is writing. */
+	people: []
+}>()
+
+const uid = useId()
+const field = useTemplateRef<HTMLTextAreaElement>('field')
+
+/** The people offered for the name at the caret, and which of them the keyboard is on. */
+const offered = ref<Mentionable[]>([])
+const at = ref(0)
+
+function look(): void {
+	const element = field.value
+	const name = element && element.selectionStart === element.selectionEnd ? mentionAt(element.value, element.selectionStart) : null
+	offered.value = name ? suggested(name.letters, props.people) : []
+	at.value = Math.min(at.value, Math.max(0, offered.value.length - 1))
+}
+
+function onInput(event: Event): void {
+	emit('update:modelValue', (event.target as HTMLTextAreaElement).value)
+	look()
+}
+
+/** Writes a person's name where one was being written, and leaves the caret after it. */
+async function choose(person: Mentionable): Promise<void> {
+	const element = field.value
+	const name = element ? mentionAt(element.value, element.selectionStart) : null
+	if (!element || !name) {
+		return
+	}
+	const before = `${element.value.slice(0, name.from)}@${person.username} `
+	emit('update:modelValue', before + element.value.slice(element.selectionStart).replace(/^ /, ''))
+	offered.value = []
+	await nextTick()
+	element.focus()
+	element.setSelectionRange(before.length, before.length)
+}
+
+function onKey(event: KeyboardEvent): void {
+	if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+		event.preventDefault()
+		send()
+		return
+	}
+	if (!offered.value.length) {
+		if (event.key === 'Escape' && props.cancels) {
+			// Leaves the change, not the task.
+			event.preventDefault()
+			event.stopPropagation()
+			emit('cancel')
+		}
+		return
+	}
+	if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+		event.preventDefault()
+		at.value = (at.value + (event.key === 'ArrowDown' ? 1 : offered.value.length - 1)) % offered.value.length
+	} else if (event.key === 'Enter' || event.key === 'Tab') {
+		event.preventDefault()
+		void choose(offered.value[at.value]!)
+	} else if (event.key === 'Escape') {
+		// Only the offer is closed: not the panel, and not what was written.
+		event.preventDefault()
+		event.stopPropagation()
+		offered.value = []
+	}
+}
+
+function send(): void {
+	if (props.modelValue.trim() && !props.busy) {
+		offered.value = []
+		emit('send')
+	}
+}
+
+defineExpose({focus: () => field.value?.focus()})
+</script>
