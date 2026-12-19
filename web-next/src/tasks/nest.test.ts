@@ -67,11 +67,14 @@ describe('what is folded', () => {
 		const {folded, set} = useFolded()
 		set(3, true)
 		set(7, true)
+		// Folded already: nothing is changed, and nothing written.
+		const before = folded.value
 		set(3, true)
-		expect([...folded.value]).toEqual([7, 3])
-		expect(localStorage.getItem(FOLDED_KEY)).toBe('[7,3]')
+		expect(folded.value).toBe(before)
+		expect([...folded.value]).toEqual([3, 7])
+		expect(localStorage.getItem(FOLDED_KEY)).toBe('[3,7]')
 		resetFolded()
-		expect([...folded.value]).toEqual([7, 3])
+		expect([...folded.value]).toEqual([3, 7])
 		set(7, false)
 		set(3, false)
 		expect(localStorage.getItem(FOLDED_KEY)).toBeNull()
