@@ -127,11 +127,18 @@ const waiting = computed(() => !props.ready && props.modelValue.includes('@'))
 /** The people offered for the name at the caret, and which of them the keyboard is on. */
 const offered = ref<Mentionable[]>([])
 const at = ref(0)
+let lettersWere: string | undefined
 
 function look(): void {
 	const element = field.value
 	const name = element && element.selectionStart === element.selectionEnd ? mentionAt(element.value, element.selectionStart) : null
 	offered.value = name ? suggested(name.letters, props.people) : []
+	// Other letters, other people: the keyboard is on the first of them again,
+	// not on whoever is now where it was.
+	if (name?.letters !== lettersWere) {
+		at.value = 0
+	}
+	lettersWere = name?.letters
 	at.value = Math.min(at.value, Math.max(0, offered.value.length - 1))
 }
 
@@ -186,6 +193,10 @@ function onKey(event: KeyboardEvent): void {
 			event.preventDefault()
 			event.stopPropagation()
 			emit('cancel')
+		} else if (event.key === 'Escape' && props.modelValue.trim()) {
+			// Something is written and not sent: the task stays open, or it would be lost without a word.
+			event.preventDefault()
+			event.stopPropagation()
 		}
 		return
 	}

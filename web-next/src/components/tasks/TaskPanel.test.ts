@@ -1069,6 +1069,35 @@ describe('comments in the panel', () => {
 		expect((box(wrapper).element as HTMLTextAreaElement).value).toBe('@')
 	})
 
+	it('keeps the task open on Escape while a comment is written and not sent', async () => {
+		const {wrapper} = await open(talked())
+		// Nothing written: Escape closes the task, as anywhere in it.
+		await box(wrapper).trigger('keydown', {key: 'Escape'})
+		expect(wrapper.emitted('close')).toHaveLength(1)
+		await write(box(wrapper), 'Half a thought')
+		await box(wrapper).trigger('keydown', {key: 'Escape'})
+		expect(wrapper.emitted('close')).toHaveLength(1)
+		expect((box(wrapper).element as HTMLTextAreaElement).value).toBe('Half a thought')
+	})
+
+	it('is on the first person again when other letters are written', async () => {
+		const world = talked()
+		world.people = {2: [robin, {id: 3, username: 'rae'}, sam, {id: 4, username: 'sol'}]}
+		const {wrapper} = await open(world)
+		await box(wrapper).trigger('focus')
+		await flushPromises()
+		await write(box(wrapper), '@')
+		await box(wrapper).trigger('keydown', {key: 'ArrowDown'})
+		await box(wrapper).trigger('keydown', {key: 'ArrowDown'})
+		// On the third of all four: sam.
+		expect(wrapper.find('[data-comment-new] [aria-selected="true"]').attributes('data-mention')).toBe('sam')
+		await write(box(wrapper), '@r')
+		expect(wrapper.find('[data-comment-new] [aria-selected="true"]').attributes('data-mention')).toBe('robin')
+		await box(wrapper).trigger('keydown', {key: 'Enter'})
+		await flushPromises()
+		expect((box(wrapper).element as HTMLTextAreaElement).value).toBe('@robin ')
+	})
+
 	it('keeps what was written when it couldn\'t be sent', async () => {
 		const {wrapper} = await open({...talked(), refuses: path => path.endsWith('/comments')})
 		await write(box(wrapper), 'Hello')
