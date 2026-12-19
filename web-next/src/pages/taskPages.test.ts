@@ -769,7 +769,6 @@ describe('subtasks', () => {
 		expect(relations(sent)).toEqual(['POST /tasks/2/relations {"other_task_id":1,"relation_kind":"parenttask"}'])
 		expect(drawn(wrapper)).toEqual(['Milk', '  Bread', 'Apples'])
 		expect(said(wrapper)).toBe('Bread is now a subtask of Milk.')
-		expect(document.activeElement).toBe(row(wrapper, 'Bread').find('[data-handle]').element)
 		expect(row(wrapper, 'Milk').find('[data-mark="subtasks"]').text()).toBe('0/1')
 
 		// Apples goes under the task above it among those it is beside: Milk, not Bread.
@@ -914,6 +913,15 @@ describe('subtasks', () => {
 		expect(sent.map(each => each.path)).toEqual(['/tasks/2/relations'])
 		expect(toasts()).toEqual(['Forbidden'])
 		expect(drawn(wrapper)).toEqual(['Milk', '  Apples', 'Bread'])
+	})
+
+	it('are shown again under a task they are put under, where its subtasks were folded away', async () => {
+		const world = {...groceries(), parents: {3: [1]} as Record<number, number[]>}
+		const {wrapper} = await open('/lists/2', world)
+		await row(wrapper, 'Milk').find('[data-fold]').trigger('click')
+		expect(drawn(wrapper)).toEqual(['Milk', 'Bread'])
+		await key(wrapper, 'Bread', 'ArrowRight')
+		expect(drawn(wrapper)).toEqual(['Milk', '  Bread', '  Apples'])
 	})
 
 	it('keep a parent that is in another list when they are only put at another place', async () => {

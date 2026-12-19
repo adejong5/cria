@@ -307,6 +307,11 @@ function putUnder(row: Row, to: Row | null, position?: number): boolean {
 	if (there || to?.task.id === row.task.id || (to && isBelow(openTree.value, to.task.id, row.task.id))) {
 		return false
 	}
+	// Under a task whose subtasks are folded away, it would be gone from
+	// sight, and the keyboard with it: they are shown.
+	if (to) {
+		fold(to.task.id, false)
+	}
 	const now = to
 		? `${row.task.title} is now a subtask of ${to.task.title}`
 		: `${row.task.title} is no longer a subtask of ${from?.title}`

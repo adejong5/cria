@@ -294,7 +294,7 @@ import {useRouter} from 'vue-router'
 import {useSession} from '@/auth/session'
 import {ApiProblem, sayProblem} from '@/client/problem'
 import {isKnownLabel, useLabels} from '@/client/queries/labels'
-import {CAN_WRITE, takesTasks, useLists} from '@/client/queries/lists'
+import {CAN_WRITE, mayChangeTasks, takesTasks, useLists} from '@/client/queries/lists'
 import {useListPeople} from '@/client/queries/people'
 import {NotUnder, useSubtasks} from '@/client/queries/subtasks'
 import {useChangeTask, useTask} from '@/client/queries/task'
@@ -463,8 +463,8 @@ function mayChange(subtask: Task): boolean {
 	if (subtask.project_id === task.value?.project_id) {
 		return mayWrite.value
 	}
-	const list = lists.data.value?.find(each => each.id === subtask.project_id)
-	return list !== undefined && (list.max_permission ?? 0) >= CAN_WRITE && takesTasks(list)
+	// The same answer as its row has in Today and Upcoming.
+	return mayChangeTasks(lists.data.value?.find(each => each.id === subtask.project_id))
 }
 
 function checkSubtask(subtask: Task, done: boolean): void {

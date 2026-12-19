@@ -1,6 +1,6 @@
 import {computed} from 'vue'
 import {useSession} from '@/auth/session'
-import {CAN_WRITE, useLists} from '@/client/queries/lists'
+import {mayChangeTasks, useLists} from '@/client/queries/lists'
 import type {Row} from '@/tasks/rows'
 
 /**
@@ -15,10 +15,6 @@ export function useListNames() {
 	const names = computed(() => new Map((lists.data.value ?? [])
 		.filter(list => list.id !== user.value?.settings?.default_project_id)
 		.map(list => [list.id, list.title ?? ''])))
-	// Until the lists are known, the server is left to say no.
-	const mayCheck = (row: Row): boolean => {
-		const list = byId.value.get(row.task.project_id ?? 0)
-		return list === undefined || (list.max_permission ?? 0) >= CAN_WRITE
-	}
+	const mayCheck = (row: Row): boolean => mayChangeTasks(byId.value.get(row.task.project_id ?? 0))
 	return {names, mayCheck}
 }

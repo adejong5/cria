@@ -30,6 +30,16 @@ export function takesTasks(list: Pick<List, 'is_archived' | 'max_permission'>): 
 	return list.is_archived !== true && (list.max_permission ?? 0) >= CAN_WRITE
 }
 
+/**
+ * Whether the person may change the tasks of a list (check one off, take
+ * a subtask out), for every screen that shows tasks of several lists.
+ * The server refuses it in a list that is read only or archived. A list
+ * that isn't known (not loaded yet) is left to the server to refuse.
+ */
+export function mayChangeTasks(list: Pick<List, 'is_archived' | 'max_permission'> | undefined): boolean {
+	return list === undefined || takesTasks(list)
+}
+
 async function load(archived: boolean): Promise<List[]> {
 	const all = await everyPage(async page => (await projectsList({
 		query: {page, expand: 'permissions', ...(archived ? {is_archived: true} : {})},
