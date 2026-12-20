@@ -304,6 +304,11 @@ describe('a saved filter', () => {
 		await press(wrapper, 'Cancel')
 		await choose(wrapper, 'section', 'Edit…')
 		expect((dialog(wrapper).find('[data-filter-query]').element as HTMLTextAreaElement).value).toBe('priority >= 2')
+		// And as it is on the server by then: changed elsewhere again, without this app being told.
+		await press(wrapper, 'Cancel')
+		world.filters![0]!.filters.filter = 'priority >= 1'
+		await choose(wrapper, 'section', 'Edit…')
+		expect((dialog(wrapper).find('[data-filter-query]').element as HTMLTextAreaElement).value).toBe('priority >= 1')
 	})
 
 	it('says under the name what the server refuses of the name', async () => {

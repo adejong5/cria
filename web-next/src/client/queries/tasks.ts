@@ -3,7 +3,7 @@ import {type InfiniteData, keepPreviousData, type QueryClient, useInfiniteQuery,
 import {criaTaskSchedulesList, criaTaskScheduleUpdate, patchTasksRead, projectTasksList, projectViewTasksList, taskLabelsBulkReplace, tasksCreate, tasksList, tasksPositionUpdate} from '@/client/generated/sdk.gen'
 import {changesTo} from '@/client/changes'
 import type {Task as ApiTask, JsonPatchOp, LabelWritable, PaginatedTask, Schedule, UserWritable} from '@/client/generated/types.gen'
-import {eventKey, foundKey, isFound, isOne, oneKey, TASKS} from '@/client/queries/keys'
+import {eventKey, foundKey, isFound, isLabelled, isOne, labelledKey, oneKey, TASKS} from '@/client/queries/keys'
 import {LABELS, makeLabel} from '@/client/queries/labels'
 import {settleBehind, taskChanged} from '@/client/queries/settling'
 import {inItsTurn, type Owed, settle} from '@/client/queries/turns'
@@ -257,7 +257,7 @@ export function goesBy(queries: QueryClient, fields: readonly string[]): boolean
 	const any = (among: readonly string[]) => among.some(field => fields.includes(field))
 	return queries.getQueryCache().findAll({queryKey: TASKS, type: 'active'}).some(({queryKey: key}) =>
 		isFound(key)
-		|| (key[1] === 'label' && any(['labels']))
+		|| (isLabelled(key) && any(['labels']))
 		|| key.some(part => isNarrowed(part) && any(part.by)))
 }
 
@@ -268,7 +268,7 @@ export type FoundTasks = ReturnType<typeof useFilterTasks>
 export function useLabelTasks(label: MaybeRefOrGetter<number | undefined>): FoundTasks {
 	settling(useQueryClient())
 	return useInfiniteQuery({
-		queryKey: computed(() => [...TASKS, 'label', toValue(label)] as const),
+		queryKey: computed(() => labelledKey(toValue(label))),
 		queryFn: async ({pageParam, queryKey: [, , id]}) => {
 			if (id === undefined) {
 				throw new Error('no label to ask for')

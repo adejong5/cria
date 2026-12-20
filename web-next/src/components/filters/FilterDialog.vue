@@ -94,6 +94,7 @@
 import {nextTick, ref, useId, useTemplateRef, watch} from 'vue'
 import {useRouter} from 'vue-router'
 import {ApiProblem, sayProblem} from '@/client/problem'
+import type {SavedFilter} from '@/client/generated/types.gen'
 import {type FilterText, useFilterChanges, useSavedFilter} from '@/client/queries/filters'
 import CButton from '@/components/ui/CButton.vue'
 import CDialog from '@/components/ui/CDialog.vue'
@@ -125,37 +126,50 @@ const problem = ref('')
 const busy = ref(false)
 
 const changes = useFilterChanges()
-// What it asks isn't among what the sidebar has: it is asked for when the dialog opens.
-const held = useSavedFilter(() => props.filter, open)
+// What it asks isn't among what the sidebar has: it is asked for each time the dialog opens (fill), and not otherwise.
+const held = useSavedFilter(() => props.filter, false)
 
-/** Whether the fields have been filled since it opened: what is typed after isn't written over. */
-let filled = false
+/** What the fields were last filled with: while they still say that, nothing has been typed. */
+let put = {title: '', query: ''}
+
+function show(from: {title: string, query: string}): void {
+	put = from
+	title.value = from.title
+	query.value = from.query
+}
+
+const textOf = (filter: SavedFilter): FilterText => ({title: filter.title ?? '', query: filter.filters?.filter ?? ''})
 
 /**
- * Starts from the filter as it is: a new one from what it was given, one
- * that is kept once it is loaded. Once for each time it opens: the
- * filter being asked for again meanwhile (the window was looked at
- * again) leaves what the person has typed.
+ * Starts from the filter as it is, each time it opens: a new one from
+ * what it was given; one that is kept, from what is held of it, and then
+ * from the server's answer, which is asked for anew (it may have been
+ * changed elsewhere since). The answer leaves what the person has typed
+ * meanwhile.
  */
 async function fill(): Promise<void> {
 	if (!open.value) {
-		filled = false
 		return
 	}
-	if (filled || (props.filter !== undefined && !held.data.value)) {
-		return
-	}
-	filled = true
-	title.value = props.filter === undefined ? props.start?.title ?? '' : held.data.value?.title ?? ''
-	query.value = props.filter === undefined ? props.start?.query ?? 'done = false' : held.data.value?.filters?.filter ?? ''
 	nameProblem.value = ''
 	queryProblem.value = ''
 	problem.value = ''
+	if (props.filter === undefined) {
+		show({title: props.start?.title ?? '', query: props.start?.query ?? 'done = false'})
+	} else if (held.data.value) {
+		show(textOf(held.data.value))
+	}
 	await nextTick()
 	name.value?.focus()
+	if (props.filter !== undefined) {
+		const now = (await held.refetch()).data
+		if (open.value && now && title.value === put.title && query.value === put.query) {
+			show(textOf(now))
+		}
+	}
 }
-// Each time it opens (it can be made already open), and when the filter it opened for has arrived.
-watch([open, () => held.data.value], fill, {immediate: true})
+// Each time it opens (it can be made already open).
+watch(open, fill, {immediate: true})
 
 async function save(): Promise<void> {
 	nameProblem.value = ''

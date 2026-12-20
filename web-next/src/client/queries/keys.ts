@@ -31,6 +31,16 @@ export function isFound(key: readonly unknown[]): boolean {
 	return key[0] === TASKS[0] && key[1] === foundKey(undefined)[1]
 }
 
+/** The key of the open tasks with a label. */
+export function labelledKey(label: number | undefined) {
+	return [...TASKS, 'label', label] as const
+}
+
+/** Whether a key is of a label's tasks. */
+export function isLabelled(key: readonly unknown[]): boolean {
+	return key[0] === TASKS[0] && key[1] === labelledKey(undefined)[1]
+}
+
 /** The key of a saved filter whole, with what it asks. */
 export function filterKey(filter: number | undefined) {
 	return ['filter', filter] as const
