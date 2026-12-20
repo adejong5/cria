@@ -51,7 +51,7 @@
 <script setup lang="ts">
 import {computed} from 'vue'
 import {sayProblem} from '@/client/problem'
-import {useFilterTasks, useLabelTasks} from '@/client/queries/tasks'
+import type {useFilterTasks} from '@/client/queries/tasks'
 import MoreTasks from '@/components/tasks/MoreTasks.vue'
 import TaskRow from '@/components/tasks/TaskRow.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
@@ -67,21 +67,13 @@ import {rowsFrom} from '@/tasks/rows'
  * a subtask shows under its parent where both are found.
  */
 const props = defineProps<{
-	/** A saved filter, by the id the server lists it under (below -1), and its list view if it has one. */
-	filter?: number
-	view?: number
-	/** A label: its open tasks. */
-	label?: number
+	/** The tasks found, as they are asked for a page at a time (queries/tasks.ts). */
+	tasks: ReturnType<typeof useFilterTasks>
 	emptyTitle: string
 }>()
 
 const {zone, today} = useNow()
-// One of the two is asked for; the other waits for an id it never gets.
-const found = useFilterTasks(() => props.filter, () => props.view)
-const labelled = useLabelTasks(() => props.label)
-const tasks = props.filter !== undefined ? found : labelled
-
-const rows = computed(() => rowsFrom(tasks.data.value?.pages, zone.value))
+const rows = computed(() => rowsFrom(props.tasks.data.value?.pages, zone.value))
 const {nest, fold} = useNesting()
 const nested = computed(() => nest(rows.value))
 const {names, mayCheck} = useListNames()

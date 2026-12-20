@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest'
-import {keeps, type Narrow, narrowedBy, narrowFilter, NOT_NARROWED, savedQuery} from '@/filters/narrow'
+import {canAskFor, keeps, type Narrow, narrowedBy, narrowFilter, NOT_NARROWED, savedQuery} from '@/filters/narrow'
 import type {Row} from '@/tasks/rows'
 
 const narrow = (set: Partial<Narrow>): Narrow => ({...NOT_NARROWED, ...set})
@@ -24,6 +24,10 @@ describe('narrowing a list', () => {
 
 	it('leaves out a name that could be read as more than a name', () => {
 		expect(narrowFilter(narrow({person: 'sam || done = true'}), '2026-12-18', 'UTC')).toBe('')
+		// And doesn't count as narrowing: the whole list shows, and the button says so.
+		expect(narrowedBy(narrow({person: 'sam || done = true'}))).toBe(0)
+		expect(savedQuery(narrow({person: 'a,b'}), 2)).toBe('done = false && project = 2')
+		expect(['sam', 'sam.doe', 'sam doe', 'a,b', 'o\'neil'].map(canAskFor)).toEqual([true, true, false, false, false])
 	})
 
 	it('asks for more days than are wanted, and keeps the ones that are', () => {

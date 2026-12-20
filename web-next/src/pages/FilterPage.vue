@@ -27,9 +27,7 @@
 		</p>
 		<FoundTasks
 			v-else-if="filter"
-			:key="filter.id"
-			:filter="filter.project"
-			:view="filter.view"
+			:tasks="tasks"
 			empty-title="Nothing matches this filter"
 		>
 			<template #empty>
@@ -54,6 +52,7 @@ import {computed, ref} from 'vue'
 import {useRoute, useRouter} from 'vue-router'
 import {sayProblem} from '@/client/problem'
 import {useSavedFilters} from '@/client/queries/filters'
+import {useFilterTasks} from '@/client/queries/tasks'
 import DeleteFilterDialog from '@/components/filters/DeleteFilterDialog.vue'
 import FilterDialog from '@/components/filters/FilterDialog.vue'
 import FoundTasks from '@/components/tasks/FoundTasks.vue'
@@ -68,6 +67,7 @@ const route = useRoute()
 const saved = useSavedFilters()
 const wanted = computed(() => Number(route.params.id))
 const filter = computed(() => saved.filters.value.find(each => each.id === wanted.value))
+const tasks = useFilterTasks(() => filter.value?.project, () => filter.value?.view)
 const title = computed(() => filter.value?.title ?? (saved.isSuccess.value ? 'This filter isn\'t here' : ''))
 
 const actions = [{id: 'edit', label: 'Edit…'}, {id: 'delete', label: 'Delete…', danger: true}] as const

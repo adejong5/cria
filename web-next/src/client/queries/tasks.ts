@@ -229,6 +229,11 @@ export function useFilterTasks(project: MaybeRefOrGetter<number | undefined>, vi
 	})
 }
 
+/** Whether the tasks of a saved filter are held. Such a filter can go by any field of a task. */
+export function filterHeld(queries: QueryClient): boolean {
+	return queries.getQueryCache().findAll({queryKey: [...TASKS, 'filter']}).length > 0
+}
+
 /** The open tasks with a label, in every list, the soonest due first. */
 export function useLabelTasks(label: MaybeRefOrGetter<number | undefined>) {
 	settling(useQueryClient())

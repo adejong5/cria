@@ -32,8 +32,7 @@
 		</p>
 		<FoundTasks
 			v-else-if="label"
-			:key="label.id"
-			:label="label.id"
+			:tasks="tasks"
 			empty-title="No open tasks with this label"
 		>
 			<template #empty>
@@ -48,6 +47,7 @@ import {computed} from 'vue'
 import {RouterLink, useRoute} from 'vue-router'
 import {sayProblem} from '@/client/problem'
 import {useLabels} from '@/client/queries/labels'
+import {useLabelTasks} from '@/client/queries/tasks'
 import FoundTasks from '@/components/tasks/FoundTasks.vue'
 import {cssColour} from '@/lists/colours'
 import {useTabTitle} from '@/router/tabTitle'
@@ -58,6 +58,7 @@ const route = useRoute()
 const labels = useLabels()
 const wanted = computed(() => Number(route.params.id))
 const label = computed(() => labels.data.value?.find(each => each.id === wanted.value))
+const tasks = useLabelTasks(() => label.value?.id)
 const colour = computed(() => cssColour(label.value?.hex_color))
 const heading = computed(() => label.value?.title ?? (labels.isSuccess.value ? 'This label isn\'t here' : ''))
 

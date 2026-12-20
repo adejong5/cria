@@ -21,9 +21,21 @@ export interface Narrow {
 
 export const NOT_NARROWED: Narrow = {labels: [], person: null, level: null, due: null}
 
+/**
+ * Whether a username can be put in a filter as it is: the server's
+ * filter language has no way to say one with a space, a comma, a quote,
+ * a bracket or `&` and `|` in it. Such a person isn't offered to narrow
+ * by (ListNarrow), and one set all the same counts as not set.
+ */
+export function canAskFor(username: string): boolean {
+	return /^[^\s,'"&|()]+$/.test(username)
+}
+
+const person = (narrow: Narrow): string | null => narrow.person !== null && canAskFor(narrow.person) ? narrow.person : null
+
 /** How many parts are set. */
 export function narrowedBy(narrow: Narrow): number {
-	return Number(narrow.labels.length > 0) + Number(narrow.person !== null) + Number(narrow.level !== null) + Number(narrow.due !== null)
+	return Number(narrow.labels.length > 0) + Number(person(narrow) !== null) + Number(narrow.level !== null) + Number(narrow.due !== null)
 }
 
 export const dueChoices: readonly {value: DueWithin, label: string}[] = [
@@ -44,8 +56,7 @@ const LEVELS: Record<Level, string> = {
 function steady(narrow: Narrow): string[] {
 	return [
 		...(narrow.labels.length ? [`labels in ${narrow.labels.join(',')}`] : []),
-		// A username has no spaces or quotes in it; anything else is left out rather than sent.
-		...(narrow.person !== null && /^[^\s'"&|()]+$/.test(narrow.person) ? [`assignees in ${narrow.person}`] : []),
+		...(person(narrow) !== null ? [`assignees in ${person(narrow)}`] : []),
 		...(narrow.level !== null ? [LEVELS[narrow.level]] : []),
 	]
 }

@@ -59,7 +59,7 @@
 							Anyone
 						</option>
 						<option
-							v-for="person in people.data.value"
+							v-for="person in askable"
 							:key="person.id"
 							:value="person.username"
 						>
@@ -136,7 +136,7 @@ import {computed, ref, useId} from 'vue'
 import {useLabels} from '@/client/queries/labels'
 import {useListPeople} from '@/client/queries/people'
 import CButton from '@/components/ui/CButton.vue'
-import {dueChoices, type DueWithin, type Narrow, narrowedBy, NOT_NARROWED} from '@/filters/narrow'
+import {canAskFor, dueChoices, type DueWithin, type Narrow, narrowedBy, NOT_NARROWED} from '@/filters/narrow'
 import type {Level} from '@/tasks/task'
 
 /**
@@ -160,6 +160,8 @@ const count = computed(() => narrowedBy(narrow.value))
 const everShown = computed(() => shown.value || count.value > 0)
 const labels = useLabels(everShown)
 const people = useListPeople(() => props.list, everShown)
+// Only the people the server can be asked for by name (narrow.ts).
+const askable = computed(() => (people.data.value ?? []).filter(person => canAskFor(person.username ?? '')))
 
 const levels: readonly {value: Level, label: string}[] = [
 	{value: 1, label: 'P1'},

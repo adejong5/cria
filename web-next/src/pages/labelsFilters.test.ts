@@ -3,6 +3,7 @@ import {enableAutoUnmount, flushPromises, mount, type VueWrapper} from '@vue/tes
 import {QueryClient, VueQueryPlugin} from '@tanstack/vue-query'
 import {createMemoryHistory, createRouter} from 'vue-router'
 import {setupClient} from '@/client/http'
+import {useChangeTask} from '@/client/queries/task'
 import {resetSession, startSession} from '@/auth/session'
 import {makeToken} from '@/auth/testToken'
 import {TOKEN_KEY} from '@/auth/token'
@@ -41,12 +42,16 @@ async function open(path: string, world: World, component?: Page) {
 	const router = createRouter({history: createMemoryHistory(), routes})
 	await router.push(path)
 	const queryClient = new QueryClient({defaultOptions: {queries: {retry: false}}})
-	const wrapper = mount(component ?? router.currentRoute.value.matched[0]!.components!.default as Page, {
-		global: {plugins: [router, [VueQueryPlugin, {queryClient}]]},
-		attachTo: document.body,
-	})
+	const global = {plugins: [router, [VueQueryPlugin, {queryClient}]] as [typeof router, [typeof VueQueryPlugin, {queryClient: QueryClient}]]}
+	const wrapper = mount(component ?? router.currentRoute.value.matched[0]!.components!.default as Page, {global, attachTo: document.body})
+	// What a task's panel changes a task with, over the same screen.
+	let change!: ReturnType<typeof useChangeTask>
+	mount({setup: () => {
+		change = useChangeTask()
+		return () => null
+	}}, {global})
 	await flushPromises()
-	return {wrapper, sent, router}
+	return {wrapper, sent, router, change}
 }
 
 function task(id: number, title: string, more: Partial<StoredTask> = {}): StoredTask {
@@ -211,6 +216,13 @@ describe('the labels', () => {
 		expect(shown(wrapper)).toEqual(['Buy stamps @House', 'Post the parcel @House', 'File the report @Work'])
 	})
 
+	it('lose a task from their screen when the label is taken off it elsewhere', async () => {
+		const {wrapper, change} = await open('/labels/7', home())
+		await change.label(1, errands, false)
+		await flushPromises()
+		expect(shown(wrapper)).toEqual(['Buy stamps @House', 'File the report @Work'])
+	})
+
 	it('says so of a label that isn\'t there', async () => {
 		const {wrapper} = await open('/labels/99', home())
 		expect(wrapper.find('h1').text()).toBe('This label isn\'t here')
@@ -301,6 +313,14 @@ describe('a saved filter', () => {
 		const {wrapper} = await open('/filters/99', home())
 		expect(wrapper.find('h1').text()).toBe('This filter isn\'t here')
 		expect(wrapper.find('button[aria-haspopup="menu"]').exists()).toBe(false)
+	})
+
+	it('is asked for again when a task changes in a way no screen of the app\'s own goes by: a filter can go by anything', async () => {
+		const {wrapper, change} = await open('/filters/2', home())
+		expect(shown(wrapper)).toContain('Post the parcel @House')
+		await change.label(1, errands, false)
+		await flushPromises()
+		expect(shown(wrapper)).toEqual(['Buy stamps @House', 'File the report @Work'])
 	})
 
 	it('is checked off like any task', async () => {
@@ -443,6 +463,22 @@ describe('a list that is narrowed', () => {
 		await wrapper.findAll('button').find(each => each.text() === 'Show more')!.trigger('click')
 		await flushPromises()
 		expect(titles(wrapper)).toEqual(['Today'])
+	})
+
+	it('loses a task that no longer matches: its priority was changed in its panel', async () => {
+		const {wrapper, change} = await narrowing()
+		await pick(wrapper, 'level', '1')
+		expect(titles(wrapper)).toEqual(['Post the parcel'])
+		await change.set(1, {priority: 0})
+		await flushPromises()
+		expect(titles(wrapper)).toEqual([])
+		// And one that is given to someone shows where the list is narrowed to them.
+		await pick(wrapper, 'level', '')
+		await pick(wrapper, 'person', 'sam')
+		expect(titles(wrapper)).toEqual(['Rake the leaves'])
+		await change.person(4, sam, true)
+		await flushPromises()
+		expect(titles(wrapper)).toEqual(['Rake the leaves', 'Sweep'])
 	})
 
 	it('narrows the finished tasks too', async () => {
