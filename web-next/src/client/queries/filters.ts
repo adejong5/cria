@@ -3,6 +3,7 @@ import {useQuery, useQueryClient} from '@tanstack/vue-query'
 import {filtersCreate, filtersDelete, filtersRead, filtersUpdate} from '@/client/generated/sdk.gen'
 import type {Project, SavedFilter} from '@/client/generated/types.gen'
 import {again, useEverything} from '@/client/queries/lists'
+import {byTitle} from '@/lists/byTitle'
 
 /**
  * A saved filter as the sidebar shows it: its own id, its name, and the
@@ -34,8 +35,7 @@ function asFilter(project: Project): FilterEntry[] {
  */
 export function useSavedFilters() {
 	const everything = useEverything()
-	const filters = computed(() => (everything.data.value ?? []).flatMap(asFilter)
-		.sort((a, b) => a.title.localeCompare(b.title) || a.id - b.id))
+	const filters = computed(() => (everything.data.value ?? []).flatMap(asFilter).sort(byTitle))
 	return {filters, isSuccess: everything.isSuccess, isError: everything.isError, error: everything.error}
 }
 
@@ -71,11 +71,12 @@ export function useFilterChanges() {
 
 	/** Its name and what it asks are changed; how it is sorted, and whatever else the classic app set, stays. */
 	async function save(held: SavedFilter & {id: number}, {title, query}: FilterText): Promise<void> {
-		await filtersUpdate({
+		const saved = (await filtersUpdate({
 			path: {filter: held.id},
 			body: {title, description: held.description, is_favorite: held.is_favorite, filters: {...held.filters, filter: query}},
-		})
-		queries.removeQueries({queryKey: ['filter', held.id], exact: true})
+		})).data
+		// As the server has it now: the next change starts from this.
+		queries.setQueryData<SavedFilter>(['filter', held.id], saved)
 		// What it finds may be other tasks now.
 		void queries.invalidateQueries({queryKey: ['tasks', 'filter', projectOfFilter(held.id)]})
 		await again(queries)

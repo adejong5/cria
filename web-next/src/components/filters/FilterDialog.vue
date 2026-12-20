@@ -63,6 +63,14 @@
 					For example <code>done = false &amp;&amp; priority &gt;= 3</code> or <code>done = false &amp;&amp; due_date &lt; now/d+7d</code>. The same words as in the classic app's filters.
 				</p>
 			</div>
+			<p
+				v-if="problem"
+				class="text-sm text-danger"
+				role="alert"
+				data-filter-problem
+			>
+				{{ problem }}
+			</p>
 		</form>
 
 		<template #actions>
@@ -111,6 +119,8 @@ const title = ref('')
 const query = ref('')
 const nameProblem = ref('')
 const queryProblem = ref('')
+/** What went wrong that is about neither field. */
+const problem = ref('')
 const busy = ref(false)
 
 const changes = useFilterChanges()
@@ -126,6 +136,7 @@ async function fill(): Promise<void> {
 	query.value = props.filter === undefined ? props.start?.query ?? 'done = false' : held.data.value?.filters?.filter ?? ''
 	nameProblem.value = ''
 	queryProblem.value = ''
+	problem.value = ''
 	await nextTick()
 	name.value?.focus()
 }
@@ -135,6 +146,7 @@ watch([open, () => held.data.value], fill, {immediate: true})
 async function save(): Promise<void> {
 	nameProblem.value = ''
 	queryProblem.value = ''
+	problem.value = ''
 	const text = {title: title.value.trim(), query: query.value.trim()}
 	if (!text.title) {
 		nameProblem.value = 'Give the filter a name.'
@@ -146,8 +158,13 @@ async function save(): Promise<void> {
 	}
 	busy.value = true
 	try {
-		const now = held.data.value
-		if (props.filter !== undefined && now) {
+		if (props.filter !== undefined) {
+			// One that is kept is changed, never made anew: not before it is loaded, either.
+			const now = held.data.value
+			if (!now) {
+				problem.value = 'The filter isn\'t loaded yet. Try again in a moment.'
+				return
+			}
 			await changes.save({...now, id: props.filter}, text)
 		} else {
 			const made = await changes.create(text)
@@ -157,12 +174,12 @@ async function save(): Promise<void> {
 		}
 		open.value = false
 	} catch (error) {
-		// What the server can't read (400) is about what the filter asks.
+		// What the server can't read (400) is about what the filter asks; anything else is about neither field.
 		const said = sayProblem(error, 'The filter couldn\'t be saved. Try again.')
 		if (error instanceof ApiProblem && error.status === 400) {
 			queryProblem.value = said
 		} else {
-			nameProblem.value = said
+			problem.value = said
 		}
 	} finally {
 		busy.value = false

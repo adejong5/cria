@@ -262,6 +262,29 @@ describe('a saved filter', () => {
 		expect(wrapper.find('h1').text()).toBe('Urgent')
 	})
 
+	it('says a failure that isn\'t about what was typed apart from the fields', async () => {
+		const {wrapper} = await open('/filters/3', {...home(), refuses: path => path === '/filters/3'})
+		await choose(wrapper, 'section', 'Edit…')
+		await submit(wrapper)
+		expect(dialog(wrapper).find('[data-filter-problem]').exists()).toBe(true)
+		expect(dialog(wrapper).find('input').attributes('aria-invalid')).toBeUndefined()
+	})
+
+	it('is changed twice in a row, each time from what the server has', async () => {
+		const world = home()
+		const {wrapper, sent} = await open('/filters/3', world)
+		await choose(wrapper, 'section', 'Edit…')
+		await dialog(wrapper).find('[data-filter-query]').setValue('priority >= 5')
+		await submit(wrapper)
+		await choose(wrapper, 'section', 'Edit…')
+		expect((dialog(wrapper).find('[data-filter-query]').element as HTMLTextAreaElement).value).toBe('priority >= 5')
+		await dialog(wrapper).find('input').setValue('Now')
+		await submit(wrapper)
+		// Changed, not made anew.
+		expect(sent.map(each => `${each.method} ${each.path}`)).toEqual(['PUT /filters/3', 'PUT /filters/3'])
+		expect(world.filters!.map(each => each.title)).toEqual(['Now', 'Errands to run'])
+	})
+
 	it('is deleted after asking, and its screen is left', async () => {
 		const world = home()
 		const {wrapper, sent, router} = await open('/filters/3', world)
@@ -404,6 +427,22 @@ describe('a list that is narrowed', () => {
 		expect(titles(wrapper)).toEqual(['Buy stamps', 'Late already'])
 		await pick(wrapper, 'due', 'week')
 		expect(titles(wrapper)).toEqual(['Post the parcel', 'Rake the leaves', 'Water the fern'])
+	})
+
+	it('keeps the way to more of the list when none of what is loaded falls on the days asked for', async () => {
+		// The server is asked for a day more on either side: the first page has only those.
+		const world: World = {...home(), perPage: 2, tasks: [
+			task(1, 'Yesterday', {due_date: '2026-12-17T12:00:00Z'}),
+			task(2, 'Tomorrow', {due_date: '2026-12-19T12:00:00Z'}),
+			task(3, 'Today', {due_date: '2026-12-18T12:00:00Z'}),
+		]}
+		const {wrapper} = await narrowing(world)
+		await pick(wrapper, 'due', 'today')
+		expect(titles(wrapper)).toEqual([])
+		expect(wrapper.text()).not.toContain('Nothing open matches the filter')
+		await wrapper.findAll('button').find(each => each.text() === 'Show more')!.trigger('click')
+		await flushPromises()
+		expect(titles(wrapper)).toEqual(['Today'])
 	})
 
 	it('narrows the finished tasks too', async () => {

@@ -50,7 +50,7 @@
 </template>
 
 <script setup lang="ts">
-import {computed, ref, watchEffect} from 'vue'
+import {computed, ref} from 'vue'
 import {useRoute, useRouter} from 'vue-router'
 import {sayProblem} from '@/client/problem'
 import {useSavedFilters} from '@/client/queries/filters'
@@ -58,6 +58,7 @@ import DeleteFilterDialog from '@/components/filters/DeleteFilterDialog.vue'
 import FilterDialog from '@/components/filters/FilterDialog.vue'
 import FoundTasks from '@/components/tasks/FoundTasks.vue'
 import CMenu from '@/components/ui/CMenu.vue'
+import {useTabTitle} from '@/router/tabTitle'
 
 // A saved filter and the tasks it finds: the same ones, in the same
 // order, as the classic app shows for it (asked the same way). It is renamed, changed and
@@ -87,10 +88,5 @@ function gone(): void {
 	void router.replace({name: 'today'})
 }
 
-// The tab says the filter's name; a task's panel, open over this screen, says the task's meanwhile.
-watchEffect(() => {
-	if (router.currentRoute.value.name !== 'task' && filter.value) {
-		document.title = `${filter.value.title} · Cria`
-	}
-})
+useTabTitle(() => filter.value?.title)
 </script>

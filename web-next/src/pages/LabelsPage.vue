@@ -94,6 +94,7 @@ import LabelDialog from '@/components/labels/LabelDialog.vue'
 import CButton from '@/components/ui/CButton.vue'
 import CMenu from '@/components/ui/CMenu.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
+import {byTitle} from '@/lists/byTitle'
 import {cssColour} from '@/lists/colours'
 
 // Every label the person can put on a task. Their own are made, renamed,
@@ -104,7 +105,7 @@ const {user} = useSession()
 const labels = useLabels()
 const list = useTemplateRef<HTMLElement>('list')
 
-const sorted = computed(() => [...labels.data.value ?? []].sort((a, b) => a.title.localeCompare(b.title) || a.id - b.id))
+const sorted = computed(() => [...labels.data.value ?? []].sort(byTitle))
 // The server lets only the person who made a label change it.
 const isOwn = (label: KnownLabel) => label.created_by?.id === user.value?.id
 const ownNames = computed(() => sorted.value.filter(isOwn).map(label => label.title))

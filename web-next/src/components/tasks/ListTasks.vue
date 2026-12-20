@@ -50,7 +50,7 @@
 			Loading…
 		</p>
 		<EmptyState
-			v-else-if="open.isSuccess.value && !openRows.length && !justDone.length"
+			v-else-if="open.isSuccess.value && !openRows.length && !justDone.length && !open.hasNextPage.value"
 			:title="narrowed ? 'Nothing open matches the filter' : inbox ? 'Your inbox is empty' : 'No tasks here yet'"
 		>
 			{{ narrowed ? 'Change the filter, or clear it, to see more.' : takesTasks(list) ? 'Add the first one above.' : 'Nothing is open in this list.' }}

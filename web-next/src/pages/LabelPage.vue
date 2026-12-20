@@ -44,12 +44,13 @@
 </template>
 
 <script setup lang="ts">
-import {computed, watchEffect} from 'vue'
-import {RouterLink, useRoute, useRouter} from 'vue-router'
+import {computed} from 'vue'
+import {RouterLink, useRoute} from 'vue-router'
 import {sayProblem} from '@/client/problem'
 import {useLabels} from '@/client/queries/labels'
 import FoundTasks from '@/components/tasks/FoundTasks.vue'
 import {cssColour} from '@/lists/colours'
+import {useTabTitle} from '@/router/tabTitle'
 
 // The open tasks with one label, in every list.
 
@@ -60,11 +61,5 @@ const label = computed(() => labels.data.value?.find(each => each.id === wanted.
 const colour = computed(() => cssColour(label.value?.hex_color))
 const heading = computed(() => label.value?.title ?? (labels.isSuccess.value ? 'This label isn\'t here' : ''))
 
-// The tab says the label's name; a task's panel, open over this screen, says the task's meanwhile.
-const router = useRouter()
-watchEffect(() => {
-	if (router.currentRoute.value.name !== 'task' && label.value) {
-		document.title = `${label.value.title} · Cria`
-	}
-})
+useTabTitle(() => label.value?.title)
 </script>
