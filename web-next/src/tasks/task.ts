@@ -69,6 +69,14 @@ export function levelOf(priority: number | undefined | null): Level {
 	return value >= 1 ? 3 : 4
 }
 
+/** Every priority the server has, lowest first. */
+export const PRIORITIES: readonly number[] = [0, 1, 2, 3, 4, 5]
+
+/** The server's priorities that are shown as a level. */
+export function prioritiesOf(level: Level): number[] {
+	return PRIORITIES.filter(priority => levelOf(priority) === level)
+}
+
 /** What a row marks about a task, besides what it writes out. */
 export interface Marks {
 	repeats: boolean

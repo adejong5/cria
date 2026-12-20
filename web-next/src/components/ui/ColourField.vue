@@ -30,7 +30,7 @@
 
 <script setup lang="ts">
 import {computed, useId} from 'vue'
-import {colourName, cssColour, listColours} from '@/lists/colours'
+import {colourName, cssColour, digitsOf, listColours} from '@/lists/colours'
 
 // Choosing the colour of a list or a label: one of the app's, or none.
 
@@ -44,12 +44,10 @@ const hex = defineModel<string>({default: ''})
 
 const id = useId()
 
-/** As a colour is kept here: its digits, in capitals. */
-const digits = (colour: string | undefined) => (colour ?? '').replace(/^#/, '').toUpperCase()
 
 /** The colours to choose from, with "none" first, and the thing's own when it has another. */
 const colours = computed(() => {
-	const own = digits(props.own)
+	const own = digitsOf(props.own)
 	const known = listColours.some(colour => colour.hex === own)
 	return [
 		{hex: '', name: 'No colour'},

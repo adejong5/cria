@@ -254,8 +254,11 @@ export function goesByMore(queries: QueryClient): boolean {
 		key[1] === 'filter' || key[1] === 'label' || key.some(part => isNarrowed(part) && part.narrowed !== ''))
 }
 
+/** Tasks that were found, as they are asked for a page at a time: a saved filter's, or a label's. */
+export type FoundTasks = ReturnType<typeof useFilterTasks>
+
 /** The open tasks with a label, in every list, the soonest due first. */
-export function useLabelTasks(label: MaybeRefOrGetter<number | undefined>) {
+export function useLabelTasks(label: MaybeRefOrGetter<number | undefined>): FoundTasks {
 	settling(useQueryClient())
 	return useInfiniteQuery({
 		queryKey: computed(() => [...TASKS, 'label', toValue(label)] as const),

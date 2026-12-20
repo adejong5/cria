@@ -80,8 +80,8 @@
 						</option>
 						<option
 							v-for="level in levels"
-							:key="level.value"
-							:value="level.value"
+							:key="level.level"
+							:value="level.level"
 						>
 							{{ level.label }}
 						</option>
@@ -137,6 +137,7 @@ import {useLabels} from '@/client/queries/labels'
 import {useListPeople} from '@/client/queries/people'
 import CButton from '@/components/ui/CButton.vue'
 import {canAskFor, dueChoices, type DueWithin, type Narrow, narrowedBy, NOT_NARROWED} from '@/filters/narrow'
+import {levels} from '@/tasks/edit'
 import type {Level} from '@/tasks/task'
 
 /**
@@ -163,13 +164,6 @@ const people = useListPeople(() => props.list, everShown)
 // Only the people the server can be asked for by name (narrow.ts).
 const askable = computed(() => (people.data.value ?? []).filter(person => canAskFor(person.username ?? '')))
 
-const levels: readonly {value: Level, label: string}[] = [
-	{value: 1, label: 'P1'},
-	{value: 2, label: 'P2'},
-	{value: 3, label: 'P3'},
-	{value: 4, label: 'P4 · None'},
-]
-
 function set(part: Partial<Narrow>): void {
 	narrow.value = {...narrow.value, ...part}
 }
@@ -179,7 +173,7 @@ function toggleLabel(label: number, on: boolean): void {
 }
 
 function levelFrom(value: string): Level | null {
-	return levels.find(level => String(level.value) === value)?.value ?? null
+	return levels.find(level => String(level.level) === value)?.level ?? null
 }
 
 function dueFrom(value: string): DueWithin | null {

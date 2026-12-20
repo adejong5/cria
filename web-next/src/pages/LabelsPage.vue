@@ -5,6 +5,7 @@
 				Labels
 			</h1>
 			<CButton
+				ref="add"
 				data-label-new
 				@click="startNew"
 			>
@@ -104,6 +105,7 @@ import {cssColour} from '@/lists/colours'
 const {user} = useSession()
 const labels = useLabels()
 const list = useTemplateRef<HTMLElement>('list')
+const add = useTemplateRef<InstanceType<typeof CButton>>('add')
 
 const sorted = computed(() => [...labels.data.value ?? []].sort(byTitle))
 // The server lets only the person who made a label change it.
@@ -135,7 +137,7 @@ function act(label: KnownLabel, action: 'edit' | 'delete'): void {
 /** The row the keyboard was on is gone: it goes to the first that is left, or to "New label". */
 async function afterDelete(): Promise<void> {
 	await nextTick()
-	const next = list.value?.querySelector<HTMLElement>('a') ?? document.querySelector<HTMLElement>('[data-label-new]')
+	const next = list.value?.querySelector<HTMLElement>('a') ?? (add.value?.$el as HTMLElement | undefined)
 	next?.focus()
 }
 </script>

@@ -1,6 +1,6 @@
 import {addDays, type Day, startOfDay, ZONES_SPAN} from '@/tasks/days'
 import type {Row} from '@/tasks/rows'
-import type {Level} from '@/tasks/task'
+import {type Level, PRIORITIES, prioritiesOf} from '@/tasks/task'
 
 /** When tasks are due that a list is narrowed to: late, today, or within the week from today. */
 export type DueWithin = 'late' | 'today' | 'week'
@@ -44,12 +44,13 @@ export const dueChoices: readonly {value: DueWithin, label: string}[] = [
 	{value: 'week', label: 'Next 7 days'},
 ]
 
-/** The server counts priority upwards from 0; the levels shown are P1 (4 and above), P2 (3), P3 (1 and 2), P4 (0). */
-const LEVELS: Record<Level, string> = {
-	1: 'priority >= 4',
-	2: 'priority = 3',
-	3: 'priority in 1,2',
-	4: 'priority = 0',
+/** A level in the server's filter language: the priorities that are shown as it (task.ts), said the shortest way. */
+function ofLevel(level: Level): string {
+	const among = prioritiesOf(level)
+	if (among.includes(PRIORITIES[PRIORITIES.length - 1]!)) {
+		return `priority >= ${among[0]}`
+	}
+	return among.length === 1 ? `priority = ${among[0]}` : `priority in ${among.join(',')}`
 }
 
 /** The parts that don't depend on the day, in the server's filter language. */
@@ -57,7 +58,7 @@ function steady(narrow: Narrow): string[] {
 	return [
 		...(narrow.labels.length ? [`labels in ${narrow.labels.join(',')}`] : []),
 		...(person(narrow) !== null ? [`assignees in ${person(narrow)}`] : []),
-		...(narrow.level !== null ? [LEVELS[narrow.level]] : []),
+		...(narrow.level !== null ? [ofLevel(narrow.level)] : []),
 	]
 }
 

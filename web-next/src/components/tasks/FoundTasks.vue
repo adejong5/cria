@@ -51,7 +51,7 @@
 <script setup lang="ts">
 import {computed} from 'vue'
 import {sayProblem} from '@/client/problem'
-import type {useFilterTasks} from '@/client/queries/tasks'
+import type {FoundTasks} from '@/client/queries/tasks'
 import MoreTasks from '@/components/tasks/MoreTasks.vue'
 import TaskRow from '@/components/tasks/TaskRow.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
@@ -68,7 +68,7 @@ import {rowsFrom} from '@/tasks/rows'
  */
 const props = defineProps<{
 	/** The tasks found, as they are asked for a page at a time (queries/tasks.ts). */
-	tasks: ReturnType<typeof useFilterTasks>
+	tasks: FoundTasks
 	emptyTitle: string
 }>()
 

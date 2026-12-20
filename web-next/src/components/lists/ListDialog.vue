@@ -78,6 +78,7 @@
 
 <script setup lang="ts">
 import {computed, nextTick, ref, useId, useTemplateRef, watch} from 'vue'
+import {digitsOf} from '@/lists/colours'
 import CButton from '@/components/ui/CButton.vue'
 import CDialog from '@/components/ui/CDialog.vue'
 import ColourField from '@/components/ui/ColourField.vue'
@@ -136,7 +137,7 @@ watch(open, async now => {
 		return
 	}
 	title.value = props.list?.title ?? ''
-	hex.value = (props.list?.hex_color ?? '').replace(/^#/, '').toUpperCase()
+	hex.value = digitsOf(props.list?.hex_color)
 	parent.value = (props.list ? props.list.parent_project_id : props.startIn) || null
 	before.value = parent.value
 	problem.value = ''

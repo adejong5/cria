@@ -44,6 +44,7 @@ import {nextTick, ref, useId, useTemplateRef, watch} from 'vue'
 import {useQueryClient} from '@tanstack/vue-query'
 import {sayProblem} from '@/client/problem'
 import {type KnownLabel, makeLabel, useLabelChanges} from '@/client/queries/labels'
+import {digitsOf} from '@/lists/colours'
 import CButton from '@/components/ui/CButton.vue'
 import CDialog from '@/components/ui/CDialog.vue'
 import ColourField from '@/components/ui/ColourField.vue'
@@ -76,7 +77,7 @@ watch(open, async now => {
 		return
 	}
 	title.value = props.label?.title ?? ''
-	hex.value = (props.label?.hex_color ?? '').replace(/^#/, '').toUpperCase()
+	hex.value = digitsOf(props.label?.hex_color)
 	problem.value = ''
 	await nextTick()
 	name.value?.focus()
