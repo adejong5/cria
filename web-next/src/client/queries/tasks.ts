@@ -113,11 +113,16 @@ const OPEN = 'done = false'
 /**
  * What a list's tasks are narrowed to, as their key has it: a part with
  * a name, last in the key, so that it is found there whatever else the
- * key gets (goesByMore).
+ * key gets (goesBy).
  */
-interface Narrowed {
+export interface Narrowed {
+	/** More that must hold, in the server's filter language. Empty for all of the list. */
 	narrowed: string
+	/** The fields of a task that says something about, besides its dates: "labels", "assignees", "priority". */
+	by: readonly string[]
 }
+
+const ALL_OF_IT: Narrowed = {narrowed: '', by: []}
 
 function isNarrowed(part: unknown): part is Narrowed {
 	return typeof part === 'object' && part !== null && 'narrowed' in part
@@ -139,12 +144,12 @@ export function useListTasks(
 	list: MaybeRefOrGetter<number | undefined>,
 	sort: MaybeRefOrGetter<Sort>,
 	view: MaybeRefOrGetter<number | undefined>,
-	/** More that must hold, in the server's filter language: what the list is narrowed to. Empty for all of it. */
-	narrowed: MaybeRefOrGetter<string> = '',
+	/** What the list is narrowed to. */
+	narrowed: MaybeRefOrGetter<Narrowed> = ALL_OF_IT,
 ) {
 	settling(useQueryClient())
 	return useInfiniteQuery({
-		queryKey: computed(() => [...TASKS, 'list', toValue(list), 'open', toValue(sort), toValue(view), {narrowed: toValue(narrowed)} satisfies Narrowed] as const),
+		queryKey: computed(() => [...TASKS, 'list', toValue(list), 'open', toValue(sort), toValue(view), toValue(narrowed)] as const),
 		// What is asked is read from the key the answer is kept under, here and
 		// below: an older key asked again gets its own answer, not the newest's.
 		queryFn: async ({pageParam, queryKey: [, , project, , order, inView, more]}) => {
@@ -165,10 +170,10 @@ export function useListTasks(
 }
 
 /** A list's finished tasks, the last finished first. Asked for only where they are shown. */
-export function useDoneTasks(list: MaybeRefOrGetter<number | undefined>, wanted: MaybeRefOrGetter<boolean>, narrowed: MaybeRefOrGetter<string> = '') {
+export function useDoneTasks(list: MaybeRefOrGetter<number | undefined>, wanted: MaybeRefOrGetter<boolean>, narrowed: MaybeRefOrGetter<Narrowed> = ALL_OF_IT) {
 	settling(useQueryClient())
 	return useInfiniteQuery({
-		queryKey: computed(() => [...TASKS, 'list', toValue(list), 'done', {narrowed: toValue(narrowed)} satisfies Narrowed] as const),
+		queryKey: computed(() => [...TASKS, 'list', toValue(list), 'done', toValue(narrowed)] as const),
 		queryFn: async ({pageParam, queryKey: [, , project, , more]}) => {
 			if (project === undefined) {
 				throw new Error('no list to ask for')
@@ -240,14 +245,11 @@ export function useFilterTasks(project: MaybeRefOrGetter<number | undefined>, vi
 	})
 }
 
-/** The fields of a task a list can be narrowed to, besides its dates (filters/narrow.ts). */
-const NARROWED_BY = ['labels', 'assignees', 'priority']
-
 /**
  * Whether a screen that shows now lists tasks by one of these fields,
  * besides a task's list, its dates and whether it is done: a saved
  * filter (which can go by any field), a label's tasks (by their labels),
- * or a list that is narrowed (to labels, a person or a priority). Only
+ * or a list that is narrowed to one of them. Only
  * what shows counts: what is merely kept from an earlier screen is asked
  * for again when it is looked at next.
  */
@@ -256,7 +258,7 @@ export function goesBy(queries: QueryClient, fields: readonly string[]): boolean
 	return queries.getQueryCache().findAll({queryKey: TASKS, type: 'active'}).some(({queryKey: key}) =>
 		key[1] === 'filter'
 		|| (key[1] === 'label' && any(['labels']))
-		|| (any(NARROWED_BY) && key.some(part => isNarrowed(part) && part.narrowed !== '')))
+		|| key.some(part => isNarrowed(part) && any(part.by)))
 }
 
 /** Tasks that were found, as they are asked for a page at a time: a saved filter's, or a label's. */

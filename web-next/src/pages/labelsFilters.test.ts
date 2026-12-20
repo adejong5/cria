@@ -542,6 +542,15 @@ describe('a list that is narrowed', () => {
 		expect(wrapper.find('li[data-task="4"]').text()).toContain('Garden')
 	})
 
+	it('narrowed to days alone isn\'t asked for again after a label changes: it doesn\'t go by labels', async () => {
+		const {wrapper, sent, change} = await narrowing()
+		await pick(wrapper, 'due', 'today')
+		const before = sent.asked.length
+		await change.label(4, garden, true)
+		await flushPromises()
+		expect(sent.asked.slice(before).filter(path => path.includes('/tasks?'))).toEqual([])
+	})
+
 	it('narrows the finished tasks too', async () => {
 		const world = home()
 		world.tasks.push(task(9, 'Mowed', {labels: [garden], done: true, done_at: '2026-12-16T10:00:00Z'}))

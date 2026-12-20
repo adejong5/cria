@@ -170,7 +170,7 @@ import TaskRow from '@/components/tasks/TaskRow.vue'
 import CButton from '@/components/ui/CButton.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import {useToasts} from '@/components/ui/toasts'
-import {keeps, type Narrow, narrowedBy, narrowFilter, NOT_NARROWED, savedQuery} from '@/filters/narrow'
+import {fieldsOf, keeps, type Narrow, narrowedBy, narrowFilter, NOT_NARROWED, savedQuery} from '@/filters/narrow'
 import type {List} from '@/lists/tree'
 import type {Task} from '@/tasks/task'
 import {useChecking} from '@/tasks/checking'
@@ -214,7 +214,7 @@ const narrow = ref<Narrow>(NOT_NARROWED)
 const narrowed = computed(() => narrowedBy(narrow.value) > 0)
 // What "Save as a filter…" starts from. Held, so that the dialog is handed something new only when it changes.
 const toSave = computed(() => ({title: '', query: savedQuery(narrow.value, props.list.id)}))
-const asked = computed(() => narrowFilter(narrow.value, today.value, zone.value))
+const asked = computed(() => ({narrowed: narrowFilter(narrow.value, today.value, zone.value), by: fieldsOf(narrow.value)}))
 /** Of what the server sent, what is due on the days asked for (it is asked for somewhat more). */
 const within = (rows: Row[]) => narrow.value.due === null ? rows : rows.filter(row => keeps(row, narrow.value, today.value))
 

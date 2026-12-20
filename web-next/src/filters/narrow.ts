@@ -53,6 +53,15 @@ function ofLevel(level: Level): string {
 	return among.length === 1 ? `priority = ${among[0]}` : `priority in ${among.join(',')}`
 }
 
+/** The fields of a task the narrowing says something about, besides its dates, as the server calls them. */
+export function fieldsOf(narrow: Narrow): string[] {
+	return [
+		...(narrow.labels.length ? ['labels'] : []),
+		...(person(narrow) !== null ? ['assignees'] : []),
+		...(narrow.level !== null ? ['priority'] : []),
+	]
+}
+
 /** The parts that don't depend on the day, in the server's filter language. */
 function steady(narrow: Narrow): string[] {
 	return [

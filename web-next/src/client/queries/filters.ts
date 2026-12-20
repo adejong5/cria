@@ -29,10 +29,15 @@ export function projectOfFilter(filter: number): number {
 	return -filter - 1
 }
 
+/** The other way: the filter that is listed among the lists under this id. */
+function filterOfProject(project: number): number {
+	return -project - 1
+}
+
 function asFilter(project: Project): FilterEntry[] {
 	return typeof project.id === 'number' && project.id < -1
 		? [{
-			id: -project.id - 1,
+			id: filterOfProject(project.id),
 			title: project.title ?? '',
 			project: project.id,
 			view: project.views?.find(each => each.view_kind === 'list')?.id,
