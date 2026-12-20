@@ -311,6 +311,12 @@ describe('a saved filter', () => {
 		expect((dialog(wrapper).find('[data-filter-query]').element as HTMLTextAreaElement).value).toBe('priority >= 1')
 	})
 
+	it('puts the cursor in the name the first time it opens, when the filter has arrived', async () => {
+		const {wrapper} = await open('/filters/3', home())
+		await choose(wrapper, 'section', 'Edit…')
+		expect(document.activeElement).toBe(dialog(wrapper).find('input').element)
+	})
+
 	it('says under the name what the server refuses of the name', async () => {
 		const {wrapper} = await open('/filters/3', home())
 		await choose(wrapper, 'section', 'Edit…')

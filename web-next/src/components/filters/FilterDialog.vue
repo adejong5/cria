@@ -159,12 +159,18 @@ async function fill(): Promise<void> {
 	} else if (held.data.value) {
 		show(textOf(held.data.value))
 	}
+	const shown = props.filter === undefined || held.data.value !== undefined
 	await nextTick()
 	name.value?.focus()
 	if (props.filter !== undefined) {
 		const now = (await held.refetch()).data
 		if (open.value && now && title.value === put.title && query.value === put.query) {
 			show(textOf(now))
+		}
+		if (open.value && !shown) {
+			// The first time, the fields are only there now.
+			await nextTick()
+			name.value?.focus()
 		}
 	}
 }
