@@ -16,8 +16,6 @@ const handedOver = [
 	'/user',
 	'/tasks',
 	'/projects',
-	'/labels',
-	'/filters',
 	'/teams',
 	'/migrate',
 	'/trash',

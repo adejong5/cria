@@ -40,6 +40,8 @@ async function open(path: string) {
 		{path: '/upcoming', name: 'upcoming', component: Screen},
 		{path: '/lists', name: 'lists', component: Screen},
 		{path: '/lists/:id', name: 'list', component: Screen},
+		{path: '/labels', name: 'labels', component: Screen},
+		{path: '/filters/:id', name: 'filter', component: Screen},
 		{path: '/tasks/:id', name: 'task', component: Screen, meta: {needsPerson: true}},
 		{path: '/more', name: 'more', component: Screen},
 		{path: '/about', name: 'about', component: Screen},

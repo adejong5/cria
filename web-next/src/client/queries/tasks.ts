@@ -6,7 +6,7 @@ import type {Task as ApiTask, JsonPatchOp, LabelWritable, PaginatedTask, Schedul
 import {LABELS, makeLabel} from '@/client/queries/labels'
 import {settleBehind, taskChanged} from '@/client/queries/settling'
 import {inItsTurn, type Owed, settle} from '@/client/queries/turns'
-import {addDays, type Day, instantAt, startOfDay} from '@/tasks/days'
+import {addDays, type Day, instantAt, startOfDay, ZONES_SPAN} from '@/tasks/days'
 import {moved} from '@/tasks/rows'
 import {type Sort, sortParams} from '@/tasks/sorts'
 import {isTask, type Task} from '@/tasks/task'
@@ -111,6 +111,11 @@ function nextPage(last: TaskPage): number | undefined {
 }
 
 const OPEN = 'done = false'
+
+/** Two filters that must both hold; the second may be empty. */
+function both(filter: string, more: string): string {
+	return more ? `${filter} && ${more}` : filter
+}
 const expand = ['comment_count'] as ['comment_count']
 
 /**
@@ -119,21 +124,28 @@ const expand = ['comment_count'] as ['comment_count']
  * deleted in the classic app) falls back to the newest first, which is
  * where the manual order puts a new task too.
  */
-export function useListTasks(list: MaybeRefOrGetter<number | undefined>, sort: MaybeRefOrGetter<Sort>, view: MaybeRefOrGetter<number | undefined>) {
+export function useListTasks(
+	list: MaybeRefOrGetter<number | undefined>,
+	sort: MaybeRefOrGetter<Sort>,
+	view: MaybeRefOrGetter<number | undefined>,
+	/** More that must hold, in the server's filter language: what the list is narrowed to. Empty for all of it. */
+	narrowed: MaybeRefOrGetter<string> = '',
+) {
 	settling(useQueryClient())
 	return useInfiniteQuery({
-		queryKey: computed(() => [...TASKS, 'list', toValue(list), 'open', toValue(sort), toValue(view)] as const),
+		queryKey: computed(() => [...TASKS, 'list', toValue(list), 'open', toValue(sort), toValue(view), toValue(narrowed)] as const),
 		// What is asked is read from the key the answer is kept under, here and
 		// below: an older key asked again gets its own answer, not the newest's.
-		queryFn: async ({pageParam, queryKey: [, , project, , order, inView]}) => {
+		queryFn: async ({pageParam, queryKey: [, , project, , order, inView, more]}) => {
+			const filter = both(OPEN, more)
 			if (project === undefined) {
 				throw new Error('no list to ask for')
 			}
 			if (order === 'manual' && inView !== undefined) {
-				return pageOf((await projectViewTasksList({path: {project, view: inView}, query: {page: pageParam, filter: OPEN, expand, ...sortParams('manual')}})).data)
+				return pageOf((await projectViewTasksList({path: {project, view: inView}, query: {page: pageParam, filter, expand, ...sortParams('manual')}})).data)
 			}
 			const params = order === 'manual' ? {sort_by: ['id'], order_by: ['desc']} : sortParams(order)
-			return pageOf((await projectTasksList({path: {project}, query: {page: pageParam, filter: OPEN, expand, ...params}})).data)
+			return pageOf((await projectTasksList({path: {project}, query: {page: pageParam, filter, expand, ...params}})).data)
 		},
 		initialPageParam: 1,
 		getNextPageParam: nextPage,
@@ -142,17 +154,17 @@ export function useListTasks(list: MaybeRefOrGetter<number | undefined>, sort: M
 }
 
 /** A list's finished tasks, the last finished first. Asked for only where they are shown. */
-export function useDoneTasks(list: MaybeRefOrGetter<number | undefined>, wanted: MaybeRefOrGetter<boolean>) {
+export function useDoneTasks(list: MaybeRefOrGetter<number | undefined>, wanted: MaybeRefOrGetter<boolean>, narrowed: MaybeRefOrGetter<string> = '') {
 	settling(useQueryClient())
 	return useInfiniteQuery({
-		queryKey: computed(() => [...TASKS, 'list', toValue(list), 'done'] as const),
-		queryFn: async ({pageParam, queryKey: [, , project]}) => {
+		queryKey: computed(() => [...TASKS, 'list', toValue(list), 'done', toValue(narrowed)] as const),
+		queryFn: async ({pageParam, queryKey: [, , project, , more]}) => {
 			if (project === undefined) {
 				throw new Error('no list to ask for')
 			}
 			return pageOf((await projectTasksList({
 				path: {project},
-				query: {page: pageParam, filter: 'done = true', expand, sort_by: ['done_at', 'id'], order_by: ['desc', 'desc']},
+				query: {page: pageParam, filter: both('done = true', more), expand, sort_by: ['done_at', 'id'], order_by: ['desc', 'desc']},
 			})).data)
 		},
 		initialPageParam: 1,
@@ -160,15 +172,6 @@ export function useDoneTasks(list: MaybeRefOrGetter<number | undefined>, wanted:
 		enabled: computed(() => toValue(list) !== undefined && toValue(wanted)),
 	})
 }
-
-/**
- * A task without a time is due on a day in its own time zone, and the
- * server compares instants: its stored instant can be up to this far from
- * the start or end of that day where the person is (zones span 26 hours).
- * So the server is asked for this much more, and the screen keeps what
- * falls on the right day.
- */
-const ZONES_SPAN = 26 * 3_600_000
 
 /**
  * Open tasks by when they are due, soonest first, in every list: `before`
@@ -196,6 +199,50 @@ export function useDueTasks(which: 'before' | 'on' | 'after', day: MaybeRefOrGet
 		// The day and the time zone are part of the question: at midnight the
 		// rows stay up, read for the new day, until the new answer is there.
 		placeholderData: keepPreviousData,
+	})
+}
+
+/**
+ * The tasks a saved filter finds: all of them, finished ones too where
+ * the filter doesn't leave them out. Asked as the classic app asks, so
+ * that both show the same tasks in the same order: of the filter's list
+ * view, in that view's own order (then the filter's). The server keeps a
+ * saved filter as a list with an id below -1. One whose list view is
+ * gone is asked for in the filter's order alone.
+ */
+export function useFilterTasks(project: MaybeRefOrGetter<number | undefined>, view: MaybeRefOrGetter<number | undefined>) {
+	settling(useQueryClient())
+	return useInfiniteQuery({
+		queryKey: computed(() => [...TASKS, 'filter', toValue(project), toValue(view)] as const),
+		queryFn: async ({pageParam, queryKey: [, , id, inView]}) => {
+			if (id === undefined) {
+				throw new Error('no filter to ask for')
+			}
+			if (inView !== undefined) {
+				return pageOf((await projectViewTasksList({path: {project: id, view: inView}, query: {page: pageParam, expand, ...sortParams('manual')}})).data)
+			}
+			return pageOf((await projectTasksList({path: {project: id}, query: {page: pageParam, expand}})).data)
+		},
+		initialPageParam: 1,
+		getNextPageParam: nextPage,
+		enabled: computed(() => toValue(project) !== undefined),
+	})
+}
+
+/** The open tasks with a label, in every list, the soonest due first. */
+export function useLabelTasks(label: MaybeRefOrGetter<number | undefined>) {
+	settling(useQueryClient())
+	return useInfiniteQuery({
+		queryKey: computed(() => [...TASKS, 'label', toValue(label)] as const),
+		queryFn: async ({pageParam, queryKey: [, , id]}) => {
+			if (id === undefined) {
+				throw new Error('no label to ask for')
+			}
+			return pageOf((await tasksList({query: {page: pageParam, filter: `${OPEN} && labels in ${id}`, expand, sort_by: ['due_date', 'id'], order_by: ['asc', 'asc']}})).data)
+		},
+		initialPageParam: 1,
+		getNextPageParam: nextPage,
+		enabled: computed(() => toValue(label) !== undefined),
 	})
 }
 

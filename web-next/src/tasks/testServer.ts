@@ -62,7 +62,9 @@ export interface World {
 	/** For how many more answers the server hasn't worked out whether a rule gives a next date. Counted down. */
 	unsettledFor?: number
 	/** The labels there are. */
-	labels?: {id: number, title: string, hex_color?: string, created_by?: {id: number}}[]
+	labels?: {id: number, title: string, hex_color?: string, description?: string, created_by?: {id: number, username?: string, name?: string}}[]
+	/** The person's saved filters. The server lists each among the lists, under an id below -1. */
+	filters?: StoredFilter[]
 	/** Who can see each list, by the list's id: the people its tasks can be given to. */
 	people?: Record<number, {id: number, username: string, name?: string}[]>
 	/** Holds back the answer to asking for this path, with this filter, for as long as the promise it gives takes. */
@@ -97,6 +99,17 @@ export interface World {
 	events?: Record<number, {state: string, link?: string, user_id?: number}>
 }
 
+/** A saved filter as the stand-in server keeps it. */
+export interface StoredFilter {
+	id: number
+	title: string
+	description?: string
+	is_favorite?: boolean
+	filters: {filter: string, sort_by?: string[], order_by?: string[]}
+	/** Its list view was deleted. One that has it: the view's id is the filter's plus 500. */
+	noView?: boolean
+}
+
 /** An attachment as the stand-in server keeps it. */
 export interface StoredAttachment {
 	id: number
@@ -128,9 +141,23 @@ export function taskList(id: number, title: string, may = 2): StoredList {
 /** The parts of the filter language that the app uses. */
 function passes(task: StoredTask, filter: string): boolean {
 	return filter.split('&&').map(part => part.trim()).filter(Boolean).every(part => {
-		const [, field, how, value] = /^(\w+)\s*(=|<|>=)\s*'?([^']*)'?$/.exec(part) ?? []
+		const [, field, how, value] = /^(\w+)\s*(=|<|>=|in)\s*'?([^']*)'?$/.exec(part) ?? []
 		if (field === 'done') {
 			return Boolean(task.done) === (value === 'true')
+		}
+		const among = (value ?? '').split(',').map(each => each.trim())
+		if (field === 'labels' && how === 'in') {
+			return (task.labels ?? []).some(label => among.includes(String(label.id)))
+		}
+		if (field === 'assignees' && how === 'in') {
+			return (task.assignees ?? []).some(person => among.includes(person.username))
+		}
+		if (field === 'priority' && value) {
+			const priority = task.priority ?? 0
+			return how === 'in' ? among.includes(String(priority)) : how === '>=' ? priority >= Number(value) : how === '=' && priority === Number(value)
+		}
+		if (field === 'project' && how === '=') {
+			return task.project_id === Number(value)
 		}
 		if (field === 'due_date' && value) {
 			// As the server does: a task without a date is in no range of dates.
@@ -178,6 +205,16 @@ export function server(world: World) {
 		return read
 	}
 	const labels = (world.labels ??= [])
+	const filters = (world.filters ??= [])
+	/** As the server does: what a filter asks is read before it is kept, and one it can't read is refused. */
+	const unreadable = (filter: string): Response | null => {
+		try {
+			passes({id: 0, title: '', project_id: 0}, filter)
+			return null
+		} catch {
+			return problem(400, `The task field '${/^\w+/.exec(filter.split('&&').at(-1)!.trim())?.[0] ?? ''}' is invalid.`)
+		}
+	}
 	const parents = (world.parents ??= {})
 	/** A task as it is sent: with its parents and its subtasks, as far as it has any. One that says its own keeps those. */
 	const withRelated = <Sent extends StoredTask>(task: Sent): Sent => {
@@ -206,7 +243,7 @@ export function server(world: World) {
 			})
 			// As the server does: a position is only sent when tasks are asked of a view.
 			.map(task => withRelated({due_date: NO_DATE, ...task, position: positioned ? task.position ?? 0 : 0}))
-		const perPage = world.perPage ?? 50
+		const perPage = Number(url.searchParams.get('per_page') ?? world.perPage ?? 50)
 		const page = Number(url.searchParams.get('page') ?? 1)
 		return json({
 			items: found.slice((page - 1) * perPage, page * perPage),
@@ -241,7 +278,12 @@ export function server(world: World) {
 			return json({version: 'test', max_file_size: world.maxFileSize ?? '20MB', task_attachments_enabled: !world.noAttachments})
 		}
 		if (get && path === '/projects') {
-			return json({items: world.lists, page: 1, total_pages: 1})
+			// As the server does: the saved filters are listed too, each under an id below -1.
+			return json({items: [...world.lists, ...filters.map(each => ({id: -each.id - 1, title: each.title, max_permission: 2, views: each.noView ? [] : [{id: each.id + 500, view_kind: 'list'}]}))], page: 1, total_pages: 1})
+		}
+		if (get && parts[0] === 'filters') {
+			const found = filters.find(each => each.id === id)
+			return found ? json({...found, max_permission: 2}) : problem(404, 'This saved filter does not exist.')
 		}
 		if (get && path === '/tasks/schedules') {
 			// As the server does: the ids are one value, with commas between them.
@@ -299,8 +341,20 @@ export function server(world: World) {
 		if (get && parts[0] === 'projects' && parts[2] === 'users' && parts[3] === 'search') {
 			return json({items: world.people?.[id] ?? [{id: 1, username: 'robin'}], page: 1, total_pages: 1})
 		}
-		if (get && parts[0] === 'projects' && parts[2] === 'views' && parts[4] === 'tasks') {
+		if (get && parts[0] === 'projects' && parts[2] === 'views' && parts[4] === 'tasks' && id >= -1) {
 			return listed(tasks().filter(task => task.project_id === id), url, true)
+		}
+		if (get && parts[0] === 'projects' && (parts[2] === 'tasks' || (parts[2] === 'views' && parts[4] === 'tasks')) && id < -1) {
+			// A saved filter: its tasks are in every list, and its own order comes after whatever is asked.
+			const found = filters.find(each => each.id === -id - 1)
+			if (!found) {
+				return problem(404, 'This saved filter does not exist.')
+			}
+			found.filters.sort_by?.forEach((field, index) => {
+				url.searchParams.append('sort_by', field)
+				url.searchParams.append('order_by', found.filters.order_by?.[index] ?? 'asc')
+			})
+			return listed(tasks().filter(task => passes(task, found.filters.filter)), url, parts[2] === 'views')
 		}
 		if (get && parts[0] === 'projects' && parts[2] === 'tasks') {
 			return listed(tasks().filter(task => task.project_id === id), url, false)
@@ -330,9 +384,59 @@ export function server(world: World) {
 			return json(made, 201)
 		}
 		if (input.method === 'POST' && path === '/labels') {
-			const made = {...(body as {title: string}), id: Math.max(0, ...labels.map(each => each.id)) + 1}
+			const made = {...(body as {title: string}), id: Math.max(0, ...labels.map(each => each.id)) + 1, created_by: {id: 1, username: 'robin'}}
 			labels.push(made)
 			return json(made, 201)
+		}
+		if (parts[0] === 'labels' && parts.length === 2) {
+			const at = labels.findIndex(each => each.id === id)
+			if (at < 0) {
+				return problem(404, 'This label does not exist.')
+			}
+			// As the server does: a label is its maker's to change.
+			if (labels[at]!.created_by?.id !== 1) {
+				return problem(403, 'Forbidden')
+			}
+			if (input.method === 'PUT') {
+				// Written whole: what isn't sent is emptied.
+				labels[at] = {id, created_by: labels[at]!.created_by, title: '', hex_color: '', description: '', ...(body as {title?: string})}
+				all.forEach(each => {
+					each.labels = each.labels?.map(label => label.id === id ? labels[at]! : label)
+				})
+				return json(labels[at])
+			}
+			if (input.method === 'DELETE') {
+				labels.splice(at, 1)
+				// It comes off every task that had it.
+				all.forEach(each => {
+					each.labels = each.labels?.filter(label => label.id !== id)
+				})
+				return new Response(null, {status: 204})
+			}
+		}
+		if (parts[0] === 'filters') {
+			const given = body as {title: string, description?: string, is_favorite?: boolean, filters?: StoredFilter['filters']} | undefined
+			const refused = given ? unreadable(given.filters?.filter ?? '') : null
+			if (refused) {
+				return refused
+			}
+			if (input.method === 'POST' && given) {
+				const made = {...given, filters: given.filters ?? {filter: ''}, id: Math.max(0, ...filters.map(each => each.id)) + 1}
+				filters.push(made)
+				return json(made, 201)
+			}
+			const at = filters.findIndex(each => each.id === id)
+			if (at < 0) {
+				return problem(404, 'This saved filter does not exist.')
+			}
+			if (input.method === 'PUT' && given) {
+				filters[at] = {...given, filters: given.filters ?? {filter: ''}, id}
+				return json(filters[at])
+			}
+			if (input.method === 'DELETE') {
+				filters.splice(at, 1)
+				return new Response(null, {status: 204})
+			}
 		}
 		if (input.method === 'POST' && parts[0] === 'tasks' && parts[2] === 'restore') {
 			const gone = all.find(each => each.id === id && each.deleted)

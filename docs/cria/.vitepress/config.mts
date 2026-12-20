@@ -139,6 +139,7 @@ export default defineConfig({
 					{text: 'Comments', link: '/guide/comments'},
 					{text: 'Attachments', link: '/guide/attachments'},
 					{text: 'Lists, groups and sorting', link: '/guide/lists-and-sorting'},
+					{text: 'Labels and filters', link: '/guide/labels-and-filters'},
 					{text: 'Sharing and assignees', link: '/guide/sharing'},
 					{text: 'Grocery lists', link: '/guide/grocery-lists'},
 					{text: 'Calendar and Google', link: '/guide/calendar'},

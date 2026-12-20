@@ -159,3 +159,12 @@ export function timeIn(instant: Date, zone: string, locale?: string): string {
 	// Some browsers put a narrow space before AM and PM, some a plain one: a plain one here, always.
 	return format.format(instant).replace(/\s/g, ' ')
 }
+
+/**
+ * A task without a time is due on a day in its own time zone, and the
+ * server compares instants: its stored instant can be up to this far from
+ * the start or end of that day where the person is (zones span 26 hours).
+ * So the server is asked for this much more, and the screen keeps what
+ * falls on the right day.
+ */
+export const ZONES_SPAN = 26 * 3_600_000

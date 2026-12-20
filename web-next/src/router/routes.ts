@@ -22,6 +22,9 @@ export const routes: RouteRecordRaw[] = [
 	{path: '/upcoming', name: 'upcoming', component: () => import('@/pages/UpcomingPage.vue'), meta: {title: 'Upcoming', needsPerson: true}},
 	{path: '/lists', name: 'lists', component: () => import('@/pages/ListsPage.vue'), meta: {title: 'Lists'}},
 	{path: '/lists/:id(\\d+)', name: 'list', component: () => import('@/pages/ListPage.vue'), meta: {title: 'List', needsPerson: true}},
+	{path: '/labels', name: 'labels', component: () => import('@/pages/LabelsPage.vue'), meta: {title: 'Labels', needsPerson: true}},
+	{path: '/labels/:id(\\d+)', name: 'label', component: () => import('@/pages/LabelPage.vue'), meta: {title: 'Label', needsPerson: true}},
+	{path: '/filters/:id(\\d+)', name: 'filter', component: () => import('@/pages/FilterPage.vue'), meta: {title: 'Filter', needsPerson: true}},
 	// A task's own address, which links and notifications open. The task is a
 	// panel beside whatever screen it was opened from (AppLayout); opened by
 	// its address alone, that screen is Today.

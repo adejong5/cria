@@ -1,6 +1,6 @@
-import type {MaybeRefOrGetter} from 'vue'
-import {type QueryClient, useQuery} from '@tanstack/vue-query'
-import {labelsCreate, labelsList} from '@/client/generated/sdk.gen'
+import {computed, type MaybeRefOrGetter, toValue} from 'vue'
+import {type QueryClient, useQuery, useQueryClient} from '@tanstack/vue-query'
+import {labelsCreate, labelsDelete, labelsList, labelsUpdate, tasksList} from '@/client/generated/sdk.gen'
 import type {Label} from '@/client/generated/types.gen'
 import {everyPage} from '@/client/pages'
 
@@ -18,8 +18,8 @@ export function isKnownLabel(label: Label): label is KnownLabel {
  * Makes a label. It is known at once, not when the labels have been asked
  * for again: the next task that gets it, right after, mustn't make it anew.
  */
-export async function makeLabel(queries: QueryClient, title: string): Promise<KnownLabel> {
-	const made = (await labelsCreate({body: {title}})).data
+export async function makeLabel(queries: QueryClient, title: string, colour = ''): Promise<KnownLabel> {
+	const made = (await labelsCreate({body: {title, ...(colour ? {hex_color: colour} : {})}})).data
 	if (!isKnownLabel(made)) {
 		throw new Error('the answer is no label')
 	}
@@ -38,5 +38,52 @@ export function useLabels(wanted: MaybeRefOrGetter<boolean> = true) {
 		queryFn: async (): Promise<KnownLabel[]> => (await everyPage(async page => (await labelsList({query: {page}})).data))
 			.filter(isKnownLabel),
 		staleTime: 60_000,
+	})
+}
+
+/**
+ * Renaming, recolouring and deleting a label. Only the person who made a
+ * label may: the server refuses anyone else. Tasks hold a copy of each
+ * of their labels, so after a change every task that is held is asked
+ * for again.
+ */
+export function useLabelChanges() {
+	const queries = useQueryClient()
+	// By their keys' first words (queries/tasks.ts, which reads this file and so isn't read here).
+	const tasksAgain = () => {
+		void queries.invalidateQueries({queryKey: ['tasks']})
+		void queries.invalidateQueries({queryKey: ['task']})
+	}
+
+	async function save(label: KnownLabel, to: {title: string, colour: string}): Promise<void> {
+		// Written whole: what isn't sent, the server empties.
+		const saved = (await labelsUpdate({path: {id: label.id}, body: {title: to.title, description: label.description, hex_color: to.colour}})).data
+		queries.setQueryData<KnownLabel[]>(LABELS, held => held?.map(each => each.id === label.id ? {...each, ...saved, id: label.id, title: saved.title ?? to.title} : each))
+		tasksAgain()
+	}
+
+	/** Deletes a label. The server takes it off every task that has it. */
+	async function remove(id: number): Promise<void> {
+		await labelsDelete({path: {id}})
+		queries.setQueryData<KnownLabel[]>(LABELS, held => held?.filter(each => each.id !== id))
+		tasksAgain()
+	}
+
+	return {save, remove}
+}
+
+/**
+ * How many tasks a label is on, of those the person can see, finished
+ * ones too: said before the label is deleted. Asked for only once it is
+ * `wanted`, and anew each time.
+ */
+export function useLabelUse(label: MaybeRefOrGetter<number | undefined>, wanted: MaybeRefOrGetter<boolean>) {
+	return useQuery({
+		queryKey: computed(() => ['label-use', toValue(label)] as const),
+		// One task is asked for: the answer says how many there are.
+		queryFn: async ({queryKey: [, id]}): Promise<number> => (await tasksList({query: {filter: `labels in ${id}`, per_page: 1}})).data.total ?? 0,
+		enabled: computed(() => toValue(label) !== undefined && toValue(wanted)),
+		staleTime: 0,
+		gcTime: 0,
 	})
 }

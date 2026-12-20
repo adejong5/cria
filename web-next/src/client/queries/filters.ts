@@ -1,0 +1,91 @@
+import {computed, type MaybeRefOrGetter, toValue} from 'vue'
+import {useQuery, useQueryClient} from '@tanstack/vue-query'
+import {filtersCreate, filtersDelete, filtersRead, filtersUpdate} from '@/client/generated/sdk.gen'
+import type {Project, SavedFilter} from '@/client/generated/types.gen'
+import {again, useEverything} from '@/client/queries/lists'
+
+/**
+ * A saved filter as the sidebar shows it: its own id, its name, and the
+ * id the server lists it under. The server sends saved filters among the
+ * lists, with ids below -1: filter 3 is "list" -4.
+ */
+export interface FilterEntry {
+	id: number
+	title: string
+	project: number
+	/** Its list view, which has the order the classic app shows it in. None where that view was deleted. */
+	view: number | undefined
+}
+
+/** The id a saved filter's tasks are asked for under, as for a list's. */
+export function projectOfFilter(filter: number): number {
+	return -filter - 1
+}
+
+function asFilter(project: Project): FilterEntry[] {
+	return typeof project.id === 'number' && project.id < -1
+		? [{id: -project.id - 1, title: project.title ?? '', project: project.id, view: project.views?.find(each => each.view_kind === 'list')?.id}]
+		: []
+}
+
+/**
+ * The person's saved filters, by name. They come with the lists, in the
+ * same answer: nothing more is asked for.
+ */
+export function useSavedFilters() {
+	const everything = useEverything()
+	const filters = computed(() => (everything.data.value ?? []).flatMap(asFilter)
+		.sort((a, b) => a.title.localeCompare(b.title) || a.id - b.id))
+	return {filters, isSuccess: everything.isSuccess, isError: everything.isError, error: everything.error}
+}
+
+/** What is kept of a saved filter: its name and what it asks. */
+export interface FilterText {
+	title: string
+	/** In the server's filter language. */
+	query: string
+}
+
+/** One saved filter whole, with what it asks. Asked for only once it is `wanted`. */
+export function useSavedFilter(filter: MaybeRefOrGetter<number | undefined>, wanted: MaybeRefOrGetter<boolean> = true) {
+	return useQuery({
+		queryKey: computed(() => ['filter', toValue(filter)] as const),
+		queryFn: async ({queryKey: [, id]}): Promise<SavedFilter> => (await filtersRead({path: {filter: id!}})).data,
+		enabled: computed(() => toValue(filter) !== undefined && toValue(wanted)),
+	})
+}
+
+/**
+ * Making, changing and deleting a saved filter. The server reads what a
+ * filter asks before it keeps it, and refuses one it can't read, saying
+ * why. The lists are asked for again after: the filters come with them.
+ */
+export function useFilterChanges() {
+	const queries = useQueryClient()
+
+	async function create({title, query}: FilterText): Promise<number | undefined> {
+		const made = (await filtersCreate({body: {title, filters: {filter: query}}})).data
+		await again(queries)
+		return made.id
+	}
+
+	/** Its name and what it asks are changed; how it is sorted, and whatever else the classic app set, stays. */
+	async function save(held: SavedFilter & {id: number}, {title, query}: FilterText): Promise<void> {
+		await filtersUpdate({
+			path: {filter: held.id},
+			body: {title, description: held.description, is_favorite: held.is_favorite, filters: {...held.filters, filter: query}},
+		})
+		queries.removeQueries({queryKey: ['filter', held.id], exact: true})
+		// What it finds may be other tasks now.
+		void queries.invalidateQueries({queryKey: ['tasks', 'filter', projectOfFilter(held.id)]})
+		await again(queries)
+	}
+
+	async function remove(id: number): Promise<void> {
+		await filtersDelete({path: {filter: id}})
+		queries.removeQueries({queryKey: ['filter', id], exact: true})
+		await again(queries)
+	}
+
+	return {create, save, remove}
+}

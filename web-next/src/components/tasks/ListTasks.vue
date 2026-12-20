@@ -10,7 +10,11 @@
 			:list="list.id"
 		/>
 
-		<div class="flex items-center justify-end gap-2 text-sm">
+		<ListNarrow
+			v-model="narrow"
+			:list="list.id"
+			@save="saving = true"
+		>
 			<label
 				:for="id + '-sort'"
 				class="text-muted"
@@ -28,7 +32,7 @@
 					{{ each.label }}
 				</option>
 			</select>
-		</div>
+		</ListNarrow>
 
 		<p
 			v-if="open.isError.value"
@@ -47,9 +51,9 @@
 		</p>
 		<EmptyState
 			v-else-if="open.isSuccess.value && !openRows.length && !justDone.length"
-			:title="inbox ? 'Your inbox is empty' : 'No tasks here yet'"
+			:title="narrowed ? 'Nothing open matches the filter' : inbox ? 'Your inbox is empty' : 'No tasks here yet'"
 		>
-			{{ takesTasks(list) ? 'Add the first one above.' : 'Nothing is open in this list.' }}
+			{{ narrowed ? 'Change the filter, or clear it, to see more.' : takesTasks(list) ? 'Add the first one above.' : 'Nothing is open in this list.' }}
 		</EmptyState>
 		<template v-else-if="open.data.value">
 			<ul
@@ -141,22 +145,34 @@
 		>
 			{{ said }}
 		</p>
+
+		<!-- Made when it is first wanted: most lists are never saved as a filter. -->
+		<FilterDialog
+			v-if="everSaving"
+			v-model:open="saving"
+			:start="{title: '', query: savedQuery(narrow, list.id)}"
+			@created="openFilter"
+		/>
 	</div>
 </template>
 
 <script setup lang="ts">
-import {computed, nextTick, ref, useId, useTemplateRef} from 'vue'
+import {computed, nextTick, ref, useId, useTemplateRef, watch} from 'vue'
+import {useRouter} from 'vue-router'
 import {useSession} from '@/auth/session'
 import {sayProblem} from '@/client/problem'
 import {CAN_WRITE, takesTasks} from '@/client/queries/lists'
 import {Partly, useSubtasks} from '@/client/queries/subtasks'
 import {useDoneTasks, useListTasks, useMoveTask} from '@/client/queries/tasks'
+import FilterDialog from '@/components/filters/FilterDialog.vue'
+import ListNarrow from '@/components/tasks/ListNarrow.vue'
 import QuickAdd from '@/components/tasks/QuickAdd.vue'
 import MoreTasks from '@/components/tasks/MoreTasks.vue'
 import TaskRow from '@/components/tasks/TaskRow.vue'
 import CButton from '@/components/ui/CButton.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import {useToasts} from '@/components/ui/toasts'
+import {keeps, type Narrow, narrowedBy, narrowFilter, NOT_NARROWED, savedQuery} from '@/filters/narrow'
 import type {List} from '@/lists/tree'
 import type {Task} from '@/tasks/task'
 import {useChecking} from '@/tasks/checking'
@@ -195,12 +211,19 @@ const sort = computed<Sort>({
 	set: to => setSort(user.value?.id, props.list.id, to),
 })
 
-const listId = computed(() => props.list.id)
-const open = useListTasks(listId, sort, view)
-const doneShown = useDoneShown()
-const done = useDoneTasks(listId, doneShown.shown)
+// What the list is narrowed to, for now: gone when the list is left.
+const narrow = ref<Narrow>(NOT_NARROWED)
+const narrowed = computed(() => narrowedBy(narrow.value) > 0)
+const asked = computed(() => narrowFilter(narrow.value, today.value, zone.value))
+/** Of what the server sent, what is due on the days asked for (it is asked for somewhat more). */
+const within = (rows: Row[]) => narrow.value.due === null ? rows : rows.filter(row => keeps(row, narrow.value, today.value))
 
-const allOpen = computed(() => rowsFrom(open.data.value?.pages, zone.value))
+const listId = computed(() => props.list.id)
+const open = useListTasks(listId, sort, view, asked)
+const doneShown = useDoneShown()
+const done = useDoneTasks(listId, doneShown.shown, asked)
+
+const allOpen = computed(() => within(rowsFrom(open.data.value?.pages, zone.value)))
 const openRows = computed(() => {
 	const rows = allOpen.value.filter(row => !row.task.done)
 	return sort.value === 'due' ? byDue(rows) : rows
@@ -209,7 +232,7 @@ const openRows = computed(() => {
 const justDone = computed(() => allOpen.value.filter(row => row.task.done))
 const doneRows = computed(() => {
 	const just = new Set(justDone.value.map(row => row.task.id))
-	return [...justDone.value, ...rowsFrom(done.data.value?.pages, zone.value).filter(row => row.task.done && !just.has(row.task.id))]
+	return [...justDone.value, ...within(rowsFrom(done.data.value?.pages, zone.value)).filter(row => row.task.done && !just.has(row.task.id))]
 })
 
 // Subtasks under their parents: the open ones among the open, the finished among the finished.
@@ -218,12 +241,24 @@ const openTree = computed(() => treeOf(openRows.value))
 const openNested = computed(() => nest(openRows.value, openTree.value))
 const doneNested = computed(() => nest(doneRows.value))
 
+// Keeping what the list is narrowed to, as a filter of its own.
+const saving = ref(false)
+const everSaving = ref(false)
+watch(saving, now => {
+	everSaving.value ||= now
+})
+const router = useRouter()
+function openFilter(filter: number): void {
+	void router.push({name: 'filter', params: {id: filter}})
+}
+
 const checking = useChecking()
 const toasts = useToasts()
 const subtasks = useSubtasks()
 // Moving a task, in the manual order.
 
-const movable = computed(() => sort.value === 'manual' && view.value !== undefined && mayWrite.value)
+// Not while the list is narrowed: a task's place is among all of the list's tasks, also the ones not shown.
+const movable = computed(() => sort.value === 'manual' && view.value !== undefined && mayWrite.value && !narrowed.value)
 const moving = useMoveTask(listId, view)
 const said = ref('')
 

@@ -1,6 +1,6 @@
 import {type QueryClient, useMutation, useQuery, useQueryClient} from '@tanstack/vue-query'
 import {projectsCreate, projectsDelete, projectsList, projectsRestore, projectsUpdate} from '@/client/generated/sdk.gen'
-import type {ProjectWritable} from '@/client/generated/types.gen'
+import type {Project, ProjectWritable} from '@/client/generated/types.gen'
 import {changesTo} from '@/client/changes'
 import {everyPage} from '@/client/pages'
 import {buildTree, findNode, inside, isList, type List, type Place} from '@/lists/tree'
@@ -40,16 +40,29 @@ export function mayChangeTasks(list: Pick<List, 'is_archived' | 'max_permission'
 	return list === undefined || takesTasks(list)
 }
 
-async function load(archived: boolean): Promise<List[]> {
-	const all = await everyPage(async page => (await projectsList({
+function load(archived: boolean): Promise<Project[]> {
+	return everyPage(async page => (await projectsList({
 		query: {page, expand: 'permissions', ...(archived ? {is_archived: true} : {})},
 	})).data)
-	return all.filter(isList)
 }
+
+/**
+ * Everything the server lists as a project, in one answer: the lists and
+ * groups in use, and with ids below 1 what isn't a list (the saved
+ * filters, queries/filters.ts). Held once; each reader takes its part.
+ */
+const everything = {queryKey: LISTS, queryFn: () => load(false)} as const
+
+const listsOnly = (all: Project[]): List[] => all.filter(isList)
 
 /** Every list and group in use. */
 export function useLists() {
-	return useQuery({queryKey: LISTS, queryFn: () => load(false)})
+	return useQuery({...everything, select: listsOnly})
+}
+
+/** All of it, for what reads the part that isn't lists. */
+export function useEverything() {
+	return useQuery(everything)
 }
 
 /** The archived ones, asked for only where they are shown. */
@@ -57,7 +70,7 @@ export function useArchivedLists(wanted: () => boolean) {
 	return useQuery({
 		queryKey: ARCHIVED,
 		// The server sends the ones in use along with them.
-		queryFn: async () => (await load(true)).filter(list => list.is_archived === true),
+		queryFn: async () => listsOnly(await load(true)).filter(list => list.is_archived === true),
 		enabled: wanted,
 	})
 }
@@ -120,26 +133,28 @@ export function useSaveList() {
 		onMutate: async ({list}: Save) => {
 			changes.began(queries)
 			await queries.cancelQueries({queryKey: LISTS})
-			const before = queries.getQueryData<List[]>(LISTS)
+			// What is held is everything the server lists: the saved filters among it stay as they are.
+			const before = queries.getQueryData<Project[]>(LISTS)
 			// What this change touches, as it was: only that is put back if
 			// the server refuses, so that another change made meanwhile stays.
-			let touched: List[] = []
+			let touched: Project[] = []
 			if (before) {
 				// An archived group takes the lists inside it along, on the server too.
 				const node = list.is_archived === true ? findNode(buildTree(before), list.id) : undefined
 				const gone = new Set(node ? [list.id, ...inside(node).map(each => each.id)] : [])
-				touched = before.filter(each => each.id === list.id || gone.has(each.id))
-				queries.setQueryData<List[]>(LISTS, before
+				const isGone = (each: Project) => each.id !== undefined && gone.has(each.id)
+				touched = before.filter(each => each.id === list.id || isGone(each))
+				queries.setQueryData<Project[]>(LISTS, before
 					.map(each => each.id === list.id ? list : each)
-					.filter(each => !gone.has(each.id)))
+					.filter(each => !isGone(each)))
 			}
 			return {touched}
 		},
 		onError: (_error, _list, context) => {
-			const now = queries.getQueryData<List[]>(LISTS)
+			const now = queries.getQueryData<Project[]>(LISTS)
 			if (now && context?.touched.length) {
 				const back = new Map(context.touched.map(each => [each.id, each]))
-				queries.setQueryData<List[]>(LISTS, [
+				queries.setQueryData<Project[]>(LISTS, [
 					...now.filter(each => !back.has(each.id)),
 					...back.values(),
 				])
