@@ -151,14 +151,12 @@
 			v-if="everSaving"
 			v-model:open="saving"
 			:start="toSave"
-			@created="openFilter"
 		/>
 	</div>
 </template>
 
 <script setup lang="ts">
 import {computed, nextTick, ref, useId, useTemplateRef, watch} from 'vue'
-import {useRouter} from 'vue-router'
 import {useSession} from '@/auth/session'
 import {sayProblem} from '@/client/problem'
 import {CAN_WRITE, takesTasks} from '@/client/queries/lists'
@@ -249,10 +247,6 @@ const everSaving = ref(false)
 watch(saving, now => {
 	everSaving.value ||= now
 })
-const router = useRouter()
-function openFilter(filter: number): void {
-	void router.push({name: 'filter', params: {id: filter}})
-}
 
 const checking = useChecking()
 const toasts = useToasts()

@@ -60,14 +60,13 @@
 
 		<FilterDialog
 			v-model:open="making"
-			@created="opened"
 		/>
 	</div>
 </template>
 
 <script setup lang="ts">
 import {computed, ref} from 'vue'
-import {RouterLink, useRouter} from 'vue-router'
+import {RouterLink} from 'vue-router'
 import {useSavedFilters} from '@/client/queries/filters'
 import FilterDialog from '@/components/filters/FilterDialog.vue'
 import {useScreen} from '@/layouts/screen'
@@ -79,11 +78,5 @@ const {filters} = useSavedFilters()
 // The filter that is looked at, also behind a task's panel: its row is marked.
 const screen = useScreen()
 const looked = computed(() => screen.value.name === 'filter' ? Number(screen.value.params.id) : undefined)
-const router = useRouter()
 const making = ref(false)
-
-/** A new filter is opened, to see what it finds. */
-function opened(id: number): void {
-	void router.push({name: 'filter', params: {id}})
-}
 </script>

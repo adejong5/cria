@@ -15,8 +15,6 @@ import {isTask, type Task} from '@/tasks/task'
 // Tasks, as the screens list them: a page at a time, each with the
 // schedules of its tasks (whether a due date has a time, and the repeat).
 
-export {eventKey, oneKey, TASKS}
-
 // Checks, moves and new tasks alike are counted together: the tasks are
 // asked for again after the last of them (see changesTo). Not waited for
 // by the change: what it did shows already.
@@ -242,16 +240,23 @@ export function useFilterTasks(project: MaybeRefOrGetter<number | undefined>, vi
 	})
 }
 
+/** The fields of a task a list can be narrowed to, besides its dates (filters/narrow.ts). */
+const NARROWED_BY = ['labels', 'assignees', 'priority']
+
 /**
- * Whether a screen that shows now goes by more of a task than its list,
- * its dates and whether it is done: a saved filter (which can go by any
- * field), a label's tasks, or a list narrowed to labels, a person or a
- * priority. Only what shows counts: what is merely kept from an earlier
- * screen is asked for again when it is looked at next.
+ * Whether a screen that shows now lists tasks by one of these fields,
+ * besides a task's list, its dates and whether it is done: a saved
+ * filter (which can go by any field), a label's tasks (by their labels),
+ * or a list that is narrowed (to labels, a person or a priority). Only
+ * what shows counts: what is merely kept from an earlier screen is asked
+ * for again when it is looked at next.
  */
-export function goesByMore(queries: QueryClient): boolean {
+export function goesBy(queries: QueryClient, fields: readonly string[]): boolean {
+	const any = (among: readonly string[]) => among.some(field => fields.includes(field))
 	return queries.getQueryCache().findAll({queryKey: TASKS, type: 'active'}).some(({queryKey: key}) =>
-		key[1] === 'filter' || key[1] === 'label' || key.some(part => isNarrowed(part) && part.narrowed !== ''))
+		key[1] === 'filter'
+		|| (key[1] === 'label' && any(['labels']))
+		|| (any(NARROWED_BY) && key.some(part => isNarrowed(part) && part.narrowed !== '')))
 }
 
 /** Tasks that were found, as they are asked for a page at a time: a saved filter's, or a label's. */

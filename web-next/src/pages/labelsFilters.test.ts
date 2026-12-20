@@ -217,7 +217,12 @@ describe('the labels', () => {
 	})
 
 	it('lose a task from their screen when the label is taken off it elsewhere', async () => {
-		const {wrapper, change} = await open('/labels/7', home())
+		const {wrapper, change, sent} = await open('/labels/7', home())
+		// Not asked for again after what a label's tasks aren't listed by.
+		const before = sent.asked.length
+		await change.set(1, {description: 'By Friday'})
+		await flushPromises()
+		expect(sent.asked.slice(before).filter(path => path.startsWith('/tasks?'))).toEqual([])
 		await change.label(1, errands, false)
 		await flushPromises()
 		expect(shown(wrapper)).toEqual(['Buy stamps @House', 'File the report @Work'])

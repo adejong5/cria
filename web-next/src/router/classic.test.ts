@@ -13,6 +13,10 @@ describe('classicAddress', () => {
 		expect(classicAddress('/tasks/by/upcoming', '/tasks/by/upcoming')).toBe('/classic/tasks/by/upcoming')
 		expect(classicAddress('/tasks', '/tasks')).toBe('/classic/tasks')
 		expect(classicAddress('/tasks/12/edit', '/tasks/12/edit')).toBe('/classic/tasks/12/edit')
+		expect(classicAddress('/labels/new', '/labels/new')).toBe('/classic/labels/new')
+		expect(classicAddress('/labels/7/edit', '/labels/7/edit')).toBe('/classic/labels/7/edit')
+		expect(classicAddress('/filters/new', '/filters/new')).toBe('/classic/filters/new')
+		expect(classicAddress('/filters/3/edit', '/filters/3/edit')).toBe('/classic/filters/3/edit')
 	})
 
 	it('hands over the email link that is still the classic app\'s, with its token', () => {
@@ -33,6 +37,9 @@ describe('classicAddress', () => {
 		expect(classicAddress('/lists', '/lists?sort=due')).toBeNull()
 		expect(classicAddress('/about', '/about')).toBeNull()
 		expect(classicAddress('/tasks/12', '/tasks/12')).toBeNull()
+		expect(classicAddress('/labels', '/labels')).toBeNull()
+		expect(classicAddress('/labels/7', '/labels/7?x=1')).toBeNull()
+		expect(classicAddress('/filters/3', '/filters/3')).toBeNull()
 		expect(classicAddress('/tasks/12/', '/tasks/12/?from=mail')).toBeNull()
 	})
 

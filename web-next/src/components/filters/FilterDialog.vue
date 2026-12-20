@@ -92,6 +92,7 @@
 
 <script setup lang="ts">
 import {nextTick, ref, useId, useTemplateRef, watch} from 'vue'
+import {useRouter} from 'vue-router'
 import {ApiProblem, sayProblem} from '@/client/problem'
 import {type FilterText, useFilterChanges, useSavedFilter} from '@/client/queries/filters'
 import CButton from '@/components/ui/CButton.vue'
@@ -109,7 +110,7 @@ const props = defineProps<{
 	start?: FilterText
 }>()
 
-const emit = defineEmits<{created: [id: number]}>()
+const router = useRouter()
 
 const open = defineModel<boolean>('open', {default: false})
 
@@ -182,7 +183,8 @@ async function save(): Promise<void> {
 		} else {
 			const made = await changes.create(text)
 			if (made !== undefined) {
-				emit('created', made)
+				// A new filter is opened, to see what it finds.
+				void router.push({name: 'filter', params: {id: made}})
 			}
 		}
 		open.value = false
