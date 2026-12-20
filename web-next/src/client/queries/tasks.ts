@@ -3,6 +3,7 @@ import {type InfiniteData, keepPreviousData, type QueryClient, useInfiniteQuery,
 import {criaTaskSchedulesList, criaTaskScheduleUpdate, patchTasksRead, projectTasksList, projectViewTasksList, taskLabelsBulkReplace, tasksCreate, tasksList, tasksPositionUpdate} from '@/client/generated/sdk.gen'
 import {changesTo} from '@/client/changes'
 import type {Task as ApiTask, JsonPatchOp, LabelWritable, PaginatedTask, Schedule, UserWritable} from '@/client/generated/types.gen'
+import {eventKey, isOne, oneKey, TASKS} from '@/client/queries/keys'
 import {LABELS, makeLabel} from '@/client/queries/labels'
 import {settleBehind, taskChanged} from '@/client/queries/settling'
 import {inItsTurn, type Owed, settle} from '@/client/queries/turns'
@@ -14,8 +15,7 @@ import {isTask, type Task} from '@/tasks/task'
 // Tasks, as the screens list them: a page at a time, each with the
 // schedules of its tasks (whether a due date has a time, and the repeat).
 
-/** The key of every page of tasks that is held. */
-export const TASKS = ['tasks'] as const
+export {eventKey, oneKey, TASKS}
 
 // Checks, moves and new tasks alike are counted together: the tasks are
 // asked for again after the last of them (see changesTo). Not waited for
@@ -91,7 +91,7 @@ export function settling(queries: QueryClient): void {
 				return (data as Pages | undefined)?.pages.flatMap(page => page.schedules) ?? []
 			}
 			// The task itself, not what else is kept under its key (its calendar event).
-			return key[0] === oneKey(undefined)[0] && key.length === 2 && data ? [(data as One).schedule] : []
+			return isOne({queryKey: key}) && data ? [(data as One).schedule] : []
 		},
 		ask: schedulesOf,
 		most: MOST_SCHEDULES,
@@ -287,16 +287,6 @@ export interface One {
 	may: number
 }
 
-/** The key of everything held of one task by itself. */
-export function oneKey(id: number | undefined): readonly ['task', number | undefined] {
-	return ['task', id]
-}
-
-/** The key of a task's event in the calendar, as its panel holds it: under the task's own. */
-export function eventKey(id: number | undefined) {
-	return [...oneKey(id), 'event'] as const
-}
-
 /**
  * After a change to a task: asks again for the task by itself (its panel
  * has it from nowhere else) and for its event in the calendar, as far as
@@ -396,7 +386,7 @@ export function taskEverywhere(queries: QueryClient, id: number, change: (task: 
 	// The tasks held by themselves are few (the panels that were opened), and
 	// one of them can be the only place the task is held at all: a subtask
 	// in its parent's panel. Each is looked at.
-	queries.setQueriesData<One>({queryKey: [oneKey(undefined)[0]], predicate: query => query.queryKey.length === 2}, held => {
+	queries.setQueriesData<One>({predicate: isOne}, held => {
 		const holds = held && Object.values(held.task.related_tasks ?? {}).some(kind => kind?.some(each => each.id === id))
 		return holds ? {...held, task: asRelated(held.task)} : held
 	})

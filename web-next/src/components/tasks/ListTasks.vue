@@ -150,7 +150,7 @@
 		<FilterDialog
 			v-if="everSaving"
 			v-model:open="saving"
-			:start="{title: '', query: savedQuery(narrow, list.id)}"
+			:start="toSave"
 			@created="openFilter"
 		/>
 	</div>
@@ -214,6 +214,8 @@ const sort = computed<Sort>({
 // What the list is narrowed to, for now: gone when the list is left.
 const narrow = ref<Narrow>(NOT_NARROWED)
 const narrowed = computed(() => narrowedBy(narrow.value) > 0)
+// What "Save as a filter…" starts from. Held, so that the dialog is handed something new only when it changes.
+const toSave = computed(() => ({title: '', query: savedQuery(narrow.value, props.list.id)}))
 const asked = computed(() => narrowFilter(narrow.value, today.value, zone.value))
 /** Of what the server sent, what is due on the days asked for (it is asked for somewhat more). */
 const within = (rows: Row[]) => narrow.value.due === null ? rows : rows.filter(row => keeps(row, narrow.value, today.value))

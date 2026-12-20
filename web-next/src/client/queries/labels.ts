@@ -3,6 +3,7 @@ import {type QueryClient, useQuery, useQueryClient} from '@tanstack/vue-query'
 import {labelsCreate, labelsDelete, labelsList, labelsUpdate, tasksList} from '@/client/generated/sdk.gen'
 import type {Label} from '@/client/generated/types.gen'
 import {everyPage} from '@/client/pages'
+import {isOne, TASKS} from '@/client/queries/keys'
 
 /** The key of the labels that are held. */
 export const LABELS = ['labels'] as const
@@ -49,10 +50,10 @@ export function useLabels(wanted: MaybeRefOrGetter<boolean> = true) {
  */
 export function useLabelChanges() {
 	const queries = useQueryClient()
-	// By their keys' first words (queries/tasks.ts, which reads this file and so isn't read here).
+	// Each task by itself too, but not its event in the calendar: that has no labels.
 	const tasksAgain = () => {
-		void queries.invalidateQueries({queryKey: ['tasks']})
-		void queries.invalidateQueries({queryKey: ['task']})
+		void queries.invalidateQueries({queryKey: TASKS})
+		void queries.invalidateQueries({predicate: isOne})
 	}
 
 	async function save(label: KnownLabel, to: {title: string, colour: string}): Promise<void> {
