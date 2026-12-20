@@ -6,8 +6,9 @@
 	>
 		{{ sayProblem(placed.error.value, 'The departments of the items couldn\'t be loaded.') }}
 	</p>
+	<!-- Without knowing which item is in which department, the items aren't shown as if they were in none. -->
 	<p
-		v-if="placed.isPending.value"
+		v-else-if="placed.isPending.value"
 		class="text-muted"
 		role="status"
 	>

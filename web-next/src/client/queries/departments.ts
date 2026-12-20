@@ -108,7 +108,10 @@ export function usePutInDepartment() {
 			}
 			return now
 		})
-		queries.setQueryData<number>(taskDepartmentKey(task), held => held === undefined ? held : department)
+		// Where a panel asks for it: also one that has no answer yet, or whose asking failed.
+		if (queries.getQueryState(taskDepartmentKey(task))) {
+			queries.setQueryData<number>(taskDepartmentKey(task), department)
+		}
 		try {
 			if (department === NO_DEPARTMENT) {
 				await criaTaskDepartmentDelete({path: {task}})

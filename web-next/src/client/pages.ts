@@ -5,7 +5,7 @@ export interface Page<Item> {
 }
 
 /** More pages than this is a mistake somewhere, not a list. */
-const MOST_PAGES = 200
+export const MOST_PAGES = 200
 
 /** How many pages are asked for at a time. */
 const TOGETHER = 6

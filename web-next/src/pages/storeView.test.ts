@@ -243,6 +243,27 @@ describe('a store', () => {
 		expect(wrapper.findAll('ul[aria-label="Open tasks"] li[data-task]')).toHaveLength(5)
 	})
 
+	it('doesn\'t show its items as in no department while, or when, their departments can\'t be told', async () => {
+		byDepartment()
+		let letGo = () => {}
+		const waits = new Promise<void>(resolve => {
+			letGo = resolve
+		})
+		const world = {...shop(), holds: (path: string) => path === '/projects/2/departments' ? waits : undefined}
+		const {wrapper} = await open(world)
+		// The departments themselves are on their way: nothing is laid out yet.
+		expect(wrapper.find('section[data-department]').exists()).toBe(false)
+		expect(wrapper.find('li[data-task] select').exists()).toBe(false)
+		letGo()
+		await flushPromises()
+		expect(walk(wrapper)[0]).toBe('Produce: Apples, Bananas')
+		wrapper.unmount()
+
+		const failed = await open({...shop(), fails: path => path === '/projects/2/departments/tasks'})
+		expect(failed.wrapper.find('[role="alert"]').text()).toContain('The server has a problem.')
+		expect(failed.wrapper.find('section[data-department]').exists()).toBe(false)
+	})
+
 	it('gives someone who may only read the list nothing to move', async () => {
 		byDepartment()
 		const world = shop()
@@ -345,6 +366,24 @@ describe('the departments of a list', () => {
 		expect((dialog(wrapper).find('form:last-of-type input').element as HTMLInputElement).value).toBe('')
 	})
 
+	it('take no new one until they are known', async () => {
+		byDepartment()
+		const sent = server({...shop(), fails: path => path === '/projects/2/departments'})
+		await startSession()
+		await flushPromises()
+		const queryClient = new QueryClient({defaultOptions: {queries: {retry: false}}})
+		const wrapper = mount(DepartmentsDialog, {
+			props: {list: {id: 2, title: 'Corner shop'}, open: true},
+			global: {plugins: [[VueQueryPlugin, {queryClient}]]},
+			attachTo: document.body,
+		})
+		await flushPromises()
+		expect(dialog(wrapper).find('[role="alert"]').text()).toContain('The server has a problem.')
+		await addDepartment(wrapper, 'Deli')
+		expect(sent).toEqual([])
+		expect(dialog(wrapper).find('form:last-of-type button').attributes('disabled')).toBeDefined()
+	})
+
 	it('take no second department of a name, whatever the case, and none without a name', async () => {
 		const {wrapper, sent} = await opened(shop())
 		await addDepartment(wrapper, 'dairy')
@@ -428,6 +467,17 @@ describe('a task\'s department, in its panel', () => {
 	it('reads as none when its department is gone', async () => {
 		const {wrapper} = await field({...shop(), inDepartment: {2: 99}}, 2, 2)
 		expect((wrapper.find('select').element as HTMLSelectElement).value).toBe('0')
+	})
+
+	it('says so when it can\'t be loaded, and can be chosen all the same', async () => {
+		const {wrapper, sent} = await field({...shop(), fails: path => path === '/tasks/2/department'}, 2, 2)
+		expect(wrapper.find('[role="alert"]').text()).toContain('The server has a problem.')
+		const select = wrapper.find('select')
+		expect(select.attributes('disabled')).toBeUndefined()
+		await select.setValue('12')
+		await flushPromises()
+		expect(changes(sent)).toEqual(['PUT /tasks/2/department {"department_id":12}'])
+		expect((select.element as HTMLSelectElement).value).toBe('12')
 	})
 
 	it('isn\'t there, and isn\'t asked for, in a list that is no store', async () => {

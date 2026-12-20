@@ -67,7 +67,7 @@
 				Departments…
 			</CButton>
 			<p
-				v-if="open.hasNextPage.value && !open.isError.value"
+				v-if="departments.isPending.value || (open.hasNextPage.value && !open.isError.value && !tooMany)"
 				class="text-muted"
 				role="status"
 			>
@@ -84,7 +84,7 @@
 				@check="(row, to) => checking.set(row, to)"
 			/>
 			<MoreTasks
-				:more="Boolean(open.hasNextPage.value) && open.isError.value"
+				:more="Boolean(open.hasNextPage.value) && (open.isError.value || tooMany)"
 				:loading="open.isFetchingNextPage.value"
 				:failed="open.isError.value"
 				@load="open.fetchNextPage()"
@@ -206,6 +206,7 @@
 <script setup lang="ts">
 import {computed, nextTick, ref, useId, useTemplateRef, watch} from 'vue'
 import {useSession} from '@/auth/session'
+import {MOST_PAGES} from '@/client/pages'
 import {sayProblem} from '@/client/problem'
 import {CAN_WRITE, takesTasks} from '@/client/queries/lists'
 import {Partly, useSubtasks} from '@/client/queries/subtasks'
@@ -287,8 +288,10 @@ const doneShown = useDoneShown()
 const doneWanted = computed(() => doneShown.shown.value || store.value)
 const done = useDoneTasks(listId, doneWanted, asked)
 
-// A store is shown whole: the next page is asked for as soon as one has come.
-watch(() => store.value && open.hasNextPage.value && !open.isFetching.value && !open.isError.value, more => {
+// A store is shown whole: the next page is asked for as soon as one has come. Up to as many
+// pages as a list can have (pages.ts): past that, what is loaded shows, and the rest is asked for by hand.
+const tooMany = computed(() => (open.data.value?.pages.length ?? 0) >= MOST_PAGES)
+watch(() => store.value && open.hasNextPage.value && !open.isFetching.value && !open.isError.value && !tooMany.value, more => {
 	if (more) {
 		void open.fetchNextPage()
 	}

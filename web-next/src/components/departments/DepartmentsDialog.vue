@@ -179,10 +179,12 @@
 					label="New department"
 					:error="problem"
 				/>
+				<!-- Not before the departments are known: which names are taken, and whether this is the first. -->
 				<CButton
 					look="primary"
 					type="submit"
 					:busy="adding"
+					:disabled="!all.isSuccess.value"
 				>
 					Add
 				</CButton>
@@ -259,6 +261,9 @@ watch(open, now => {
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
 
 async function add(): Promise<void> {
+	if (!all.isSuccess.value) {
+		return
+	}
 	problem.value = ''
 	const title = name.value.trim()
 	if (!title) {

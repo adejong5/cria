@@ -12,7 +12,8 @@
 			:id="id"
 			class="min-h-tap min-w-0 rounded-control border border-border-strong bg-surface px-3 text-base text-text"
 			:value="shown"
-			:disabled="within.data.value === undefined"
+			:disabled="within.isPending.value"
+			:aria-describedby="within.isError.value ? id + '-problem' : undefined"
 			data-field="department"
 			@change="move(Number(($event.target as HTMLSelectElement).value))"
 		>
@@ -27,6 +28,15 @@
 				{{ each.title }}
 			</option>
 		</select>
+		<!-- One can be chosen all the same: that says which it is in from then on. -->
+		<p
+			v-if="within.isError.value"
+			:id="id + '-problem'"
+			class="text-sm text-danger"
+			role="alert"
+		>
+			{{ sayProblem(within.error.value, 'The department couldn\'t be loaded.') }}
+		</p>
 	</div>
 </template>
 
