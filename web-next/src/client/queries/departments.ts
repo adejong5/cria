@@ -14,7 +14,7 @@ import {
 } from '@/client/generated/sdk.gen'
 import type {CriaStoreDepartment} from '@/client/generated/types.gen'
 import {everyPage} from '@/client/pages'
-import {departmentsKey, placedKey, taskDepartmentKey} from '@/client/queries/keys'
+import {departmentsKey, isTaskDepartment, placedKey, taskDepartmentKey} from '@/client/queries/keys'
 
 // A list with departments is a store: its tasks are what to buy, and its
 // departments are in the order the store is walked.
@@ -149,20 +149,35 @@ export function useDepartmentChanges(list: MaybeRefOrGetter<number>) {
 	async function remove(department: Department): Promise<void> {
 		await criaDepartmentsDelete({path: {project: toValue(list), department: department.id}})
 		hold(held => held.filter(each => each.id !== department.id))
-		// Which task is in which, too.
+		// Which task is in which, too: for the list, and for each task whose panel holds it.
 		void queries.invalidateQueries({queryKey: placedKey(toValue(list))})
+		void queries.invalidateQueries({predicate: isTaskDepartment})
 	}
+
+	// Orders are sent one after the other, so that the server ends on the
+	// last one asked for, and only the answer to that one is shown: an
+	// earlier answer would put back what was moved since.
+	let sending: Promise<unknown> = Promise.resolve()
+	let asked = 0
 
 	/** Puts them in this order, by their ids. It shows at once, and is put back when the server refuses. */
 	async function order(ids: readonly number[]): Promise<void> {
-		await queries.cancelQueries({queryKey: key(), exact: true})
-		const before = queries.getQueryData<Department[]>(key())
-		hold(held => ids.flatMap(id => held.filter(each => each.id === id)))
+		const mine = ++asked
+		const project = toValue(list)
+		await queries.cancelQueries({queryKey: departmentsKey(project), exact: true})
+		queries.setQueryData<Department[]>(departmentsKey(project), held => ids.flatMap(id => (held ?? []).filter(each => each.id === id)))
+		const sent = sending.catch(() => undefined).then(() => criaDepartmentsOrder({path: {project}, body: {department_ids: [...ids]}}))
+		sending = sent
 		try {
-			const now = known((await criaDepartmentsOrder({path: {project: toValue(list)}, body: {department_ids: [...ids]}})).data)
-			hold(() => now)
+			const now = known((await sent).data)
+			if (mine === asked) {
+				queries.setQueryData<Department[]>(departmentsKey(project), now)
+			}
 		} catch (error) {
-			queries.setQueryData(key(), before)
+			// As the server has them: this order isn't there, and an earlier one may be.
+			if (mine === asked) {
+				await queries.invalidateQueries({queryKey: departmentsKey(project), exact: true})
+			}
 			throw error
 		}
 	}

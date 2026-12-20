@@ -235,6 +235,14 @@ describe('a store', () => {
 		expect(checkedOff(wrapper)).toEqual(['Milk'])
 	})
 
+	it('is shown in the usual order, with that said in the picker, when its departments can\'t be loaded', async () => {
+		byDepartment()
+		const {wrapper} = await open({...shop(), fails: path => path === '/projects/2/departments'})
+		expect(wrapper.find('section[data-department]').exists()).toBe(false)
+		expect((wrapper.find('select[id$="-sort"]').element as HTMLSelectElement).value).toBe('manual')
+		expect(wrapper.findAll('ul[aria-label="Open tasks"] li[data-task]')).toHaveLength(5)
+	})
+
 	it('gives someone who may only read the list nothing to move', async () => {
 		byDepartment()
 		const world = shop()
@@ -290,6 +298,32 @@ describe('the departments of a list', () => {
 		expect(names(wrapper)).toEqual(['Produce', 'Dairy', 'Frozen', 'Bakery'])
 		expect(dialog(wrapper).find('p[aria-live]').text()).toBe('Frozen couldn\'t be moved, and is back where it was.')
 		expect(toasts()).toEqual(['Forbidden'])
+	})
+
+	it('end in the last order asked for when two moves follow each other before the first has its answer', async () => {
+		const world = shop()
+		let letGo = () => {}
+		const waits = new Promise<void>(resolve => {
+			letGo = resolve
+		})
+		let held = 0
+		world.holdsChange = () => held++ === 0 ? waits : undefined
+		const {wrapper, sent} = await opened(world)
+		const frozen = () => dialog(wrapper).find('li[data-department="12"]')
+		await frozen().find('[data-up]').trigger('click')
+		await flushPromises()
+		await frozen().find('[data-up]').trigger('click')
+		await flushPromises()
+		expect(names(wrapper)).toEqual(['Frozen', 'Produce', 'Dairy', 'Bakery'])
+		letGo()
+		await flushPromises()
+		// One after the other, and the answer to the first doesn't put the second back.
+		expect(changes(sent)).toEqual([
+			'PUT /projects/2/departments/order {"department_ids":[10,12,11,13]}',
+			'PUT /projects/2/departments/order {"department_ids":[12,10,11,13]}',
+		])
+		expect(names(wrapper)).toEqual(['Frozen', 'Produce', 'Dairy', 'Bakery'])
+		expect(world.departments!.sort((a, b) => a.position - b.position).map(each => each.title)).toEqual(['Frozen', 'Produce', 'Dairy', 'Bakery'])
 	})
 
 	it('are dragged into order with a mouse', async () => {
@@ -389,6 +423,11 @@ describe('a task\'s department, in its panel', () => {
 		await flushPromises()
 		expect(changes(sent)).toEqual(['PUT /tasks/2/department {"department_id":12}'])
 		expect((select.element as HTMLSelectElement).value).toBe('12')
+	})
+
+	it('reads as none when its department is gone', async () => {
+		const {wrapper} = await field({...shop(), inDepartment: {2: 99}}, 2, 2)
+		expect((wrapper.find('select').element as HTMLSelectElement).value).toBe('0')
 	})
 
 	it('isn\'t there, and isn\'t asked for, in a list that is no store', async () => {

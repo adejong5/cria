@@ -121,15 +121,18 @@ watch(() => props.asking, (now, was) => {
 })
 
 const groups = computed(() => {
-	const known = new Set(props.departments.map(each => each.id))
-	const within = (row: Row) => {
-		const department = placed.data.value?.get(row.task.id)
+	// Each item is put with its department once, and the departments are then laid out in their order.
+	const within = new Map<number, Row[]>(props.departments.map(each => [each.id, []]))
+	const none: Row[] = []
+	for (const row of props.rows) {
 		// One that isn't among the departments (it was just deleted) counts as none.
-		return department !== undefined && known.has(department) ? department : NO_DEPARTMENT
+		const rows = within.get(placed.data.value?.get(row.task.id) ?? NO_DEPARTMENT) ?? none
+		rows.push(row)
 	}
-	return [...props.departments, {id: NO_DEPARTMENT, title: 'No department'}]
-		.map(each => ({id: each.id, title: each.title, rows: props.rows.filter(row => within(row) === each.id)}))
-		.filter(group => group.rows.length)
+	return [
+		...props.departments.map(each => ({id: each.id, title: each.title, rows: within.get(each.id) ?? []})),
+		{id: NO_DEPARTMENT, title: 'No department', rows: none},
+	].filter(group => group.rows.length)
 })
 
 async function move(row: Row, to: number): Promise<void> {

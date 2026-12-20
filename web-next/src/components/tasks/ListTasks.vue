@@ -259,13 +259,15 @@ const view = computed(() => props.list.views?.find(each => each.view_kind === 'l
 const listId = computed(() => props.list.id)
 const departments = useDepartments(listId)
 const isStore = computed(() => (departments.data.value?.length ?? 0) > 0)
-const offered = computed(() => sorts.filter(each => each.value !== 'department' || isStore.value))
+// By department is offered for a store, and while it is the order shown: what is chosen is always among the choices.
+const offered = computed(() => sorts.filter(each => each.value !== 'department' || isStore.value || sort.value === 'department'))
 
 const sort = computed<Sort>({
 	get: () => {
 		const chosen = sortOf(user.value?.id, props.list.id)
-		// By department is chosen and its departments are gone: the usual order. Until they are known, it stands.
-		return chosen === 'department' && departments.isSuccess.value && !isStore.value ? DEFAULT_SORT : chosen
+		// By department is chosen, and its departments are gone or can't be loaded: the usual order. Until they are known, it stands.
+		const none = departments.isError.value || (departments.isSuccess.value && !isStore.value)
+		return chosen === 'department' && none ? DEFAULT_SORT : chosen
 	},
 	set: to => setSort(user.value?.id, props.list.id, to),
 })

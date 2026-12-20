@@ -11,7 +11,7 @@
 		<select
 			:id="id"
 			class="min-h-tap min-w-0 rounded-control border border-border-strong bg-surface px-3 text-base text-text"
-			:value="within.data.value ?? NO_DEPARTMENT"
+			:value="shown"
 			:disabled="within.data.value === undefined"
 			data-field="department"
 			@change="move(Number(($event.target as HTMLSelectElement).value))"
@@ -51,6 +51,8 @@ const toasts = useToasts()
 const departments = useDepartments(() => props.list)
 const within = useTaskDepartment(() => props.task, computed(() => Boolean(departments.data.value?.length)))
 const put = usePutInDepartment()
+// One that isn't among the list's departments (it was just deleted) counts as none.
+const shown = computed(() => departments.data.value?.some(each => each.id === within.data.value) ? within.data.value : NO_DEPARTMENT)
 
 async function move(to: number): Promise<void> {
 	try {
