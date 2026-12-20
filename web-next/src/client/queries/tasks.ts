@@ -595,12 +595,14 @@ export function useAddTask() {
 			}
 			return {task: made, missed}
 		},
-		onSettled: (_made, _error, {list, due, labels}) => {
+		onSettled: (_made, _error, {list, due, priority, people, labels}) => {
 			if (labels?.some(each => typeof each === 'string')) {
 				void queries.invalidateQueries({queryKey: LABELS})
 			}
-			// A task with a date is on Today or Upcoming too.
-			ended(queries, due ? TASKS : ofList(list))
+			// A task with a date is on Today or Upcoming too. And it is added from any screen: one
+			// that shows now may list it by what it was given (a label's tasks, a saved filter).
+			const given = [...(labels?.length ? ['labels'] : []), ...(people?.length ? ['assignees'] : []), ...(priority ? ['priority'] : [])]
+			ended(queries, due || goesBy(queries, given) ? TASKS : ofList(list))
 		},
 	})
 }

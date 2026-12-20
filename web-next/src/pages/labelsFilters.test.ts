@@ -4,6 +4,7 @@ import {QueryClient, VueQueryPlugin} from '@tanstack/vue-query'
 import {createMemoryHistory, createRouter} from 'vue-router'
 import {setupClient} from '@/client/http'
 import {useChangeTask} from '@/client/queries/task'
+import {useAddTask} from '@/client/queries/tasks'
 import {resetSession, startSession} from '@/auth/session'
 import {makeToken} from '@/auth/testToken'
 import {TOKEN_KEY} from '@/auth/token'
@@ -46,12 +47,15 @@ async function open(path: string, world: World, component?: Page) {
 	const wrapper = mount(component ?? router.currentRoute.value.matched[0]!.components!.default as Page, {global, attachTo: document.body})
 	// What a task's panel changes a task with, over the same screen.
 	let change!: ReturnType<typeof useChangeTask>
+	// And what the add bar, which is on every screen, adds one with.
+	let add!: ReturnType<typeof useAddTask>
 	mount({setup: () => {
 		change = useChangeTask()
+		add = useAddTask()
 		return () => null
 	}}, {global})
 	await flushPromises()
-	return {wrapper, sent, router, change, queryClient, global}
+	return {wrapper, sent, router, change, add, queryClient, global}
 }
 
 function task(id: number, title: string, more: Partial<StoredTask> = {}): StoredTask {
@@ -228,6 +232,13 @@ describe('the labels', () => {
 		expect(shown(wrapper)).toEqual(['Buy stamps @House', 'File the report @Work'])
 	})
 
+	it('get a task that is added with the label from the add bar', async () => {
+		const {wrapper, add} = await open('/labels/7', home())
+		await add.mutateAsync({list: 2, title: 'Return the keys', labels: [7]})
+		await flushPromises()
+		expect(shown(wrapper)).toContain('Return the keys @House')
+	})
+
 	it('says so of a label that isn\'t there', async () => {
 		const {wrapper} = await open('/labels/99', home())
 		expect(wrapper.find('h1').text()).toBe('This label isn\'t here')
@@ -398,6 +409,13 @@ describe('a saved filter', () => {
 		expect(router.currentRoute.value.fullPath).toBe('/filters/4')
 		// In its own order, without a view.
 		expect(sent.asked.filter(path => path.startsWith('/projects/-5/')).map(path => path.split('?')[0])).toEqual(['/projects/-5/tasks'])
+	})
+
+	it('gets a task that is added from the add bar and matches', async () => {
+		const {wrapper, add} = await open('/filters/2', home())
+		await add.mutateAsync({list: 2, title: 'Return the keys', labels: [7]})
+		await flushPromises()
+		expect(shown(wrapper)).toContain('Return the keys @House')
 	})
 
 	it('is checked off like any task', async () => {
