@@ -18,33 +18,10 @@
 				:error="problem"
 			/>
 
-			<fieldset>
-				<legend class="mb-2 text-sm font-medium">
-					Colour
-				</legend>
-				<div class="flex flex-wrap gap-0.5">
-					<label
-						v-for="colour in colours"
-						:key="colour.hex"
-						class="inline-flex size-tap cursor-pointer items-center justify-center rounded-full has-checked:bg-surface-alt has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-primary-text"
-						:title="colour.name"
-					>
-						<input
-							v-model="hex"
-							type="radio"
-							:name="id + '-colour'"
-							class="sr-only"
-							:value="colour.hex"
-							:aria-label="colour.name"
-						>
-						<span
-							class="size-6 rounded-full border-2 border-border-strong"
-							:style="{background: cssColour(colour.hex), borderColor: hex === colour.hex ? 'currentColor' : undefined}"
-							aria-hidden="true"
-						/>
-					</label>
-				</div>
-			</fieldset>
+			<ColourField
+				v-model="hex"
+				:own="list?.hex_color"
+			/>
 
 			<!-- Only someone with the say over a list may put it into another group. -->
 			<div
@@ -101,12 +78,13 @@
 
 <script setup lang="ts">
 import {computed, nextTick, ref, useId, useTemplateRef, watch} from 'vue'
+import {digitsOf} from '@/lists/colours'
 import CButton from '@/components/ui/CButton.vue'
 import CDialog from '@/components/ui/CDialog.vue'
+import ColourField from '@/components/ui/ColourField.vue'
 import CTextField from '@/components/ui/CTextField.vue'
 import {sayProblem} from '@/client/problem'
 import {CAN_ADMIN, CAN_WRITE, placed, useCreateList, useSaveList} from '@/client/queries/lists'
-import {colourName, cssColour, listColours} from '@/lists/colours'
 import {findNode, type List, type ListNode, placeAt, rowsOf} from '@/lists/tree'
 
 // Making a list, or changing one: its name, its colour and the group it is in.
@@ -137,17 +115,6 @@ const change = useSaveList()
 const busy = computed(() => create.isPending.value || change.isPending.value)
 const mayRegroup = computed(() => !props.list || (props.list.max_permission ?? 0) >= CAN_ADMIN)
 
-/** The colours to choose from, with "none" first, and the list's own when it has another. */
-const colours = computed(() => {
-	const own = (props.list?.hex_color ?? '').replace(/^#/, '').toUpperCase()
-	const known = listColours.some(colour => colour.hex === own)
-	return [
-		{hex: '', name: 'No colour'},
-		...listColours,
-		...(own !== '' && !known && cssColour(own) ? [{hex: own, name: colourName(own)}] : []),
-	]
-})
-
 /** The groups a list can go into: not itself, and nothing inside it. */
 const groups = computed(() => {
 	const self = props.list ? findNode(props.tree, props.list.id) : undefined
@@ -170,7 +137,7 @@ watch(open, async now => {
 		return
 	}
 	title.value = props.list?.title ?? ''
-	hex.value = (props.list?.hex_color ?? '').replace(/^#/, '').toUpperCase()
+	hex.value = digitsOf(props.list?.hex_color)
 	parent.value = (props.list ? props.list.parent_project_id : props.startIn) || null
 	before.value = parent.value
 	problem.value = ''

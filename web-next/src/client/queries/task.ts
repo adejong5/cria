@@ -5,7 +5,8 @@ import type {Task as ApiTask, JsonPatchOp, Schedule} from '@/client/generated/ty
 import {ApiProblem} from '@/client/problem'
 import {type KnownLabel, makeLabel} from '@/client/queries/labels'
 import type {Person} from '@/client/queries/people'
-import {askAgain, began, ended, eventKey, taskEverywhere, settling, ofList, type One, oneKey, outOfEveryPage, scheduleEverywhere, TASKS} from '@/client/queries/tasks'
+import {eventKey, oneKey, TASKS} from '@/client/queries/keys'
+import {askAgain, began, ended, goesBy, taskEverywhere, settling, ofList, type One, outOfEveryPage, scheduleEverywhere} from '@/client/queries/tasks'
 import {inItsTurn} from '@/client/queries/turns'
 import {isTask, type Task} from '@/tasks/task'
 
@@ -173,12 +174,16 @@ export type Fields = Partial<Pick<ApiTask, 'title' | 'description' | 'priority' 
 /**
  * The lists of tasks to ask for again after fields were set. Its list and
  * its dates say which screens a task is on; its title and priority, where
- * it comes in its list when that is sorted by them. Nothing lists a task
- * by the rest.
+ * it comes in its list when that is sorted by them. The usual screens
+ * list a task by nothing else. A saved filter, a label's tasks and a
+ * narrowed list can (tasks.ts, goesBy): while one shows that goes by
+ * what was set, everything is asked for again. Not after the notes
+ * alone: they are saved at every pause in typing, and the tasks would
+ * be asked for at each.
  */
 function touchedBy(queries: QueryClient, id: number, fields: Fields, timing: Timing | undefined): readonly unknown[] | null {
 	const set = Object.keys(fields)
-	if (timing || set.some(field => field === 'project_id' || field.endsWith('_date'))) {
+	if (timing || set.some(field => field === 'project_id' || field.endsWith('_date')) || (!notesAlone(fields, timing) && goesBy(queries, set))) {
 		return TASKS
 	}
 	return set.includes('title') || set.includes('priority') ? ofList(listOf(queries, id)) : null
@@ -245,9 +250,9 @@ export function useChangeTask() {
 		}, {event: inEvent(fields, timing), again: !notesAlone(fields, timing), inLists: !notesAlone(fields, timing), dated})
 	}
 
-	/** Puts a label on the task, or takes it off. */
+	/** Puts a label on the task, or takes it off. A label's page, a narrowed list and a saved filter go by a task's labels: asked for again while one shows. */
 	function label(id: number, which: KnownLabel, on: boolean): Promise<void> {
-		return inTurn(queries, id, null, () => {
+		return inTurn(queries, id, goesBy(queries, ['labels']) ? TASKS : null, () => {
 			taskEverywhere(queries, id, task => ({
 				...task,
 				labels: [...(task.labels ?? []).filter(each => each.id !== which.id), ...(on ? [which] : [])],
@@ -267,9 +272,9 @@ export function useChangeTask() {
 		await label(id, made, true)
 	}
 
-	/** Gives the task to someone, or takes it from them. */
+	/** Gives the task to someone, or takes it from them. A narrowed list and a saved filter go by who has a task: asked for again while one shows. */
 	function person(id: number, who: Person, on: boolean): Promise<void> {
-		return inTurn(queries, id, null, () => {
+		return inTurn(queries, id, goesBy(queries, ['assignees']) ? TASKS : null, () => {
 			taskEverywhere(queries, id, task => ({
 				...task,
 				assignees: [...(task.assignees ?? []).filter(each => each.id !== who.id), ...(on ? [who] : [])],

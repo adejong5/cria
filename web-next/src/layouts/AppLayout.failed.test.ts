@@ -35,6 +35,8 @@ describe('a task\'s panel whose code can\'t be loaded', () => {
 			...['today', 'inbox', 'upcoming', 'lists', 'more', 'about', 'login'].map(name => ({path: `/${name}`, name, component: Screen})),
 			{path: '/about/look', name: 'look', component: Screen},
 			{path: '/lists/:id', name: 'list', component: Screen},
+			{path: '/labels', name: 'labels', component: Screen},
+			{path: '/filters/:id', name: 'filter', component: Screen},
 			{path: '/tasks/:id', name: 'task', component: Screen, meta: {needsPerson: true}},
 		]})
 		await router.push('/tasks/5')

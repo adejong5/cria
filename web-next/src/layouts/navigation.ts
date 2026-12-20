@@ -8,6 +8,7 @@ export const navigation = [
 
 /** What the sidebar has below the main screens, and the More page on a phone. */
 export const secondaryNavigation = [
+	{name: 'labels', label: 'Labels'},
 	{name: 'about', label: 'About'},
 	{name: 'look', label: 'Look and feel'},
 ] as const

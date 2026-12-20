@@ -4,6 +4,7 @@
 			Lists
 		</h1>
 		<ListTree />
+		<FilterNav />
 
 		<div class="flex flex-col gap-2 px-3">
 			<label class="flex min-h-tap cursor-pointer items-center gap-3">
@@ -62,6 +63,7 @@
 import {computed, ref} from 'vue'
 import CButton from '@/components/ui/CButton.vue'
 import {useToasts} from '@/components/ui/toasts'
+import FilterNav from '@/components/filters/FilterNav.vue'
 import ListTree from '@/components/lists/ListTree.vue'
 import {sayProblem} from '@/client/problem'
 import {CAN_ADMIN, useArchivedLists, useSaveList} from '@/client/queries/lists'

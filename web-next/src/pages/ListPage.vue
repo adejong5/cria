@@ -32,13 +32,14 @@
 </template>
 
 <script setup lang="ts">
-import {computed, watchEffect} from 'vue'
-import {useRoute, useRouter} from 'vue-router'
+import {computed} from 'vue'
+import {useRoute} from 'vue-router'
 import {useSession} from '@/auth/session'
 import {sayProblem} from '@/client/problem'
 import {useLists} from '@/client/queries/lists'
 import ListTasks from '@/components/tasks/ListTasks.vue'
 import {cssColour} from '@/lists/colours'
+import {useTabTitle} from '@/router/tabTitle'
 
 // One list and its tasks. The inbox is a list too: the one new tasks go to
 // when no other is named.
@@ -52,12 +53,6 @@ const list = computed(() => lists.data.value?.find(each => each.id === wanted.va
 const colour = computed(() => cssColour(list.value?.hex_color))
 const heading = computed(() => inbox.value ? 'Inbox' : list.value?.title ?? (lists.isSuccess.value ? 'This list isn\'t here' : ''))
 
-// The tab says the list's name. Said again whenever the address changes:
-// a task's panel, open over this screen, says the task's meanwhile.
-const router = useRouter()
-watchEffect(() => {
-	if (router.currentRoute.value.name !== 'task' && !inbox.value && list.value?.title) {
-		document.title = `${list.value.title} · Cria`
-	}
-})
+// The tab says the list's name; the inbox's is the screen's own.
+useTabTitle(() => inbox.value ? undefined : list.value?.title)
 </script>

@@ -159,3 +159,26 @@ export function timeIn(instant: Date, zone: string, locale?: string): string {
 	// Some browsers put a narrow space before AM and PM, some a plain one: a plain one here, always.
 	return format.format(instant).replace(/\s/g, ' ')
 }
+
+/**
+ * A task without a time is due on a day in its own time zone, and the
+ * server compares instants: its stored instant can be up to this far from
+ * the start or end of that day where the person is (zones span 26 hours).
+ * So the server is asked for this much more, and the screen keeps what
+ * falls on the right day.
+ */
+export const ZONES_SPAN = 26 * 3_600_000
+
+/**
+ * What to ask the server for, in its filter language, to get the tasks
+ * due on the days from `from` to `to`, both counted in; null leaves that
+ * side open. Wider than those days by ZONES_SPAN on each side that is
+ * set: the screen keeps what falls on the right days.
+ */
+export function dueWithin(from: Day | null, to: Day | null, zone: string): string {
+	const at = (instant: number) => `'${new Date(instant).toISOString()}'`
+	return [
+		...(from !== null ? [`due_date >= ${at(startOfDay(from, zone).getTime() - ZONES_SPAN)}`] : []),
+		...(to !== null ? [`due_date < ${at(startOfDay(addDays(to, 1), zone).getTime() + ZONES_SPAN)}`] : []),
+	].join(' && ')
+}

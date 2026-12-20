@@ -21,8 +21,13 @@ export function cssColour(hex: string | undefined): string | undefined {
 	return /^[0-9a-fA-F]{6}$/.test(digits) ? '#' + digits : undefined
 }
 
+/** A colour as it is kept here: its digits, in capitals; empty for none. */
+export function digitsOf(hex: string | undefined): string {
+	return (hex ?? '').replace(/^#/, '').toUpperCase()
+}
+
 /** What a colour is called, for a screen reader; any other colour is "its own". */
 export function colourName(hex: string | undefined): string {
-	const digits = (hex ?? '').replace(/^#/, '').toUpperCase()
+	const digits = digitsOf(hex)
 	return listColours.find(colour => colour.hex === digits)?.name ?? (cssColour(hex) ? 'A colour of its own' : 'No colour')
 }

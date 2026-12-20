@@ -15,9 +15,9 @@ const handedOver = [
 	'/share',
 	'/user',
 	'/tasks',
-	'/projects',
 	'/labels',
 	'/filters',
+	'/projects',
 	'/teams',
 	'/migrate',
 	'/trash',
@@ -26,10 +26,12 @@ const handedOver = [
 ]
 
 /**
- * A task by its number is this app's: the task panel. The classic app's
- * other task addresses (/tasks/PROJ-12, /tasks/by/upcoming) stay its own.
+ * A task by its number is this app's: the task panel. So are the labels,
+ * a label by its number and a saved filter by its number. The classic
+ * app's other addresses under those (/tasks/PROJ-12, /tasks/by/upcoming,
+ * /labels/new, /filters/3/edit) stay its own.
  */
-const ownTask = /^\/tasks\/\d+\/?$/
+const own = /^\/(?:labels|(?:tasks|labels|filters)\/\d+)\/?$/
 
 /**
  * Links in emails carry these, in the query or after the #, at any address.
@@ -50,7 +52,7 @@ export function classicAddress(path: string, fullPath: string): string | null {
 	if (!path.startsWith('/') || !fullPath.startsWith(path)) {
 		return null
 	}
-	const handed = !ownTask.test(path) && handedOver.some(prefix => path === prefix || path.startsWith(prefix + '/'))
+	const handed = !own.test(path) && handedOver.some(prefix => path === prefix || path.startsWith(prefix + '/'))
 	const rest = fullPath.slice(path.length)
 	const token = handedOverToken.test(rest)
 	return handed || token ? CLASSIC_PREFIX + fullPath : null

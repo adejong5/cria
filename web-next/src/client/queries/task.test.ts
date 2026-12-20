@@ -7,7 +7,8 @@ import {resetSession} from '@/auth/session'
 import {makeToken} from '@/auth/testToken'
 import {TOKEN_KEY} from '@/auth/token'
 import {type Fields, useChangeTask} from '@/client/queries/task'
-import {eventKey, type One, oneKey} from '@/client/queries/tasks'
+import {eventKey, oneKey} from '@/client/queries/keys'
+import {type One} from '@/client/queries/tasks'
 import {server, taskList, type World} from '@/tasks/testServer'
 
 enableAutoUnmount(afterEach)

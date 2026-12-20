@@ -3,19 +3,17 @@ import {type InfiniteData, keepPreviousData, type QueryClient, useInfiniteQuery,
 import {criaTaskSchedulesList, criaTaskScheduleUpdate, patchTasksRead, projectTasksList, projectViewTasksList, taskLabelsBulkReplace, tasksCreate, tasksList, tasksPositionUpdate} from '@/client/generated/sdk.gen'
 import {changesTo} from '@/client/changes'
 import type {Task as ApiTask, JsonPatchOp, LabelWritable, PaginatedTask, Schedule, UserWritable} from '@/client/generated/types.gen'
+import {eventKey, foundKey, isFound, isLabelled, isOne, labelledKey, oneKey, TASKS} from '@/client/queries/keys'
 import {LABELS, makeLabel} from '@/client/queries/labels'
 import {settleBehind, taskChanged} from '@/client/queries/settling'
 import {inItsTurn, type Owed, settle} from '@/client/queries/turns'
-import {addDays, type Day, instantAt, startOfDay} from '@/tasks/days'
+import {addDays, type Day, dueWithin, instantAt, startOfDay} from '@/tasks/days'
 import {moved} from '@/tasks/rows'
 import {type Sort, sortParams} from '@/tasks/sorts'
 import {isTask, type Task} from '@/tasks/task'
 
 // Tasks, as the screens list them: a page at a time, each with the
 // schedules of its tasks (whether a due date has a time, and the repeat).
-
-/** The key of every page of tasks that is held. */
-export const TASKS = ['tasks'] as const
 
 // Checks, moves and new tasks alike are counted together: the tasks are
 // asked for again after the last of them (see changesTo). Not waited for
@@ -91,7 +89,7 @@ export function settling(queries: QueryClient): void {
 				return (data as Pages | undefined)?.pages.flatMap(page => page.schedules) ?? []
 			}
 			// The task itself, not what else is kept under its key (its calendar event).
-			return key[0] === oneKey(undefined)[0] && key.length === 2 && data ? [(data as One).schedule] : []
+			return isOne({queryKey: key}) && data ? [(data as One).schedule] : []
 		},
 		ask: schedulesOf,
 		most: MOST_SCHEDULES,
@@ -111,6 +109,29 @@ function nextPage(last: TaskPage): number | undefined {
 }
 
 const OPEN = 'done = false'
+
+/**
+ * What a list's tasks are narrowed to, as their key has it: a part with
+ * a name, last in the key, so that it is found there whatever else the
+ * key gets (goesBy).
+ */
+export interface NarrowQuery {
+	/** More that must hold, in the server's filter language. Empty for all of the list. */
+	narrowed: string
+	/** The fields of a task that says something about, besides its dates: "labels", "assignees", "priority". */
+	by: readonly string[]
+}
+
+const ALL_OF_IT: NarrowQuery = {narrowed: '', by: []}
+
+function isNarrowed(part: unknown): part is NarrowQuery {
+	return typeof part === 'object' && part !== null && 'narrowed' in part
+}
+
+/** Two filters that must both hold; the second may be empty. */
+function both(filter: string, more: string): string {
+	return more ? `${filter} && ${more}` : filter
+}
 const expand = ['comment_count'] as ['comment_count']
 
 /**
@@ -119,21 +140,28 @@ const expand = ['comment_count'] as ['comment_count']
  * deleted in the classic app) falls back to the newest first, which is
  * where the manual order puts a new task too.
  */
-export function useListTasks(list: MaybeRefOrGetter<number | undefined>, sort: MaybeRefOrGetter<Sort>, view: MaybeRefOrGetter<number | undefined>) {
+export function useListTasks(
+	list: MaybeRefOrGetter<number | undefined>,
+	sort: MaybeRefOrGetter<Sort>,
+	view: MaybeRefOrGetter<number | undefined>,
+	/** What the list is narrowed to. */
+	narrowed: MaybeRefOrGetter<NarrowQuery> = ALL_OF_IT,
+) {
 	settling(useQueryClient())
 	return useInfiniteQuery({
-		queryKey: computed(() => [...TASKS, 'list', toValue(list), 'open', toValue(sort), toValue(view)] as const),
+		queryKey: computed(() => [...TASKS, 'list', toValue(list), 'open', toValue(sort), toValue(view), toValue(narrowed)] as const),
 		// What is asked is read from the key the answer is kept under, here and
 		// below: an older key asked again gets its own answer, not the newest's.
-		queryFn: async ({pageParam, queryKey: [, , project, , order, inView]}) => {
+		queryFn: async ({pageParam, queryKey: [, , project, , order, inView, more]}) => {
+			const filter = both(OPEN, more.narrowed)
 			if (project === undefined) {
 				throw new Error('no list to ask for')
 			}
 			if (order === 'manual' && inView !== undefined) {
-				return pageOf((await projectViewTasksList({path: {project, view: inView}, query: {page: pageParam, filter: OPEN, expand, ...sortParams('manual')}})).data)
+				return pageOf((await projectViewTasksList({path: {project, view: inView}, query: {page: pageParam, filter, expand, ...sortParams('manual')}})).data)
 			}
 			const params = order === 'manual' ? {sort_by: ['id'], order_by: ['desc']} : sortParams(order)
-			return pageOf((await projectTasksList({path: {project}, query: {page: pageParam, filter: OPEN, expand, ...params}})).data)
+			return pageOf((await projectTasksList({path: {project}, query: {page: pageParam, filter, expand, ...params}})).data)
 		},
 		initialPageParam: 1,
 		getNextPageParam: nextPage,
@@ -142,17 +170,17 @@ export function useListTasks(list: MaybeRefOrGetter<number | undefined>, sort: M
 }
 
 /** A list's finished tasks, the last finished first. Asked for only where they are shown. */
-export function useDoneTasks(list: MaybeRefOrGetter<number | undefined>, wanted: MaybeRefOrGetter<boolean>) {
+export function useDoneTasks(list: MaybeRefOrGetter<number | undefined>, wanted: MaybeRefOrGetter<boolean>, narrowed: MaybeRefOrGetter<NarrowQuery> = ALL_OF_IT) {
 	settling(useQueryClient())
 	return useInfiniteQuery({
-		queryKey: computed(() => [...TASKS, 'list', toValue(list), 'done'] as const),
-		queryFn: async ({pageParam, queryKey: [, , project]}) => {
+		queryKey: computed(() => [...TASKS, 'list', toValue(list), 'done', toValue(narrowed)] as const),
+		queryFn: async ({pageParam, queryKey: [, , project, , more]}) => {
 			if (project === undefined) {
 				throw new Error('no list to ask for')
 			}
 			return pageOf((await projectTasksList({
 				path: {project},
-				query: {page: pageParam, filter: 'done = true', expand, sort_by: ['done_at', 'id'], order_by: ['desc', 'desc']},
+				query: {page: pageParam, filter: both('done = true', more.narrowed), expand, sort_by: ['done_at', 'id'], order_by: ['desc', 'desc']},
 			})).data)
 		},
 		initialPageParam: 1,
@@ -160,15 +188,6 @@ export function useDoneTasks(list: MaybeRefOrGetter<number | undefined>, wanted:
 		enabled: computed(() => toValue(list) !== undefined && toValue(wanted)),
 	})
 }
-
-/**
- * A task without a time is due on a day in its own time zone, and the
- * server compares instants: its stored instant can be up to this far from
- * the start or end of that day where the person is (zones span 26 hours).
- * So the server is asked for this much more, and the screen keeps what
- * falls on the right day.
- */
-const ZONES_SPAN = 26 * 3_600_000
 
 /**
  * Open tasks by when they are due, soonest first, in every list: `before`
@@ -181,14 +200,11 @@ export function useDueTasks(which: 'before' | 'on' | 'after', day: MaybeRefOrGet
 	return useInfiniteQuery({
 		queryKey: computed(() => [...TASKS, 'due', which, toValue(day), toValue(zone)] as const),
 		queryFn: async ({pageParam, queryKey: [, , , ofDay, inZone]}) => {
-			const start = startOfDay(ofDay, inZone).getTime()
-			const end = startOfDay(addDays(ofDay, 1), inZone).getTime()
-			const at = (instant: number) => `'${new Date(instant).toISOString()}'`
 			const range = {
-				before: `due_date < ${at(start + ZONES_SPAN)}`,
-				on: `due_date >= ${at(start - ZONES_SPAN)} && due_date < ${at(end + ZONES_SPAN)}`,
-				after: `due_date >= ${at(end - ZONES_SPAN)}`,
-			}[which]
+				before: () => dueWithin(null, addDays(ofDay, -1), inZone),
+				on: () => dueWithin(ofDay, ofDay, inZone),
+				after: () => dueWithin(addDays(ofDay, 1), null, inZone),
+			}[which]()
 			return pageOf((await tasksList({query: {page: pageParam, filter: `${OPEN} && ${range}`, expand, sort_by: ['due_date', 'id'], order_by: ['asc', 'asc']}})).data)
 		},
 		initialPageParam: 1,
@@ -196,6 +212,69 @@ export function useDueTasks(which: 'before' | 'on' | 'after', day: MaybeRefOrGet
 		// The day and the time zone are part of the question: at midnight the
 		// rows stay up, read for the new day, until the new answer is there.
 		placeholderData: keepPreviousData,
+	})
+}
+
+/**
+ * The tasks a saved filter finds: all of them, finished ones too where
+ * the filter doesn't leave them out. Asked as the classic app asks, so
+ * that both show the same tasks in the same order: of the filter's list
+ * view, in that view's own order (then the filter's). The server keeps a
+ * saved filter as a list with an id below -1. One whose list view is
+ * gone is asked for in the filter's order alone.
+ */
+export function useFilterTasks(project: MaybeRefOrGetter<number | undefined>, view: MaybeRefOrGetter<number | undefined>) {
+	settling(useQueryClient())
+	return useInfiniteQuery({
+		queryKey: computed(() => foundKey(toValue(project), toValue(view))),
+		queryFn: async ({pageParam, queryKey: [, , id, inView]}) => {
+			if (id === undefined) {
+				throw new Error('no filter to ask for')
+			}
+			if (inView !== undefined) {
+				return pageOf((await projectViewTasksList({path: {project: id, view: inView}, query: {page: pageParam, expand, ...sortParams('manual')}})).data)
+			}
+			return pageOf((await projectTasksList({path: {project: id}, query: {page: pageParam, expand}})).data)
+		},
+		initialPageParam: 1,
+		getNextPageParam: nextPage,
+		enabled: computed(() => toValue(project) !== undefined),
+	})
+}
+
+/**
+ * Whether a screen that shows now lists tasks by one of these fields,
+ * besides a task's list, its dates and whether it is done: a saved
+ * filter (which can go by any field), a label's tasks (by their labels),
+ * or a list that is narrowed to one of them. Only
+ * what shows counts: what is merely kept from an earlier screen is asked
+ * for again when it is looked at next.
+ */
+export function goesBy(queries: QueryClient, fields: readonly string[]): boolean {
+	const any = (among: readonly string[]) => among.some(field => fields.includes(field))
+	return queries.getQueryCache().findAll({queryKey: TASKS, type: 'active'}).some(({queryKey: key}) =>
+		isFound(key)
+		|| (isLabelled(key) && any(['labels']))
+		|| key.some(part => isNarrowed(part) && any(part.by)))
+}
+
+/** Tasks that were found, as they are asked for a page at a time: a saved filter's, or a label's. */
+export type FoundTasks = ReturnType<typeof useFilterTasks>
+
+/** The open tasks with a label, in every list, the soonest due first. */
+export function useLabelTasks(label: MaybeRefOrGetter<number | undefined>): FoundTasks {
+	settling(useQueryClient())
+	return useInfiniteQuery({
+		queryKey: computed(() => labelledKey(toValue(label))),
+		queryFn: async ({pageParam, queryKey: [, , id]}) => {
+			if (id === undefined) {
+				throw new Error('no label to ask for')
+			}
+			return pageOf((await tasksList({query: {page: pageParam, filter: `${OPEN} && labels in ${id}`, expand, sort_by: ['due_date', 'id'], order_by: ['asc', 'asc']}})).data)
+		},
+		initialPageParam: 1,
+		getNextPageParam: nextPage,
+		enabled: computed(() => toValue(label) !== undefined),
 	})
 }
 
@@ -210,16 +289,6 @@ export interface One {
 	task: Task
 	schedule: Schedule
 	may: number
-}
-
-/** The key of everything held of one task by itself. */
-export function oneKey(id: number | undefined): readonly ['task', number | undefined] {
-	return ['task', id]
-}
-
-/** The key of a task's event in the calendar, as its panel holds it: under the task's own. */
-export function eventKey(id: number | undefined) {
-	return [...oneKey(id), 'event'] as const
 }
 
 /**
@@ -321,7 +390,7 @@ export function taskEverywhere(queries: QueryClient, id: number, change: (task: 
 	// The tasks held by themselves are few (the panels that were opened), and
 	// one of them can be the only place the task is held at all: a subtask
 	// in its parent's panel. Each is looked at.
-	queries.setQueriesData<One>({queryKey: [oneKey(undefined)[0]], predicate: query => query.queryKey.length === 2}, held => {
+	queries.setQueriesData<One>({predicate: isOne}, held => {
 		const holds = held && Object.values(held.task.related_tasks ?? {}).some(kind => kind?.some(each => each.id === id))
 		return holds ? {...held, task: asRelated(held.task)} : held
 	})
@@ -523,12 +592,14 @@ export function useAddTask() {
 			}
 			return {task: made, missed}
 		},
-		onSettled: (_made, _error, {list, due, labels}) => {
+		onSettled: (_made, _error, {list, due, priority, people, labels}) => {
 			if (labels?.some(each => typeof each === 'string')) {
 				void queries.invalidateQueries({queryKey: LABELS})
 			}
-			// A task with a date is on Today or Upcoming too.
-			ended(queries, due ? TASKS : ofList(list))
+			// A task with a date is on Today or Upcoming too. And it is added from any screen: one
+			// that shows now may list it by what it was given (a label's tasks, a saved filter).
+			const given = [...(labels?.length ? ['labels'] : []), ...(people?.length ? ['assignees'] : []), ...(priority ? ['priority'] : [])]
+			ended(queries, due || goesBy(queries, given) ? TASKS : ofList(list))
 		},
 	})
 }

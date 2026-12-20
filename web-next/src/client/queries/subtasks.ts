@@ -1,6 +1,7 @@
 import {useQueryClient} from '@tanstack/vue-query'
 import {tasksRelationsCreate, tasksRelationsDelete} from '@/client/generated/sdk.gen'
-import {askAgain, began, ended, oneKey, scheduleHeld, TASKS, taskEverywhere, useAddTask} from '@/client/queries/tasks'
+import {oneKey, TASKS} from '@/client/queries/keys'
+import {askAgain, began, ended, scheduleHeld, taskEverywhere, useAddTask} from '@/client/queries/tasks'
 import {inItsTurn} from '@/client/queries/turns'
 import {isTask, type Task} from '@/tasks/task'
 
