@@ -372,6 +372,24 @@ describe('a saved filter', () => {
 		expect(sent.asked.find(path => path.startsWith('/projects/-5/'))).toContain('/views/504/tasks')
 	})
 
+	it('that was just made doesn\'t wait for its views when the lists can\'t be asked for again', async () => {
+		const world = home()
+		const {sent, router, global} = await open('/filters/3', world)
+		world.fails = path => path === '/projects'
+		const nav = mount(FilterNav, {global, attachTo: document.body})
+		await flushPromises()
+		await nav.find('[data-filter-new]').trigger('click')
+		await flushPromises()
+		const made = nav.findAll('dialog').find(each => each.attributes('open') !== undefined)!
+		await made.find('input').setValue('Garden work')
+		await made.find('[data-filter-query]').setValue('done = false && labels in 8')
+		await made.find('form').trigger('submit')
+		await flushPromises()
+		expect(router.currentRoute.value.fullPath).toBe('/filters/4')
+		// In its own order, without a view.
+		expect(sent.asked.filter(path => path.startsWith('/projects/-5/')).map(path => path.split('?')[0])).toEqual(['/projects/-5/tasks'])
+	})
+
 	it('is checked off like any task', async () => {
 		const world = home()
 		const {wrapper} = await open('/filters/2', world)
