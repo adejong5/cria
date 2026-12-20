@@ -170,7 +170,7 @@ import TaskRow from '@/components/tasks/TaskRow.vue'
 import CButton from '@/components/ui/CButton.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import {useToasts} from '@/components/ui/toasts'
-import {fieldsOf, keeps, type Narrow, narrowedBy, narrowFilter, NOT_NARROWED, savedQuery} from '@/filters/narrow'
+import {fieldsOf, keeps, type Narrow, narrowedBy, narrowFilter, notNarrowed, savedQuery} from '@/filters/narrow'
 import type {List} from '@/lists/tree'
 import type {Task} from '@/tasks/task'
 import {useChecking} from '@/tasks/checking'
@@ -210,7 +210,7 @@ const sort = computed<Sort>({
 })
 
 // What the list is narrowed to, for now: gone when the list is left.
-const narrow = ref<Narrow>(NOT_NARROWED)
+const narrow = ref<Narrow>(notNarrowed())
 const narrowed = computed(() => narrowedBy(narrow.value) > 0)
 // What "Save as a filter…" starts from. Held, so that the dialog is handed something new only when it changes.
 const toSave = computed(() => ({title: '', query: savedQuery(narrow.value, props.list.id)}))

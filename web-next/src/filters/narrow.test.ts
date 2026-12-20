@@ -1,14 +1,14 @@
 import {describe, expect, it} from 'vitest'
-import {canAskFor, keeps, type Narrow, narrowedBy, narrowFilter, NOT_NARROWED, savedQuery} from '@/filters/narrow'
+import {canAskFor, keeps, type Narrow, narrowedBy, narrowFilter, notNarrowed, savedQuery} from '@/filters/narrow'
 import type {Row} from '@/tasks/rows'
 
-const narrow = (set: Partial<Narrow>): Narrow => ({...NOT_NARROWED, ...set})
+const narrow = (set: Partial<Narrow>): Narrow => ({...notNarrowed(), ...set})
 const dueOn = (day: string | null) => ({due: day === null ? null : {day}}) as unknown as Row
 
 describe('narrowing a list', () => {
 	it('asks the server nothing when nothing is set', () => {
-		expect(narrowFilter(NOT_NARROWED, '2026-12-18', 'UTC')).toBe('')
-		expect(narrowedBy(NOT_NARROWED)).toBe(0)
+		expect(narrowFilter(notNarrowed(), '2026-12-18', 'UTC')).toBe('')
+		expect(narrowedBy(notNarrowed())).toBe(0)
 	})
 
 	it('says labels, a person and a priority in the server\'s words', () => {
@@ -54,6 +54,6 @@ describe('narrowing a list', () => {
 		expect(savedQuery(narrow({labels: [7], due: 'week'}), 2))
 			.toBe('done = false && project = 2 && labels in 7 && due_date >= now/d && due_date < now/d+7d')
 		expect(savedQuery(narrow({person: 'sam', due: 'late'}), 2)).toBe('done = false && project = 2 && assignees in sam && due_date < now/d')
-		expect(savedQuery(NOT_NARROWED, 2)).toBe('done = false && project = 2')
+		expect(savedQuery(notNarrowed(), 2)).toBe('done = false && project = 2')
 	})
 })

@@ -19,7 +19,10 @@ export interface Narrow {
 	due: DueWithin | null
 }
 
-export const NOT_NARROWED: Narrow = {labels: [], person: null, level: null, due: null}
+/** Narrowed to nothing. Made anew each time: what holds one may change it in place. */
+export function notNarrowed(): Narrow {
+	return {labels: [], person: null, level: null, due: null}
+}
 
 /**
  * Whether a username can be put in a filter as it is: the server's

@@ -107,6 +107,8 @@ export function useFilterChanges() {
 		await filtersDelete({path: {filter: id}})
 		queries.removeQueries({queryKey: filterKey(id), exact: true})
 		await again(queries)
+		// Its tasks too, once no screen shows them: it is gone from the lists by now, and its screen with it.
+		queries.removeQueries({queryKey: foundKey(projectOfFilter(id)), type: 'inactive'})
 	}
 
 	return {create, save, remove}

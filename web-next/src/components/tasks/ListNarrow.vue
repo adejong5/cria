@@ -113,7 +113,7 @@
 				<CButton
 					:disabled="!count"
 					data-narrow-clear
-					@click="narrow = NOT_NARROWED"
+					@click="narrow = notNarrowed()"
 				>
 					Clear
 				</CButton>
@@ -136,7 +136,7 @@ import {computed, ref, useId} from 'vue'
 import {useLabels} from '@/client/queries/labels'
 import {useListPeople} from '@/client/queries/people'
 import CButton from '@/components/ui/CButton.vue'
-import {canAskFor, dueChoices, type DueWithin, type Narrow, narrowedBy, NOT_NARROWED} from '@/filters/narrow'
+import {canAskFor, dueChoices, type DueWithin, type Narrow, narrowedBy, notNarrowed} from '@/filters/narrow'
 import {levels} from '@/tasks/edit'
 import type {Level} from '@/tasks/task'
 
