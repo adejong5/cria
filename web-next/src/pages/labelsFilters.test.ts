@@ -416,6 +416,15 @@ describe('a saved filter', () => {
 		expect(sent.asked.filter(path => path.startsWith('/projects/-5/')).map(path => path.split('?')[0])).toEqual(['/projects/-5/tasks'])
 	})
 
+	it('isn\'t asked for again after a task\'s notes alone: they are saved at every pause in typing', async () => {
+		const {sent, change} = await open('/filters/2', home())
+		const before = sent.asked.length
+		await change.set(1, {description: 'By Friday'})
+		await flushPromises()
+		// The change itself is sent; no list of tasks is asked for.
+		expect(sent.asked.slice(before).filter(path => path.includes('/tasks?') || path.endsWith('/tasks'))).toEqual([])
+	})
+
 	it('gets a task that is added from the add bar and matches', async () => {
 		const {wrapper, add} = await open('/filters/2', home())
 		await add.mutateAsync({list: 2, title: 'Return the keys', labels: [7]})

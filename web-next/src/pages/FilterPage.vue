@@ -69,7 +69,8 @@ const wanted = computed(() => Number(route.params.id))
 const filter = computed(() => saved.filters.value.find(each => each.id === wanted.value))
 // Asked for once the filter's views are known (a moment after it is made): once, and in one order.
 // Where the lists couldn't be asked for again, they aren't waited for: it is asked for in its own order.
-const tasks = useFilterTasks(() => filter.value?.settled || saved.isError.value ? filter.value?.project : undefined, () => filter.value?.view)
+const ready = computed(() => Boolean(filter.value?.settled) || saved.isError.value)
+const tasks = useFilterTasks(() => ready.value ? filter.value?.project : undefined, () => filter.value?.view)
 const title = computed(() => filter.value?.title ?? (saved.isSuccess.value ? 'This filter isn\'t here' : ''))
 
 const actions = [{id: 'edit', label: 'Edit…'}, {id: 'delete', label: 'Delete…', danger: true}] as const

@@ -177,11 +177,13 @@ export type Fields = Partial<Pick<ApiTask, 'title' | 'description' | 'priority' 
  * it comes in its list when that is sorted by them. The usual screens
  * list a task by nothing else. A saved filter, a label's tasks and a
  * narrowed list can (tasks.ts, goesBy): while one shows that goes by
- * what was set, everything is asked for again.
+ * what was set, everything is asked for again. Not after the notes
+ * alone: they are saved at every pause in typing, and the tasks would
+ * be asked for at each.
  */
 function touchedBy(queries: QueryClient, id: number, fields: Fields, timing: Timing | undefined): readonly unknown[] | null {
 	const set = Object.keys(fields)
-	if (timing || set.some(field => field === 'project_id' || field.endsWith('_date')) || goesBy(queries, set)) {
+	if (timing || set.some(field => field === 'project_id' || field.endsWith('_date')) || (!notesAlone(fields, timing) && goesBy(queries, set))) {
 		return TASKS
 	}
 	return set.includes('title') || set.includes('priority') ? ofList(listOf(queries, id)) : null
