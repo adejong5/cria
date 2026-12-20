@@ -95,8 +95,27 @@ export interface World {
 	comments?: Record<number, StoredComment[]>
 	/** The tasks each task is a subtask of, by the subtask's id. */
 	parents?: Record<number, number[]>
+	/** The departments of the lists that are stores. */
+	departments?: StoredDepartment[]
+	/** The department each task is in, by the task's id. */
+	inDepartment?: Record<number, number>
+	/** The department an item name was last put in, by "list:item". */
+	remembered?: Record<string, number>
 	/** The state of each task's calendar event, by the task's id. */
 	events?: Record<number, {state: string, link?: string, user_id?: number}>
+}
+
+/** A store's department as the stand-in server keeps it. */
+export interface StoredDepartment {
+	id: number
+	project_id: number
+	title: string
+	position: number
+}
+
+/** As the server reads a title as an item name: "Eggs" and "egg" are one. */
+function itemOf(title: string): string {
+	return title.trim().toLowerCase().replace(/s$/, '')
 }
 
 /** A saved filter as the stand-in server keeps it. */
@@ -280,6 +299,81 @@ export function server(world: World) {
 		if (get && path === '/projects') {
 			// As the server does: the saved filters are listed too, each under an id below -1.
 			return json({items: [...world.lists, ...filters.map(each => ({id: -each.id - 1, title: each.title, max_permission: 2, views: each.noView ? [] : [{id: each.id + 500, view_kind: 'list'}]}))], page: 1, total_pages: 1})
+		}
+		if (parts[0] === 'projects' && parts[2] === 'departments') {
+			const departments = (world.departments ??= [])
+			const within = (world.inDepartment ??= {})
+			const remembered = (world.remembered ??= {})
+			const ofList = () => departments.filter(each => each.project_id === id).sort((a, b) => a.position - b.position)
+			if (get && parts.length === 3) {
+				return json(ofList())
+			}
+			if (get && parts[3] === 'suggest') {
+				const item = itemOf(url.searchParams.get('title') ?? '')
+				const department = ofList().find(each => each.id === remembered[`${id}:${item}`])
+				return json({item, ...(department ? {department} : {})})
+			}
+			if (get && parts[3] === 'tasks') {
+				const open = tasks().filter(task => task.project_id === id && (!task.done || url.searchParams.get('done') === 'true') && within[task.id])
+				const perPage = world.perPage ?? 50
+				const page = Number(url.searchParams.get('page') ?? 1)
+				return json({
+					items: open.slice((page - 1) * perPage, page * perPage).map(task => ({task_id: task.id, department_id: within[task.id]})),
+					page,
+					total_pages: Math.max(1, Math.ceil(open.length / perPage)),
+				})
+			}
+			if (get) {
+				return problem(404, 'Not found')
+			}
+			await world.holdsChange?.(path, body)
+			sent.push({method: input.method, path, body})
+			if (world.refuses?.(path, input.method)) {
+				return problem(403, 'Forbidden')
+			}
+			if (input.method === 'PUT' && parts[3] === 'order') {
+				const order = (body as {department_ids: number[]}).department_ids
+				const now = [...order.flatMap(each => ofList().filter(department => department.id === each)), ...ofList().filter(each => !order.includes(each.id))]
+				now.forEach((each, index) => {
+					each.position = index + 1
+				})
+				return json(ofList())
+			}
+			const title = ((body as {title?: string} | undefined)?.title ?? '').trim()
+			const one = ofList().find(each => each.id === Number(parts[3]))
+			if (input.method !== 'DELETE' && ofList().some(each => each !== one && each.title.toLowerCase() === title.toLowerCase())) {
+				return problem(409, 'This project already has a department with this title.')
+			}
+			if (input.method === 'POST' && parts.length === 3) {
+				const made = {id: Math.max(0, ...departments.map(each => each.id)) + 1, project_id: id, title, position: Math.max(0, ...ofList().map(each => each.position)) + 1}
+				departments.push(made)
+				return json(made, 201)
+			}
+			if (!one) {
+				return problem(404, 'This department does not exist.')
+			}
+			if (input.method === 'PUT') {
+				one.title = title
+				return json(one)
+			}
+			// As the server does: its tasks are left without one, and what was remembered for it is forgotten.
+			departments.splice(departments.indexOf(one), 1)
+			for (const [task, department] of Object.entries(within)) {
+				if (department === one.id) {
+					delete within[Number(task)]
+				}
+			}
+			for (const [item, department] of Object.entries(remembered)) {
+				if (department === one.id) {
+					delete remembered[item]
+				}
+			}
+			return new Response(null, {status: 204})
+		}
+		if (get && parts[0] === 'tasks' && parts[2] === 'department') {
+			return tasks().some(each => each.id === id)
+				? json({task_id: id, department_id: world.inDepartment?.[id] ?? 0})
+				: problem(404, 'This task does not exist')
 		}
 		if (get && parts[0] === 'filters') {
 			const found = filters.find(each => each.id === id)
@@ -596,6 +690,21 @@ export function server(world: World) {
 		if (input.method === 'PUT' && parts[2] === 'labels' && parts[3] === 'bulk') {
 			task.labels = (body as {labels: {id: number}[]}).labels.map(each => labels.find(label => label.id === each.id)!)
 			return json(body)
+		}
+		if (parts[2] === 'department') {
+			const within = (world.inDepartment ??= {})
+			if (input.method === 'DELETE') {
+				delete within[id]
+				return new Response(null, {status: 204})
+			}
+			const to = (body as {department_id: number}).department_id
+			if (!world.departments?.some(each => each.id === to && each.project_id === task.project_id)) {
+				return problem(404, 'This department does not exist.')
+			}
+			within[id] = to
+			// As the server does: the list remembers it for the task's title.
+			;(world.remembered ??= {})[`${task.project_id}:${itemOf(task.title ?? '')}`] = to
+			return json({task_id: id, department_id: to})
 		}
 		if (input.method === 'PUT' && parts[2] === 'position') {
 			task.position = (body as {position: number}).position

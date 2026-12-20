@@ -3,6 +3,7 @@ import {type InfiniteData, keepPreviousData, type QueryClient, useInfiniteQuery,
 import {criaTaskSchedulesList, criaTaskScheduleUpdate, patchTasksRead, projectTasksList, projectViewTasksList, taskLabelsBulkReplace, tasksCreate, tasksList, tasksPositionUpdate} from '@/client/generated/sdk.gen'
 import {changesTo} from '@/client/changes'
 import type {Task as ApiTask, JsonPatchOp, LabelWritable, PaginatedTask, Schedule, UserWritable} from '@/client/generated/types.gen'
+import {placeNew} from '@/client/queries/departments'
 import {eventKey, foundKey, isFound, isLabelled, isOne, labelledKey, oneKey, TASKS} from '@/client/queries/keys'
 import {LABELS, makeLabel} from '@/client/queries/labels'
 import {settleBehind, taskChanged} from '@/client/queries/settling'
@@ -582,6 +583,8 @@ export function useAddTask() {
 				const [day, labelled] = await Promise.allSettled([
 					due ? criaTaskScheduleUpdate({path: {task: id}, body: {has_time: timed, timezone: due.zone, rrule: '', repeat_from: 'due'}}) : undefined,
 					labels?.length ? label(queries, id, labels) : undefined,
+					// In a store: under the department its name was last put in. Left where it is when that fails.
+					placeNew(queries, list, id, title),
 				])
 				if (day.status === 'rejected') {
 					missed.push('day')

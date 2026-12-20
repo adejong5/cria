@@ -25,7 +25,7 @@
 				class="min-h-tap rounded-card border border-border-strong bg-surface px-2"
 			>
 				<option
-					v-for="each in sorts"
+					v-for="each in offered"
 					:key="each.value"
 					:value="each.value"
 				>
@@ -55,6 +55,41 @@
 		>
 			{{ narrowed ? 'Change the filter, or clear it, to see more.' : takesTasks(list) ? 'Add the first one above.' : 'Nothing is open in this list.' }}
 		</EmptyState>
+		<!-- A store, as it is walked. Every item is loaded: half a list is no use in a shop. -->
+		<template v-else-if="store && open.data.value">
+			<CButton
+				v-if="mayWrite"
+				look="plain"
+				class="self-end"
+				data-departments
+				@click="storing = true"
+			>
+				Departments…
+			</CButton>
+			<p
+				v-if="open.hasNextPage.value && !open.isError.value"
+				class="text-muted"
+				role="status"
+			>
+				Loading…
+			</p>
+			<StoreTasks
+				v-else
+				:list="list.id"
+				:rows="openRows"
+				:departments="departments.data.value ?? []"
+				:today="today"
+				:may-write="mayWrite"
+				:asking="open.isFetching.value"
+				@check="(row, to) => checking.set(row, to)"
+			/>
+			<MoreTasks
+				:more="Boolean(open.hasNextPage.value) && open.isError.value"
+				:loading="open.isFetchingNextPage.value"
+				:failed="open.isError.value"
+				@load="open.fetchNextPage()"
+			/>
+		</template>
 		<template v-else-if="open.data.value">
 			<ul
 				class="flex flex-col"
@@ -92,7 +127,15 @@
 			v-if="open.data.value"
 			class="flex flex-col gap-1"
 		>
+			<!-- In a store what is checked off stays in sight, at the bottom: a slip is put right there. -->
+			<h2
+				v-if="store"
+				class="border-b border-border-strong px-1 pb-1 font-semibold"
+			>
+				Checked off
+			</h2>
 			<CButton
+				v-else
 				look="plain"
 				class="self-start"
 				:aria-expanded="doneShown.shown.value"
@@ -100,7 +143,7 @@
 			>
 				{{ doneShown.shown.value ? 'Hide completed' : 'Show completed' }}
 			</CButton>
-			<template v-if="doneShown.shown.value">
+			<template v-if="doneWanted">
 				<p
 					v-if="done.isError.value"
 					class="text-sm text-danger"
@@ -152,6 +195,11 @@
 			v-model:open="saving"
 			:start="toSave"
 		/>
+		<DepartmentsDialog
+			v-if="everStoring"
+			v-model:open="storing"
+			:list="list"
+		/>
 	</div>
 </template>
 
@@ -161,7 +209,10 @@ import {useSession} from '@/auth/session'
 import {sayProblem} from '@/client/problem'
 import {CAN_WRITE, takesTasks} from '@/client/queries/lists'
 import {Partly, useSubtasks} from '@/client/queries/subtasks'
+import {useDepartments} from '@/client/queries/departments'
 import {useDoneTasks, useListTasks, useMoveTask} from '@/client/queries/tasks'
+import DepartmentsDialog from '@/components/departments/DepartmentsDialog.vue'
+import StoreTasks from '@/components/departments/StoreTasks.vue'
 import FilterDialog from '@/components/filters/FilterDialog.vue'
 import ListNarrow from '@/components/tasks/ListNarrow.vue'
 import QuickAdd from '@/components/tasks/QuickAdd.vue'
@@ -180,7 +231,7 @@ import {useNesting} from '@/tasks/nesting'
 import {useNow} from '@/tasks/now'
 import {positionBetween} from '@/lists/tree'
 import {byDue, positionAt, type Row, rowsFrom} from '@/tasks/rows'
-import {setSort, type Sort, sortOf, sorts} from '@/tasks/sorts'
+import {DEFAULT_SORT, setSort, type Sort, sortOf, sorts} from '@/tasks/sorts'
 
 /**
  * The tasks of one list: the open ones in the order chosen for it, then,
@@ -204,10 +255,21 @@ const mayWrite = computed(() => (props.list.max_permission ?? 0) >= CAN_WRITE)
 // The manual order is the order of the list's own list view.
 const view = computed(() => props.list.views?.find(each => each.view_kind === 'list')?.id)
 
+// A list with departments is a store, and can be shown by department.
+const listId = computed(() => props.list.id)
+const departments = useDepartments(listId)
+const isStore = computed(() => (departments.data.value?.length ?? 0) > 0)
+const offered = computed(() => sorts.filter(each => each.value !== 'department' || isStore.value))
+
 const sort = computed<Sort>({
-	get: () => sortOf(user.value?.id, props.list.id),
+	get: () => {
+		const chosen = sortOf(user.value?.id, props.list.id)
+		// By department is chosen and its departments are gone: the usual order. Until they are known, it stands.
+		return chosen === 'department' && departments.isSuccess.value && !isStore.value ? DEFAULT_SORT : chosen
+	},
 	set: to => setSort(user.value?.id, props.list.id, to),
 })
+const store = computed(() => sort.value === 'department')
 
 // What the list is narrowed to, for now: gone when the list is left.
 const narrow = ref<Narrow>(notNarrowed())
@@ -218,10 +280,17 @@ const asked = computed(() => ({narrowed: narrowFilter(narrow.value, today.value,
 /** Of what the server sent, what is due on the days asked for (it is asked for somewhat more). */
 const within = (rows: Row[]) => narrow.value.due === null ? rows : rows.filter(row => keeps(row, narrow.value, today.value))
 
-const listId = computed(() => props.list.id)
 const open = useListTasks(listId, sort, view, asked)
 const doneShown = useDoneShown()
-const done = useDoneTasks(listId, doneShown.shown, asked)
+const doneWanted = computed(() => doneShown.shown.value || store.value)
+const done = useDoneTasks(listId, doneWanted, asked)
+
+// A store is shown whole: the next page is asked for as soon as one has come.
+watch(() => store.value && open.hasNextPage.value && !open.isFetching.value && !open.isError.value, more => {
+	if (more) {
+		void open.fetchNextPage()
+	}
+}, {immediate: true})
 
 const allOpen = computed(() => within(rowsFrom(open.data.value?.pages, zone.value)))
 const openRows = computed(() => {
@@ -236,6 +305,7 @@ const doneRows = computed(() => {
 })
 
 // Subtasks under their parents: the open ones among the open, the finished among the finished.
+// Not in a store: there every item is under its department.
 const {nest, fold} = useNesting()
 const openTree = computed(() => treeOf(openRows.value))
 const openNested = computed(() => nest(openRows.value, openTree.value))
@@ -246,6 +316,12 @@ const saving = ref(false)
 const everSaving = ref(false)
 watch(saving, now => {
 	everSaving.value ||= now
+})
+// Changing the list's departments, from where it is shown as a store.
+const storing = ref(false)
+const everStoring = ref(false)
+watch(storing, now => {
+	everStoring.value ||= now
 })
 
 const checking = useChecking()

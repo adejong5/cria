@@ -32,7 +32,10 @@
 			:disabled="!mayCheck"
 			@update:model-value="emit('check', $event)"
 		/>
-		<div class="flex min-w-0 flex-1 flex-col gap-0.5 py-2.5">
+		<div
+			class="flex min-w-0 flex-1 flex-col gap-0.5"
+			:class="large ? 'py-4 text-lg' : 'py-2.5'"
+		>
 			<!-- Opens the task's panel, beside the list. -->
 			<RouterLink
 				:to="{name: 'task', params: {id: row.task.id}}"
@@ -126,6 +129,7 @@
 				</span>
 			</div>
 		</div>
+		<slot name="end" />
 		<button
 			v-if="under > 0"
 			type="button"
@@ -186,6 +190,8 @@ const props = withDefaults(defineProps<{
 	under?: number
 	/** Whether those are folded away. */
 	folded?: boolean
+	/** A larger row: for a list that is read at arm's length, in a shop. */
+	large?: boolean
 }>(), {
 	listName: '',
 	due: 'full',

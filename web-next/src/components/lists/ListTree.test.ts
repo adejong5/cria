@@ -204,7 +204,7 @@ describe('ListTree', () => {
 		mounted = await tree()
 		const row = mounted.findAll('li[data-list]').find(each => each.find('a').text() === 'Clients')!
 		await row.find('button[aria-haspopup="menu"]').trigger('click')
-		expect(row.findAll('[role="menuitem"]').map(each => each.text())).toEqual(['Edit…', 'New list inside…', 'Move down', 'Move out of its group', 'Share…', 'Archive', 'Delete…'])
+		expect(row.findAll('[role="menuitem"]').map(each => each.text())).toEqual(['Edit…', 'New list inside…', 'Departments…', 'Move down', 'Move out of its group', 'Share…', 'Archive', 'Delete…'])
 	})
 
 	it('gives someone who may only read a list nothing to do with it', async () => {
@@ -216,7 +216,7 @@ describe('ListTree', () => {
 		expect(rows[0]!.attributes('draggable')).toBe('false')
 
 		await rows[1]!.find('button[aria-haspopup="menu"]').trigger('click')
-		expect(rows[1]!.findAll('[role="menuitem"]').map(each => each.text())).toEqual(['Edit…', 'New list inside…'])
+		expect(rows[1]!.findAll('[role="menuitem"]').map(each => each.text())).toEqual(['Edit…', 'New list inside…', 'Departments…'])
 	})
 
 	it('offers no move into a group the person doesn\'t have the say over', async () => {
@@ -227,7 +227,7 @@ describe('ListTree', () => {
 
 		const mine = mounted.findAll('li[data-list]').find(each => each.find('a').text() === 'Mine')!
 		await mine.find('button[aria-haspopup="menu"]').trigger('click')
-		expect(mine.findAll('[role="menuitem"]').map(each => each.text())).toEqual(['Edit…', 'New list inside…', 'Move up', 'Share…', 'Archive', 'Delete…'])
+		expect(mine.findAll('[role="menuitem"]').map(each => each.text())).toEqual(['Edit…', 'New list inside…', 'Departments…', 'Move up', 'Share…', 'Archive', 'Delete…'])
 
 		// Out of a group is to the top, which is anyone's.
 		const inside = mounted.findAll('li[data-list]').find(each => each.find('a').text() === 'Inside theirs')!
@@ -242,7 +242,7 @@ describe('ListTree', () => {
 
 		const row = mounted.findAll('li[data-list]').find(each => each.find('a').text() === 'Second')!
 		await row.find('button[aria-haspopup="menu"]').trigger('click')
-		expect(row.findAll('[role="menuitem"]').map(each => each.text())).toEqual(['Edit…', 'New list inside…', 'Move up', 'Move into “First”', 'Move out of its group', 'Share…', 'Archive', 'Delete…'])
+		expect(row.findAll('[role="menuitem"]').map(each => each.text())).toEqual(['Edit…', 'New list inside…', 'Departments…', 'Move up', 'Move into “First”', 'Move out of its group', 'Share…', 'Archive', 'Delete…'])
 		await row.find('button[aria-haspopup="menu"]').trigger('click')
 
 		await choose(mounted, 'Second', 'Move up')

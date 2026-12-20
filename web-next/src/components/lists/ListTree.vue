@@ -145,6 +145,11 @@
 			v-model:open="sharing"
 			:list="shared"
 		/>
+		<DepartmentsDialog
+			v-if="stored"
+			v-model:open="storing"
+			:list="stored"
+		/>
 	</div>
 </template>
 
@@ -152,6 +157,7 @@
 import {computed, nextTick, ref, shallowRef, useTemplateRef, watch} from 'vue'
 import {RouterLink, useRouter} from 'vue-router'
 import CMenu from '@/components/ui/CMenu.vue'
+import DepartmentsDialog from '@/components/departments/DepartmentsDialog.vue'
 import {useToasts} from '@/components/ui/toasts'
 import DeleteListDialog from '@/components/lists/DeleteListDialog.vue'
 import ListDialog from '@/components/lists/ListDialog.vue'
@@ -187,7 +193,7 @@ function canMove(list: List): boolean {
 	return (list.max_permission ?? 0) >= CAN_ADMIN
 }
 
-type Action = 'edit' | 'inside' | 'share' | Step | 'archive' | 'delete'
+type Action = 'edit' | 'inside' | 'departments' | 'share' | Step | 'archive' | 'delete'
 
 const stepLabels: Record<Step, (into: ListNode | null) => string> = {
 	up: () => 'Move up',
@@ -222,6 +228,9 @@ const menus = computed(() => {
 		const items: Entry[] = []
 		if (may >= CAN_WRITE) {
 			items.push({id: 'edit', label: 'Edit…'}, {id: 'inside', label: 'New list inside…'})
+			if (!list.is_archived) {
+				items.push({id: 'departments', label: 'Departments…'})
+			}
 		}
 		if (canMove(list)) {
 			for (const {step, into} of stepsFrom(here, where)) {
@@ -258,6 +267,9 @@ const deleting = ref(false)
 const deleted = ref<ListNode>()
 const sharing = ref(false)
 const shared = ref<List>()
+// The list whose departments are changed. Made when it is first wanted: most lists are no store.
+const storing = ref(false)
+const stored = ref<List>()
 const said = ref('')
 
 function startNew(inGroup: number | null): void {
@@ -274,6 +286,10 @@ function act(node: ListNode, action: Action): void {
 			break
 		case 'inside':
 			startNew(node.list.id)
+			break
+		case 'departments':
+			stored.value = node.list
+			storing.value = true
 			break
 		case 'share':
 			shared.value = node.list
