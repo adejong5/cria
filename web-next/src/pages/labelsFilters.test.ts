@@ -295,6 +295,16 @@ describe('a saved filter', () => {
 		expect((dialog(wrapper).find('[data-filter-query]').element as HTMLTextAreaElement).value).toBe('priority >= 2')
 	})
 
+	it('says under the name what the server refuses of the name', async () => {
+		const {wrapper} = await open('/filters/3', home())
+		await choose(wrapper, 'section', 'Edit…')
+		await dialog(wrapper).find('input').setValue('n'.repeat(251))
+		await submit(wrapper)
+		expect(dialog(wrapper).find('input').attributes('aria-invalid')).toBe('true')
+		expect(dialog(wrapper).find('[data-filter-query]').attributes('aria-invalid')).not.toBe('true')
+		expect(dialog(wrapper).find('[data-filter-problem]').exists()).toBe(false)
+	})
+
 	it('says a failure that isn\'t about what was typed apart from the fields', async () => {
 		const {wrapper} = await open('/filters/3', {...home(), refuses: path => path === '/filters/3'})
 		await choose(wrapper, 'section', 'Edit…')

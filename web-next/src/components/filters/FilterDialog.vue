@@ -189,10 +189,13 @@ async function save(): Promise<void> {
 		}
 		open.value = false
 	} catch (error) {
-		// What the server can't read (400) is about what the filter asks; anything else is about neither field.
+		// What the server can't read (400) is about what the filter asks. What doesn't validate (422)
+		// is about the name: of what is sent, only that has a length to keep to. Anything else is about neither.
 		const said = sayProblem(error, 'The filter couldn\'t be saved. Try again.')
 		if (error instanceof ApiProblem && error.status === 400) {
 			queryProblem.value = said
+		} else if (error instanceof ApiProblem && error.status === 422) {
+			nameProblem.value = said
 		} else {
 			problem.value = said
 		}

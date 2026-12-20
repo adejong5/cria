@@ -416,6 +416,10 @@ export function server(world: World) {
 		}
 		if (parts[0] === 'filters') {
 			const given = body as {title: string, description?: string, is_favorite?: boolean, filters?: StoredFilter['filters']} | undefined
+			// As the server does: the body is validated first (a name has at most 250 characters), then what the filter asks is read.
+			if (given && given.title.length > 250) {
+				return problem(422, 'validation failed')
+			}
 			const refused = given ? unreadable(given.filters?.filter ?? '') : null
 			if (refused) {
 				return refused
