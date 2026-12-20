@@ -51,7 +51,7 @@ async function open(path: string, world: World, component?: Page) {
 		return () => null
 	}}, {global})
 	await flushPromises()
-	return {wrapper, sent, router, change, queryClient}
+	return {wrapper, sent, router, change, queryClient, global}
 }
 
 function task(id: number, title: string, more: Partial<StoredTask> = {}): StoredTask {
@@ -337,6 +337,34 @@ describe('a saved filter', () => {
 		await change.label(1, errands, false)
 		await flushPromises()
 		expect(shown(wrapper)).toEqual(['Buy stamps @House', 'File the report @Work'])
+	})
+
+	it('that was just made is asked for its tasks once, when its views are known', async () => {
+		const world = home()
+		let letGo = () => {}
+		const waits = new Promise<void>(resolve => {
+			letGo = resolve
+		})
+		const {sent, router, global} = await open('/filters/3', world)
+		// Made elsewhere on the screen (the sidebar), and opened: the lists are still being asked for again.
+		world.holds = path => path === '/projects' ? waits : undefined
+		const nav = mount(FilterNav, {global, attachTo: document.body})
+		await flushPromises()
+		await nav.find('[data-filter-new]').trigger('click')
+		await flushPromises()
+		const made = nav.findAll('dialog').find(each => each.attributes('open') !== undefined)!
+		await made.find('input').setValue('Garden work')
+		await made.find('[data-filter-query]').setValue('done = false && labels in 8')
+		await made.find('form').trigger('submit')
+		await flushPromises()
+		expect(router.currentRoute.value.fullPath).toBe('/filters/4')
+		// Listed already, but its tasks wait.
+		expect(nav.findAll('li[data-filter]').map(row => row.text())).toContain('Garden work')
+		expect(sent.asked.filter(path => path.startsWith('/projects/-5/'))).toEqual([])
+		letGo()
+		await flushPromises()
+		expect(sent.asked.filter(path => path.startsWith('/projects/-5/'))).toHaveLength(1)
+		expect(sent.asked.find(path => path.startsWith('/projects/-5/'))).toContain('/views/504/tasks')
 	})
 
 	it('is checked off like any task', async () => {

@@ -67,7 +67,8 @@ const route = useRoute()
 const saved = useSavedFilters()
 const wanted = computed(() => Number(route.params.id))
 const filter = computed(() => saved.filters.value.find(each => each.id === wanted.value))
-const tasks = useFilterTasks(() => filter.value?.project, () => filter.value?.view)
+// Asked for once the filter's views are known (a moment after it is made): once, and in one order.
+const tasks = useFilterTasks(() => filter.value?.settled ? filter.value.project : undefined, () => filter.value?.view)
 const title = computed(() => filter.value?.title ?? (saved.isSuccess.value ? 'This filter isn\'t here' : ''))
 
 const actions = [{id: 'edit', label: 'Edit…'}, {id: 'delete', label: 'Delete…', danger: true}] as const

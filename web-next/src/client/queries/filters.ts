@@ -16,6 +16,12 @@ export interface FilterEntry {
 	project: number
 	/** Its list view, which has the order the classic app shows it in. None where that view was deleted. */
 	view: number | undefined
+	/**
+	 * Whether its views are known. Not for a moment after it is made: it
+	 * is listed at once, and the server is asked for it whole behind that.
+	 * Its tasks wait for it, so that they are asked for once, in one order.
+	 */
+	settled: boolean
 }
 
 /** The id a saved filter's tasks are asked for under, as for a list's. */
@@ -25,7 +31,13 @@ export function projectOfFilter(filter: number): number {
 
 function asFilter(project: Project): FilterEntry[] {
 	return typeof project.id === 'number' && project.id < -1
-		? [{id: -project.id - 1, title: project.title ?? '', project: project.id, view: project.views?.find(each => each.view_kind === 'list')?.id}]
+		? [{
+			id: -project.id - 1,
+			title: project.title ?? '',
+			project: project.id,
+			view: project.views?.find(each => each.view_kind === 'list')?.id,
+			settled: project.views !== undefined,
+		}]
 		: []
 }
 
@@ -66,8 +78,8 @@ export function useFilterChanges() {
 	async function create({title, query}: FilterText): Promise<number | undefined> {
 		const made = (await filtersCreate({body: {title, filters: {filter: query}}})).data
 		if (made.id !== undefined) {
-			// Listed at once, so that its screen has it. The lists are asked for again behind
-			// that (it gets its list view from there), or after a change to a list that is on its way.
+			// Listed at once, without its views, so that its screen has it. The lists are asked for again
+			// behind that (or after a change to a list that is on its way): its views come with them.
 			nowListed(queries, {id: projectOfFilter(made.id), title: made.title ?? title})
 		}
 		void again(queries)

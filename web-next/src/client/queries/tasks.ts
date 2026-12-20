@@ -112,6 +112,19 @@ function nextPage(last: TaskPage): number | undefined {
 
 const OPEN = 'done = false'
 
+/**
+ * What a list's tasks are narrowed to, as their key has it: a part with
+ * a name, last in the key, so that it is found there whatever else the
+ * key gets (goesByMore).
+ */
+interface Narrowed {
+	narrowed: string
+}
+
+function isNarrowed(part: unknown): part is Narrowed {
+	return typeof part === 'object' && part !== null && 'narrowed' in part
+}
+
 /** Two filters that must both hold; the second may be empty. */
 function both(filter: string, more: string): string {
 	return more ? `${filter} && ${more}` : filter
@@ -133,11 +146,11 @@ export function useListTasks(
 ) {
 	settling(useQueryClient())
 	return useInfiniteQuery({
-		queryKey: computed(() => [...TASKS, 'list', toValue(list), 'open', toValue(sort), toValue(view), toValue(narrowed)] as const),
+		queryKey: computed(() => [...TASKS, 'list', toValue(list), 'open', toValue(sort), toValue(view), {narrowed: toValue(narrowed)} satisfies Narrowed] as const),
 		// What is asked is read from the key the answer is kept under, here and
 		// below: an older key asked again gets its own answer, not the newest's.
 		queryFn: async ({pageParam, queryKey: [, , project, , order, inView, more]}) => {
-			const filter = both(OPEN, more)
+			const filter = both(OPEN, more.narrowed)
 			if (project === undefined) {
 				throw new Error('no list to ask for')
 			}
@@ -157,14 +170,14 @@ export function useListTasks(
 export function useDoneTasks(list: MaybeRefOrGetter<number | undefined>, wanted: MaybeRefOrGetter<boolean>, narrowed: MaybeRefOrGetter<string> = '') {
 	settling(useQueryClient())
 	return useInfiniteQuery({
-		queryKey: computed(() => [...TASKS, 'list', toValue(list), 'done', toValue(narrowed)] as const),
+		queryKey: computed(() => [...TASKS, 'list', toValue(list), 'done', {narrowed: toValue(narrowed)} satisfies Narrowed] as const),
 		queryFn: async ({pageParam, queryKey: [, , project, , more]}) => {
 			if (project === undefined) {
 				throw new Error('no list to ask for')
 			}
 			return pageOf((await projectTasksList({
 				path: {project},
-				query: {page: pageParam, filter: both('done = true', more), expand, sort_by: ['done_at', 'id'], order_by: ['desc', 'desc']},
+				query: {page: pageParam, filter: both('done = true', more.narrowed), expand, sort_by: ['done_at', 'id'], order_by: ['desc', 'desc']},
 			})).data)
 		},
 		initialPageParam: 1,
@@ -238,9 +251,7 @@ export function useFilterTasks(project: MaybeRefOrGetter<number | undefined>, vi
  */
 export function goesByMore(queries: QueryClient): boolean {
 	return queries.getQueryCache().findAll({queryKey: TASKS, type: 'active'}).some(({queryKey: key}) =>
-		key[1] === 'filter' || key[1] === 'label'
-		// A list's open tasks keep what they are narrowed to last in their key; its finished ones, after "done".
-		|| (key[1] === 'list' && Boolean(key[3] === 'open' ? key[6] : key[4])))
+		key[1] === 'filter' || key[1] === 'label' || key.some(part => isNarrowed(part) && part.narrowed !== ''))
 }
 
 /** The open tasks with a label, in every list, the soonest due first. */
