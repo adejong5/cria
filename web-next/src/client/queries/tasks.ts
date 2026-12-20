@@ -3,7 +3,7 @@ import {type InfiniteData, keepPreviousData, type QueryClient, useInfiniteQuery,
 import {criaTaskSchedulesList, criaTaskScheduleUpdate, patchTasksRead, projectTasksList, projectViewTasksList, taskLabelsBulkReplace, tasksCreate, tasksList, tasksPositionUpdate} from '@/client/generated/sdk.gen'
 import {changesTo} from '@/client/changes'
 import type {Task as ApiTask, JsonPatchOp, LabelWritable, PaginatedTask, Schedule, UserWritable} from '@/client/generated/types.gen'
-import {eventKey, isOne, oneKey, TASKS} from '@/client/queries/keys'
+import {eventKey, foundKey, isFound, isOne, oneKey, TASKS} from '@/client/queries/keys'
 import {LABELS, makeLabel} from '@/client/queries/labels'
 import {settleBehind, taskChanged} from '@/client/queries/settling'
 import {inItsTurn, type Owed, settle} from '@/client/queries/turns'
@@ -229,7 +229,7 @@ export function useDueTasks(which: 'before' | 'on' | 'after', day: MaybeRefOrGet
 export function useFilterTasks(project: MaybeRefOrGetter<number | undefined>, view: MaybeRefOrGetter<number | undefined>) {
 	settling(useQueryClient())
 	return useInfiniteQuery({
-		queryKey: computed(() => [...TASKS, 'filter', toValue(project), toValue(view)] as const),
+		queryKey: computed(() => foundKey(toValue(project), toValue(view))),
 		queryFn: async ({pageParam, queryKey: [, , id, inView]}) => {
 			if (id === undefined) {
 				throw new Error('no filter to ask for')
@@ -256,7 +256,7 @@ export function useFilterTasks(project: MaybeRefOrGetter<number | undefined>, vi
 export function goesBy(queries: QueryClient, fields: readonly string[]): boolean {
 	const any = (among: readonly string[]) => among.some(field => fields.includes(field))
 	return queries.getQueryCache().findAll({queryKey: TASKS, type: 'active'}).some(({queryKey: key}) =>
-		key[1] === 'filter'
+		isFound(key)
 		|| (key[1] === 'label' && any(['labels']))
 		|| key.some(part => isNarrowed(part) && any(part.by)))
 }

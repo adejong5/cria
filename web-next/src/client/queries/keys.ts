@@ -17,6 +17,25 @@ export function eventKey(id: number | undefined) {
 	return [...oneKey(id), 'event'] as const
 }
 
+/**
+ * The key of the tasks a saved filter finds: every way they are asked
+ * for, or the one through `view` (none: in the filter's own order).
+ * `project` is the id the filter is listed under among the lists.
+ */
+export function foundKey(project: number | undefined, ...view: [number | undefined] | []) {
+	return [...TASKS, 'filter', project, ...view] as const
+}
+
+/** Whether a key is of a saved filter's tasks. */
+export function isFound(key: readonly unknown[]): boolean {
+	return key[0] === TASKS[0] && key[1] === foundKey(undefined)[1]
+}
+
+/** The key of a saved filter whole, with what it asks. */
+export function filterKey(filter: number | undefined) {
+	return ['filter', filter] as const
+}
+
 /** Whether a query is a task by itself: not what else is held under its key (its event). */
 export function isOne(query: Pick<Query, 'queryKey'>): boolean {
 	return query.queryKey[0] === oneKey(undefined)[0] && query.queryKey.length === 2

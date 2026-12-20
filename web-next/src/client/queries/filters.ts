@@ -2,6 +2,7 @@ import {computed, type MaybeRefOrGetter, toValue} from 'vue'
 import {useQuery, useQueryClient} from '@tanstack/vue-query'
 import {filtersCreate, filtersDelete, filtersRead, filtersUpdate} from '@/client/generated/sdk.gen'
 import type {Project, SavedFilter} from '@/client/generated/types.gen'
+import {filterKey, foundKey} from '@/client/queries/keys'
 import {again, nowListed, useEverything} from '@/client/queries/lists'
 import {byTitle} from '@/lists/byTitle'
 
@@ -24,20 +25,18 @@ export interface FilterEntry {
 	settled: boolean
 }
 
-/** The id a saved filter's tasks are asked for under, as for a list's. */
+/**
+ * The id a saved filter's tasks are asked for under, as for a list's.
+ * It goes both ways: from that id, the filter's own.
+ */
 export function projectOfFilter(filter: number): number {
 	return -filter - 1
-}
-
-/** The other way: the filter that is listed among the lists under this id. */
-function filterOfProject(project: number): number {
-	return -project - 1
 }
 
 function asFilter(project: Project): FilterEntry[] {
 	return typeof project.id === 'number' && project.id < -1
 		? [{
-			id: filterOfProject(project.id),
+			id: projectOfFilter(project.id),
 			title: project.title ?? '',
 			project: project.id,
 			view: project.views?.find(each => each.view_kind === 'list')?.id,
@@ -66,7 +65,7 @@ export interface FilterText {
 /** One saved filter whole, with what it asks. Asked for only once it is `wanted`. */
 export function useSavedFilter(filter: MaybeRefOrGetter<number | undefined>, wanted: MaybeRefOrGetter<boolean> = true) {
 	return useQuery({
-		queryKey: computed(() => ['filter', toValue(filter)] as const),
+		queryKey: computed(() => filterKey(toValue(filter))),
 		queryFn: async ({queryKey: [, id]}): Promise<SavedFilter> => (await filtersRead({path: {filter: id!}})).data,
 		enabled: computed(() => toValue(filter) !== undefined && toValue(wanted)),
 	})
@@ -98,15 +97,15 @@ export function useFilterChanges() {
 			body: {title, description: held.description, is_favorite: held.is_favorite, filters: {...held.filters, filter: query}},
 		})).data
 		// As the server has it now: the next change starts from this.
-		queries.setQueryData<SavedFilter>(['filter', held.id], saved)
+		queries.setQueryData<SavedFilter>(filterKey(held.id), saved)
 		// What it finds may be other tasks now.
-		void queries.invalidateQueries({queryKey: ['tasks', 'filter', projectOfFilter(held.id)]})
+		void queries.invalidateQueries({queryKey: foundKey(projectOfFilter(held.id))})
 		await again(queries)
 	}
 
 	async function remove(id: number): Promise<void> {
 		await filtersDelete({path: {filter: id}})
-		queries.removeQueries({queryKey: ['filter', id], exact: true})
+		queries.removeQueries({queryKey: filterKey(id), exact: true})
 		await again(queries)
 	}
 
