@@ -7,7 +7,7 @@ import {eventKey, foundKey, isFound, isLabelled, isOne, labelledKey, oneKey, TAS
 import {LABELS, makeLabel} from '@/client/queries/labels'
 import {settleBehind, taskChanged} from '@/client/queries/settling'
 import {inItsTurn, type Owed, settle} from '@/client/queries/turns'
-import {addDays, type Day, instantAt, startOfDay, ZONES_SPAN} from '@/tasks/days'
+import {addDays, type Day, dueWithin, instantAt, startOfDay} from '@/tasks/days'
 import {moved} from '@/tasks/rows'
 import {type Sort, sortParams} from '@/tasks/sorts'
 import {isTask, type Task} from '@/tasks/task'
@@ -115,16 +115,16 @@ const OPEN = 'done = false'
  * a name, last in the key, so that it is found there whatever else the
  * key gets (goesBy).
  */
-export interface Narrowed {
+export interface NarrowQuery {
 	/** More that must hold, in the server's filter language. Empty for all of the list. */
 	narrowed: string
 	/** The fields of a task that says something about, besides its dates: "labels", "assignees", "priority". */
 	by: readonly string[]
 }
 
-const ALL_OF_IT: Narrowed = {narrowed: '', by: []}
+const ALL_OF_IT: NarrowQuery = {narrowed: '', by: []}
 
-function isNarrowed(part: unknown): part is Narrowed {
+function isNarrowed(part: unknown): part is NarrowQuery {
 	return typeof part === 'object' && part !== null && 'narrowed' in part
 }
 
@@ -145,7 +145,7 @@ export function useListTasks(
 	sort: MaybeRefOrGetter<Sort>,
 	view: MaybeRefOrGetter<number | undefined>,
 	/** What the list is narrowed to. */
-	narrowed: MaybeRefOrGetter<Narrowed> = ALL_OF_IT,
+	narrowed: MaybeRefOrGetter<NarrowQuery> = ALL_OF_IT,
 ) {
 	settling(useQueryClient())
 	return useInfiniteQuery({
@@ -170,7 +170,7 @@ export function useListTasks(
 }
 
 /** A list's finished tasks, the last finished first. Asked for only where they are shown. */
-export function useDoneTasks(list: MaybeRefOrGetter<number | undefined>, wanted: MaybeRefOrGetter<boolean>, narrowed: MaybeRefOrGetter<Narrowed> = ALL_OF_IT) {
+export function useDoneTasks(list: MaybeRefOrGetter<number | undefined>, wanted: MaybeRefOrGetter<boolean>, narrowed: MaybeRefOrGetter<NarrowQuery> = ALL_OF_IT) {
 	settling(useQueryClient())
 	return useInfiniteQuery({
 		queryKey: computed(() => [...TASKS, 'list', toValue(list), 'done', toValue(narrowed)] as const),
@@ -200,14 +200,11 @@ export function useDueTasks(which: 'before' | 'on' | 'after', day: MaybeRefOrGet
 	return useInfiniteQuery({
 		queryKey: computed(() => [...TASKS, 'due', which, toValue(day), toValue(zone)] as const),
 		queryFn: async ({pageParam, queryKey: [, , , ofDay, inZone]}) => {
-			const start = startOfDay(ofDay, inZone).getTime()
-			const end = startOfDay(addDays(ofDay, 1), inZone).getTime()
-			const at = (instant: number) => `'${new Date(instant).toISOString()}'`
 			const range = {
-				before: `due_date < ${at(start + ZONES_SPAN)}`,
-				on: `due_date >= ${at(start - ZONES_SPAN)} && due_date < ${at(end + ZONES_SPAN)}`,
-				after: `due_date >= ${at(end - ZONES_SPAN)}`,
-			}[which]
+				before: () => dueWithin(null, addDays(ofDay, -1), inZone),
+				on: () => dueWithin(ofDay, ofDay, inZone),
+				after: () => dueWithin(addDays(ofDay, 1), null, inZone),
+			}[which]()
 			return pageOf((await tasksList({query: {page: pageParam, filter: `${OPEN} && ${range}`, expand, sort_by: ['due_date', 'id'], order_by: ['asc', 'asc']}})).data)
 		},
 		initialPageParam: 1,

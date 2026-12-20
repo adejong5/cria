@@ -41,6 +41,11 @@ export function isLabelled(key: readonly unknown[]): boolean {
 	return key[0] === TASKS[0] && key[1] === labelledKey(undefined)[1]
 }
 
+/** The key of how many tasks a label is on. */
+export function labelUseKey(label: number | undefined) {
+	return ['label-use', label] as const
+}
+
 /** The key of a saved filter whole, with what it asks. */
 export function filterKey(filter: number | undefined) {
 	return ['filter', filter] as const

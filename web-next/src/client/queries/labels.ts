@@ -3,7 +3,7 @@ import {type QueryClient, useQuery, useQueryClient} from '@tanstack/vue-query'
 import {labelsCreate, labelsDelete, labelsList, labelsUpdate, tasksList} from '@/client/generated/sdk.gen'
 import type {Label} from '@/client/generated/types.gen'
 import {everyPage} from '@/client/pages'
-import {isOne, TASKS} from '@/client/queries/keys'
+import {isOne, labelUseKey, TASKS} from '@/client/queries/keys'
 
 /** The key of the labels that are held. */
 export const LABELS = ['labels'] as const
@@ -80,7 +80,7 @@ export function useLabelChanges() {
  */
 export function useLabelUse(label: MaybeRefOrGetter<number | undefined>, wanted: MaybeRefOrGetter<boolean>) {
 	return useQuery({
-		queryKey: computed(() => ['label-use', toValue(label)] as const),
+		queryKey: computed(() => labelUseKey(toValue(label))),
 		// One task is asked for: the answer says how many there are.
 		queryFn: async ({queryKey: [, id]}): Promise<number> => (await tasksList({query: {filter: `labels in ${id}`, per_page: 1}})).data.total ?? 0,
 		enabled: computed(() => toValue(label) !== undefined && toValue(wanted)),

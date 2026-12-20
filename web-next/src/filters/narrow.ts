@@ -1,4 +1,4 @@
-import {addDays, type Day, startOfDay, ZONES_SPAN} from '@/tasks/days'
+import {addDays, type Day, dueWithin} from '@/tasks/days'
 import type {Row} from '@/tasks/rows'
 import {type Level, PRIORITIES, prioritiesOf} from '@/tasks/task'
 
@@ -93,13 +93,7 @@ export function narrowFilter(narrow: Narrow, today: Day, zone: string): string {
 	const parts = steady(narrow)
 	if (narrow.due !== null) {
 		const {from, to} = span(narrow.due, today)
-		const at = (instant: number) => `'${new Date(instant).toISOString()}'`
-		if (from !== null) {
-			parts.push(`due_date >= ${at(startOfDay(from, zone).getTime() - ZONES_SPAN)}`)
-		}
-		if (to !== null) {
-			parts.push(`due_date < ${at(startOfDay(addDays(to, 1), zone).getTime() + ZONES_SPAN)}`)
-		}
+		parts.push(dueWithin(from, to, zone))
 	}
 	return parts.join(' && ')
 }
