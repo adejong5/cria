@@ -2,7 +2,7 @@ import {computed, type MaybeRefOrGetter, toValue} from 'vue'
 import {useQuery, useQueryClient} from '@tanstack/vue-query'
 import {filtersCreate, filtersDelete, filtersRead, filtersUpdate} from '@/client/generated/sdk.gen'
 import type {Project, SavedFilter} from '@/client/generated/types.gen'
-import {again, useEverything} from '@/client/queries/lists'
+import {again, nowListed, useEverything} from '@/client/queries/lists'
 import {byTitle} from '@/lists/byTitle'
 
 /**
@@ -65,7 +65,12 @@ export function useFilterChanges() {
 
 	async function create({title, query}: FilterText): Promise<number | undefined> {
 		const made = (await filtersCreate({body: {title, filters: {filter: query}}})).data
-		await again(queries)
+		if (made.id !== undefined) {
+			// Listed at once, so that its screen has it. The lists are asked for again behind
+			// that (it gets its list view from there), or after a change to a list that is on its way.
+			nowListed(queries, {id: projectOfFilter(made.id), title: made.title ?? title})
+		}
+		void again(queries)
 		return made.id
 	}
 

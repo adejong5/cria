@@ -229,9 +229,18 @@ export function useFilterTasks(project: MaybeRefOrGetter<number | undefined>, vi
 	})
 }
 
-/** Whether the tasks of a saved filter are held. Such a filter can go by any field of a task. */
-export function filterHeld(queries: QueryClient): boolean {
-	return queries.getQueryCache().findAll({queryKey: [...TASKS, 'filter']}).length > 0
+/**
+ * Whether a screen that shows now goes by more of a task than its list,
+ * its dates and whether it is done: a saved filter (which can go by any
+ * field), a label's tasks, or a list narrowed to labels, a person or a
+ * priority. Only what shows counts: what is merely kept from an earlier
+ * screen is asked for again when it is looked at next.
+ */
+export function goesByMore(queries: QueryClient): boolean {
+	return queries.getQueryCache().findAll({queryKey: TASKS, type: 'active'}).some(({queryKey: key}) =>
+		key[1] === 'filter' || key[1] === 'label'
+		// A list's open tasks keep what they are narrowed to last in their key; its finished ones, after "done".
+		|| (key[1] === 'list' && Boolean(key[3] === 'open' ? key[6] : key[4])))
 }
 
 /** The open tasks with a label, in every list, the soonest due first. */

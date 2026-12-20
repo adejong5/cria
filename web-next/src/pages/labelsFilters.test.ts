@@ -51,7 +51,7 @@ async function open(path: string, world: World, component?: Page) {
 		return () => null
 	}}, {global})
 	await flushPromises()
-	return {wrapper, sent, router, change}
+	return {wrapper, sent, router, change, queryClient}
 }
 
 function task(id: number, title: string, more: Partial<StoredTask> = {}): StoredTask {
@@ -274,6 +274,22 @@ describe('a saved filter', () => {
 		expect(wrapper.find('h1').text()).toBe('Urgent')
 	})
 
+	it('leaves what is being typed when the filter is asked for again meanwhile', async () => {
+		const world = home()
+		const {wrapper, queryClient} = await open('/filters/3', world)
+		await choose(wrapper, 'section', 'Edit…')
+		await dialog(wrapper).find('[data-filter-query]').setValue('priority >= 5')
+		// Changed elsewhere, and asked for again (the window was looked at again).
+		world.filters![0]!.filters.filter = 'priority >= 2'
+		await queryClient.invalidateQueries({queryKey: ['filter', 3]})
+		await flushPromises()
+		expect((dialog(wrapper).find('[data-filter-query]').element as HTMLTextAreaElement).value).toBe('priority >= 5')
+		// The next time it opens, it starts from the filter as it is then.
+		await press(wrapper, 'Cancel')
+		await choose(wrapper, 'section', 'Edit…')
+		expect((dialog(wrapper).find('[data-filter-query]').element as HTMLTextAreaElement).value).toBe('priority >= 2')
+	})
+
 	it('says a failure that isn\'t about what was typed apart from the fields', async () => {
 		const {wrapper} = await open('/filters/3', {...home(), refuses: path => path === '/filters/3'})
 		await choose(wrapper, 'section', 'Edit…')
@@ -479,6 +495,18 @@ describe('a list that is narrowed', () => {
 		await change.person(4, sam, true)
 		await flushPromises()
 		expect(titles(wrapper)).toEqual(['Rake the leaves', 'Sweep'])
+	})
+
+	it('isn\'t asked for again after a label or a person changes while nothing shows that goes by them', async () => {
+		const {wrapper, sent, change} = await open('/lists/2', home())
+		const asked = () => sent.asked.filter(path => path.includes('/tasks?')).length
+		const before = asked()
+		await change.label(4, garden, true)
+		await change.person(4, sam, true)
+		await flushPromises()
+		expect(asked()).toBe(before)
+		// The row has them all the same: shown ahead of the answer.
+		expect(wrapper.find('li[data-task="4"]').text()).toContain('Garden')
 	})
 
 	it('narrows the finished tasks too', async () => {

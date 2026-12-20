@@ -60,6 +60,14 @@ export function useLists() {
 	return useQuery({...everything, select: listsOnly})
 }
 
+/**
+ * Adds what the server has just made to what is held, ahead of asking
+ * for it all again: its screen can be opened at once.
+ */
+export function nowListed(queries: QueryClient, made: Project): void {
+	queries.setQueryData<Project[]>(LISTS, held => held && [...held.filter(each => each.id !== made.id), made])
+}
+
 /** All of it, for what reads the part that isn't lists. */
 export function useEverything() {
 	return useQuery(everything)

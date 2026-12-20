@@ -127,11 +127,24 @@ const changes = useFilterChanges()
 // What it asks isn't among what the sidebar has: it is asked for when the dialog opens.
 const held = useSavedFilter(() => props.filter, open)
 
-/** Starts from the filter as it is: a new one from what it was given, one that is kept once it is loaded. */
+/** Whether the fields have been filled since it opened: what is typed after isn't written over. */
+let filled = false
+
+/**
+ * Starts from the filter as it is: a new one from what it was given, one
+ * that is kept once it is loaded. Once for each time it opens: the
+ * filter being asked for again meanwhile (the window was looked at
+ * again) leaves what the person has typed.
+ */
 async function fill(): Promise<void> {
-	if (!open.value || (props.filter !== undefined && !held.data.value)) {
+	if (!open.value) {
+		filled = false
 		return
 	}
+	if (filled || (props.filter !== undefined && !held.data.value)) {
+		return
+	}
+	filled = true
 	title.value = props.filter === undefined ? props.start?.title ?? '' : held.data.value?.title ?? ''
 	query.value = props.filter === undefined ? props.start?.query ?? 'done = false' : held.data.value?.filters?.filter ?? ''
 	nameProblem.value = ''

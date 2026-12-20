@@ -5,7 +5,7 @@ import type {Task as ApiTask, JsonPatchOp, Schedule} from '@/client/generated/ty
 import {ApiProblem} from '@/client/problem'
 import {type KnownLabel, makeLabel} from '@/client/queries/labels'
 import type {Person} from '@/client/queries/people'
-import {askAgain, began, ended, eventKey, taskEverywhere, settling, ofList, type One, oneKey, outOfEveryPage, scheduleEverywhere, TASKS, filterHeld} from '@/client/queries/tasks'
+import {askAgain, began, ended, eventKey, taskEverywhere, settling, ofList, type One, oneKey, outOfEveryPage, scheduleEverywhere, TASKS, goesByMore} from '@/client/queries/tasks'
 import {inItsTurn} from '@/client/queries/turns'
 import {isTask, type Task} from '@/tasks/task'
 
@@ -171,19 +171,19 @@ export type Fields = Partial<Pick<ApiTask, 'title' | 'description' | 'priority' 
 	& {due_date?: string | null, start_date?: string | null, end_date?: string | null}
 
 /**
- * The lists of tasks to ask for again after fields were set. Its list,
- * its dates and its priority say which screens a task is on (a list can
- * be narrowed to a priority); its title, where it comes in its list when
- * that is sorted by it. The app's own screens list a task by nothing
- * else, but a saved filter can go by anything: where one is held,
+ * The lists of tasks to ask for again after fields were set. Its list and
+ * its dates say which screens a task is on; its title and priority, where
+ * it comes in its list when that is sorted by them. The usual screens
+ * list a task by nothing else. A saved filter, a label's tasks and a
+ * narrowed list do (tasks.ts, goesByMore): while one of those shows,
  * everything is asked for again.
  */
 function touchedBy(queries: QueryClient, id: number, fields: Fields, timing: Timing | undefined): readonly unknown[] | null {
 	const set = Object.keys(fields)
-	if (timing || filterHeld(queries) || set.some(field => field === 'project_id' || field === 'priority' || field.endsWith('_date'))) {
+	if (timing || set.some(field => field === 'project_id' || field.endsWith('_date')) || goesByMore(queries)) {
 		return TASKS
 	}
-	return set.includes('title') ? ofList(listOf(queries, id)) : null
+	return set.includes('title') || set.includes('priority') ? ofList(listOf(queries, id)) : null
 }
 
 /** What of a task's schedule its panel changes: whether the due date has a time, its time zone, and how it repeats. */
@@ -247,9 +247,9 @@ export function useChangeTask() {
 		}, {event: inEvent(fields, timing), again: !notesAlone(fields, timing), inLists: !notesAlone(fields, timing), dated})
 	}
 
-	/** Puts a label on the task, or takes it off. A label's page, a narrowed list and a saved filter go by a task's labels. */
+	/** Puts a label on the task, or takes it off. A label's page, a narrowed list and a saved filter go by a task's labels: asked for again while one shows. */
 	function label(id: number, which: KnownLabel, on: boolean): Promise<void> {
-		return inTurn(queries, id, TASKS, () => {
+		return inTurn(queries, id, goesByMore(queries) ? TASKS : null, () => {
 			taskEverywhere(queries, id, task => ({
 				...task,
 				labels: [...(task.labels ?? []).filter(each => each.id !== which.id), ...(on ? [which] : [])],
@@ -269,9 +269,9 @@ export function useChangeTask() {
 		await label(id, made, true)
 	}
 
-	/** Gives the task to someone, or takes it from them. A narrowed list and a saved filter go by who has a task. */
+	/** Gives the task to someone, or takes it from them. A narrowed list and a saved filter go by who has a task: asked for again while one shows. */
 	function person(id: number, who: Person, on: boolean): Promise<void> {
-		return inTurn(queries, id, TASKS, () => {
+		return inTurn(queries, id, goesByMore(queries) ? TASKS : null, () => {
 			taskEverywhere(queries, id, task => ({
 				...task,
 				assignees: [...(task.assignees ?? []).filter(each => each.id !== who.id), ...(on ? [who] : [])],
