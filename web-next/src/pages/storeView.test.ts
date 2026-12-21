@@ -179,6 +179,25 @@ describe('a store', () => {
 		expect(walk(wrapper).at(-1)).toBe('No department: Milk')
 	})
 
+	it('keeps an item where it was moved to when the departments were asked for while the move was on its way', async () => {
+		byDepartment()
+		const world = shop()
+		let letGo = () => {}
+		const waits = new Promise<void>(resolve => {
+			letGo = resolve
+		})
+		world.holdsChange = path => path === '/tasks/4/department' ? waits : undefined
+		const {wrapper, global} = await open(world)
+		await row(wrapper, 'Candles').find('select').setValue('12')
+		await flushPromises()
+		// Asked meanwhile, and answered as it was before the move.
+		await global.plugins[1][1].queryClient.refetchQueries({queryKey: ['departments', 2, 'tasks']})
+		await flushPromises()
+		letGo()
+		await flushPromises()
+		expect(walk(wrapper)).toEqual(['Produce: Apples, Bananas', 'Dairy: Milk', 'Frozen: Candles, Ice'])
+	})
+
 	it('puts an item back, and says so, when the server refuses the move', async () => {
 		byDepartment()
 		const {wrapper} = await open({...shop(), refuses: path => path === '/tasks/4/department'})

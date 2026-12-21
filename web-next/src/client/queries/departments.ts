@@ -54,6 +54,8 @@ export function usePlaced(list: MaybeRefOrGetter<number | undefined>, wanted: Ma
 			return new Map(all.flatMap(each => each.task_id !== undefined && each.department_id ? [[each.task_id, each.department_id]] : []))
 		},
 		enabled: computed(() => toValue(list) !== undefined && toValue(wanted)),
+		// Asked again when the list's items are (StoreTasks), which is also when the window is looked at again: not twice then.
+		refetchOnWindowFocus: false,
 	})
 }
 
@@ -90,7 +92,10 @@ export async function placeNew(queries: QueryClient, list: number, task: number,
  */
 export function usePutInDepartment() {
 	const queries = useQueryClient()
+	// How many moves are on their way, for each list.
+	const underway = new Map<number, number>()
 	return async function put(task: number, list: number, department: number): Promise<void> {
+		underway.set(list, (underway.get(list) ?? 0) + 1)
 		// An answer on its way is about the task where it was.
 		await Promise.all([
 			queries.cancelQueries({queryKey: placedKey(list), exact: true}),
@@ -119,10 +124,17 @@ export function usePutInDepartment() {
 				await criaTaskDepartmentUpdate({path: {task}, body: {department_id: department}})
 			}
 		} catch (error) {
-			// Back to what the server has: another change may be shown ahead of its answer too.
-			void queries.invalidateQueries({queryKey: placedKey(list), exact: true})
+			// Back to what the server has.
 			void queries.invalidateQueries({queryKey: taskDepartmentKey(task), exact: true})
 			throw error
+		} finally {
+			// Which is in which is asked again after the last move: it was put back when it
+			// failed, and may have been asked meanwhile (an item was checked off) and answered as it was before.
+			const left = (underway.get(list) ?? 1) - 1
+			underway.set(list, left)
+			if (left === 0) {
+				void queries.invalidateQueries({queryKey: placedKey(list), exact: true})
+			}
 		}
 	}
 }

@@ -57,8 +57,9 @@
 		</EmptyState>
 		<!-- A store, as it is walked. Every item is loaded: half a list is no use in a shop. -->
 		<template v-else-if="store && open.data.value">
+			<!-- Not on an archived list, as in the sidebar's menu. -->
 			<CButton
-				v-if="mayWrite"
+				v-if="mayWrite && takesTasks(list)"
 				look="plain"
 				class="self-end"
 				data-departments
