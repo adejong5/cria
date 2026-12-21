@@ -19,6 +19,7 @@ package caldavtests
 import (
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -861,7 +862,9 @@ func TestPUTDescriptionKeepsABackslashBeforeN(t *testing.T) {
 	exported := caldavGET(t, e, taskHref).Body.String()
 	require.Equal(t, http.StatusNoContent, caldavPUT(t, e, taskHref, exported).Code)
 	assert.Equal(t, stored, storedTask(t, "uid-caldav-test").Description)
-	assert.Equal(t, exported, caldavGET(t, e, taskHref).Body.String())
+	// DTSTAMP is when the answer was written: it differs when a second begins between the two.
+	stamp := regexp.MustCompile(`(?m)^DTSTAMP:.*$`)
+	assert.Equal(t, stamp.ReplaceAllString(exported, ""), stamp.ReplaceAllString(caldavGET(t, e, taskHref).Body.String(), ""))
 }
 
 // Only an absent property clears; one whose value the server cannot read keeps the stored value.
