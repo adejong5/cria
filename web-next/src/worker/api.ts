@@ -94,6 +94,9 @@ export function workerApi(origin: string, locks: Locks | undefined): Api {
 	return {
 		done: task => outcomeOf(() => patchTasksRead({client, path: {task}, body: [{op: 'replace', path: '/done', value: true}]})),
 		snooze: (task, minutes) => outcomeOf(() => criaTaskSnooze({client, path: {task}, body: {minutes}})),
+		forget: () => {
+			held = null
+		},
 		read: notification => outcomeOf(() => notificationsMarkRead({client, path: {notificationid: notification}, body: {read: true}})),
 	}
 }

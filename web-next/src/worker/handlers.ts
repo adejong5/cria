@@ -38,6 +38,11 @@ export interface Api {
 	snooze(task: number, minutes: number): Promise<Outcome>
 	/** Marks a notification of the list as read. */
 	read(notification: number): Promise<Outcome>
+	/**
+	 * Lets go of the token it holds. A token is for one tap: by the next,
+	 * someone else may be signed in here, and the worker isn't told.
+	 */
+	forget(): void
 }
 
 /** Whether an open page is this app's, and not the classic app's under /classic. */
@@ -108,6 +113,14 @@ function failureOf(message: PushMessage, action: string, outcome: Exclude<Outcom
  * opens what it is about. `data` is what the note was shown with.
  */
 export async function onClick(scope: Scope, api: Api, action: string, data: unknown): Promise<void> {
+	try {
+		await tapped(scope, api, action, data)
+	} finally {
+		api.forget()
+	}
+}
+
+async function tapped(scope: Scope, api: Api, action: string, data: unknown): Promise<void> {
 	// As it was shown: read again, in case a note of an older worker is tapped.
 	const message = readMessage(JSON.stringify(data ?? null))
 	const task = message.task_id

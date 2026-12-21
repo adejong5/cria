@@ -7,7 +7,7 @@ import {pushSupport} from '@/notifications/device'
 import {isNews} from '@/worker/message'
 
 /**
- * For the app's layout: takes up what the service worker says (a push
+ * For the app as a whole (App.vue), whichever screen shows: takes up what the service worker says (a push
  * came in, something was done from a notification, a notification was
  * tapped and its task is to show), and keeps this browser subscribed for
  * the person who turned notifications on here.

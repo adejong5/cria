@@ -155,7 +155,6 @@ import SignOutButton from '@/components/SignOutButton.vue'
 import FilterNav from '@/components/filters/FilterNav.vue'
 import ListTree from '@/components/lists/ListTree.vue'
 import {useSession} from '@/auth/session'
-import {useWorkerNews} from '@/notifications/news'
 import {CLASSIC_HOME} from '@/router/classic'
 import {provideScreen} from '@/layouts/screen'
 import {useWide} from '@/layouts/wide'
@@ -168,8 +167,6 @@ const TaskPanel = shallowRef<Component>()
 const panelFailed = ref(false)
 
 const {name, user, userFailed} = useSession()
-// What the service worker says: a push came in, a notification was tapped.
-useWorkerNews()
 const route = useRoute()
 const adding = ref(false)
 // The sidebar's lists are made only where the sidebar shows: on a phone they are the Lists screen.

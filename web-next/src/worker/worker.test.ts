@@ -103,6 +103,9 @@ function standInApi(outcomes: Partial<Record<keyof Api, Outcome>> = {}) {
 			asked.push(['read', notification])
 			return outcomes.read ?? 'ok'
 		},
+		forget: () => {
+			asked.push(['forget'])
+		},
 	}
 	return {api, asked}
 }
@@ -133,7 +136,7 @@ describe('the worker', () => {
 		const {scope, shown, told, opened, focused} = surroundings([{}])
 		const {api, asked} = standInApi()
 		await onClick(scope, api, 'done', reminder)
-		expect(asked).toEqual([['done', 12], ['read', 7]])
+		expect(asked).toEqual([['done', 12], ['read', 7], ['forget']])
 		expect(opened).toEqual([])
 		expect(focused).toEqual([])
 		expect(shown).toEqual([])
@@ -144,7 +147,7 @@ describe('the worker', () => {
 		const {scope, opened} = surroundings()
 		const {api, asked} = standInApi()
 		await onClick(scope, api, 'snooze', reminder)
-		expect(asked).toEqual([['snooze', 12, SNOOZE_MINUTES], ['read', 7]])
+		expect(asked).toEqual([['snooze', 12, SNOOZE_MINUTES], ['read', 7], ['forget']])
 		expect(SNOOZE_MINUTES).toBe(60)
 		expect(opened).toEqual([])
 	})
@@ -157,7 +160,7 @@ describe('the worker', () => {
 		const {scope, shown, told} = surroundings([{}])
 		const {api, asked} = standInApi({done: outcome})
 		await onClick(scope, api, 'done', reminder)
-		expect(asked).toEqual([['done', 12]])
+		expect(asked).toEqual([['done', 12], ['forget']])
 		expect(told).toEqual([])
 		expect(shown).toHaveLength(1)
 		expect(shown[0]?.title).toBe('Not checked off: Reminder: Water the plants')
@@ -171,7 +174,7 @@ describe('the worker', () => {
 		const {api, asked} = standInApi()
 		await onClick(scope, api, '', reminder)
 		expect(opened).toEqual(['/tasks/12'])
-		expect(asked).toEqual([['read', 7]])
+		expect(asked).toEqual([['read', 7], ['forget']])
 	})
 
 	it('shows the task in the page that is looked at', async () => {
@@ -203,7 +206,7 @@ describe('the worker', () => {
 		const {api, asked} = standInApi()
 		await onClick(scope, api, 'done', {type: 'cria.test', title: 'Cria'})
 		expect(opened).toEqual(['/settings/notifications'])
-		expect(asked).toEqual([])
+		expect(asked).toEqual([['forget']])
 	})
 
 	it('opens the list for a note it kept nothing of', async () => {
@@ -269,6 +272,16 @@ describe('the worker\'s way to the server', () => {
 		const api = workerApi('https://cria.example.com', undefined)
 		expect(await Promise.all([api.done(12), api.snooze(13, 60)])).toEqual(['ok', 'ok'])
 		expect(asked.filter(each => each.path.endsWith('/refresh'))).toHaveLength(1)
+	})
+
+	it('continues the sign-in anew once its token is let go: whoever is signed in by then', async () => {
+		const asked = standInServer()
+		const api = workerApi('https://cria.example.com', undefined)
+		await api.done(12)
+		api.forget()
+		await api.done(13)
+		expect(asked.filter(each => each.path.endsWith('/refresh'))).toHaveLength(2)
+		expect(asked[3]?.token).toBe(`Bearer ${makeToken({exp: fromNow(600), id: 2})}`)
 	})
 
 	it('says signed out when the sign-in can\'t be continued', async () => {
