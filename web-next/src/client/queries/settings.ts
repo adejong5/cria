@@ -76,17 +76,23 @@ export function useSaveSettings() {
 	})
 }
 
+/**
+ * A change as a merge patch (RFC 7396): the fields it names, as they are
+ * to be. The one place the request's type is gone around: the generated
+ * client types the body as JSON Patch only, which can't add a key below
+ * a `frontend_settings` that is null. What goes in is checked here.
+ */
+function asMergePatch(change: SettingsChange): {body: JsonPatchOp[], headers: {'Content-Type': 'application/merge-patch+json'}} {
+	return {body: change as unknown as JsonPatchOp[], headers: {'Content-Type': 'application/merge-patch+json'}}
+}
+
 async function saveFor(who: number | undefined, change: SettingsChange): Promise<void> {
 	// Someone else is signed in by now, or nobody: the change is not theirs to get.
 	if (who === undefined || currentUserId() !== who) {
 		throw new Error('The settings weren\'t saved: you are no longer signed in as the same person.')
 	}
 	try {
-		await patchUserSettingsRead({
-			// Typed as JSON Patch only, which can't add a key below a `frontend_settings` that is null.
-			body: change as unknown as JsonPatchOp[],
-			headers: {'Content-Type': 'application/merge-patch+json'},
-		})
+		await patchUserSettingsRead(asMergePatch(change))
 	} catch (error) {
 		// A patch that changes nothing is answered with an empty 304.
 		if (!(error instanceof ApiProblem && error.status === 304)) {

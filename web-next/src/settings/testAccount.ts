@@ -24,6 +24,8 @@ export interface StoredAccount {
 	sessions?: {id: string, device_info?: string, last_active?: string}[]
 	avatarProvider?: string
 	caldav?: {id: number, created?: string}[]
+	/** A change to the general settings changes nothing: the server answers 304, with nothing in it. */
+	unchanged?: boolean
 	/** The calendar tokens can't be listed. */
 	caldavFails?: boolean
 	tokens?: {id: number, title: string, expires_at?: string, permissions?: Record<string, string[]>}[]
@@ -70,9 +72,9 @@ function settingsOf(world: Basics): Record<string, unknown> {
 /**
  * Answers a request about the person, or nothing when it is about
  * something else. A change is in effect for the requests after it.
- * Changes are noted in `sent` by the caller's rules: here, all of them.
+ * Changes are noted in `sent`, held and refused by the caller's rules (`note`).
  */
-export function accountAnswer(world: Basics, method: string, path: string, body: unknown, note: () => Response | undefined): Response | undefined {
+export async function accountAnswer(world: Basics, method: string, path: string, body: unknown, note: () => Promise<Response | undefined>): Promise<Response | undefined> {
 	const get = method === 'GET'
 	const said = (body ?? {}) as Record<string, unknown>
 	if (path === '/user') {
@@ -93,7 +95,7 @@ export function accountAnswer(world: Basics, method: string, path: string, body:
 		return undefined
 	}
 	if (!get) {
-		const refused = note()
+		const refused = await note()
 		if (refused) {
 			return refused
 		}
@@ -106,6 +108,9 @@ export function accountAnswer(world: Basics, method: string, path: string, body:
 	}
 	// A merge patch, as the app sends: what it names changes, key by key in `frontend_settings`.
 	if (method === 'PATCH' && path === '/user/settings/general') {
+		if (account.unchanged) {
+			return new Response(null, {status: 304})
+		}
 		const {frontend_settings: frontend, name, default_project_id: inbox, timezone, week_start: weekStart, ...rest} = said
 		if (typeof name === 'string') {
 			account.name = name

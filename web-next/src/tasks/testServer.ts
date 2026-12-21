@@ -356,7 +356,8 @@ export function server(world: World) {
 		const get = input.method === 'GET'
 		const id = Number(parts[1])
 
-		const account = accountAnswer(world, input.method, path, body, () => {
+		const account = await accountAnswer(world, input.method, path, body, async () => {
+			await world.holdsChange?.(path, body)
 			sent.push({method: input.method, path, body})
 			return world.refuses?.(path, input.method) ? problem(403, 'Forbidden') : undefined
 		})

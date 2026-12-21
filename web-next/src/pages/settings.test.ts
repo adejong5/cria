@@ -164,6 +164,8 @@ describe('date, time and language', () => {
 		await wrapper.find('[data-week-start] select').setValue('0')
 		await wrapper.find('[data-language] select').setValue('de-DE')
 		await flushPromises()
+		// The second waits for the first, which the server hasn't answered: it isn't sent yet.
+		expect(sent.asked.filter(path => path === '/user/settings/general')).toHaveLength(1)
 		release()
 		await flushPromises()
 		const saves = sent.filter(each => each.path === '/user/settings/general').map(each => each.body as Record<string, unknown>)
@@ -180,6 +182,13 @@ describe('date, time and language', () => {
 		expect(useSession().user.value?.settings?.week_start).toBe(0)
 	})
 
+	it('takes "nothing changed" from the server as saved', async () => {
+		const {wrapper} = await open(home({unchanged: true}))
+		await choose(wrapper, '[data-week-start]', '0')
+		expect(section(wrapper, 'general').find('[data-saved]').text()).toBe('The first day of the week is saved.')
+		expect(section(wrapper, 'general').find('[role="alert"]').exists()).toBe(false)
+	})
+
 	it('shows the time that was before when a new one isn\'t saved', async () => {
 		const {wrapper} = await open(home({settings: {overdue_tasks_reminders_enabled: true}}, {refuses: () => true}))
 		await wrapper.find('[data-overdue-time]').setValue('07:30')
@@ -191,7 +200,7 @@ describe('date, time and language', () => {
 	})
 
 	it('offers the languages the server has', () => {
-		const files = readdirSync(resolve(process.cwd(), '../pkg/i18n/lang')).map(file => file.replace(/\.json$/, '')).sort()
+		const files = readdirSync(resolve(__dirname, '../../../pkg/i18n/lang')).map(file => file.replace(/\.json$/, '')).sort()
 		expect([...LANGUAGES].sort()).toEqual(files)
 		expect(languageName('de-DE')).toContain('Deutsch')
 		expect(languageName('en')).toBe('English')
