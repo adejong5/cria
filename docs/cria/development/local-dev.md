@@ -84,6 +84,30 @@ and so runs in the unit tests.
 Browsers allow push only over `https` or on `localhost`, and the server needs
 its [push keys](/self-hosting/push).
 
+### End-to-end tests
+
+`web-next/e2e/` has the flows a person goes through, in a real browser against
+a real server: signing in, adding a task and checking it off, a repeating task,
+sorting and reordering a list, a grocery list in store order, a task opened from
+its address. Each runs on a desktop-sized and a phone-sized window.
+
+```sh
+cd web-next
+pnpm exec playwright install chromium   # once
+pnpm e2e:build                          # the app, built into a server binary
+pnpm e2e
+```
+
+The server is started for the run, on port 3478 (`CRIA_E2E_PORT` for another),
+with an empty database under `web-next/e2e/.run/`. Every test signs up a person
+of its own, so the tests don't see each other's tasks. They run one at a time:
+the database is SQLite, which answers the second of two sign-ups at the same
+moment with an error.
+
+`pnpm e2e:build` again after a change to the app or the server: the tests run
+what was built, not the source. A failing test leaves its trace and a screenshot
+in `web-next/test-results/`; CI keeps them with the run, as `e2e-failures`.
+
 ### In the binary
 
 `pnpm build` writes `web-next/dist/`, which the next `mage build` puts into the

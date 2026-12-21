@@ -5,3 +5,7 @@ dist/*
 !dist/.gitkeep
 *.tsbuildinfo
 openapi.json
+# End-to-end tests: the server they run against, and what a run leaves.
+e2e/.run/
+test-results/
+playwright-report/

@@ -389,8 +389,27 @@ function moveTo(row: Row, index: number): boolean {
 	return true
 }
 
-/** After a move with the keyboard: the row is moved in the page, and the keyboard stays on its handle. */
+/** How long after a move with the keyboard its handle is given the keyboard back, when a redraw took it. */
+const HANDLE_KEPT_MS = 2000
+
+/**
+ * After a move with the keyboard: the keyboard stays on the row's handle.
+ * The row is moved in the page a moment later, not at once (what was being
+ * loaded is called off first), and again when the server's answer is
+ * drawn. A browser takes the keyboard from what is moved in the page, and
+ * the next arrow key would go nowhere: it is given back each time the
+ * rows are drawn, for a short while. Only when it fell to nothing: not
+ * from where the person went meanwhile.
+ */
 async function keepHandle(row: Row): Promise<void> {
+	const give = () => {
+		const handle = root.value?.querySelector<HTMLElement>(`[data-task="${row.task.id}"] [data-handle]`)
+		if (handle && (document.activeElement === null || document.activeElement === document.body)) {
+			handle.focus()
+		}
+	}
+	const stop = watch(openRows, give, {flush: 'post'})
+	setTimeout(stop, HANDLE_KEPT_MS)
 	await nextTick()
 	root.value?.querySelector<HTMLElement>(`[data-task="${row.task.id}"] [data-handle]`)?.focus()
 }
