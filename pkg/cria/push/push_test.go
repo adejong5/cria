@@ -966,6 +966,7 @@ func TestOverdueTasksArePushed(t *testing.T) {
 		assert.Empty(t, m.Body)
 		assert.Equal(t, int64(5), m.TaskID)
 		assert.Equal(t, "https://cria.example.com/tasks/5", m.URL)
+		assert.Equal(t, owner, m.UserID, "its buttons are for them only")
 		assert.Equal(t, []string{"done", "snooze"}, m.Actions)
 
 		dispatched := overdueEvents(t, overdueTime)
