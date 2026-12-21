@@ -81,9 +81,9 @@ async function show(scope: Scope, path: string): Promise<void> {
 }
 
 /** What is said when a button's request didn't go through. Tapping it opens the task. */
-function failureOf(message: PushMessage, action: string, outcome: Outcome): Note {
+function failureOf(message: PushMessage, action: string, outcome: Exclude<Outcome, 'ok'>): Note {
 	const what = action === 'done' ? 'checked off' : 'snoozed'
-	const why: Record<Exclude<Outcome, 'ok'>, string> = {
+	const why: Record<typeof outcome, string> = {
 		'signed-out': 'You are signed out of Cria in this browser. Tap to sign in.',
 		'refused': 'The task is gone, or you may not change it. Tap to open Cria.',
 		'failed': 'Cria couldn\'t be reached. Tap to open the task.',
@@ -91,7 +91,7 @@ function failureOf(message: PushMessage, action: string, outcome: Outcome): Note
 	return {
 		title: `Not ${what}: ${message.title}`,
 		options: {
-			body: why[outcome === 'ok' ? 'failed' : outcome],
+			body: why[outcome],
 			tag: `cria:failed:${message.task_id ?? ''}`,
 			icon: '/icons/icon-192.png',
 			badge: '/icons/icon-192.png',

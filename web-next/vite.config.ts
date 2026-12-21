@@ -95,20 +95,31 @@ function serviceWorker(): Plugin {
 	})
 	return {
 		name: 'cria-service-worker',
-		apply: (_, {command}) => command === 'serve' || command === 'build',
 		async closeBundle() {
 			if (this.environment.mode === 'build') {
 				await build(worker(true))
 			}
 		},
 		configureServer(server) {
+			// Built once, and again only after a file of the app changed: browsers ask for it often.
+			let built: Promise<string> | undefined
+			server.watcher.on('all', (_, file) => {
+				if (file.startsWith(own)) {
+					built = undefined
+				}
+			})
 			server.middlewares.use('/sw.js', (_, response, next) => {
-				build(worker(false)).then(built => {
-					const output = (Array.isArray(built) ? built[0] : built)
-					const code = output && 'output' in output ? output.output[0].code : ''
+				built ??= build(worker(false)).then(made => {
+					const output = Array.isArray(made) ? made[0] : made
+					return output && 'output' in output ? output.output[0].code : ''
+				})
+				built.then(code => {
 					response.setHeader('Content-Type', 'text/javascript')
 					response.end(code)
-				}, next)
+				}, error => {
+					built = undefined
+					next(error)
+				})
 			})
 		},
 	}

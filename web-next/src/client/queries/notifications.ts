@@ -18,30 +18,40 @@ const ASK_EVERY = 60_000
 /** A subscribed browser, as the settings list it. */
 export type Subscription = CriaPushSubscription & {id: number}
 
+/** The key of the list, a page at a time, and of its newest page by itself: both under the notifications' own. */
+const LIST = [...NOTIFICATIONS, 'list'] as const
+const NEWEST = [...NOTIFICATIONS, 'newest'] as const
+
 /** The person's notifications, newest first, a page at a time. */
-export function useNotifications(wanted: MaybeRefOrGetter<boolean> = true) {
+export function useNotifications() {
 	return useInfiniteQuery({
-		queryKey: NOTIFICATIONS,
+		queryKey: LIST,
 		queryFn: async ({pageParam}) => (await notificationsList({query: {page: pageParam}})).data,
 		initialPageParam: 1,
 		getNextPageParam: (last, _, page) => page < (last.total_pages ?? 1) ? page + 1 : undefined,
-		enabled: computed(() => toValue(wanted)),
-		refetchInterval: ASK_EVERY,
 	})
 }
 
-/** How many of the notifications held are unread, for the mark beside the way to them. */
+/**
+ * How many of the newest notifications are unread, for the mark beside
+ * the way to them. Asked for by itself, one page, also by the clock: the
+ * list, however far it was paged, is not asked for again each minute.
+ */
 export function useUnread(wanted: MaybeRefOrGetter<boolean> = true) {
-	const notifications = useNotifications(wanted)
-	return computed(() => (notifications.data.value?.pages ?? []).reduce((count, page) => count + (page.items ?? []).filter(isUnread).length, 0))
+	const newest = useQuery({
+		queryKey: NEWEST,
+		queryFn: async () => (await notificationsList({query: {page: 1}})).data,
+		enabled: computed(() => toValue(wanted)),
+		refetchInterval: ASK_EVERY,
+	})
+	return computed(() => (newest.data.value?.items ?? []).filter(isUnread).length)
 }
 
 function marked(queries: QueryClient, read: (notification: DatabaseNotification) => boolean): void {
 	const now = new Date().toISOString()
-	queries.setQueryData<Pages>(NOTIFICATIONS, held => held && {
-		...held,
-		pages: held.pages.map(page => ({...page, items: page.items?.map(each => read(each) && isUnread(each) ? {...each, read_at: now} : each)})),
-	})
+	const page = (held: PaginatedDatabaseNotification): PaginatedDatabaseNotification => ({...held, items: held.items?.map(each => read(each) && isUnread(each) ? {...each, read_at: now} : each)})
+	queries.setQueryData<Pages>(LIST, held => held && {...held, pages: held.pages.map(page)})
+	queries.setQueryData<PaginatedDatabaseNotification>(NEWEST, held => held && page(held))
 }
 
 /** Marking notifications as read. It shows at once, and the list is asked for again after. */
@@ -79,10 +89,7 @@ export function useNotificationChanges() {
  * notification, and what was done from a notification's buttons changed
  * a task.
  */
-export function heardFromWorker(queries: QueryClient, news: WorkerNews): void {
-	if (news.type === 'cria.open') {
-		return
-	}
+export function heardFromWorker(queries: QueryClient, news: Exclude<WorkerNews, {type: 'cria.open'}>): void {
 	void queries.invalidateQueries({queryKey: NOTIFICATIONS})
 	if (news.type === 'cria.changed' && news.task !== undefined) {
 		void queries.invalidateQueries({queryKey: TASKS})
@@ -201,11 +208,23 @@ export function usePushChanges() {
 			const name = type.replace(/~/g, '~0').replace(/\//g, '~1')
 			return (await patchCriaPushSettingsRead({body: [{op: 'add', path: `/types/${name}`, value: on}]})).data.types
 		},
+		mutationKey: [...PUSH_KINDS, 'set'],
 		onMutate: async ({type, on}) => {
 			await queries.cancelQueries({queryKey: PUSH_KINDS})
+			const before = queries.getQueryData<Record<string, boolean>>(PUSH_KINDS)?.[type]
 			queries.setQueryData<Record<string, boolean>>(PUSH_KINDS, held => held && {...held, [type]: on})
+			return {before}
 		},
-		onSettled: () => queries.invalidateQueries({queryKey: PUSH_KINDS}),
+		onError: (_, {type}, context) => {
+			const before = context?.before
+			if (before !== undefined) {
+				queries.setQueryData<Record<string, boolean>>(PUSH_KINDS, held => held && {...held, [type]: before})
+			}
+		},
+		// Asked for again once the last change has its answer: an answer from between two changes would undo the second for a moment.
+		onSettled: () => queries.isMutating({mutationKey: [...PUSH_KINDS, 'set']}) === 1
+			? queries.invalidateQueries({queryKey: PUSH_KINDS, exact: true})
+			: undefined,
 	})
 
 	return {turnOn, remove, test, setKind}

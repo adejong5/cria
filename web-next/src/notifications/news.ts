@@ -30,10 +30,11 @@ export function useWorkerNews(): void {
 		if (!isNews(event.data)) {
 			return
 		}
-		if (event.data.type === 'cria.open') {
-			void router.push(event.data.path)
+		const news = event.data
+		if (news.type === 'cria.open') {
+			void router.push(news.path)
 		} else {
-			heardFromWorker(queries, event.data)
+			heardFromWorker(queries, news)
 		}
 	}
 	const worker = navigator.serviceWorker

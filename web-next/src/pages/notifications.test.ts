@@ -156,7 +156,8 @@ describe('the notification list', () => {
 		await more?.trigger('click')
 		await flushPromises()
 		expect(wrapper.findAll('[data-notification]')).toHaveLength(3)
-		expect(sent.asked.filter(path => path.startsWith('/notifications'))).toEqual(['/notifications?page=1', '/notifications?page=2'])
+		// The first page twice: once for the list, once for the count of what is unread.
+		expect(sent.asked.filter(path => path.startsWith('/notifications'))).toEqual(['/notifications?page=1', '/notifications?page=1', '/notifications?page=2'])
 	})
 })
 
@@ -318,6 +319,29 @@ describe('the notification settings', () => {
 		expect(push.types).toEqual({'task.reminder': true, 'task.comment': false, 'made.up/kind~': false})
 		expect((wrapper.find('[data-kind="task.reminder"]').element as HTMLInputElement).checked).toBe(true)
 		expect((wrapper.find('[data-kind="task.comment"]').element as HTMLInputElement).checked).toBe(false)
+	})
+
+	it('ask for the kinds again only once the last of two quick changes is answered', async () => {
+		device = standInDevice()
+		let release = () => {}
+		const held = new Promise<void>(resolve => {
+			release = resolve
+		})
+		const push: StoredPush = {types: {'task.reminder': true, 'task.comment': true}}
+		const {wrapper, sent} = await settings(push, {holdsChange: (_, body) => JSON.stringify(body).includes('task.comment') ? held : undefined})
+		const asked = () => sent.asked.filter(path => path === '/push/settings').length
+		const before = asked()
+		await wrapper.find('[data-kind="task.reminder"]').setValue(false)
+		await wrapper.find('[data-kind="task.comment"]').setValue(false)
+		await flushPromises()
+		// Both changes were sent; the first is answered, the second is on its way. Nothing is read again yet, and both stay as chosen.
+		expect(asked() - before).toBe(2)
+		expect((wrapper.find('[data-kind="task.comment"]').element as HTMLInputElement).checked).toBe(false)
+		release()
+		await flushPromises()
+		// Read again once, after the last answer.
+		expect(asked() - before).toBe(3)
+		expect(push.types).toEqual({'task.reminder': false, 'task.comment': false})
 	})
 
 	it('put a kind back when the server refuses, and say so', async () => {
