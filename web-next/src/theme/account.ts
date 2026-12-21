@@ -25,7 +25,7 @@ export function accountTheme(settings: Parameters<typeof frontendSettings>[0]): 
  */
 export function useAccountTheme(): void {
 	const {user} = useSession()
-	const {choice, choose, chosenHere} = useTheme()
+	const {choice, show, chosenHere} = useTheme()
 	const save = useSaveSettings()
 
 	// Once per person, when who it is becomes known: not with every
@@ -35,18 +35,17 @@ export function useAccountTheme(): void {
 	watch(() => user.value?.id, id => {
 		const theirs = id === undefined ? null : accountTheme(user.value?.settings)
 		if (theirs !== null && !same(theirs, choice.value)) {
-			choose(theirs)
+			show(theirs)
 		}
 	}, {immediate: true})
 
 	// Only a choice made in this tab: one that came from another tab is
 	// that tab's to save, once, with the settings as it knows them.
+	// Always, also when it is what this tab thinks the account has: another
+	// device may have changed that since.
 	watch(chosenHere, () => {
-		const chosen = {...choice.value}
-		const theirs = accountTheme(user.value?.settings)
-		if (user.value === null || (theirs !== null && same(theirs, chosen))) {
-			return
+		if (user.value !== null) {
+			save.mutate({frontend_settings: {[THEME_SETTING]: {...choice.value}}})
 		}
-		save.mutate({frontend_settings: {[THEME_SETTING]: chosen}})
 	})
 }

@@ -68,28 +68,37 @@ export type SettingsChange = Omit<UserGeneralSettingsWritable, 'frontend_setting
  */
 export function useSaveSettings() {
 	return useMutation({
-		mutationFn: (change: SettingsChange) => inTurn(async () => {
+		mutationFn: (change: SettingsChange) => {
+			// Whose change it is: the person signed in when it was made, not when its turn comes.
 			const who = currentUserId()
-			try {
-				await patchUserSettingsRead({
-					// Typed as JSON Patch only, which can't add a key below a `frontend_settings` that is null.
-					body: change as unknown as JsonPatchOp[],
-					headers: {'Content-Type': 'application/merge-patch+json'},
-				})
-			} catch (error) {
-				// A patch that changes nothing is answered with an empty 304.
-				if (!(error instanceof ApiProblem && error.status === 304)) {
-					throw error
-				}
-			}
-			const {frontend_settings: frontend, ...rest} = change
-			settingsSaved(who, settings => ({
-				...settings,
-				...rest,
-				...(frontend ? {frontend_settings: {...frontendSettings(settings), ...frontend}} : {}),
-			}))
-		}),
+			return inTurn(() => saveFor(who, change))
+		},
 	})
+}
+
+async function saveFor(who: number | undefined, change: SettingsChange): Promise<void> {
+	// Someone else is signed in by now, or nobody: the change is not theirs to get.
+	if (who === undefined || currentUserId() !== who) {
+		throw new Error('The settings weren\'t saved: you are no longer signed in as the same person.')
+	}
+	try {
+		await patchUserSettingsRead({
+			// Typed as JSON Patch only, which can't add a key below a `frontend_settings` that is null.
+			body: change as unknown as JsonPatchOp[],
+			headers: {'Content-Type': 'application/merge-patch+json'},
+		})
+	} catch (error) {
+		// A patch that changes nothing is answered with an empty 304.
+		if (!(error instanceof ApiProblem && error.status === 304)) {
+			throw error
+		}
+	}
+	const {frontend_settings: frontend, ...rest} = change
+	settingsSaved(who, settings => ({
+		...settings,
+		...rest,
+		...(frontend ? {frontend_settings: {...frontendSettings(settings), ...frontend}} : {}),
+	}))
 }
 
 const PER_PAGE = 50
@@ -128,13 +137,17 @@ export function useChangePassword() {
 
 /** The email address: changed (pending until confirmed, where the server sends mail), or a pending change given up. */
 export function useEmailChanges() {
+	// The change is made whether or not the person's details can be read again after: that is not waited for.
+	const again = () => {
+		void reloadUser().catch(() => undefined)
+	}
 	const change = useMutation({
 		mutationFn: (body: {new_email: string, password: string}) => userUpdateEmail({body}),
-		onSuccess: reloadUser,
+		onSuccess: again,
 	})
 	const cancel = useMutation({
 		mutationFn: () => userCancelEmailUpdate(),
-		onSuccess: reloadUser,
+		onSuccess: again,
 	})
 	return {change, cancel}
 }

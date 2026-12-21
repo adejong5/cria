@@ -265,6 +265,15 @@ describe('adding tasks and looks', () => {
 		expect(useTheme().choice.value.mode).toBe('light')
 	})
 
+	it('saves a choice that is what this tab thinks the account has: it may be another by now', async () => {
+		const {wrapper, sent} = await open(home({frontend: {[THEME_SETTING]: {theme: defaultTheme, mode: 'dark'}}}))
+		expect(sent).toEqual([])
+		await wrapper.findAll('input[type="radio"]').find(input => input.attributes('value') === 'light')?.setValue(true)
+		await wrapper.findAll('input[type="radio"]').find(input => input.attributes('value') === 'dark')?.setValue(true)
+		await flushPromises()
+		expect(sent.map(each => (each.body as {frontend_settings: Record<string, {mode: string}>}).frontend_settings[THEME_SETTING]?.mode)).toEqual(['light', 'dark'])
+	})
+
 	it('doesn\'t save a theme that another tab chose', async () => {
 		const {sent} = await open(home())
 		window.dispatchEvent(new StorageEvent('storage', {key: 'cria.theme', newValue: JSON.stringify({theme: 'heather', mode: 'dark'})}))
