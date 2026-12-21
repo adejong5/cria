@@ -45,28 +45,13 @@
 						v-if="mayWrite"
 						#end
 					>
-						<!--
-							One gesture moves an item, and the store remembers where its name goes.
-							Only the select that is being used has every department in it: the
-							others say their own, so that a long list isn't hundreds of them over.
-						-->
-						<select
-							class="mt-1.5 min-h-tap max-w-[40%] shrink-0 self-start rounded-control border border-border-strong bg-surface px-2 text-sm text-text"
-							:aria-label="`Department of ${row.task.title}`"
-							:value="group.id"
-							data-department-of
-							@pointerdown="choosing = row.task.id"
-							@focus="choosing = row.task.id"
-							@change="move(row, Number(($event.target as HTMLSelectElement).value))"
-						>
-							<option
-								v-for="each in choosing === row.task.id ? choices : [group]"
-								:key="each.id"
-								:value="each.id"
-							>
-								{{ each.title }}
-							</option>
-						</select>
+						<!-- One gesture moves an item, and the store remembers where its name goes. -->
+						<DepartmentSelect
+							:item="row.task.title ?? ''"
+							:within="group"
+							:departments="departments"
+							@move="move(row, $event)"
+						/>
 					</template>
 				</TaskRow>
 			</ul>
@@ -86,6 +71,7 @@ import {useQueryClient} from '@tanstack/vue-query'
 import {sayProblem} from '@/client/problem'
 import {type Department, NO_DEPARTMENT, NONE, usePlaced, usePutInDepartment} from '@/client/queries/departments'
 import {placedKey} from '@/client/queries/keys'
+import DepartmentSelect from '@/components/departments/DepartmentSelect.vue'
 import TaskRow from '@/components/tasks/TaskRow.vue'
 import {useToasts} from '@/components/ui/toasts'
 import type {Row} from '@/tasks/rows'
@@ -114,15 +100,18 @@ const toasts = useToasts()
 const placed = usePlaced(() => props.list)
 const put = usePutInDepartment()
 const said = ref('')
-// The item whose department is being chosen: its select was touched, or has the keyboard.
-const choosing = ref<number | null>(null)
-const choices = computed(() => [...props.departments, NONE])
 
-// The items were asked for again, so something may have changed: one was
-// added, and put where its name goes, or was unchecked. Which is in which
-// is one question for the whole list, not one for each item.
+// Which item is in which department is one question for the whole list,
+// not one for each item. It is asked again when the items were, and one
+// is among them that wasn't when it was last answered: an item that was
+// added (and put where its name goes), or unchecked. Checking one off
+// changes nothing about the rest.
+let answeredFor = new Set<number>()
+watch(() => placed.dataUpdatedAt.value, () => {
+	answeredFor = new Set(props.rows.map(row => row.task.id))
+}, {immediate: true})
 watch(() => props.asking, (now, was) => {
-	if (was && !now) {
+	if (was && !now && props.rows.some(row => !answeredFor.has(row.task.id))) {
 		void queries.invalidateQueries({queryKey: placedKey(props.list), exact: true})
 	}
 })

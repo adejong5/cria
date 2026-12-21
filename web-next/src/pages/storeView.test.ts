@@ -255,15 +255,18 @@ describe('a store', () => {
 
 	it('puts an item that is unchecked back under its department', async () => {
 		byDepartment()
-		const {wrapper} = await open(shop())
+		const {wrapper, sent} = await open(shop())
 		await wrapper.find('ul[aria-label="Completed tasks"] input[type="checkbox"]').setValue(false)
 		await flushPromises()
 		expect(walk(wrapper)).toContain('Bakery: Bread')
-		// And one that is checked off goes to the bottom.
+		// And one that is checked off goes to the bottom. Nothing is asked about departments for that:
+		// the rest are where they were.
+		const before = sent.asked.length
 		await row(wrapper, 'Milk').find('input[type="checkbox"]').setValue(true)
 		await flushPromises()
 		expect(walk(wrapper).some(line => line.startsWith('Dairy'))).toBe(false)
 		expect(checkedOff(wrapper)).toEqual(['Milk'])
+		expect(sent.asked.slice(before).filter(path => path.includes('/departments'))).toEqual([])
 	})
 
 	it('is shown in the usual order, with that said in the picker, when its departments can\'t be loaded', async () => {
