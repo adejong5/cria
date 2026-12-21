@@ -2,8 +2,8 @@ import {defineConfig, devices} from '@playwright/test'
 import {join} from 'node:path'
 
 // End-to-end tests of the app as it is served: the server's own binary, with
-// the built app inside, on a database that is new for the run and gone
-// after. `pnpm run e2e:build` makes the binary; `pnpm run e2e` runs the
+// the built app inside, on a database that is new for the run (the one
+// before is removed when the next run starts). `pnpm run e2e:build` makes the binary; `pnpm run e2e` runs the
 // tests. Every test signs up a person of its own, so none sees another's
 // tasks and the order they run in doesn't matter.
 
@@ -18,7 +18,10 @@ export default defineConfig({
 	// the same moment end in "database is locked" for one of them.
 	workers: 1,
 	forbidOnly: Boolean(process.env.CI),
+	// In CI a test gets a second go, for the trace of a first that failed; one
+	// that passes only then still fails the run, so that it is looked at.
 	retries: process.env.CI ? 1 : 0,
+	failOnFlakyTests: Boolean(process.env.CI),
 	reporter: process.env.CI ? [['list'], ['html', {open: 'never'}]] : 'list',
 	use: {
 		baseURL: address,
