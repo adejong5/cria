@@ -11,7 +11,7 @@
 				A list with departments is a store. Put them in the order you walk it: the list can then be sorted that way.
 			</p>
 			<p
-				v-if="all.isError.value"
+				v-if="all.isLoadingError.value"
 				class="text-danger"
 				role="alert"
 			>
@@ -184,7 +184,7 @@
 					look="primary"
 					type="submit"
 					:busy="adding"
-					:disabled="!all.isSuccess.value"
+					:disabled="all.data.value === undefined"
 				>
 					Add
 				</CButton>
@@ -261,7 +261,7 @@ watch(open, now => {
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
 
 async function add(): Promise<void> {
-	if (!all.isSuccess.value) {
+	if (all.data.value === undefined) {
 		return
 	}
 	problem.value = ''

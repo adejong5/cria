@@ -307,6 +307,18 @@ describe('a store', () => {
 		expect(wrapper.find('[data-departments]').exists()).toBe(true)
 	})
 
+	it('stays in department order, with what it holds, when asking again fails: the signal in a shop is poor', async () => {
+		byDepartment()
+		const world = shop()
+		const {wrapper, global} = await open(world)
+		world.fails = path => path.includes('/departments')
+		await global.plugins[1][1].queryClient.refetchQueries({queryKey: ['departments']})
+		await flushPromises()
+		expect(walk(wrapper)).toEqual(['Produce: Apples, Bananas', 'Dairy: Milk', 'Frozen: Ice', 'No department: Candles'])
+		expect((wrapper.find('select[id$="-sort"]').element as HTMLSelectElement).value).toBe('department')
+		expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+	})
+
 	it('gives someone who may only read the list nothing to move', async () => {
 		byDepartment()
 		const world = shop()

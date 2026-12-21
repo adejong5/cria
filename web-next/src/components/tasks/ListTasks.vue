@@ -267,8 +267,9 @@ const offered = computed(() => sorts.filter(each => each.value !== 'department' 
 const sort = computed<Sort>({
 	get: () => {
 		const chosen = sortOf(user.value?.id, props.list.id)
-		// By department is chosen, and its departments are gone or can't be loaded: the usual order. Until they are known, it stands.
-		const none = departments.isError.value || (departments.isSuccess.value && !isStore.value)
+		// By department is chosen, and its departments are gone or were never loaded: the usual order. Until they
+		// are known, it stands; and it stands when asking again fails (poor signal in a shop) and they are held.
+		const none = departments.isLoadingError.value || (departments.data.value !== undefined && !isStore.value)
 		return chosen === 'department' && none ? DEFAULT_SORT : chosen
 	},
 	set: to => setSort(user.value?.id, props.list.id, to),
@@ -276,7 +277,7 @@ const sort = computed<Sort>({
 const store = computed(() => sort.value === 'department')
 // A list that was a store and has no departments any more forgets that order, so that
 // its tasks aren't asked for in it first the next time.
-watch(() => departments.isSuccess.value && !isStore.value && sortOf(user.value?.id, props.list.id) === 'department', gone => {
+watch(() => departments.isSuccess.value && !departments.isFetching.value && !isStore.value && sortOf(user.value?.id, props.list.id) === 'department', gone => {
 	if (gone) {
 		setSort(user.value?.id, props.list.id, DEFAULT_SORT)
 	}

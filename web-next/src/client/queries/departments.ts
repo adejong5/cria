@@ -83,7 +83,9 @@ export function useTaskDepartment(task: MaybeRefOrGetter<number | undefined>, wa
 /**
  * Puts a task that was just made where the store remembers its name
  * going: "milk" under the department milk was last put in. Nothing is
- * done in a list that is no store, or for a name it hasn't seen.
+ * done in a list that is no store, or for a name it hasn't seen. Not
+ * waited for by what makes the task: it shows at once, and under its
+ * department a moment later. A failure leaves it in no department.
  */
 export async function placeNew(queries: QueryClient, list: number, task: number, title: string): Promise<void> {
 	// Whether the list is a store is asked at most once in a while: most lists aren't.
@@ -94,6 +96,8 @@ export async function placeNew(queries: QueryClient, list: number, task: number,
 	const {department} = (await criaDepartmentsSuggest({path: {project: list}, query: {title}})).data
 	if (department?.id !== undefined) {
 		await criaTaskDepartmentUpdate({path: {task}, body: {department_id: department.id}})
+		// Which is in which has changed.
+		await queries.invalidateQueries({queryKey: placedKey(list), exact: true})
 	}
 }
 

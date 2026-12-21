@@ -583,9 +583,10 @@ export function useAddTask() {
 				const [day, labelled] = await Promise.allSettled([
 					due ? criaTaskScheduleUpdate({path: {task: id}, body: {has_time: timed, timezone: due.zone, rrule: '', repeat_from: 'due'}}) : undefined,
 					labels?.length ? label(queries, id, labels) : undefined,
-					// In a store: under the department its name was last put in. Left where it is when that fails.
-					placeNew(queries, list, id, title),
 				])
+				// In a store: under the department its name was last put in. Not waited for,
+				// and left where it is when that fails.
+				placeNew(queries, list, id, title).catch(() => undefined)
 				if (day.status === 'rejected') {
 					missed.push('day')
 				}

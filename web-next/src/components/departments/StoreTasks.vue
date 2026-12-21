@@ -1,6 +1,7 @@
 <template>
+	<!-- Only when it was never told: asking again that fails (poor signal in a shop) leaves what is held. -->
 	<p
-		v-if="placed.isError.value"
+		v-if="placed.isLoadingError.value"
 		class="text-danger"
 		role="alert"
 	>
