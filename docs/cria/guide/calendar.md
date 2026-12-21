@@ -1,14 +1,36 @@
 # Calendar and Google
 
-<Status milestone="backend" />
+<Status milestone="frontend" />
 
 Link your Google account once, and Cria can show your calendars and put timed tasks on them.
 
+## Linking your Google account
+
+Open **Google Calendar** (in the sidebar, or under **More** on a phone) and choose **Link a Google account**. Google asks what Cria may do; leave both calendar permissions ticked. You come back to the same page, which says how it went. Linking has to finish within 10 minutes, in the browser you started it in.
+
+The page says what linking does before you do it:
+
+- Cria reads the events of the calendars you choose to show.
+- Your tasks with a time get events in your own Google calendar.
+- When a task with a time is assigned to you, you are invited to its event by the address of your linked Google account. Whoever made the task and the event's other guests then see that address.
+
+If Google stops accepting the link, for example because you removed Cria's access in your Google account, the page and the calendar say so. Choose **Link again**. **Unlink…** ends Cria's access at Google and forgets your choice of calendars. Events already in your Google calendar stay there.
+
 ## The week view
 
-<Status milestone="frontend" />
+Under **Calendars to show**, tick the calendars you want, including ones others have shared with you. To begin with, your own calendar is the one shown.
 
-Pick which of your Google calendars to show, including ones others have shared with you. Cria lays them out in a week, with what's due on the selected day in a list beside it.
+**Calendar** lays them out in a week:
+
+- Events are at their times in your time zone. All-day events are in a row on top, on the day their date says wherever you are.
+- Your tasks with a time are among the events. Tasks due on the chosen day without a time are in the list beside the week, where you can check them off or add one for that day.
+- Choose a day to see what's due on it. The arrows move a week; **Today** comes back.
+- An event opens in Google Calendar. An event that was made for a task opens the task.
+- On a narrow screen the chosen day has the only column.
+
+A calendar that can't be read is named above the week, and the others still show. A change made at Google can take a minute to show.
+
+Without a linked account the calendar shows your tasks alone, and offers to link.
 
 ## Timed tasks become events
 

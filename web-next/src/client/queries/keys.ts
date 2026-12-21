@@ -62,6 +62,22 @@ export function isTaskDepartment(query: Pick<Query, 'queryKey'>): boolean {
 	return key[0] === oneKey(undefined)[0] && key.length === 3 && key[2] === taskDepartmentKey(undefined)[2]
 }
 
+/** The key of the open tasks due in a week, in a time zone. */
+export function weekKey(week: string, zone: string) {
+	return [...TASKS, 'week', week, zone] as const
+}
+
+/** The key of the person's link to Google; everything read through it is held under it. */
+export const GOOGLE = ['google'] as const
+
+/** The key of the calendars the linked Google account has. */
+export const CALENDARS = [...GOOGLE, 'calendars'] as const
+
+/** The key of the events of every week that is held, or of one week's in a time zone. */
+export function eventsKey(...week: [week: string, zone: string] | []) {
+	return [...GOOGLE, 'events', ...week] as const
+}
+
 /** The key of how many tasks a label is on. */
 export function labelUseKey(label: number | undefined) {
 	return ['label-use', label] as const

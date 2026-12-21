@@ -4,7 +4,7 @@ import {criaTaskSchedulesList, criaTaskScheduleUpdate, patchTasksRead, projectTa
 import {changesTo} from '@/client/changes'
 import type {Task as ApiTask, JsonPatchOp, LabelWritable, PaginatedTask, Schedule, UserWritable} from '@/client/generated/types.gen'
 import {placeNew} from '@/client/queries/departments'
-import {eventKey, foundKey, isFound, isLabelled, isOne, labelledKey, oneKey, TASKS} from '@/client/queries/keys'
+import {eventKey, foundKey, isFound, isLabelled, isOne, labelledKey, oneKey, TASKS, weekKey} from '@/client/queries/keys'
 import {LABELS, makeLabel} from '@/client/queries/labels'
 import {settleBehind, taskChanged} from '@/client/queries/settling'
 import {inItsTurn, type Owed, settle} from '@/client/queries/turns'
@@ -213,6 +213,33 @@ export function useDueTasks(which: 'before' | 'on' | 'after', day: MaybeRefOrGet
 		// The day and the time zone are part of the question: at midnight the
 		// rows stay up, read for the new day, until the new answer is there.
 		placeholderData: keepPreviousData,
+	})
+}
+
+/** How long a week's tasks are taken as they were read: as long as its events are. */
+const WEEK_FRESH_FOR = 60_000
+
+/**
+ * The open tasks due in the week that starts on a day, in every list,
+ * soonest first: a page at a time, as every list of tasks is held. The
+ * week view asks for the pages that follow by itself.
+ */
+export function useWeekTasks(week: MaybeRefOrGetter<Day>, zone: MaybeRefOrGetter<string>) {
+	settling(useQueryClient())
+	return useInfiniteQuery({
+		queryKey: computed(() => weekKey(toValue(week), toValue(zone))),
+		queryFn: async ({pageParam, queryKey: [, , ofWeek, inZone]}) => pageOf((await tasksList({query: {
+			page: pageParam,
+			filter: `${OPEN} && ${dueWithin(ofWeek, addDays(ofWeek, 6), inZone)}`,
+			expand,
+			sort_by: ['due_date', 'id'],
+			order_by: ['asc', 'asc'],
+		}})).data),
+		initialPageParam: 1,
+		getNextPageParam: nextPage,
+		// A week that was looked at a moment ago isn't asked for again on coming back to it.
+		// A change to a task made here asks for it again whatever its age, as for every list.
+		staleTime: WEEK_FRESH_FOR,
 	})
 }
 

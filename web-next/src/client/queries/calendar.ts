@@ -1,0 +1,198 @@
+import {computed, type MaybeRefOrGetter, toValue} from 'vue'
+import {type QueryClient, useMutation, useQuery, useQueryClient} from '@tanstack/vue-query'
+import {criaCalendarEvents, criaGoogleAuthUrl, criaGoogleCalendarsList, criaGoogleCalendarsShow, criaGoogleStatus, criaGoogleUnlink} from '@/client/generated/sdk.gen'
+import type {CriaCalendarEvent, CriaCalendarFailed, CriaGoogleCalendar} from '@/client/generated/types.gen'
+import {CALENDARS, eventsKey, GOOGLE} from '@/client/queries/keys'
+import {ApiProblem} from '@/client/problem'
+import {type Entry, rangeOf} from '@/calendar/week'
+import {cssColour} from '@/lists/colours'
+import type {Day} from '@/tasks/days'
+
+// The person's Google account, as far as Cria has it: whether one is
+// linked, its calendars, which of them the week view shows, and their
+// events week by week.
+
+/** A calendar of the linked account. */
+export type Calendar = CriaGoogleCalendar & {id: string}
+
+/** A calendar whose events are missing from a week, all or in part, and why. */
+export interface Missing {
+	name: string
+	reason: NonNullable<CriaCalendarFailed['reason']>
+}
+
+/** A week of the calendars shown. */
+export interface WeekEvents {
+	entries: Entry[]
+	/** The calendars shown, also those with nothing in the week. */
+	calendars: Calendar[]
+	missing: Missing[]
+}
+
+/** How long a week's events are taken as they were read: the server keeps its own answer as long. */
+const FRESH_FOR = 60_000
+
+function isCalendar(calendar: CriaGoogleCalendar): calendar is Calendar {
+	return typeof calendar.id === 'string' && calendar.id !== ''
+}
+
+/** Whether this server can link Google accounts, and whether the person has one linked. */
+export function useGoogle() {
+	return useQuery({
+		queryKey: GOOGLE,
+		queryFn: async () => (await criaGoogleStatus()).data,
+		// The link is made and ended on its own page, which asks again itself.
+		staleTime: FRESH_FOR,
+	})
+}
+
+/** What an answer about calendars means that says the link is no good any more: 409. */
+export function needsLinkingAgain(error: unknown): boolean {
+	return error instanceof ApiProblem && error.status === 409
+}
+
+/** Whether the answer says no account is linked: 404. */
+export function notLinked(error: unknown): boolean {
+	return error instanceof ApiProblem && error.status === 404
+}
+
+/** Whether calendars were asked for too often: 429. */
+export function askedTooOften(error: unknown): boolean {
+	return error instanceof ApiProblem && error.status === 429
+}
+
+/** The calendars of the linked account, the account's own first, read from Google now. */
+export function useCalendars(wanted: MaybeRefOrGetter<boolean>) {
+	return useQuery({
+		queryKey: CALENDARS,
+		queryFn: async () => ((await criaGoogleCalendarsList()).data ?? []).filter(isCalendar),
+		enabled: computed(() => toValue(wanted)),
+		// What it says isn't going to change by asking again: the page has a button for that.
+		retry: false,
+	})
+}
+
+function entryOf(event: CriaCalendarEvent, calendars: Map<string, Calendar>): Entry | null {
+	const start = new Date(event.start ?? '')
+	const end = new Date(event.end ?? '')
+	if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+		return null
+	}
+	const calendar = calendars.get(event.calendar_id ?? '')
+	return {
+		// An event's id is its own within its calendar.
+		key: `event:${event.calendar_id ?? ''}:${event.id ?? ''}`,
+		title: event.title ?? '',
+		start,
+		end,
+		allDay: event.all_day === true,
+		colour: cssColour(calendar?.color),
+		calendar: calendar?.name,
+		location: event.location || undefined,
+		task: event.task_id || undefined,
+		link: event.link || undefined,
+	}
+}
+
+/**
+ * The events of the calendars shown, in the week that starts on a day.
+ * Each week is asked for by itself and kept: going to a week that was
+ * looked at a moment ago asks for nothing.
+ */
+export function useWeekEvents(week: MaybeRefOrGetter<Day>, zone: MaybeRefOrGetter<string>, wanted: MaybeRefOrGetter<boolean>) {
+	return useQuery({
+		queryKey: computed(() => eventsKey(toValue(week), toValue(zone))),
+		queryFn: async ({queryKey: [, , ofWeek, inZone]}): Promise<WeekEvents> => {
+			const range = rangeOf(ofWeek!, inZone!)
+			const got = (await criaCalendarEvents({query: {from: range.from.toISOString(), to: range.to.toISOString()}})).data
+			const calendars = (got.calendars ?? []).filter(isCalendar)
+			const byId = new Map(calendars.map(calendar => [calendar.id, calendar]))
+			return {
+				entries: (got.events ?? []).flatMap(event => entryOf(event, byId) ?? []),
+				calendars,
+				missing: (got.failed ?? []).flatMap(failed => failed.reason
+					? [{name: byId.get(failed.calendar_id ?? '')?.name || failed.calendar_id || 'A calendar', reason: failed.reason}]
+					: []),
+			}
+		},
+		enabled: computed(() => toValue(wanted)),
+		staleTime: FRESH_FOR,
+		// "Link again" and "too often" stay true when asked again at once; the page has a button to try.
+		retry: false,
+	})
+}
+
+// The choices of calendars that are on their way: the last request, and how many were made.
+const choosing = new WeakMap<QueryClient, {sending: Promise<unknown>, asked: number}>()
+
+/** Linking, unlinking, and choosing which calendars show. */
+export function useGoogleChanges() {
+	const queries = useQueryClient()
+
+	/** Everything read through the link is read again. */
+	const again = () => queries.invalidateQueries({queryKey: GOOGLE})
+
+	/**
+	 * Starts linking: the address of Google's consent screen, to open in
+	 * this browser. It ends back here, at `/?google=…`.
+	 */
+	const link = useMutation({
+		mutationFn: async () => {
+			const address = (await criaGoogleAuthUrl()).data.url
+			if (!address) {
+				throw new Error('no address to link at')
+			}
+			return address
+		},
+	})
+
+	const unlink = useMutation({
+		mutationFn: async () => {
+			await criaGoogleUnlink()
+		},
+		onSuccess: () => {
+			// Nothing of its calendars is kept.
+			queries.removeQueries({queryKey: CALENDARS})
+			queries.removeQueries({queryKey: eventsKey()})
+		},
+		onSettled: again,
+	})
+
+	/**
+	 * Shows these calendars, by their ids, in place of the ones chosen
+	 * before. It shows at once. Choices go to the server one after the
+	 * other, so that it ends on the last one made, and only the answer to
+	 * that one is shown. It fails when the last choice made was refused,
+	 * and the calendars are then read again.
+	 */
+	async function show(shown: readonly string[]): Promise<void> {
+		const turn = choosing.get(queries) ?? {sending: Promise.resolve(), asked: 0}
+		choosing.set(queries, turn)
+		const mine = ++turn.asked
+		const chosen = new Set(shown)
+		await queries.cancelQueries({queryKey: CALENDARS, exact: true})
+		queries.setQueryData<Calendar[]>(CALENDARS, held => held?.map(calendar => ({...calendar, shown: chosen.has(calendar.id)})))
+		const sent = turn.sending.catch(() => undefined).then(() => criaGoogleCalendarsShow({body: {shown: [...chosen]}}))
+		turn.sending = sent
+		try {
+			const calendars = ((await sent).data ?? []).filter(isCalendar)
+			if (mine === turn.asked) {
+				queries.setQueryData<Calendar[]>(CALENDARS, calendars)
+			}
+		} catch (error) {
+			// A later choice is on its way: that one says how it ends.
+			if (mine !== turn.asked) {
+				return
+			}
+			await queries.invalidateQueries({queryKey: CALENDARS, exact: true})
+			throw error
+		} finally {
+			if (mine === turn.asked) {
+				// The weeks held are of the calendars chosen before.
+				void queries.invalidateQueries({queryKey: eventsKey()})
+			}
+		}
+	}
+
+	return {link, unlink, show, again}
+}
