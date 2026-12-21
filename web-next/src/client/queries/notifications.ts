@@ -62,10 +62,28 @@ function marked(queries: QueryClient, read: (notification: DatabaseNotification)
 	queries.setQueryData<PaginatedDatabaseNotification>(NEWEST, held => held && page(held))
 }
 
-/** Marking notifications as read. It shows at once, and the list is asked for again after. */
+/**
+ * Asks for the notifications again: the newest page, and the list from
+ * its start. What was loaded of the list beyond its first page is let
+ * go first, so that a list paged far down isn't asked for page by page.
+ */
+function again(queries: QueryClient): Promise<void> {
+	queries.setQueryData<Pages>(LIST, held => held && held.pages.length > 1
+		? {pages: held.pages.slice(0, 1), pageParams: held.pageParams.slice(0, 1)}
+		: held)
+	return queries.invalidateQueries({queryKey: NOTIFICATIONS})
+}
+
+/**
+ * Marking notifications as read. It shows at once, in the list and in
+ * the count. When the server took it, only the count is asked for again:
+ * the list is as it shows. When it refused, both are.
+ */
 export function useNotificationChanges() {
 	const queries = useQueryClient()
-	const again = () => queries.invalidateQueries({queryKey: NOTIFICATIONS})
+	const settled = (_: unknown, error: unknown) => error
+		? again(queries)
+		: queries.invalidateQueries({queryKey: NEWEST, exact: true})
 
 	const read = useMutation({
 		mutationFn: async (notification: number) => {
@@ -75,7 +93,7 @@ export function useNotificationChanges() {
 			await queries.cancelQueries({queryKey: NOTIFICATIONS})
 			marked(queries, each => each.id === notification)
 		},
-		onSettled: again,
+		onSettled: settled,
 	})
 
 	const readAll = useMutation({
@@ -86,7 +104,7 @@ export function useNotificationChanges() {
 			await queries.cancelQueries({queryKey: NOTIFICATIONS})
 			marked(queries, () => true)
 		},
-		onSettled: again,
+		onSettled: settled,
 	})
 
 	return {read, readAll}
@@ -98,7 +116,7 @@ export function useNotificationChanges() {
  * a task.
  */
 export function heardFromWorker(queries: QueryClient, news: Exclude<WorkerNews, {type: 'cria.open'}>): void {
-	void queries.invalidateQueries({queryKey: NOTIFICATIONS})
+	void again(queries)
 	if (news.type === 'cria.changed' && news.task !== undefined) {
 		void queries.invalidateQueries({queryKey: TASKS})
 		void queries.invalidateQueries({queryKey: oneKey(news.task)})

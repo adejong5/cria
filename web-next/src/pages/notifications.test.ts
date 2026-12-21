@@ -156,6 +156,21 @@ describe('the notification list', () => {
 		expect(wrapper.find('[data-read-all]').exists()).toBe(true)
 	})
 
+	it('asks only for the count again after marking, however far the list was paged', async () => {
+		const {wrapper, sent} = await open(home({notifications: three(), perPage: 1}))
+		for (let page = 0; page < 2; page++) {
+			await wrapper.findAll('button').find(button => button.text() === 'Show more')?.trigger('click')
+			await flushPromises()
+		}
+		expect(wrapper.findAll('[data-notification]')).toHaveLength(3)
+		const before = sent.asked.length
+		await wrapper.find('[data-notification="3"] [data-read]').trigger('click')
+		await flushPromises()
+		expect(sent.asked.slice(before)).toEqual(['/notifications/3'])
+		expect(wrapper.findAll('[data-notification]')).toHaveLength(3)
+		expect(wrapper.find('[data-notification="3"]').attributes('data-unread')).toBeUndefined()
+	})
+
 	it('loads the next page when asked', async () => {
 		const {wrapper, sent} = await open(home({notifications: three(), perPage: 2}))
 		expect(wrapper.findAll('[data-notification]')).toHaveLength(2)

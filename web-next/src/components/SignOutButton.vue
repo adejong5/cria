@@ -34,9 +34,9 @@ const busy = ref(false)
 async function press(): Promise<void> {
 	busy.value = true
 	try {
-		// This browser gets no more pushes for them.
-		await leavePush()
 		await signOut()
+		// This browser gets no more pushes for them: the server stopped with the sign-in, and the browser's push service is told.
+		await leavePush()
 	} finally {
 		busy.value = false
 	}
