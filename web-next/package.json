@@ -13,11 +13,13 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "lint": "eslint 'src/**/*.{ts,vue}' '*.{ts,js}'",
+    "lint": "eslint 'src/**/*.{ts,vue}' 'e2e/**/*.ts' '*.{ts,js}'",
     "lint:fix": "pnpm run lint --fix",
     "typecheck": "vue-tsc --build --force",
     "test": "vitest run",
-    "generate:api-client": "openapi-ts"
+    "generate:api-client": "openapi-ts",
+    "e2e:build": "pnpm run build && (test -f ../frontend/dist/index.html || (mkdir -p ../frontend/dist && touch ../frontend/dist/index.html)) && go build -C .. -o web-next/e2e/.run/cria .",
+    "e2e": "playwright test"
   },
   "dependencies": {
     "@fontsource-variable/plus-jakarta-sans": "5.3.1",
@@ -35,6 +37,7 @@
   "devDependencies": {
     "@eslint/js": "10.0.1",
     "@hey-api/openapi-ts": "0.99.0",
+    "@playwright/test": "1.66.0",
     "@tailwindcss/vite": "4.3.5",
     "@types/node": "22.19.1",
     "@vitejs/plugin-vue": "6.1.1",
