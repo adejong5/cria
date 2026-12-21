@@ -149,6 +149,13 @@ describe('the notification list', () => {
 		expect(wrapper.findAll('[data-notification]')).toHaveLength(3)
 	})
 
+	it('offers to mark all as read while more of the list isn\'t loaded, also when what shows is read', async () => {
+		const read = three().map((each, at) => at < 2 ? {...each, read_at: '2026-12-23T12:00:00Z'} : {...each, read_at: undefined})
+		const {wrapper} = await open(home({notifications: read, perPage: 2}))
+		expect(wrapper.findAll('[data-unread]')).toHaveLength(0)
+		expect(wrapper.find('[data-read-all]').exists()).toBe(true)
+	})
+
 	it('loads the next page when asked', async () => {
 		const {wrapper, sent} = await open(home({notifications: three(), perPage: 2}))
 		expect(wrapper.findAll('[data-notification]')).toHaveLength(2)
@@ -156,8 +163,7 @@ describe('the notification list', () => {
 		await more?.trigger('click')
 		await flushPromises()
 		expect(wrapper.findAll('[data-notification]')).toHaveLength(3)
-		// The first page twice: once for the list, once for the count of what is unread.
-		expect(sent.asked.filter(path => path.startsWith('/notifications'))).toEqual(['/notifications?page=1', '/notifications?page=1', '/notifications?page=2'])
+		expect(sent.asked.filter(path => path.startsWith('/notifications'))).toEqual(['/notifications?page=1', '/notifications?page=2'])
 	})
 })
 
@@ -168,6 +174,11 @@ describe('the count of what is unread', () => {
 		queryClient.clear()
 		const read = await open(home({notifications: three().map(each => ({...each, read_at: '2026-12-23T12:00:00Z'}))}), UnreadCount)
 		expect(read.wrapper.find('[data-unread-count]').exists()).toBe(false)
+	})
+
+	it('says there may be more when the whole newest page is unread and it isn\'t the last', async () => {
+		const {wrapper} = await open(home({notifications: three().map(each => ({...each, read_at: undefined})), perPage: 2}), UnreadCount)
+		expect(wrapper.find('[data-unread-count]').text()).toBe('2+2 or more unread')
 	})
 })
 

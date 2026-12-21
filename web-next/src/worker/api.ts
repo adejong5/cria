@@ -1,4 +1,4 @@
-import {client} from '@/client/generated/client.gen'
+import {createClient, createConfig} from '@/client/generated/client'
 import {authRefreshToken, criaTaskSnooze, notificationsMarkRead, patchTasksRead} from '@/client/generated/sdk.gen'
 import {ApiProblem, toProblem} from '@/client/problem'
 import {isFresh, REFRESH_LOCK, REFRESH_MARGIN} from '@/auth/token'
@@ -28,7 +28,7 @@ export function workerApi(origin: string, locks: Locks | undefined): Api {
 
 	async function ask(): Promise<string> {
 		try {
-			const token = (await authRefreshToken()).data.token
+			const token = (await authRefreshToken({client})).data.token
 			if (!token) {
 				throw new SignedOut()
 			}
@@ -60,12 +60,14 @@ export function workerApi(origin: string, locks: Locks | undefined): Api {
 		return refreshing
 	}
 
-	client.setConfig({
+	// A client of the worker's own: the app's is not touched, where the two are loaded together.
+	const client = createClient(createConfig({
 		baseUrl: origin + '/api/v2',
+		throwOnError: true,
 		// The refresh cookie, also when the API is on another origin.
 		credentials: 'include',
 		auth: () => token(),
-	})
+	}))
 	client.interceptors.error.use((error, response, request) => toProblem(error, response, request))
 
 	async function outcomeOf(request: () => Promise<unknown>): Promise<Outcome> {
@@ -90,8 +92,8 @@ export function workerApi(origin: string, locks: Locks | undefined): Api {
 	}
 
 	return {
-		done: task => outcomeOf(() => patchTasksRead({path: {task}, body: [{op: 'replace', path: '/done', value: true}]})),
-		snooze: (task, minutes) => outcomeOf(() => criaTaskSnooze({path: {task}, body: {minutes}})),
-		read: notification => outcomeOf(() => notificationsMarkRead({path: {notificationid: notification}, body: {read: true}})),
+		done: task => outcomeOf(() => patchTasksRead({client, path: {task}, body: [{op: 'replace', path: '/done', value: true}]})),
+		snooze: (task, minutes) => outcomeOf(() => criaTaskSnooze({client, path: {task}, body: {minutes}})),
+		read: notification => outcomeOf(() => notificationsMarkRead({client, path: {notificationid: notification}, body: {read: true}})),
 	}
 }

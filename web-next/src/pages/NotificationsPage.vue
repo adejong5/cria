@@ -5,7 +5,7 @@
 				Notifications
 			</h1>
 			<CButton
-				v-if="unread > 0"
+				v-if="markable"
 				:busy="readAll.isPending.value"
 				data-read-all
 				@click="markAll"
@@ -123,7 +123,7 @@ import {computed, ref} from 'vue'
 import {RouterLink} from 'vue-router'
 import {useSession} from '@/auth/session'
 import {sayProblem} from '@/client/problem'
-import {useNotificationChanges, useNotifications, useUnread} from '@/client/queries/notifications'
+import {useNotificationChanges, useNotifications} from '@/client/queries/notifications'
 import MoreTasks from '@/components/tasks/MoreTasks.vue'
 import CButton from '@/components/ui/CButton.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
@@ -138,7 +138,6 @@ import {useNow} from '@/tasks/now'
 const {user} = useSession()
 const {zone, today} = useNow()
 const notifications = useNotifications()
-const unread = useUnread()
 const {read, readAll} = useNotificationChanges()
 
 const shown = computed(() => (notifications.data.value?.pages ?? []).flatMap(page => page.items ?? []).map(each => {
@@ -149,6 +148,9 @@ const shown = computed(() => (notifications.data.value?.pages ?? []).flatMap(pag
 		when: said.at ? `${dayLabel(dayIn(said.at, zone.value), today.value)}, ${timeIn(said.at, zone.value)}` : '',
 	}
 }))
+
+// Something shown is unread, or there is more of the list that isn't loaded and may be.
+const markable = computed(() => shown.value.some(each => each.unread) || (shown.value.length > 0 && notifications.hasNextPage.value))
 
 const failed = ref('')
 async function marking(change: Promise<unknown>): Promise<void> {

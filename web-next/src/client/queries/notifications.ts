@@ -36,6 +36,8 @@ export function useNotifications() {
  * How many of the newest notifications are unread, for the mark beside
  * the way to them. Asked for by itself, one page, also by the clock: the
  * list, however far it was paged, is not asked for again each minute.
+ * The server has no count of all that is unread, so `more` says when
+ * there may be others: the whole page is unread and it isn't the last.
  */
 export function useUnread(wanted: MaybeRefOrGetter<boolean> = true) {
 	const newest = useQuery({
@@ -44,7 +46,11 @@ export function useUnread(wanted: MaybeRefOrGetter<boolean> = true) {
 		enabled: computed(() => toValue(wanted)),
 		refetchInterval: ASK_EVERY,
 	})
-	return computed(() => (newest.data.value?.items ?? []).filter(isUnread).length)
+	return computed(() => {
+		const items = newest.data.value?.items ?? []
+		const count = items.filter(isUnread).length
+		return {count, more: count > 0 && count === items.length && (newest.data.value?.total_pages ?? 1) > 1}
+	})
 }
 
 function marked(queries: QueryClient, read: (notification: DatabaseNotification) => boolean): void {

@@ -46,7 +46,7 @@ If a button can't do its work, a second notification says so: for example when y
 
 ## Your notifications in the app
 
-**Notifications** lists what Cria told you about, newest first, with a mark on what you haven't read. A number beside **Notifications** counts the unread ones. Open what a notification is about and it counts as read, or use **Mark read** and **Mark all as read**.
+**Notifications** lists what Cria told you about, newest first, with a mark on what you haven't read. A number beside **Notifications** counts the unread ones among your newest 50; with a **+** after it, there may be more further down. Open what a notification is about and it counts as read, or use **Mark read** and **Mark all as read**.
 
 ## On Android
 
