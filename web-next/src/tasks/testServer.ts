@@ -107,7 +107,34 @@ export interface World {
 	events?: Record<number, {state: string, link?: string, user_id?: number}>
 	/** The person's Google account, as the server has it. Left out: this server can't link any. */
 	google?: StoredGoogle
+	/** The person's notifications, newest first. */
+	notifications?: StoredNotification[]
+	/** Push, as the server has it. Left out: this server sends none. */
+	push?: StoredPush
 }
+
+/** A notification as the stand-in server keeps it. */
+export interface StoredNotification {
+	id: number
+	name: string
+	notification: unknown
+	created: string
+	/** Left out: unread. */
+	read_at?: string
+}
+
+/** Push, as the stand-in server has it. */
+export interface StoredPush {
+	/** The browsers subscribed. */
+	subscriptions?: {id: number, endpoint: string, label?: string, created?: string, kind?: string}[]
+	/** Which kinds are pushed. */
+	types?: Record<string, boolean>
+	/** What a test is answered with: the counts, or the status it is refused with. */
+	test?: {sent: number, failed: number, removed: number} | number
+}
+
+/** The key the stand-in server gives browsers to subscribe with. */
+export const STAND_IN_VAPID_KEY = 'BPushKeyOfTheStandInServerAA'
 
 /** A Google account's link, calendars and events as the stand-in server keeps them. */
 export interface StoredGoogle {
@@ -407,6 +434,99 @@ export function server(world: World) {
 			return tasks().some(each => each.id === id)
 				? json({task_id: id, department_id: world.inDepartment?.[id] ?? 0})
 				: problem(404, 'This task does not exist')
+		}
+		if (parts[0] === 'notifications' || parts[0] === 'push' || (parts[0] === 'tasks' && parts[2] === 'snooze')) {
+			if (!get) {
+				await world.holdsChange?.(path, body)
+				sent.push({method: input.method, path, body})
+				if (world.refuses?.(path, input.method)) {
+					return problem(403, 'Forbidden')
+				}
+			}
+			const notifications = (world.notifications ??= [])
+			const now = '2026-12-23T12:00:00Z'
+			if (get && path === '/notifications') {
+				const perPage = world.perPage ?? 50
+				const page = Number(url.searchParams.get('page') ?? 1)
+				return json({
+					items: notifications.slice((page - 1) * perPage, page * perPage).map(each => ({read_at: NO_DATE, ...each})),
+					page,
+					per_page: perPage,
+					total: notifications.length,
+					total_pages: Math.max(1, Math.ceil(notifications.length / perPage)),
+				})
+			}
+			if (input.method === 'POST' && path === '/notifications') {
+				notifications.forEach(each => {
+					each.read_at ??= now
+				})
+				return json({message: 'success'})
+			}
+			if (input.method === 'PUT' && parts[0] === 'notifications') {
+				const one = notifications.find(each => each.id === id)
+				if (!one) {
+					return problem(404, 'This notification does not exist.')
+				}
+				if ((body as {read?: boolean}).read) {
+					one.read_at ??= now
+				} else {
+					delete one.read_at
+				}
+				return json({read_at: NO_DATE, ...one})
+			}
+			if (input.method === 'POST' && parts[0] === 'tasks') {
+				return all.some(each => each.id === id && !each.deleted)
+					? json({reminder: '2026-12-23T13:00:00Z'}, 201)
+					: problem(404, 'This task does not exist')
+			}
+			const push = world.push
+			if (get && path === '/push/key') {
+				return json({enabled: push !== undefined, public_key: push ? STAND_IN_VAPID_KEY : ''})
+			}
+			const subscriptions = push ? (push.subscriptions ??= []) : []
+			if (get && path === '/push/subscriptions') {
+				return json(subscriptions.map(each => ({kind: 'web', created: '2026-12-20T09:00:00Z', last_used: NO_DATE, ...each})))
+			}
+			const types = push?.types ?? {'task.reminder': true, 'task.undone.overdue': true, 'task.assigned': true, 'task.comment': true}
+			if (get && path === '/push/settings') {
+				return json({types})
+			}
+			if (input.method === 'PATCH' && path === '/push/settings') {
+				for (const each of body as {op: string, path: string, value: boolean}[]) {
+					types[each.path.replace('/types/', '').replace(/~1/g, '/').replace(/~0/g, '~')] = each.value
+				}
+				if (push) {
+					push.types = types
+				}
+				return json({types})
+			}
+			if (!push) {
+				return problem(503, 'Push notifications are not configured on this server.')
+			}
+			if (input.method === 'POST' && path === '/push/subscriptions') {
+				const asked = body as {endpoint: string, label?: string}
+				let one = subscriptions.find(each => each.endpoint === asked.endpoint)
+				if (!one) {
+					one = {id: Math.max(0, ...subscriptions.map(each => each.id)) + 1, endpoint: asked.endpoint}
+					subscriptions.unshift(one)
+				}
+				one.label = asked.label
+				return json({kind: 'web', created: now, last_used: NO_DATE, ...one}, 201)
+			}
+			if (input.method === 'DELETE' && parts[1] === 'subscriptions') {
+				const at = subscriptions.findIndex(each => each.id === Number(parts[2]))
+				if (at < 0) {
+					return problem(404, 'This subscription does not exist.')
+				}
+				subscriptions.splice(at, 1)
+				return new Response(null, {status: 204})
+			}
+			if (input.method === 'POST' && path === '/push/test') {
+				return typeof push.test === 'number'
+					? problem(push.test, 'A test was sent a moment ago.')
+					: json(push.test ?? {sent: subscriptions.length, failed: 0, removed: 0})
+			}
+			return problem(404, 'Not found')
 		}
 		if (parts[0] === 'google' || path === '/calendar/events') {
 			const google = world.google

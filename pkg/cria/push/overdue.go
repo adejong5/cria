@@ -228,13 +228,17 @@ func prepareOverdue(event *OverdueEvent) ([]*Subscription, *Message, error) {
 	case total > 1 || len(kept) == 0:
 		// Also when all the named ones are done since: the others are
 		// still overdue, and are counted.
-		return subs, overdueSummary(kept, total, u.Lang()), nil
+		m := overdueSummary(kept, total, u.Lang())
+		m.UserID = u.ID
+		return subs, m, nil
 	}
 	project, err := models.GetProjectSimpleByID(s, kept[0].ProjectID)
 	if err != nil {
 		return nil, nil, fmt.Errorf("read the task's project: %w", err)
 	}
-	return subs, overdueTask(kept[0], project, u.Lang()), nil
+	m := overdueTask(kept[0], project, u.Lang())
+	m.UserID = u.ID
+	return subs, m, nil
 }
 
 // overdueTask is the push for one overdue task, titled as its mail.

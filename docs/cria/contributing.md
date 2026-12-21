@@ -168,10 +168,11 @@ against it:
 ```
 
 It goes through the API: a recurring task, snooze, a store with departments, and
-what the server reports about push and Google. With `--push` it also subscribes a
-headless Firefox and waits for a test push and for the push of an assigned task;
-that needs Firefox, geckodriver and Python's `selenium`, and push keys on the
-instance. The script registers a throwaway user (two with `--push`), so the
+what the server reports about push and Google. With `--push` it also opens the
+instance's own app in a headless Firefox, subscribes it through the app's service
+worker, and waits for that worker to show a test push and the push of an assigned
+task; that needs Firefox, geckodriver and Python's `selenium`, push keys on the
+instance, and the instance at an `https` or `localhost` address. The script registers a throwaway user (two with `--push`), so the
 instance needs registration turned on. Linking a Google account is not covered: it needs a person
 in a browser.
 

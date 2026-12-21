@@ -35,7 +35,9 @@ Overdue reminders are pushed too, once a day at the time each person set for the
 
 ### Check it
 
-With a browser subscribed, **Send a test** in the app's settings sends a test notification and says how many browsers it reached. Without the app, `POST /api/v2/push/test` does the same.
+With a browser subscribed, **Send a test** in the app's notification settings ([Notifications](/guide/notifications)) sends a test notification and says how many browsers it reached. Without the app, `POST /api/v2/push/test` does the same.
+
+While the server has no keys, that page says that push isn't set up, and the list of notifications in the app works as before.
 
 ## Android
 

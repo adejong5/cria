@@ -15,18 +15,14 @@ See "Releases" in docs/cria/contributing.md.
 import argparse
 import base64
 import datetime
-import functools
-import http.server
 import json
 import os
 import shutil
 import sys
-import threading
 import time
 import urllib.error
 import urllib.request
 
-HERE = os.path.dirname(os.path.abspath(__file__))
 failed = []
 
 
@@ -66,11 +62,6 @@ def part(name, run, *args):
 def has(answer, *keys):
     """Whether the answer is an object with all of these keys set."""
     return isinstance(answer, dict) and all(answer.get(key) for key in keys)
-
-
-class QuietHandler(http.server.SimpleHTTPRequestHandler):
-    def log_message(self, format, *args):
-        pass
 
 
 class API:
@@ -216,17 +207,15 @@ def push_check(base, reader, name):
     _, key = reader.call('GET', '/push/key')
     need('push is set up on the instance', has(key, 'enabled', 'public_key'), key)
 
-    # The page and its service worker, on localhost: a secure origin.
-    handler = functools.partial(QuietHandler, directory=HERE)
-    server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), handler)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-
     options = Options()
     options.add_argument('-headless')
     options.set_preference('permissions.default.desktop-notification', 1)
     options.set_preference('dom.push.enabled', True)
     # A driven Firefox has its connection to the push service turned off.
     options.set_preference('dom.push.connection.enabled', True)
+    # Without a window there is no desktop to show notifications on:
+    # Firefox shows them itself.
+    options.set_preference('alerts.useSystemBackend', False)
     # The geckodriver on the PATH, which knows its own Firefox (a snap's,
     # for one); without one, selenium finds or fetches a driver itself.
     driver = shutil.which('geckodriver')
@@ -234,12 +223,22 @@ def push_check(base, reader, name):
     subscription_id = None
     try:
         browser.set_script_timeout(60)
-        browser.get(f'http://127.0.0.1:{server.server_address[1]}/index.html')
+        # A page of the app itself, and the app's own service worker. Nobody
+        # is signed in there: the subscription is saved through the API below.
+        browser.get(base.rstrip('/') + '/login')
+        need('the app is served where browsers allow push (https, or localhost)',
+             browser.execute_script('return window.isSecureContext && "serviceWorker" in navigator'))
         subscription = browser.execute_async_script('''
             const key = arguments[0], done = arguments[1];
             (async () => {
+                // What the worker tells the app's pages about each push.
                 window.got = [];
-                navigator.serviceWorker.addEventListener('message', event => window.got.push(event.data.push));
+                navigator.serviceWorker.addEventListener('message', event => {
+                    if (event.data && event.data.type === 'cria.push') {
+                        window.got.push(event.data.message);
+                    }
+                });
+                navigator.serviceWorker.startMessages();
                 const registration = await navigator.serviceWorker.register('/sw.js');
                 await navigator.serviceWorker.ready;
                 const padded = (key + '='.repeat((4 - key.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/');
@@ -259,23 +258,35 @@ def push_check(base, reader, name):
         need('the subscription is saved', status == 201, saved)
 
         def received(wanted):
-            """Waits up to a minute for a push that wanted is true for, and
-            returns it, or None. A push that isn't a JSON object counts as
-            an empty one."""
+            """Waits up to a minute for a push that wanted is true for, as
+            the worker passed it on, and returns it, or None."""
             for _ in range(60):
-                for text in browser.execute_script('return window.got'):
-                    try:
-                        message = json.loads(text)
-                    except ValueError:
-                        message = {}
+                for message in browser.execute_script('return window.got'):
                     if isinstance(message, dict) and wanted(message):
                         return message
                 time.sleep(1)
             return None
 
+        def shown(title):
+            """Waits up to half a minute for the worker to show a notification
+            with this title: it tells the pages before the notification is up.
+            Returns whether it came, and the titles that are showing."""
+            titles = []
+            for _ in range(30):
+                titles = browser.execute_async_script('''
+                    const done = arguments[0];
+                    navigator.serviceWorker.ready
+                        .then(registration => registration.getNotifications())
+                        .then(notes => done(notes.map(note => note.title)), error => done([String(error)]));''')
+                if title in titles:
+                    return True, titles
+                time.sleep(1)
+            return False, titles
+
         status, result = reader.call('POST', '/push/test')
         check('the test push is sent', status == 200 and result.get('sent') == 1, result)
-        check('the browser receives it', received(lambda m: m.get('type') == 'cria.test') is not None)
+        check("the app's service worker receives it", received(lambda m: m.get('type') == 'cria.test') is not None)
+        check('and shows it as a notification', *shown('Cria'))
 
         # A real notification: another user assigns a task.
         boss.new_user('boss')
@@ -301,7 +312,6 @@ def push_check(base, reader, name):
             except Unusable as error:
                 check('the subscription is removed again', False, error)
         browser.quit()
-        server.shutdown()
 
 
 def main():
