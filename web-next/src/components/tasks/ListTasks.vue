@@ -34,6 +34,17 @@
 			</select>
 		</ListNarrow>
 
+		<!-- A store's departments, also when nothing is left to get. Not on an archived list, as in the sidebar's menu. -->
+		<CButton
+			v-if="store && takesTasks(list)"
+			look="plain"
+			class="self-end"
+			data-departments
+			@click="storing = true"
+		>
+			Departments…
+		</CButton>
+
 		<p
 			v-if="open.isError.value"
 			class="text-danger"
@@ -57,16 +68,6 @@
 		</EmptyState>
 		<!-- A store, as it is walked. Every item is loaded: half a list is no use in a shop. -->
 		<template v-else-if="store && open.data.value">
-			<!-- Not on an archived list, as in the sidebar's menu. -->
-			<CButton
-				v-if="takesTasks(list)"
-				look="plain"
-				class="self-end"
-				data-departments
-				@click="storing = true"
-			>
-				Departments…
-			</CButton>
 			<p
 				v-if="departments.isPending.value || (open.hasNextPage.value && !open.isError.value && !tooMany)"
 				class="text-muted"

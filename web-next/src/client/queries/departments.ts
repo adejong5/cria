@@ -54,7 +54,12 @@ export function useDepartments(list: MaybeRefOrGetter<number | undefined>, wante
 	})
 }
 
-/** Which department each open task of a list is in, by the task's id: all of them, in as few requests as the server has pages. */
+/**
+ * Which department each open task of a list is in, by the task's id: all
+ * of them, in as few requests as the server has pages. Asked again when
+ * the window is looked at again (someone else may have moved an item),
+ * and when an item shows that it says nothing of yet (StoreTasks).
+ */
 export function usePlaced(list: MaybeRefOrGetter<number | undefined>, wanted: MaybeRefOrGetter<boolean> = true) {
 	return useQuery({
 		queryKey: computed(() => placedKey(toValue(list))),
@@ -63,8 +68,6 @@ export function usePlaced(list: MaybeRefOrGetter<number | undefined>, wanted: Ma
 			return new Map(all.flatMap(each => each.task_id !== undefined && each.department_id ? [[each.task_id, each.department_id]] : []))
 		},
 		enabled: computed(() => toValue(list) !== undefined && toValue(wanted)),
-		// Asked again when the list's items are (StoreTasks), which is also when the window is looked at again: not twice then.
-		refetchOnWindowFocus: false,
 	})
 }
 
@@ -198,7 +201,11 @@ export function useDepartmentChanges(list: MaybeRefOrGetter<number>) {
 	const orders = turns.get(queries) ?? new Map<number, Turn>()
 	turns.set(queries, orders)
 
-	/** Puts them in this order, by their ids. It shows at once, and is put back when the server refuses. */
+	/**
+	 * Puts them in this order, by their ids. It shows at once, and is put
+	 * back when the server refuses the last order asked for: that is when
+	 * this fails.
+	 */
 	async function order(ids: readonly number[]): Promise<void> {
 		const project = toValue(list)
 		const turn = orders.get(project) ?? {sending: Promise.resolve(), asked: 0}
@@ -214,10 +221,12 @@ export function useDepartmentChanges(list: MaybeRefOrGetter<number>) {
 				queries.setQueryData<Department[]>(departmentsKey(project), now)
 			}
 		} catch (error) {
-			// As the server has them: this order isn't there, and an earlier one may be.
-			if (mine === turn.asked) {
-				await queries.invalidateQueries({queryKey: departmentsKey(project), exact: true})
+			// A later order is on its way: that one says how it ends, and this one failing isn't the person's news.
+			if (mine !== turn.asked) {
+				return
 			}
+			// As the server has them: this order isn't there, and an earlier one may be.
+			await queries.invalidateQueries({queryKey: departmentsKey(project), exact: true})
 			throw error
 		}
 	}

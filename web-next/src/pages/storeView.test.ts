@@ -298,6 +298,15 @@ describe('a store', () => {
 		expect(failed.wrapper.find('section[data-department]').exists()).toBe(false)
 	})
 
+	it('keeps the way to its departments when nothing is left to get', async () => {
+		byDepartment()
+		const world = shop()
+		world.tasks = world.tasks.filter(each => each.done || each.project_id !== 2)
+		const {wrapper} = await open(world)
+		expect(wrapper.text()).toContain('No tasks here yet')
+		expect(wrapper.find('[data-departments]').exists()).toBe(true)
+	})
+
 	it('gives someone who may only read the list nothing to move', async () => {
 		byDepartment()
 		const world = shop()
@@ -394,6 +403,29 @@ describe('the departments of a list', () => {
 		])
 		expect(names(wrapper)).toEqual(['Frozen', 'Produce', 'Dairy', 'Bakery'])
 		expect(world.departments!.sort((a, b) => a.position - b.position).map(each => each.title)).toEqual(['Frozen', 'Produce', 'Dairy', 'Bakery'])
+	})
+
+	it('say nothing of an earlier order that failed while a later one was on its way', async () => {
+		const world = shop()
+		let letGo = () => {}
+		const waits = new Promise<void>(resolve => {
+			letGo = resolve
+		})
+		let held = 0
+		let refused = 0
+		world.holdsChange = () => held++ === 0 ? waits : undefined
+		world.refuses = () => refused++ === 0
+		const {wrapper} = await opened(world)
+		const frozen = () => dialog(wrapper).find('li[data-department="12"]')
+		await frozen().find('[data-up]').trigger('click')
+		await flushPromises()
+		await frozen().find('[data-up]').trigger('click')
+		await flushPromises()
+		letGo()
+		await flushPromises()
+		expect(names(wrapper)).toEqual(['Frozen', 'Produce', 'Dairy', 'Bakery'])
+		expect(toasts()).toEqual([])
+		expect(dialog(wrapper).find('p[aria-live]').text()).toBe('Frozen is now 1 of 4.')
 	})
 
 	it('are dragged into order with a mouse', async () => {
