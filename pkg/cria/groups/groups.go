@@ -133,13 +133,22 @@ func Among(s *xorm.Session, projectIDs []int64) ([]*Group, error) {
 	return list, err
 }
 
-// refuseTasks keeps tasks out of groups. It holds the project's row, as
-// Make does, so that a task can't arrive while the project becomes a group.
+// isNow reports whether a project is a group, for a change that holds the
+// project's row: read as it is now, not as the transaction first saw it.
+func isNow(s *xorm.Session, projectID int64) (bool, error) {
+	return cria.Locking(s.Where("project_id = ?", projectID)).Get(&Group{})
+}
+
+// refuseTasks keeps tasks out of groups: where tasks are created, where one
+// is moved, and where a project becomes someone's default project. It holds
+// the project's row, as Make does, so that a task can't arrive while the
+// project becomes a group. Creating a task writes the project's task counter
+// anyway, so this makes no more changes wait than did before.
 func refuseTasks(s *xorm.Session, projectID int64) error {
 	if err := cria.LockProject(s, projectID); err != nil {
 		return err
 	}
-	is, err := Is(s, projectID)
+	is, err := isNow(s, projectID)
 	if err != nil {
 		return err
 	}
@@ -153,22 +162,28 @@ func refuseTasks(s *xorm.Session, projectID int64) error {
 // counted: a task restored from there would be in the group. And it must be
 // no one's default project, where tasks without a project go. Making a group
 // of a group changes nothing.
+//
+// Where a project stands is not checked, here or when a project is moved:
+// the app puts lists into groups only and groups into nothing, but the
+// stock app and imports nest projects as they like, and the app shows that.
 func Make(s *xorm.Session, projectID int64) error {
 	if err := cria.LockProject(s, projectID); err != nil {
 		return err
 	}
-	is, err := Is(s, projectID)
+	is, err := isNow(s, projectID)
 	if err != nil || is {
 		return err
 	}
-	hasTasks, err := s.Unscoped().Where("project_id = ?", projectID).Exist(&models.Task{})
+	// Both read as they are now: a task, or a user's choice of this project,
+	// that was committed while this waited for the project's row counts.
+	hasTasks, err := cria.Locking(s.Unscoped().Where("project_id = ?", projectID)).Cols("id").Get(&models.Task{})
 	if err != nil {
 		return err
 	}
 	if hasTasks {
 		return &ErrProjectHasTasks{ProjectID: projectID}
 	}
-	isDefault, err := s.Where(builder.Eq{"default_project_id": projectID}).Exist(&user.User{})
+	isDefault, err := cria.Locking(s.Where(builder.Eq{"default_project_id": projectID})).Cols("id").Get(&user.User{})
 	if err != nil {
 		return err
 	}

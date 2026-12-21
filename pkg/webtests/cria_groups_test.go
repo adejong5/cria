@@ -41,7 +41,11 @@ func TestCriaGroups(t *testing.T) {
 
 	do := func(t *testing.T, method, path, body, token string, want int, into any) {
 		t.Helper()
-		rec := humaRequest(t, e, method, path, body, token, "")
+		contentType := ""
+		if method == http.MethodPatch {
+			contentType = "application/merge-patch+json"
+		}
+		rec := humaRequest(t, e, method, path, body, token, contentType)
 		require.Equal(t, want, rec.Code, rec.Body.String())
 		if into != nil {
 			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), into), rec.Body.String())
@@ -142,5 +146,14 @@ func TestCriaGroups(t *testing.T) {
 		inbox := newList(t, "Inbox of mine", 0)
 		do(t, http.MethodPatch, "/api/v2/user/settings/general", fmt.Sprintf(`{"default_project_id":%d}`, inbox.ID), owner, http.StatusOK, nil)
 		do(t, http.MethodPut, groupPath(inbox.ID), "", owner, http.StatusConflict, nil)
+	})
+
+	t.Run("a group is no one's default project", func(t *testing.T) {
+		do(t, http.MethodPatch, "/api/v2/user/settings/general", fmt.Sprintf(`{"default_project_id":%d}`, group.ID), owner, http.StatusConflict, nil)
+		var settings struct {
+			DefaultProjectID int64 `json:"default_project_id"`
+		}
+		do(t, http.MethodGet, "/api/v2/user/settings/general", "", owner, http.StatusOK, &settings)
+		assert.NotEqual(t, group.ID, settings.DefaultProjectID)
 	})
 }

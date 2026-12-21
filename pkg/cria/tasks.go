@@ -73,6 +73,14 @@ func LockUser(s *xorm.Session, userID int64) error {
 // transaction write at a time anyway; use db.NewWriteSession there so that
 // the transaction takes its turn before it reads.
 func locking(q *xorm.Session) *xorm.Session {
+	return Locking(q)
+}
+
+// Locking makes a query lock the rows it reads until the transaction ends,
+// where the database has row locks. Such a read also sees what was committed
+// while the transaction waited for a lock, which a plain read on MySQL does
+// not: that one answers from the transaction's first read.
+func Locking(q *xorm.Session) *xorm.Session {
 	if t := db.Type(); t == schemas.MYSQL || t == schemas.POSTGRES {
 		return q.ForUpdate()
 	}

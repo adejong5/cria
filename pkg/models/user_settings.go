@@ -191,7 +191,7 @@ func checkDefaultProject(s *xorm.Session, u *user.User, projectID int64) error {
 	if !can {
 		return &ErrInvalidDefaultProject{ProjectID: projectID}
 	}
-	return nil
+	return criaTasksPlaced(s, projectID) // cria: a project may refuse tasks, see cria_hooks.go
 }
 
 // UpdateUserAvatarProvider sets the user's avatar provider, persists it, and

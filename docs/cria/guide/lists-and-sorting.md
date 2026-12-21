@@ -21,7 +21,7 @@ To move a list, drag it: onto the upper or lower half of another list to put it 
 
 The same menu edits a list's name, colour and group, archives it, and deletes it. Deleting says what goes with it. It all goes to the trash for 30 days, and **Undo** brings it straight back. Archived lists are on the **Lists** screen under **Show archived lists**.
 
-In the stock app, and for CalDAV clients, a group is a project with projects inside it. The server keeps tasks out of it wherever they come from.
+In the stock app, and for CalDAV clients, a group is a project with projects inside it. The server keeps tasks out of it wherever they come from. That is the one rule the server keeps: the stock app can still put a project inside any other, and Cria shows what it finds.
 
 ### Lists inside lists, from before
 

@@ -60,7 +60,9 @@ type CriaTaskHooks struct {
 	// Upstream sends no event when that only removes assignees.
 	AssigneesSet func(s *xorm.Session, taskID int64) error
 	// Placed runs, in the change's transaction, before tasks are created in
-	// a project or a task is moved into it. An error refuses the change.
+	// a project, a task is moved into it, or it becomes a user's default
+	// project, where their tasks without a project go. An error refuses the
+	// change.
 	Placed func(s *xorm.Session, projectID int64) error
 }
 
