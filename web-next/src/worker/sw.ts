@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-import {apiOrigin} from '@/client/apiUrl'
+import {apiBaseUrl} from '@/client/apiUrl'
 import {workerApi} from '@/worker/api'
 import {ofApp, onClick, onPush, type Scope} from '@/worker/handlers'
 
@@ -16,7 +16,7 @@ const worker = self as unknown as ServiceWorkerGlobalScope
 
 // Where the API is: the page that registered the worker says so in the
 // worker's address, when it isn't this origin (notifications/device.ts).
-const api = workerApi(apiOrigin(new URL(worker.location.href).searchParams.get('api') ?? '', worker.location.origin), navigator.locks)
+const api = workerApi(apiBaseUrl(new URL(worker.location.href).searchParams.get('api') ?? '', worker.location.origin), navigator.locks)
 
 const pages = () => worker.clients.matchAll({type: 'window', includeUncontrolled: true})
 const scope: Scope = {

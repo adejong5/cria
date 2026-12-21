@@ -193,6 +193,24 @@ describe('the notification list', () => {
 		expect(wrapper.find('[data-notification="3"]').attributes('data-unread')).toBeUndefined()
 	})
 
+	it('asks for the first page once for the list and the count together, also on a push', async () => {
+		device = standInDevice()
+		const Both = {
+			setup() {
+				useWorkerNews()
+				return () => [h(NotificationsPage), h(UnreadCount)]
+			},
+		}
+		const {wrapper, sent} = await open(home({notifications: three()}), Both)
+		const asked = () => sent.asked.filter(path => path.startsWith('/notifications')).length
+		expect(wrapper.find('[data-unread-count]').text()).toBe('22 unread')
+		expect(asked()).toBeLessThanOrEqual(2)
+		const before = asked()
+		device.say({type: 'cria.push', message: {type: 'task.reminder', title: 'Reminder'}})
+		await flushPromises()
+		expect(asked() - before).toBe(1)
+	})
+
 	it('loads the next page when asked', async () => {
 		const {wrapper, sent} = await open(home({notifications: three(), perPage: 2}))
 		expect(wrapper.findAll('[data-notification]')).toHaveLength(2)
@@ -505,6 +523,18 @@ describe('what the worker says', () => {
 		expect(router.currentRoute.value.fullPath).toBe('/tasks/12')
 	})
 
+	it('takes down what is showing when the sign-in ends in another tab, and keeps the subscription', async () => {
+		setWantedBy(1)
+		device = standInDevice({permission: 'granted', hasWorker: true, subscription: {endpoint: 'https://push.example.com/here', key: STAND_IN_VAPID_KEY}, notes: ['Reminder: Water the plants']})
+		await open(home({push: {subscriptions: [{id: 4, endpoint: 'https://push.example.com/here'}]}}), Listener)
+		localStorage.removeItem(TOKEN_KEY)
+		window.dispatchEvent(new StorageEvent('storage', {key: TOKEN_KEY, newValue: null}))
+		await flushPromises()
+		expect(device.notes).toEqual([])
+		expect(device.subscription).not.toBeNull()
+		expect(wantedBy()).toBe(1)
+	})
+
 	it('asks for the notifications again on a push', async () => {
 		device = standInDevice()
 		const world = home({notifications: []})
@@ -523,7 +553,7 @@ describe('what the worker says', () => {
 		const asked = vi.spyOn(queryClient, 'invalidateQueries')
 		device.say({type: 'cria.changed', task: 12})
 		await flushPromises()
-		expect(asked.mock.calls.map(([filter]) => typeof filter === 'object' ? filter.queryKey : undefined)).toEqual([['notifications'], ['tasks'], ['task', 12]])
+		expect(asked.mock.calls.map(([filter]) => typeof filter === 'object' ? filter.queryKey : undefined)).toEqual([['notifications', 'list'], ['notifications', 'newest'], ['tasks'], ['task', 12]])
 	})
 
 	it('keeps the browser subscribed for who turned notifications on', async () => {

@@ -244,7 +244,7 @@ describe('the worker\'s way to the server', () => {
 	it('continues the sign-in under the lock the pages take, then checks the task off', async () => {
 		const asked = standInServer()
 		const lock = locks()
-		const api = workerApi('https://cria.example.com', lock)
+		const api = workerApi('https://cria.example.com/api/v2', lock)
 		expect(await api.done(12)).toBe('ok')
 		expect(lock.taken).toEqual([REFRESH_LOCK])
 		expect(asked.map(each => `${each.method} ${each.path}`)).toEqual(['POST /api/v2/user/token/refresh', 'PATCH /api/v2/tasks/12'])
@@ -255,7 +255,7 @@ describe('the worker\'s way to the server', () => {
 
 	it('keeps the token for what comes next', async () => {
 		const asked = standInServer()
-		const api = workerApi('https://cria.example.com', undefined)
+		const api = workerApi('https://cria.example.com/api/v2', undefined)
 		expect(await api.snooze(12, 60)).toBe('ok')
 		expect(await api.read(7)).toBe('ok')
 		expect(asked.map(each => `${each.method} ${each.path}`)).toEqual([
@@ -269,14 +269,14 @@ describe('the worker\'s way to the server', () => {
 
 	it('continues the sign-in once for two buttons pressed at the same moment', async () => {
 		const asked = standInServer()
-		const api = workerApi('https://cria.example.com', undefined)
+		const api = workerApi('https://cria.example.com/api/v2', undefined)
 		expect(await Promise.all([api.done(12), api.snooze(13, 60)])).toEqual(['ok', 'ok'])
 		expect(asked.filter(each => each.path.endsWith('/refresh'))).toHaveLength(1)
 	})
 
 	it('continues the sign-in anew once its token is let go: whoever is signed in by then', async () => {
 		const asked = standInServer()
-		const api = workerApi('https://cria.example.com', undefined)
+		const api = workerApi('https://cria.example.com/api/v2', undefined)
 		await api.done(12)
 		api.forget()
 		await api.done(13)
@@ -286,13 +286,13 @@ describe('the worker\'s way to the server', () => {
 
 	it('says signed out when the sign-in can\'t be continued', async () => {
 		const asked = standInServer({refresh: () => problem(401, 'No refresh token provided.')})
-		expect(await workerApi('https://cria.example.com', undefined).done(12)).toBe('signed-out')
+		expect(await workerApi('https://cria.example.com/api/v2', undefined).done(12)).toBe('signed-out')
 		expect(asked).toHaveLength(1)
 	})
 
 	it('says signed out when the token is refused, and asks for a new one the next time', async () => {
 		const asked = standInServer({answer: () => problem(401, 'invalid or expired jwt')})
-		const api = workerApi('https://cria.example.com', undefined)
+		const api = workerApi('https://cria.example.com/api/v2', undefined)
 		expect(await api.done(12)).toBe('signed-out')
 		expect(await api.done(12)).toBe('signed-out')
 		expect(asked.filter(each => each.path.endsWith('/refresh'))).toHaveLength(2)
@@ -300,18 +300,18 @@ describe('the worker\'s way to the server', () => {
 
 	it.each([[403, 'refused'], [404, 'refused'], [429, 'failed'], [500, 'failed']] as const)('takes %i as %s', async (status, outcome) => {
 		standInServer({answer: () => problem(status, 'No.')})
-		expect(await workerApi('https://cria.example.com', undefined).done(12)).toBe(outcome)
+		expect(await workerApi('https://cria.example.com/api/v2', undefined).done(12)).toBe(outcome)
 	})
 
 	it('takes a task that was done already as done', async () => {
 		standInServer({answer: () => new Response(null, {status: 304})})
-		expect(await workerApi('https://cria.example.com', undefined).done(12)).toBe('ok')
+		expect(await workerApi('https://cria.example.com/api/v2', undefined).done(12)).toBe('ok')
 	})
 
 	it('says failed when the server can\'t be reached, also for the sign-in', async () => {
 		vi.stubGlobal('fetch', vi.fn(async () => {
 			throw new TypeError('Failed to fetch')
 		}))
-		expect(await workerApi('https://cria.example.com', undefined).done(12)).toBe('failed')
+		expect(await workerApi('https://cria.example.com/api/v2', undefined).done(12)).toBe('failed')
 	})
 })

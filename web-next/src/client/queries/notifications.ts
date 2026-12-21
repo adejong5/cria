@@ -24,9 +24,17 @@ const NEWEST = [...NOTIFICATIONS, 'newest'] as const
 
 /** The person's notifications, newest first, a page at a time. */
 export function useNotifications() {
+	const queries = useQueryClient()
 	return useInfiniteQuery({
 		queryKey: LIST,
-		queryFn: async ({pageParam}) => (await notificationsList({query: {page: pageParam}})).data,
+		queryFn: async ({pageParam}) => {
+			const page = (await notificationsList({query: {page: pageParam}})).data
+			if (pageParam === 1) {
+				// The newest page is what the count of unread ones reads: it isn't asked for twice.
+				queries.setQueryData<PaginatedDatabaseNotification>(NEWEST, page)
+			}
+			return page
+		},
 		initialPageParam: 1,
 		getNextPageParam: (last, _, page) => page < (last.total_pages ?? 1) ? page + 1 : undefined,
 	})
@@ -73,25 +81,31 @@ function marked(queries: QueryClient, read: (notification: DatabaseNotification)
 
 /**
  * Asks for the notifications again after news from outside this page (a
- * push, something done from a notification): the count always. The list
- * too, from its start, unless someone is looking at it further down than
- * its first page: that one is left where it is, and is asked for again
- * the next time it is opened.
+ * push, something done from a notification). One request does it: the
+ * list's first page is the count's too (useNotifications).
+ * - The list shows, on its first page: the list is asked for.
+ * - The list shows further down: it is left where it is, and asked for
+ *   again the next time it is opened; the count is asked for.
+ * - The list doesn't show: what was loaded beyond its first page is let
+ *   go, so that it isn't asked for page by page later; the count is
+ *   asked for.
  */
-function again(queries: QueryClient): Promise<void> {
+async function again(queries: QueryClient): Promise<void> {
 	const pages = queries.getQueryData<Pages>(LIST)?.pages.length ?? 0
 	const lookedAt = (queries.getQueryCache().find({queryKey: LIST, exact: true})?.getObserversCount() ?? 0) > 0
-	if (pages > 1 && lookedAt) {
-		return Promise.all([
-			queries.invalidateQueries({queryKey: NEWEST, exact: true}),
-			queries.invalidateQueries({queryKey: LIST, exact: true, refetchType: 'none'}),
-		]).then(() => undefined)
+	if (lookedAt && pages <= 1) {
+		await queries.invalidateQueries({queryKey: LIST, exact: true})
+		return
 	}
-	// Not looked at: what was loaded beyond the first page is let go, and not asked for page by page.
-	queries.setQueryData<Pages>(LIST, held => held && held.pages.length > 1
-		? {pages: held.pages.slice(0, 1), pageParams: held.pageParams.slice(0, 1)}
-		: held)
-	return queries.invalidateQueries({queryKey: NOTIFICATIONS})
+	if (!lookedAt) {
+		queries.setQueryData<Pages>(LIST, held => held && held.pages.length > 1
+			? {pages: held.pages.slice(0, 1), pageParams: held.pageParams.slice(0, 1)}
+			: held)
+	}
+	await Promise.all([
+		queries.invalidateQueries({queryKey: LIST, exact: true, refetchType: 'none'}),
+		queries.invalidateQueries({queryKey: NEWEST, exact: true}),
+	])
 }
 
 /**

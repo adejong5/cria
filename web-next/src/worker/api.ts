@@ -18,11 +18,11 @@ export interface Locks {
 class SignedOut extends Error {}
 
 /**
- * The API for a notification's buttons, at the server of `origin`.
+ * The API for a notification's buttons, at the base URL of the server's routes.
  * `locks` keeps the worker and the pages from swapping the refresh
  * cookie at the same time: the server takes each cookie once.
  */
-export function workerApi(origin: string, locks: Locks | undefined): Api {
+export function workerApi(baseUrl: string, locks: Locks | undefined): Api {
 	let held: string | null = null
 	let refreshing: Promise<string> | null = null
 
@@ -62,7 +62,7 @@ export function workerApi(origin: string, locks: Locks | undefined): Api {
 
 	// A client of the worker's own: the app's is not touched, where the two are loaded together.
 	const client = createClient(createConfig({
-		baseUrl: origin + '/api/v2',
+		baseUrl,
 		throwOnError: true,
 		// The refresh cookie, also when the API is on another origin.
 		credentials: 'include',

@@ -1,9 +1,9 @@
 import {onScopeDispose, watch} from 'vue'
 import {useQueryClient} from '@tanstack/vue-query'
 import {useRouter} from 'vue-router'
-import {useSession} from '@/auth/session'
+import {onPersonChanged, useSession} from '@/auth/session'
 import {heardFromWorker, keepSubscribed} from '@/client/queries/notifications'
-import {pushSupport} from '@/notifications/device'
+import {closeNotesHere, pushSupport} from '@/notifications/device'
 import {isNews} from '@/worker/message'
 
 /**
@@ -26,6 +26,15 @@ export function useWorkerNews(): void {
 	if (pushSupport() !== 'ok') {
 		return
 	}
+	// However the sign-in ended (here, in another tab, in the classic app,
+	// by the server), and when someone else signs in: what is showing was
+	// the person's before, and its buttons would act for whoever is here
+	// now. The subscription is kept unless they signed out here
+	// (leavePush): the server pushes nothing to an ended sign-in, and the
+	// same person signing in again gets their notifications back.
+	onScopeDispose(onPersonChanged(() => {
+		void closeNotesHere().catch(() => undefined)
+	}))
 	const hear = (event: MessageEvent): void => {
 		if (!isNews(event.data)) {
 			return
