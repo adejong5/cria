@@ -180,6 +180,9 @@ describe('a store', () => {
 		await select.trigger('focus')
 		expect(select.findAll('option').map(each => each.text())).toEqual(['Produce', 'Dairy', 'Frozen', 'Bakery', 'No department'])
 		expect(wrapper.findAll('li[data-task] select option')).toHaveLength(9)
+		await select.trigger('blur')
+		expect(wrapper.findAll('li[data-task] select option')).toHaveLength(5)
+		await select.trigger('focus')
 		await select.setValue('12')
 		await flushPromises()
 		expect(changes(sent)).toEqual(['PUT /tasks/4/department {"department_id":12}'])
@@ -227,6 +230,8 @@ describe('a store', () => {
 		await flushPromises()
 		expect(changes(sent)).toEqual(['POST /projects/2/tasks {"title":"milk"}', 'PUT /tasks/8/department {"department_id":11}'])
 		expect(walk(wrapper)[1]).toBe('Dairy: milk, Milk')
+		// Which item is in which was asked once, when the list was opened: the new one is written in.
+		expect(sent.asked.filter(path => path.startsWith('/projects/2/departments/tasks'))).toHaveLength(1)
 
 		// A name the store hasn't seen is left for the person to place.
 		await add.mutateAsync({list: 2, title: 'Shoelaces'})

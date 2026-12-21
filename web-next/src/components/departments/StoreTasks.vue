@@ -105,14 +105,14 @@ const said = ref('')
 // Which item is in which department is one question for the whole list,
 // not one for each item. It is asked again when the items were, and one
 // is among them that wasn't when it was last answered: an item that was
-// added (and put where its name goes), or unchecked. Checking one off
-// changes nothing about the rest.
+// added elsewhere, or unchecked. One added here is written in by what
+// adds it (placeNew), and checking one off changes nothing about the rest.
 let answeredFor = new Set<number>()
 watch(() => placed.dataUpdatedAt.value, () => {
 	answeredFor = new Set(props.rows.map(row => row.task.id))
 }, {immediate: true})
 watch(() => props.asking, (now, was) => {
-	if (was && !now && props.rows.some(row => !answeredFor.has(row.task.id))) {
+	if (was && !now && props.rows.some(row => !answeredFor.has(row.task.id) && !placed.data.value?.has(row.task.id))) {
 		void queries.invalidateQueries({queryKey: placedKey(props.list), exact: true})
 	}
 })

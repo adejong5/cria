@@ -11,6 +11,7 @@
 		data-department-of
 		@pointerdown="choosing = true"
 		@focus="choosing = true"
+		@blur="choosing = false"
 		@change="emit('move', Number(($event.target as HTMLSelectElement).value))"
 	>
 		<option
@@ -37,6 +38,6 @@ defineProps<{
 }>()
 const emit = defineEmits<{move: [to: number]}>()
 
-// It was touched, or has the keyboard.
+// It was touched, or has the keyboard. Not once it is left: its own department is enough to say then.
 const choosing = ref(false)
 </script>

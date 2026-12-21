@@ -65,6 +65,7 @@ export function usePlaced(list: MaybeRefOrGetter<number | undefined>, wanted: Ma
 		queryKey: computed(() => placedKey(toValue(list))),
 		queryFn: async ({queryKey: [, id]}): Promise<Map<number, number>> => {
 			const all = await everyPage(async page => (await criaDepartmentsTasks({path: {project: id!}, query: {page}})).data)
+			// The server leaves out the tasks in no department. One can be written in here as in none (placeNew).
 			return new Map(all.flatMap(each => each.task_id !== undefined && each.department_id ? [[each.task_id, each.department_id]] : []))
 		},
 		enabled: computed(() => toValue(list) !== undefined && toValue(wanted)),
@@ -88,6 +89,9 @@ export function useTaskDepartment(task: MaybeRefOrGetter<number | undefined>, wa
  * department a moment later. A failure leaves it in no department.
  */
 export async function placeNew(queries: QueryClient, list: number, task: number, title: string): Promise<void> {
+	// Where which item is in which is held, the new one is said to be in none
+	// for now: it needn't be asked about when it shows (StoreTasks).
+	queries.setQueryData<Map<number, number>>(placedKey(list), held => held && new Map(held).set(task, NO_DEPARTMENT))
 	// Whether the list is a store is asked at most once in a while: most lists aren't.
 	const all = await queries.fetchQuery({queryKey: departmentsKey(list), queryFn: () => ask(list), staleTime: FRESH_FOR})
 	if (!all.length) {
@@ -95,9 +99,12 @@ export async function placeNew(queries: QueryClient, list: number, task: number,
 	}
 	const {department} = (await criaDepartmentsSuggest({path: {project: list}, query: {title}})).data
 	if (department?.id !== undefined) {
-		await criaTaskDepartmentUpdate({path: {task}, body: {department_id: department.id}})
-		// Which is in which has changed.
-		await queries.invalidateQueries({queryKey: placedKey(list), exact: true})
+		const to = department.id
+		await criaTaskDepartmentUpdate({path: {task}, body: {department_id: to}})
+		// Which is in which has changed by this one: written where it is held. An answer
+		// that is on its way may be from before, and is given up.
+		await queries.cancelQueries({queryKey: placedKey(list), exact: true})
+		queries.setQueryData<Map<number, number>>(placedKey(list), held => held && new Map(held).set(task, to))
 	}
 }
 
