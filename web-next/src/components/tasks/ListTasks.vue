@@ -207,7 +207,6 @@
 <script setup lang="ts">
 import {computed, nextTick, ref, useId, useTemplateRef, watch} from 'vue'
 import {useSession} from '@/auth/session'
-import {MOST_PAGES} from '@/client/pages'
 import {sayProblem} from '@/client/problem'
 import {CAN_WRITE, takesTasks} from '@/client/queries/lists'
 import {Partly, useSubtasks} from '@/client/queries/subtasks'
@@ -274,6 +273,13 @@ const sort = computed<Sort>({
 	set: to => setSort(user.value?.id, props.list.id, to),
 })
 const store = computed(() => sort.value === 'department')
+// A list that was a store and has no departments any more forgets that order, so that
+// its tasks aren't asked for in it first the next time.
+watch(() => departments.isSuccess.value && !isStore.value && sortOf(user.value?.id, props.list.id) === 'department', gone => {
+	if (gone) {
+		setSort(user.value?.id, props.list.id, DEFAULT_SORT)
+	}
+}, {immediate: true})
 
 // What the list is narrowed to, for now: gone when the list is left.
 const narrow = ref<Narrow>(notNarrowed())
@@ -289,9 +295,11 @@ const doneShown = useDoneShown()
 const doneWanted = computed(() => doneShown.shown.value || store.value)
 const done = useDoneTasks(listId, doneWanted, asked)
 
-// A store is shown whole: the next page is asked for as soon as one has come. Up to as many
-// pages as a list can have (pages.ts): past that, what is loaded shows, and the rest is asked for by hand.
-const tooMany = computed(() => (open.data.value?.pages.length ?? 0) >= MOST_PAGES)
+// A store is shown whole: the next page is asked for as soon as one has come. Up to this many
+// pages, which is some hundreds of things to get: past that, what is loaded shows, and the rest
+// is asked for by hand, as in any list.
+const STORE_PAGES = 10
+const tooMany = computed(() => (open.data.value?.pages.length ?? 0) >= STORE_PAGES)
 watch(() => store.value && open.hasNextPage.value && !open.isFetching.value && !open.isError.value && !tooMany.value, more => {
 	if (more) {
 		void open.fetchNextPage()

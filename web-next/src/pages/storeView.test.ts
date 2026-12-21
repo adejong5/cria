@@ -157,6 +157,8 @@ describe('a store', () => {
 		expect(wrapper.find('section[data-department]').exists()).toBe(false)
 		expect((wrapper.find('select[id$="-sort"]').element as HTMLSelectElement).value).toBe('manual')
 		expect(wrapper.findAll('ul[aria-label="Open tasks"] li[data-task]')).toHaveLength(5)
+		// And forgets the order: the next time, its tasks aren't asked for by department first.
+		expect(localStorage.getItem(SORTS_KEY)).toBe('{}')
 	})
 
 	it('moves an item to another department in one gesture, and remembers it for the name', async () => {

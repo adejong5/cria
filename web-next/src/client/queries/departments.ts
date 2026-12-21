@@ -22,6 +22,12 @@ import {departmentsKey, isTaskDepartment, placedKey, taskDepartmentKey} from '@/
 /** A department of a store, as the screens hold it. */
 export type Department = CriaStoreDepartment & {id: number, title: string}
 
+/**
+ * For how long a list's departments are taken as they were last told:
+ * they change seldom, and every list asks whether it has any.
+ */
+const FRESH_FOR = 300_000
+
 /** In no department. */
 export const NO_DEPARTMENT = 0
 
@@ -41,7 +47,7 @@ export function useDepartments(list: MaybeRefOrGetter<number | undefined>, wante
 		queryKey: computed(() => departmentsKey(toValue(list))),
 		queryFn: ({queryKey: [, id]}) => ask(id!),
 		enabled: computed(() => toValue(list) !== undefined && toValue(wanted)),
-		staleTime: 60_000,
+		staleTime: FRESH_FOR,
 	})
 }
 
@@ -75,7 +81,7 @@ export function useTaskDepartment(task: MaybeRefOrGetter<number | undefined>, wa
  */
 export async function placeNew(queries: QueryClient, list: number, task: number, title: string): Promise<void> {
 	// Whether the list is a store is asked at most once in a while: most lists aren't.
-	const all = await queries.fetchQuery({queryKey: departmentsKey(list), queryFn: () => ask(list), staleTime: 300_000})
+	const all = await queries.fetchQuery({queryKey: departmentsKey(list), queryFn: () => ask(list), staleTime: FRESH_FOR})
 	if (!all.length) {
 		return
 	}
@@ -90,10 +96,14 @@ export async function placeNew(queries: QueryClient, list: number, task: number,
  * store remembers the department for the task's name: that is the
  * server's doing.
  */
+// How many moves are on their way, for each list: counted together for
+// everything that moves an item (its row, its panel).
+const moves = new WeakMap<QueryClient, Map<number, number>>()
+
 export function usePutInDepartment() {
 	const queries = useQueryClient()
-	// How many moves are on their way, for each list.
-	const underway = new Map<number, number>()
+	const underway = moves.get(queries) ?? new Map<number, number>()
+	moves.set(queries, underway)
 	return async function put(task: number, list: number, department: number): Promise<void> {
 		underway.set(list, (underway.get(list) ?? 0) + 1)
 		// An answer on its way is about the task where it was.
