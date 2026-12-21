@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest'
-import {allDaySpan, barsOn, blocksOn, daysOf, type Entry, isDay, rangeOf, weekOf} from '@/calendar/week'
+import {allDaySpan, barsOn, blocksOn, daysOf, type Entry, rangeOf, weekOf} from '@/calendar/week'
 
 function entry(title: string, start: string, end: string, allDay = false): Entry {
 	return {key: title, title, start: new Date(start), end: new Date(end), allDay}
@@ -19,14 +19,6 @@ describe('a week', () => {
 
 	it('has seven days, over the end of a year too', () => {
 		expect(daysOf('2026-12-28')).toEqual(['2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31', '2027-01-01', '2027-01-02', '2027-01-03'])
-	})
-
-	it('knows a day from what isn\'t one', () => {
-		expect(isDay('2026-12-21')).toBe(true)
-		expect(isDay('2026-02-30')).toBe(false)
-		expect(isDay('21-12-2026')).toBe(false)
-		expect(isDay(undefined)).toBe(false)
-		expect(isDay(['2026-12-21'])).toBe(false)
 	})
 
 	it('is asked for with two hours more on each side', () => {

@@ -137,8 +137,8 @@ import {computed, ref, useId, useTemplateRef, watch} from 'vue'
 import type {TaskReminder} from '@/client/generated/types.gen'
 import CButton from '@/components/ui/CButton.vue'
 import CChip from '@/components/ui/CChip.vue'
-import {type Day, dayLabel, timeIn} from '@/tasks/days'
-import {type Anchor, anchors, isDay, minutesOf, reminderOf, remindingOf, sayFrom, type Unit} from '@/tasks/edit'
+import {type Day, dayLabel, isDay, timeIn} from '@/tasks/days'
+import {type Anchor, anchors, minutesOf, reminderOf, remindingOf, sayFrom, type Unit} from '@/tasks/edit'
 import {instantOf} from '@/tasks/task'
 
 /**

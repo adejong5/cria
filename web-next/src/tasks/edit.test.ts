@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest'
-import {clockOf, dateOf, isDay, minutesOf, priorityOf, reminderOf, remindingOf, sayFrom, whenOf} from '@/tasks/edit'
+import {clockOf, dateOf, minutesOf, priorityOf, reminderOf, remindingOf, sayFrom, whenOf} from '@/tasks/edit'
 import {levelOf} from '@/tasks/task'
 
 describe('a date as a form has it', () => {
@@ -35,12 +35,6 @@ describe('a time field', () => {
 		expect(minutesOf('09:30:00')).toBe(9 * 60 + 30)
 		expect(minutesOf('')).toBeNull()
 		expect(minutesOf('25:00')).toBeNull()
-	})
-
-	it('knows a day from something else', () => {
-		expect(isDay('2026-12-18')).toBe(true)
-		expect(isDay('')).toBe(false)
-		expect(isDay('18.12.2026')).toBe(false)
 	})
 })
 

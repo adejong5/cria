@@ -16,6 +16,15 @@ function dayFormat(zone: string): Intl.DateTimeFormat {
 	return format
 }
 
+/** Whether something is a day: text like 2026-12-21, of a date there is (not 30 February). */
+export function isDay(text: unknown): text is Day {
+	if (typeof text !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(text)) {
+		return false
+	}
+	const date = new Date(`${text}T00:00:00Z`)
+	return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === text
+}
+
 /** A time zone the browser knows, or the browser's own for one it doesn't. */
 export function knownZone(zone: string | undefined | null): string {
 	if (zone) {

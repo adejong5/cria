@@ -133,7 +133,7 @@
 			<WeekGrid
 				class="min-w-0 flex-1"
 				:week="days"
-				:days="whole ? days : [selected]"
+				:days="columns"
 				:selected="selected"
 				:today="today"
 				:zone="zone"
@@ -204,7 +204,7 @@
 import {computed, useId, watch} from 'vue'
 import {RouterLink, useRouter} from 'vue-router'
 import {useSession} from '@/auth/session'
-import {daysOf, type Entry, isDay, weekOf} from '@/calendar/week'
+import {daysOf, type Entry, weekOf} from '@/calendar/week'
 import {sayProblem} from '@/client/problem'
 import {askedTooOften, type Missing, needsLinkingAgain, notLinked, useGoogle, useLinkChecked, useWeekEvents} from '@/client/queries/calendar'
 import {useWeekTasks} from '@/client/queries/tasks'
@@ -216,7 +216,7 @@ import CButton from '@/components/ui/CButton.vue'
 import {useScreen} from '@/layouts/screen'
 import {useWide} from '@/layouts/wide'
 import {useChecking} from '@/tasks/checking'
-import {addDays, type Day, dayHeading, monthDay} from '@/tasks/days'
+import {addDays, type Day, dayHeading, isDay, monthDay} from '@/tasks/days'
 import {useListNames} from '@/tasks/listNames'
 import {useNesting} from '@/tasks/nesting'
 import {useClock, useNow} from '@/tasks/now'
@@ -247,6 +247,8 @@ function go(day: Day): void {
 
 // Seven columns need room: below that, the chosen day has the only one.
 const whole = useWide('(min-width: 64rem)')
+// Made when the week or the chosen day changes, not each time the page is drawn: the week is laid out by them.
+const columns = computed(() => whole.value ? days.value : [selected.value])
 
 const google = useGoogle()
 const linked = computed(() => google.data.value?.linked === true && !google.data.value.needs_relink)

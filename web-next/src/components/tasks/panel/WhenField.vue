@@ -44,7 +44,8 @@
 
 <script setup lang="ts">
 import CloseIcon from '@/components/ui/CloseIcon.vue'
-import {clockOf, isDay, minutesOf, NO_WHEN, type When} from '@/tasks/edit'
+import {isDay} from '@/tasks/days'
+import {clockOf, minutesOf, NO_WHEN, type When} from '@/tasks/edit'
 
 /**
  * A date of a task: a day, and beside it a time where one can be given.

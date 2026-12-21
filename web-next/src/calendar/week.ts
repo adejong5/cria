@@ -34,15 +34,6 @@ export function daysOf(week: Day): Day[] {
 	return Array.from({length: 7}, (_, index) => addDays(week, index))
 }
 
-/** Whether a text is a day: 2026-12-21, and a date there is. */
-export function isDay(text: unknown): text is Day {
-	if (typeof text !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(text)) {
-		return false
-	}
-	const date = new Date(`${text}T00:00:00Z`)
-	return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === text
-}
-
 /**
  * The days an all-day entry is on, first and last. Read from the dates in
  * UTC alone, never through a time zone: Google has such an event from

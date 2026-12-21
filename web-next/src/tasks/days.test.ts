@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest'
-import {addDays, dateLabel, dayHeading, dayIn, dayLabel, daysBetween, instantAt, knownZone, startOfDay, timeIn} from '@/tasks/days'
+import {addDays, dateLabel, dayHeading, dayIn, dayLabel, daysBetween, instantAt, isDay, knownZone, startOfDay, timeIn, weekdayName, weekdayOf} from '@/tasks/days'
 
 describe('dayIn', () => {
 	it('is the day it is where the person is', () => {
@@ -8,6 +8,28 @@ describe('dayIn', () => {
 		expect(dayIn(instant, 'America/Chicago')).toBe('2026-12-18')
 		expect(dayIn(instant, 'Pacific/Auckland')).toBe('2026-12-19')
 		expect(dayIn(new Date('2026-12-18T11:30:00Z'), 'Pacific/Auckland')).toBe('2026-12-19')
+	})
+})
+
+describe('isDay', () => {
+	it('knows a day from something else', () => {
+		expect(isDay('2026-12-18')).toBe(true)
+		expect(isDay('')).toBe(false)
+		expect(isDay('18.12.2026')).toBe(false)
+		// A date there isn't.
+		expect(isDay('2026-02-30')).toBe(false)
+		// What an address can have in place of text.
+		expect(isDay(undefined)).toBe(false)
+		expect(isDay(['2026-12-21'])).toBe(false)
+	})
+})
+
+describe('weekdayOf and weekdayName', () => {
+	it('say which day of the week a day is', () => {
+		expect(weekdayOf('2026-12-20')).toBe(0)
+		expect(weekdayName('2026-12-20')).toBe('Sunday')
+		expect(weekdayOf('2026-12-23')).toBe(3)
+		expect(weekdayName('2026-12-23')).toBe('Wednesday')
 	})
 })
 
