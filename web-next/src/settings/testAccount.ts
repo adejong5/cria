@@ -104,16 +104,27 @@ export function accountAnswer(world: Basics, method: string, path: string, body:
 	if (get && path === '/user/timezones') {
 		return json(account.zones ?? ['Europe/Amsterdam', 'America/New_York', 'UTC'])
 	}
-	if (method === 'PUT' && path === '/user/settings/general') {
+	// A merge patch, as the app sends: what it names changes, key by key in `frontend_settings`.
+	if (method === 'PATCH' && path === '/user/settings/general') {
 		const {frontend_settings: frontend, name, default_project_id: inbox, timezone, week_start: weekStart, ...rest} = said
-		account.name = typeof name === 'string' ? name : ''
-		world.inbox = Number(inbox)
-		world.zone = String(timezone)
-		world.weekStart = Number(weekStart)
-		world.style = undefined
-		account.frontend = (frontend ?? {}) as Record<string, unknown>
-		account.settings = rest
-		return json({message: 'The settings were updated successfully.'})
+		if (typeof name === 'string') {
+			account.name = name
+		}
+		if (inbox !== undefined) {
+			world.inbox = Number(inbox)
+		}
+		if (timezone !== undefined) {
+			world.zone = String(timezone)
+		}
+		if (weekStart !== undefined) {
+			world.weekStart = Number(weekStart)
+		}
+		if (frontend) {
+			account.frontend = {...(world.style ? {quick_add_magic_mode: world.style} : {}), ...account.frontend, ...frontend as Record<string, unknown>}
+			world.style = undefined
+		}
+		account.settings = {...account.settings, ...rest}
+		return json(settingsOf(world))
 	}
 	if (method === 'POST' && path === '/user/password') {
 		const wrong = wrongPassword(said.old_password)

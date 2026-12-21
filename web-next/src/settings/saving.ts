@@ -1,6 +1,6 @@
 import {ref} from 'vue'
 import {sayProblem} from '@/client/problem'
-import {useSaveSettings} from '@/client/queries/settings'
+import {type SettingsChange, useSaveSettings} from '@/client/queries/settings'
 
 /**
  * For a section of the settings page: saves a change to the general
@@ -15,7 +15,7 @@ export function useSaving() {
 	/** Counts the changes that weren't taken: a field that showed one shows what was before again. */
 	const reverted = ref(0)
 
-	async function change(what: string, to: Parameters<typeof save.mutateAsync>[0]): Promise<boolean> {
+	async function change(what: string, to: SettingsChange): Promise<boolean> {
 		saved.value = ''
 		failed.value = ''
 		try {

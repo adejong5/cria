@@ -7,7 +7,7 @@ import {QueryClient, VueQueryPlugin} from '@tanstack/vue-query'
 import {h} from 'vue'
 import {createMemoryHistory, createRouter} from 'vue-router'
 import {setupClient} from '@/client/http'
-import {resetSession, startSession, useSession} from '@/auth/session'
+import {resetSession, settingsSaved, startSession, useSession} from '@/auth/session'
 import {fromNow, makeToken} from '@/auth/testToken'
 import {TOKEN_KEY} from '@/auth/token'
 import SettingsPage from '@/pages/SettingsPage.vue'
@@ -98,7 +98,7 @@ afterEach(() => {
 })
 
 describe('date, time and language', () => {
-	it('saves a time zone with everything else as it was, and "today" moves at once', async () => {
+	it('saves a time zone and nothing else, and "today" moves at once', async () => {
 		// Noon in UTC on the 23rd is already the 24th in Kiritimati.
 		const world = home({zones: ['Pacific/Kiritimati', 'UTC'], frontend: {color_schema: 'dark'}}, {style: 'vikunja'})
 		const {wrapper, sent} = await open(world)
@@ -106,19 +106,9 @@ describe('date, time and language', () => {
 		expect(today.value).toBe('2026-12-23')
 		await choose(wrapper, '[data-timezone]', 'Pacific/Kiritimati')
 		expect(today.value).toBe('2026-12-24')
-		expect(saved(sent)).toEqual({
-			name: '',
-			default_project_id: 1,
-			timezone: 'Pacific/Kiritimati',
-			week_start: 1,
-			language: 'en',
-			email_reminders_enabled: false,
-			overdue_tasks_reminders_enabled: false,
-			overdue_tasks_reminders_time: '09:00',
-			discoverable_by_name: false,
-			discoverable_by_email: false,
-			frontend_settings: {quick_add_magic_mode: 'vikunja', color_schema: 'dark'},
-		})
+		// Only what changed is sent: what else is on the account stays as it is.
+		expect(sent).toEqual([{method: 'PATCH', path: '/user/settings/general', body: {timezone: 'Pacific/Kiritimati'}}])
+		expect(useSession().user.value?.settings?.frontend_settings).toEqual({quick_add_magic_mode: 'vikunja', color_schema: 'dark'})
 		expect(section(wrapper, 'general').find('[data-saved]').text()).toBe('The time zone is saved.')
 	})
 
@@ -130,8 +120,6 @@ describe('date, time and language', () => {
 		expect(saved(sent)?.language).toBe('de-DE')
 		await choose(wrapper, '[data-inbox]', '2')
 		expect(saved(sent)?.default_project_id).toBe(2)
-		// Each save carries the ones before it.
-		expect(saved(sent)).toMatchObject({week_start: 0, language: 'de-DE'})
 		expect(useSession().user.value?.settings).toMatchObject({week_start: 0, language: 'de-DE', default_project_id: 2})
 	})
 
@@ -161,7 +149,7 @@ describe('date, time and language', () => {
 		expect((wrapper.find('[data-week-start] select').element as HTMLSelectElement).value).toBe('1')
 	})
 
-	it('saves two quick changes one after the other, the second with the first in it', async () => {
+	it('saves two quick changes one after the other', async () => {
 		let release = () => {}
 		const held = new Promise<void>(resolve => {
 			release = resolve
@@ -179,8 +167,17 @@ describe('date, time and language', () => {
 		release()
 		await flushPromises()
 		const saves = sent.filter(each => each.path === '/user/settings/general').map(each => each.body as Record<string, unknown>)
-		expect(saves.map(each => [each.week_start, each.language])).toEqual([[0, 'en'], [0, 'de-DE']])
+		expect(saves).toEqual([{week_start: 0}, {language: 'de-DE'}])
 		expect(useSession().user.value?.settings).toMatchObject({week_start: 0, language: 'de-DE'})
+	})
+
+	it('doesn\'t give one person\'s saved settings to whoever signed in meanwhile', async () => {
+		await open(home())
+		// A save that began for someone else lands: it is not this person's.
+		settingsSaved(2, settings => ({...settings, week_start: 0}))
+		expect(useSession().user.value?.settings?.week_start).toBe(1)
+		settingsSaved(1, settings => ({...settings, week_start: 0}))
+		expect(useSession().user.value?.settings?.week_start).toBe(0)
 	})
 
 	it('shows the time that was before when a new one isn\'t saved', async () => {
@@ -210,7 +207,7 @@ describe('reminders by email', () => {
 		expect(saved(sent)?.overdue_tasks_reminders_enabled).toBe(true)
 		await wrapper.find('[data-overdue-time]').setValue('07:30')
 		await flushPromises()
-		expect(saved(sent)).toMatchObject({overdue_tasks_reminders_enabled: true, overdue_tasks_reminders_time: '07:30'})
+		expect(saved(sent)).toEqual({overdue_tasks_reminders_time: '07:30'})
 		await wrapper.find('[data-email-reminders] input').setValue(true)
 		await flushPromises()
 		expect(saved(sent)?.email_reminders_enabled).toBe(true)
@@ -229,9 +226,10 @@ describe('adding tasks and looks', () => {
 		expect((wrapper.find('[data-style] select').element as HTMLSelectElement).value).toBe('todoist')
 		expect(wrapper.find('[data-style]').text()).toContain('@label, #list')
 		await choose(wrapper, '[data-style]', 'off')
-		expect(saved(sent)?.frontend_settings).toEqual({color_schema: 'dark', quick_add_magic_mode: 'disabled'})
+		expect(saved(sent)).toEqual({frontend_settings: {quick_add_magic_mode: 'disabled'}})
 		await choose(wrapper, '[data-style]', 'vikunja')
-		expect(saved(sent)?.frontend_settings).toEqual({color_schema: 'dark', quick_add_magic_mode: 'vikunja'})
+		expect(saved(sent)).toEqual({frontend_settings: {quick_add_magic_mode: 'vikunja'}})
+		expect(useSession().user.value?.settings?.frontend_settings).toEqual({color_schema: 'dark', quick_add_magic_mode: 'vikunja'})
 		expect(wrapper.find('[data-style]').text()).toContain('*label, +list')
 	})
 
@@ -240,7 +238,8 @@ describe('adding tasks and looks', () => {
 		const dark = wrapper.findAll('input[type="radio"]').find(input => input.attributes('value') === 'dark')
 		await dark?.setValue(true)
 		await flushPromises()
-		expect(saved(sent)?.frontend_settings).toEqual({color_schema: 'dark', [THEME_SETTING]: {theme: defaultTheme, mode: 'dark'}})
+		expect(saved(sent)).toEqual({frontend_settings: {[THEME_SETTING]: {theme: defaultTheme, mode: 'dark'}}})
+		expect(useSession().user.value?.settings?.frontend_settings).toEqual({color_schema: 'dark', [THEME_SETTING]: {theme: defaultTheme, mode: 'dark'}})
 		expect(useTheme().choice.value.mode).toBe('dark')
 	})
 

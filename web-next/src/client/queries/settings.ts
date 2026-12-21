@@ -1,11 +1,12 @@
 import {computed} from 'vue'
 import {useMutation, useQuery, useQueryClient} from '@tanstack/vue-query'
-import {reloadUser, sessionEnded, settingsSaved, useSession} from '@/auth/session'
+import {currentUserId, reloadUser, sessionEnded, settingsSaved} from '@/auth/session'
 import {
 	avatarGet,
 	caldavTokensCreate,
 	caldavTokensDelete,
 	caldavTokensList,
+	patchUserSettingsRead,
 	sessionsDelete,
 	sessionsList,
 	tokenRoutes,
@@ -24,24 +25,15 @@ import {
 	userSetAvatarProvider,
 	userTimezones,
 	userUpdateEmail,
-	userUpdateSettings,
 } from '@/client/generated/sdk.gen'
-import type {ApiTokenWritable, UserGeneralSettings, UserGeneralSettingsWritable} from '@/client/generated/types.gen'
+import type {ApiTokenWritable, JsonPatchOp, UserGeneralSettings, UserGeneralSettingsWritable} from '@/client/generated/types.gen'
 import {ApiProblem} from '@/client/problem'
 import {API_ROUTES, API_TOKENS, AVATAR, CALDAV_TOKENS, SESSIONS, TIMEZONES, TOTP, TOTP_PICTURE} from '@/client/queries/keys'
 
 // The person's own settings. The general ones (name, time zone, reminders,
 // and what the apps keep for themselves in `frontend_settings`) come with
-// who is signed in (auth/session.ts) and are saved whole; the rest has its
-// own requests.
-
-/** The settings as they are sent: what the server sets itself is left out. */
-function writable(settings: UserGeneralSettings | undefined): UserGeneralSettingsWritable {
-	const rest: Record<string, unknown> = {...settings}
-	delete rest.$schema
-	delete rest.extra_settings_links
-	return rest
-}
+// who is signed in (auth/session.ts) and are saved change by change; the
+// rest has its own requests.
 
 /** What the apps keep for themselves on the account, as an object: the classic app's keys are kept as they are. */
 export function frontendSettings(settings: UserGeneralSettings | undefined): Record<string, unknown> {
@@ -53,9 +45,9 @@ export function frontendSettings(settings: UserGeneralSettings | undefined): Rec
 let saving: Promise<unknown> = Promise.resolve()
 
 /**
- * Runs one save after another, whichever section asked: every save
- * carries all the settings, so two at once would each send the other's
- * old value, and the one that lands last would undo the other.
+ * Runs one save after another, whichever section asked: the server
+ * takes a patch as read, merge, write, so two at once could each write
+ * back what the other had just changed.
  */
 function inTurn<Got>(save: () => Promise<Got>): Promise<Got> {
 	const mine = saving.then(save, save)
@@ -63,20 +55,39 @@ function inTurn<Got>(save: () => Promise<Got>): Promise<Got> {
 	return mine
 }
 
+/** A change to the general settings: only what changes. Of what the apps keep for themselves, only the keys that change. */
+export type SettingsChange = Omit<UserGeneralSettingsWritable, 'frontend_settings'> & {frontend_settings?: Record<string, unknown>}
+
 /**
- * Saving general settings: the ones given change, the others stay. Everything
- * that reads them follows once the server has them, not before: a setting
- * that didn't save is not in effect.
+ * Saving general settings: only what changes is sent, as a merge patch,
+ * the way the classic app does. What was saved elsewhere since this tab
+ * loaded the settings (another tab, another device, the classic app) is
+ * left as it is, the other keys of `frontend_settings` too. Everything
+ * that reads the settings follows once the server has them, not before:
+ * a setting that didn't save is not in effect.
  */
 export function useSaveSettings() {
-	const {user} = useSession()
 	return useMutation({
-		mutationFn: (change: UserGeneralSettingsWritable | ((settings: UserGeneralSettings | undefined) => UserGeneralSettingsWritable)) => inTurn(async () => {
-			// From what the save before left: never from what was there when this one was asked for.
-			const settings = user.value?.settings
-			const next = {...writable(settings), ...(typeof change === 'function' ? change(settings) : change)}
-			await userUpdateSettings({body: next})
-			settingsSaved({...user.value?.settings, ...next})
+		mutationFn: (change: SettingsChange) => inTurn(async () => {
+			const who = currentUserId()
+			try {
+				await patchUserSettingsRead({
+					// Typed as JSON Patch only, which can't add a key below a `frontend_settings` that is null.
+					body: change as unknown as JsonPatchOp[],
+					headers: {'Content-Type': 'application/merge-patch+json'},
+				})
+			} catch (error) {
+				// A patch that changes nothing is answered with an empty 304.
+				if (!(error instanceof ApiProblem && error.status === 304)) {
+					throw error
+				}
+			}
+			const {frontend_settings: frontend, ...rest} = change
+			settingsSaved(who, settings => ({
+				...settings,
+				...rest,
+				...(frontend ? {frontend_settings: {...frontendSettings(settings), ...frontend}} : {}),
+			}))
 		}),
 	})
 }

@@ -199,12 +199,20 @@ async function loadUser(): Promise<void> {
 /**
  * The person's settings as the server now has them, after they were saved
  * here: everything that reads them (the time zone, the first day of the
- * week, the name) follows at once.
+ * week, the name) follows at once. `who` is whose they are: the person
+ * signed in when the save began.
  */
-export function settingsSaved(settings: UserGeneralSettings): void {
-	if (user.value !== null) {
+export function settingsSaved(who: number | undefined, change: (settings: UserGeneralSettings | undefined) => UserGeneralSettings): void {
+	// Still the person who saved them: not whoever signed in while the save was under way.
+	if (user.value !== null && who !== undefined && user.value.id === who) {
+		const settings = change(user.value.settings)
 		user.value = {...user.value, settings, name: settings.name ?? user.value.name}
 	}
+}
+
+/** Who is signed in, once their details are known. */
+export function currentUserId(): number | undefined {
+	return user.value?.id
 }
 
 /** Asks who is signed in again, after something of theirs changed that the settings don't hold (the email address). */

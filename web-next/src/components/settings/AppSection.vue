@@ -24,7 +24,6 @@
 <script setup lang="ts">
 import {computed} from 'vue'
 import {useSession} from '@/auth/session'
-import {frontendSettings} from '@/client/queries/settings'
 import SelectField from '@/components/settings/SelectField.vue'
 import SettingsSection from '@/components/settings/SettingsSection.vue'
 import ThemePicker from '@/components/ThemePicker.vue'
@@ -56,10 +55,8 @@ const style = computed(() => styleOf(user.value?.settings?.frontend_settings))
 
 function setStyle(to: string): void {
 	if (to === 'todoist' || to === 'vikunja' || to === 'off') {
-		// What else is kept there is read when the save has its turn: a theme chosen a moment ago is among it.
-		void change('The shortcuts are saved.', settings => ({
-			frontend_settings: {...frontendSettings(settings), quick_add_magic_mode: KEPT[to]},
-		}))
+		// Only this key: what else the apps keep there stays as it is.
+		void change('The shortcuts are saved.', {frontend_settings: {quick_add_magic_mode: KEPT[to]}})
 	}
 }
 </script>

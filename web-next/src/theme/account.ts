@@ -47,6 +47,6 @@ export function useAccountTheme(): void {
 		if (user.value === null || (theirs !== null && same(theirs, chosen))) {
 			return
 		}
-		save.mutate(settings => ({frontend_settings: {...frontendSettings(settings), [THEME_SETTING]: chosen}}))
+		save.mutate({frontend_settings: {[THEME_SETTING]: chosen}})
 	})
 }
