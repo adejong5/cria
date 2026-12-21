@@ -65,9 +65,10 @@
 					v-for="link in secondaryNavigation"
 					:key="link.name"
 					:to="{name: link.name}"
-					class="hover:text-text"
+					class="flex items-center gap-2 hover:text-text"
 				>
 					{{ link.label }}
+					<UnreadCount v-if="link.name === 'notifications'" />
 				</RouterLink>
 				<!-- Not a route of this app: the stock app, served beside it. -->
 				<a
@@ -124,7 +125,14 @@
 				:class="marked === item.name ? 'font-medium !text-primary-text' : ''"
 				:aria-current="marked === item.name ? 'page' : undefined"
 			>
-				<NavIcon :path="item.icon" />
+				<span class="relative">
+					<NavIcon :path="item.icon" />
+					<!-- The notifications are behind More. -->
+					<UnreadCount
+						v-if="item.name === 'more'"
+						class="absolute -right-4 -top-1"
+					/>
+				</span>
 				{{ item.label }}
 			</RouterLink>
 		</nav>
@@ -136,6 +144,7 @@ import {type Component, computed, nextTick, onScopeDispose, ref, shallowRef, wat
 import {type RouteLocationNormalizedLoaded, RouterLink, RouterView, useRoute, useRouter} from 'vue-router'
 import NavIcon from '@/components/NavIcon.vue'
 import PersonGate from '@/components/PersonGate.vue'
+import UnreadCount from '@/components/UnreadCount.vue'
 import QuickAddBar from '@/components/tasks/QuickAddBar.vue'
 import TaskPanelFailed from '@/components/tasks/TaskPanelFailed.vue'
 import CButton from '@/components/ui/CButton.vue'
@@ -145,6 +154,7 @@ import SignOutButton from '@/components/SignOutButton.vue'
 import FilterNav from '@/components/filters/FilterNav.vue'
 import ListTree from '@/components/lists/ListTree.vue'
 import {useSession} from '@/auth/session'
+import {useWorkerNews} from '@/notifications/news'
 import {CLASSIC_HOME} from '@/router/classic'
 import {provideScreen} from '@/layouts/screen'
 import {useWide} from '@/layouts/wide'
@@ -157,6 +167,8 @@ const TaskPanel = shallowRef<Component>()
 const panelFailed = ref(false)
 
 const {name, user, userFailed} = useSession()
+// What the service worker says: a push came in, a notification was tapped.
+useWorkerNews()
 const route = useRoute()
 const adding = ref(false)
 // The sidebar's lists are made only where the sidebar shows: on a phone they are the Lists screen.

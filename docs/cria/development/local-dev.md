@@ -71,6 +71,19 @@ cd web-next
 VIKUNJA_OPENAPI_INPUT=/tmp/openapi.json pnpm generate:api-client
 ```
 
+### The service worker
+
+Push notifications are shown by a service worker, `src/worker/sw.ts`. It is built
+by itself into one file at a fixed address, `/sw.js`, in the same `pnpm build`
+(`vite.config.ts`); `pnpm dev` builds it when the browser asks for it. It goes
+through the generated client too, and continues the sign-in with the refresh
+cookie, since it runs when no page is open. What it does with a push and with a
+tap is in `src/worker/handlers.ts`, which takes what it works with as arguments
+and so runs in the unit tests.
+
+Browsers allow push only over `https` or on `localhost`, and the server needs
+its [push keys](/self-hosting/push).
+
 ### In the binary
 
 `pnpm build` writes `web-next/dist/`, which the next `mage build` puts into the

@@ -11,9 +11,10 @@
 				v-for="link in secondaryNavigation"
 				:key="link.name"
 				:to="{name: link.name}"
-				class="flex min-h-tap items-center border-b border-border"
+				class="flex min-h-tap items-center gap-2 border-b border-border"
 			>
 				{{ link.label }}
+				<UnreadCount v-if="link.name === 'notifications'" />
 			</RouterLink>
 			<a
 				:href="CLASSIC_HOME"
@@ -27,6 +28,7 @@
 <script setup lang="ts">
 import {RouterLink} from 'vue-router'
 import SignOutButton from '@/components/SignOutButton.vue'
+import UnreadCount from '@/components/UnreadCount.vue'
 import {useSession} from '@/auth/session'
 import {secondaryNavigation} from '@/layouts/navigation'
 import {CLASSIC_HOME} from '@/router/classic'

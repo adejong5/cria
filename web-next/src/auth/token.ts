@@ -4,6 +4,13 @@
  */
 export const TOKEN_KEY = 'token'
 
+/**
+ * The classic app takes this lock around its refresh too. The server swaps
+ * the refresh cookie on every use, so only one tab of either app, or the
+ * service worker, may ask at a time; the tabs take the token that one stored.
+ */
+export const REFRESH_LOCK = 'vikunja-token-refresh'
+
 /** What the server puts in a token for a signed-in user (not a link share). */
 const USER_TOKEN = 1
 

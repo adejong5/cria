@@ -21,6 +21,7 @@
 import {ref} from 'vue'
 import CButton from '@/components/ui/CButton.vue'
 import {signOut} from '@/auth/session'
+import {leavePush} from '@/client/queries/notifications'
 
 defineProps<{
 	/** As a line of text among others, not a button with a frame. */
@@ -33,6 +34,8 @@ const busy = ref(false)
 async function press(): Promise<void> {
 	busy.value = true
 	try {
+		// This browser gets no more pushes for them.
+		await leavePush()
 		await signOut()
 	} finally {
 		busy.value = false

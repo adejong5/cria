@@ -95,3 +95,21 @@ export function filterKey(filter: number | undefined) {
 export function isOne(query: Pick<Query, 'queryKey'>): boolean {
 	return query.queryKey[0] === oneKey(undefined)[0] && query.queryKey.length === 2
 }
+
+/** The key of the person's notifications, as the list holds them. */
+export const NOTIFICATIONS = ['notifications'] as const
+
+/** The key of everything about push: the server's key, the subscribed browsers, the kinds. */
+export const PUSH = ['push'] as const
+
+/** The key of whether this server pushes, and with which key. */
+export const PUSH_KEY = [...PUSH, 'key'] as const
+
+/** The key of the browsers that get the person's pushes. */
+export const SUBSCRIPTIONS = [...PUSH, 'subscriptions'] as const
+
+/** The key of this browser's own subscription: its address at the push service. */
+export const PUSH_HERE = [...PUSH, 'here'] as const
+
+/** The key of which kinds of notification are pushed. */
+export const PUSH_KINDS = [...PUSH, 'kinds'] as const

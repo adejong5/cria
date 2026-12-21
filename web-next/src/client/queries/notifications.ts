@@ -1,0 +1,259 @@
+import {computed, type MaybeRefOrGetter, toValue} from 'vue'
+import {type InfiniteData, type QueryClient, useInfiniteQuery, useMutation, useQuery, useQueryClient} from '@tanstack/vue-query'
+import {criaPushKey, criaPushSettingsRead, criaPushSubscriptionsCreate, criaPushSubscriptionsDelete, criaPushSubscriptionsList, criaPushTest, notificationsList, notificationsMarkAllRead, notificationsMarkRead, patchCriaPushSettingsRead} from '@/client/generated/sdk.gen'
+import type {CriaPushSubscription, DatabaseNotification, PaginatedDatabaseNotification} from '@/client/generated/types.gen'
+import {NOTIFICATIONS, oneKey, PUSH_HERE, PUSH_KEY, PUSH_KINDS, SUBSCRIPTIONS, TASKS} from '@/client/queries/keys'
+import {askPermission, browserLabel, endpointHere, permission, pushSupport, setWantedBy, type Subscribed, subscribeHere, unsubscribeHere, wantedBy} from '@/notifications/device'
+import {isUnread} from '@/notifications/text'
+import type {WorkerNews} from '@/worker/message'
+
+// The person's notifications: the list the server keeps of them, and
+// their pushes to this browser and the others.
+
+type Pages = InfiniteData<PaginatedDatabaseNotification, number>
+
+/** How often the list is asked for again while the app is open. A push to this browser asks at once. */
+const ASK_EVERY = 60_000
+
+/** A subscribed browser, as the settings list it. */
+export type Subscription = CriaPushSubscription & {id: number}
+
+/** The person's notifications, newest first, a page at a time. */
+export function useNotifications(wanted: MaybeRefOrGetter<boolean> = true) {
+	return useInfiniteQuery({
+		queryKey: NOTIFICATIONS,
+		queryFn: async ({pageParam}) => (await notificationsList({query: {page: pageParam}})).data,
+		initialPageParam: 1,
+		getNextPageParam: (last, _, page) => page < (last.total_pages ?? 1) ? page + 1 : undefined,
+		enabled: computed(() => toValue(wanted)),
+		refetchInterval: ASK_EVERY,
+	})
+}
+
+/** How many of the notifications held are unread, for the mark beside the way to them. */
+export function useUnread(wanted: MaybeRefOrGetter<boolean> = true) {
+	const notifications = useNotifications(wanted)
+	return computed(() => (notifications.data.value?.pages ?? []).reduce((count, page) => count + (page.items ?? []).filter(isUnread).length, 0))
+}
+
+function marked(queries: QueryClient, read: (notification: DatabaseNotification) => boolean): void {
+	const now = new Date().toISOString()
+	queries.setQueryData<Pages>(NOTIFICATIONS, held => held && {
+		...held,
+		pages: held.pages.map(page => ({...page, items: page.items?.map(each => read(each) && isUnread(each) ? {...each, read_at: now} : each)})),
+	})
+}
+
+/** Marking notifications as read. It shows at once, and the list is asked for again after. */
+export function useNotificationChanges() {
+	const queries = useQueryClient()
+	const again = () => queries.invalidateQueries({queryKey: NOTIFICATIONS})
+
+	const read = useMutation({
+		mutationFn: async (notification: number) => {
+			await notificationsMarkRead({path: {notificationid: notification}, body: {read: true}})
+		},
+		onMutate: async notification => {
+			await queries.cancelQueries({queryKey: NOTIFICATIONS})
+			marked(queries, each => each.id === notification)
+		},
+		onSettled: again,
+	})
+
+	const readAll = useMutation({
+		mutationFn: async () => {
+			await notificationsMarkAllRead()
+		},
+		onMutate: async () => {
+			await queries.cancelQueries({queryKey: NOTIFICATIONS})
+			marked(queries, () => true)
+		},
+		onSettled: again,
+	})
+
+	return {read, readAll}
+}
+
+/**
+ * What the service worker says is taken up: a push means a new
+ * notification, and what was done from a notification's buttons changed
+ * a task.
+ */
+export function heardFromWorker(queries: QueryClient, news: WorkerNews): void {
+	if (news.type === 'cria.open') {
+		return
+	}
+	void queries.invalidateQueries({queryKey: NOTIFICATIONS})
+	if (news.type === 'cria.changed' && news.task !== undefined) {
+		void queries.invalidateQueries({queryKey: TASKS})
+		void queries.invalidateQueries({queryKey: oneKey(news.task)})
+	}
+}
+
+async function readKey(): Promise<{enabled: boolean, key: string}> {
+	const {enabled, public_key: key} = (await criaPushKey()).data
+	return {enabled: enabled === true && Boolean(key), key: key ?? ''}
+}
+
+/** Whether this server pushes at all, and the key a browser subscribes with. */
+export function usePushKey() {
+	return useQuery({
+		queryKey: PUSH_KEY,
+		queryFn: readKey,
+		// Set where the server is run: it doesn't change while the app is open.
+		staleTime: Infinity,
+	})
+}
+
+function isSubscription(subscription: CriaPushSubscription): subscription is Subscription {
+	return typeof subscription.id === 'number'
+}
+
+/** The browsers that get the person's pushes, the most recently used first. */
+export function useSubscriptions() {
+	return useQuery({
+		queryKey: SUBSCRIPTIONS,
+		queryFn: async () => ((await criaPushSubscriptionsList()).data ?? []).filter(isSubscription),
+	})
+}
+
+/** The address of this browser's own subscription, or null: what the server's list knows it by. */
+export function usePushHere() {
+	return useQuery({
+		queryKey: PUSH_HERE,
+		queryFn: endpointHere,
+		// The browser's own answer, which costs nothing to ask for again.
+		staleTime: 0,
+	})
+}
+
+/** Which kinds of notification are pushed, by the server's names for them. */
+export function usePushKinds() {
+	return useQuery({
+		queryKey: PUSH_KINDS,
+		queryFn: async () => (await criaPushSettingsRead()).data.types,
+	})
+}
+
+/** How turning notifications on ended, when it didn't fail. */
+export type TurnedOn =
+	| 'on'
+	/** The person, or the browser's settings, said no. */
+	| 'denied'
+	/** The browser's question was closed without an answer. */
+	| 'unanswered'
+
+/** Saves a subscription of this browser with the server, under this sign-in. */
+async function save(subscription: Subscribed): Promise<void> {
+	await criaPushSubscriptionsCreate({body: {...subscription, label: browserLabel()}})
+}
+
+/** Changes to push: this browser on and off, another browser removed, a test, a kind on or off. */
+export function usePushChanges() {
+	const queries = useQueryClient()
+	const again = () => Promise.all([
+		queries.invalidateQueries({queryKey: SUBSCRIPTIONS}),
+		queries.invalidateQueries({queryKey: PUSH_HERE}),
+	])
+
+	/** Turns notifications on in this browser, for the person with this id. The browser asks them first when it hasn't. */
+	const turnOn = useMutation({
+		mutationFn: async (user: number): Promise<TurnedOn> => {
+			const {enabled, key} = await queries.fetchQuery({queryKey: PUSH_KEY, queryFn: readKey, staleTime: Infinity})
+			if (!enabled) {
+				throw new Error('This server doesn\'t send push notifications.')
+			}
+			const answer = await askPermission()
+			if (answer !== 'granted') {
+				return answer === 'denied' ? 'denied' : 'unanswered'
+			}
+			await save(await subscribeHere(key))
+			setWantedBy(user)
+			return 'on'
+		},
+		onSettled: again,
+	})
+
+	/** Removes a subscribed browser. This one's own subscription ends at its push service too. */
+	const remove = useMutation({
+		mutationFn: async (subscription: Subscription) => {
+			const here = await endpointHere()
+			await criaPushSubscriptionsDelete({path: {id: subscription.id}})
+			if (here !== null && here === subscription.endpoint) {
+				setWantedBy(null)
+				await unsubscribeHere()
+			}
+		},
+		onSettled: again,
+	})
+
+	/** Sends a test to every subscribed browser, and says how many it reached. */
+	const test = useMutation({
+		mutationFn: async () => (await criaPushTest()).data,
+		// A browser the push service says is gone was removed from the list.
+		onSettled: again,
+	})
+
+	/** Turns one kind of notification on or off, and leaves the others as they are. */
+	const setKind = useMutation({
+		mutationFn: async ({type, on}: {type: string, on: boolean}) => {
+			// A name in a JSON pointer: ~ and / are written as ~0 and ~1.
+			const name = type.replace(/~/g, '~0').replace(/\//g, '~1')
+			return (await patchCriaPushSettingsRead({body: [{op: 'add', path: `/types/${name}`, value: on}]})).data.types
+		},
+		onMutate: async ({type, on}) => {
+			await queries.cancelQueries({queryKey: PUSH_KINDS})
+			queries.setQueryData<Record<string, boolean>>(PUSH_KINDS, held => held && {...held, [type]: on})
+		},
+		onSettled: () => queries.invalidateQueries({queryKey: PUSH_KINDS}),
+	})
+
+	return {turnOn, remove, test, setKind}
+}
+
+/**
+ * Keeps this browser subscribed for the person who turned notifications
+ * on here: when the server no longer has its subscription (its keys were
+ * changed, a new sign-in began, the push service dropped it), it is made
+ * and saved again. Asks the person nothing, and says nothing when it
+ * fails: the settings show how things stand.
+ */
+export async function keepSubscribed(queries: QueryClient, user: number): Promise<void> {
+	if (wantedBy() !== user || pushSupport() !== 'ok' || permission() !== 'granted') {
+		return
+	}
+	try {
+		const {enabled, key} = await queries.fetchQuery({queryKey: PUSH_KEY, queryFn: readKey, staleTime: Infinity})
+		if (!enabled) {
+			return
+		}
+		const before = await endpointHere()
+		// The one it has, unless that was made with other keys: then a new one.
+		const subscription = await subscribeHere(key)
+		const saved = (await criaPushSubscriptionsList()).data ?? []
+		if (subscription.endpoint === before && saved.some(each => each.endpoint === before)) {
+			return
+		}
+		await save(subscription)
+		await Promise.all([
+			queries.invalidateQueries({queryKey: SUBSCRIPTIONS}),
+			queries.invalidateQueries({queryKey: PUSH_HERE}),
+		])
+	} catch {
+		// Tried again the next time the app is opened.
+	}
+}
+
+/**
+ * Ends this browser's subscription as the person signs out: the server
+ * stops pushing to it with the sign-in, and the browser's push service is
+ * told too. Never fails: signing out goes on.
+ */
+export async function leavePush(): Promise<void> {
+	setWantedBy(null)
+	try {
+		await unsubscribeHere()
+	} catch {
+		// The server pushes nothing to it any more either way.
+	}
+}

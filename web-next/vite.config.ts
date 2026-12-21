@@ -2,7 +2,7 @@ import {readFileSync, statSync} from 'node:fs'
 import {dirname, resolve} from 'node:path'
 import {fileURLToPath, URL} from 'node:url'
 import ts from 'typescript'
-import {defineConfig, loadEnv, type Plugin} from 'vite'
+import {build, defineConfig, type InlineConfig, loadEnv, type Plugin} from 'vite'
 import vue from '@vitejs/plugin-vue'
 import tailwindcss from '@tailwindcss/vite'
 
@@ -70,6 +70,50 @@ function upstreamParser(): Plugin {
 	}
 }
 
+/**
+ * The service worker is a program of its own, in one file at a fixed
+ * address: /sw.js, which browsers ask for again to see whether it changed.
+ * It is built apart from the app, from src/worker/sw.ts, into the same
+ * dist/; in development it is built when it is asked for.
+ */
+function serviceWorker(): Plugin {
+	const worker = (write: boolean): InlineConfig => ({
+		configFile: false,
+		publicDir: false,
+		logLevel: 'warn',
+		resolve: {alias: {'@': own}},
+		build: {
+			write,
+			outDir: 'dist',
+			emptyOutDir: false,
+			copyPublicDir: false,
+			rollupOptions: {
+				input: `${own}/worker/sw.ts`,
+				output: {format: 'iife', entryFileNames: 'sw.js'},
+			},
+		},
+	})
+	return {
+		name: 'cria-service-worker',
+		apply: (_, {command}) => command === 'serve' || command === 'build',
+		async closeBundle() {
+			if (this.environment.mode === 'build') {
+				await build(worker(true))
+			}
+		},
+		configureServer(server) {
+			server.middlewares.use('/sw.js', (_, response, next) => {
+				build(worker(false)).then(built => {
+					const output = (Array.isArray(built) ? built[0] : built)
+					const code = output && 'output' in output ? output.output[0].code : ''
+					response.setHeader('Content-Type', 'text/javascript')
+					response.end(code)
+				}, next)
+			})
+		},
+	}
+}
+
 // In development the app runs on Vite's own port and sends /api and /classic
 // to a server started apart from it: CRIA_API_URL, or the server's default
 // address.
@@ -77,7 +121,7 @@ export default defineConfig(({mode}) => {
 	const env = loadEnv(mode, process.cwd(), 'CRIA_')
 	const server = env.CRIA_API_URL || 'http://127.0.0.1:3456'
 	return {
-		plugins: [upstreamParser(), vue(), tailwindcss()],
+		plugins: [upstreamParser(), vue(), tailwindcss(), serviceWorker()],
 		server: {
 			port: 4174,
 			proxy: {
