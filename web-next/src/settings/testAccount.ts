@@ -24,6 +24,8 @@ export interface StoredAccount {
 	sessions?: {id: string, device_info?: string, last_active?: string}[]
 	avatarProvider?: string
 	caldav?: {id: number, created?: string}[]
+	/** The calendar tokens can't be listed. */
+	caldavFails?: boolean
 	tokens?: {id: number, title: string, expires_at?: string, permissions?: Record<string, string[]>}[]
 	zones?: string[]
 }
@@ -43,6 +45,7 @@ const ROUTES = {
 	tasks: {read_all: {method: 'GET', path: '/tasks'}, create: {method: 'POST', path: '/tasks'}},
 	projects: {read_all: {method: 'GET', path: '/projects'}},
 	labels: {read_all: {method: 'GET', path: '/labels'}},
+	migration: {start: {method: 'POST', path: '/migration/start'}},
 }
 
 function settingsOf(world: Basics): Record<string, unknown> {
@@ -180,6 +183,9 @@ export function accountAnswer(world: Basics, method: string, path: string, body:
 	}
 	if (path === '/user/settings/token/caldav') {
 		const tokens = (account.caldav ??= [])
+		if (get && account.caldavFails) {
+			return problem(500, 'Internal server error')
+		}
 		if (get) {
 			return json({items: tokens.map(each => ({created: '2026-12-01T09:00:00Z', ...each})), page: 1, total_pages: 1})
 		}

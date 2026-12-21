@@ -40,6 +40,6 @@ If you sign in through another service (OpenID or LDAP), your password and two-f
 ## Other apps
 
 - **Calendar apps (CalDAV)**: a calendar or to-do app signs in with your username and a token as its password, at the address the page shows. **Make a token** shows the token once; copy it then.
-- **API tokens** are for programs that work with your tasks: a home automation, a script. Say what the token is for, how long it works, and which areas it may work with. It is shown once. A token works as you, in the areas you allowed, until it expires or you delete it.
+- **API tokens** are for programs that work with your tasks: a home automation, a script. Say what the token is for, how long it works, whether it may only read or also change things, and which areas it may work with. A new token is **Read only** unless you choose **Read and change**. It is shown once. A token works as you, in the areas you allowed, until it expires or you delete it.
 
 Deleting a token stops whatever used it at once.

@@ -28,7 +28,12 @@ export function useAccountTheme(): void {
 	const {choice, choose, chosenHere} = useTheme()
 	const save = useSaveSettings()
 
-	watch(() => accountTheme(user.value?.settings), theirs => {
+	// Once per person, when who it is becomes known: not with every
+	// setting saved after. The account's theme then only changes by a
+	// choice made here, which shows already; one that didn't save stays on
+	// the device, and a second quick choice isn't undone by the first landing.
+	watch(() => user.value?.id, id => {
+		const theirs = id === undefined ? null : accountTheme(user.value?.settings)
 		if (theirs !== null && !same(theirs, choice.value)) {
 			choose(theirs)
 		}

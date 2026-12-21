@@ -252,6 +252,20 @@ describe('adding tasks and looks', () => {
 		expect(sent).toEqual([])
 	})
 
+	it('keeps a second quick choice when the first one lands, and a choice that didn\'t save', async () => {
+		const {wrapper, sent} = await open(home())
+		const radio = (value: string) => wrapper.findAll('input[type="radio"]').find(input => input.attributes('value') === value)
+		await radio('heather')?.setValue(true)
+		await radio('dark')?.setValue(true)
+		await flushPromises()
+		expect(useTheme().choice.value).toEqual({theme: 'heather', mode: 'dark'})
+		expect(saved(sent)?.frontend_settings).toEqual({[THEME_SETTING]: {theme: 'heather', mode: 'dark'}})
+		// Another setting saved after doesn't bring an older theme back.
+		await radio('light')?.setValue(true)
+		await choose(wrapper, '[data-week-start]', '0')
+		expect(useTheme().choice.value.mode).toBe('light')
+	})
+
 	it('doesn\'t save a theme that another tab chose', async () => {
 		const {sent} = await open(home())
 		window.dispatchEvent(new StorageEvent('storage', {key: 'cria.theme', newValue: JSON.stringify({theme: 'heather', mode: 'dark'})}))
@@ -402,6 +416,24 @@ describe('other apps', () => {
 		expect(wrapper.findAll('[data-caldav-token]')).toHaveLength(1)
 	})
 
+	it('allows a token everything in its areas when asked to', async () => {
+		const {wrapper, sent} = await open(home())
+		await wrapper.find('[data-api-add]').trigger('click')
+		await flushPromises()
+		const form = wrapper.find('[data-api-form]')
+		await form.find('input').setValue('A script')
+		await form.find('[data-may] select').setValue('all')
+		await form.find('[data-area="tasks"] input').setValue(true)
+		await form.trigger('submit')
+		await flushPromises()
+		expect((sent.at(-1)?.body as {permissions: unknown}).permissions).toEqual({tasks: ['read_all', 'create']})
+	})
+
+	it('says so when the calendar tokens can\'t be loaded', async () => {
+		const {wrapper} = await open(home({caldavFails: true}))
+		expect(wrapper.find('[data-caldav-failed]').text()).toContain('The server has a problem.')
+	})
+
 	it('leaves calendar tokens out where the server has no CalDAV', async () => {
 		const {wrapper, sent} = await open(home({server: {caldav_enabled: false}}))
 		expect(wrapper.find('[data-caldav]').exists()).toBe(false)
@@ -418,14 +450,20 @@ describe('other apps', () => {
 		await form.trigger('submit')
 		await flushPromises()
 		expect(form.find('[role="alert"]').text()).toBe('Choose at least one thing the token may work with.')
+		// Read only, unless more is asked for: an area with nothing to read is said.
 		await form.find('[data-area="tasks"] input').setValue(true)
+		await form.find('[data-area="migration"] input').setValue(true)
+		await form.trigger('submit')
+		await flushPromises()
+		expect(form.find('[role="alert"]').text()).toContain('There is nothing to read in: Migration.')
+		await form.find('[data-area="migration"] input').setValue(false)
 		await form.trigger('submit')
 		await flushPromises()
 		expect(sent.at(-1)).toEqual({method: 'POST', path: '/tokens', body: {
 			title: 'Home automation',
 			// 90 days from the 23rd of December, to the end of that day.
 			expires_at: '2027-03-24T00:00:00.000Z',
-			permissions: {tasks: ['read_all', 'create']},
+			permissions: {tasks: ['read_all']},
 		}})
 		expect(wrapper.find('[data-api-made] code').text()).toBe('tk_api-token-in-clear')
 		expect(wrapper.find('[data-api-form]').exists()).toBe(false)

@@ -16,8 +16,29 @@
 			<p class="text-sm text-muted">
 				A calendar or to-do app signs in with your username, {{ user?.username }}, and one of these tokens as its password, at <code class="break-all">{{ caldavAddress }}</code>.
 			</p>
+			<p
+				v-if="caldav.isPending.value"
+				class="text-muted"
+				role="status"
+			>
+				Loading…
+			</p>
+			<p
+				v-else-if="caldav.isError.value"
+				class="flex flex-wrap items-center gap-3 text-danger"
+				role="alert"
+				data-caldav-failed
+			>
+				{{ sayProblem(caldav.error.value, 'The tokens couldn\'t be loaded.') }}
+				<CButton
+					:busy="caldav.isFetching.value"
+					@click="caldav.refetch()"
+				>
+					Try again
+				</CButton>
+			</p>
 			<ul
-				v-if="caldav.data.value?.length"
+				v-else-if="caldav.data.value?.length"
 				class="flex flex-col"
 			>
 				<li
@@ -134,6 +155,13 @@
 					label="Works for"
 					:options="LASTS"
 				/>
+				<SelectField
+					v-model="may"
+					label="It may"
+					:options="MAYS"
+					:hint="may === 'read' ? 'It can look at what is in the areas below, and change nothing.' : 'It can do everything you can in the areas below: add, change and delete.'"
+					data-may
+				/>
 				<fieldset class="flex flex-col">
 					<legend class="text-sm font-medium">
 						What it may work with
@@ -211,13 +239,14 @@ import CTextField from '@/components/ui/CTextField.vue'
 import {useAttempt} from '@/settings/attempt'
 import {sayWhen} from '@/settings/when'
 import {addDays, dateLabel, dayIn, startOfDay} from '@/tasks/days'
-import {useNow} from '@/tasks/now'
+import {useClock, useNow} from '@/tasks/now'
 
 // What other programs sign in with: calendar apps over CalDAV, and anything else over the API.
 
 const {user} = useSession()
 const info = useServerInfo()
 const {zone, today} = useNow()
+const clock = useClock()
 const {attempt, said, problem} = useAttempt()
 
 const caldavAddress = computed(() => `${apiOrigin(window.API_URL ?? '', window.location.origin)}/dav/principals/${user.value?.username ?? ''}/`)
@@ -249,6 +278,12 @@ const LASTS = [
 	{value: '365', label: 'A year'},
 ] as const
 const lasts = ref('90')
+const MAYS = [
+	{value: 'read', label: 'Read only'},
+	{value: 'all', label: 'Read and change'},
+] as const
+/** Reading only, unless more is asked for: a token that leaks can then do no harm to the tasks. */
+const may = ref('read')
 const allowed = ref(new Set<string>())
 const formProblem = ref('')
 const madeApi = ref('')
@@ -282,7 +317,7 @@ function expiryOf(at: string | undefined): string {
 		return ''
 	}
 	// The last day it works on, as the person counts days: it stops when the next one begins.
-	return when.getTime() < Date.now() ? 'Expired' : `Works through ${dateLabel(dayIn(new Date(when.getTime() - 1), zone.value), today.value)}`
+	return when.getTime() < clock.value.getTime() ? 'Expired' : `Works through ${dateLabel(dayIn(new Date(when.getTime() - 1), zone.value), today.value)}`
 }
 
 async function createApi(): Promise<void> {
@@ -291,8 +326,15 @@ async function createApi(): Promise<void> {
 		formProblem.value = 'Choose at least one thing the token may work with.'
 		return
 	}
-	// Everything that can be done in the areas chosen.
-	const permissions = Object.fromEntries([...allowed.value].map(area => [area, Object.keys(routes.data.value?.[area] ?? {})]))
+	// In the areas chosen: everything that can be done there, or only what reads (a GET changes nothing).
+	const permissions = Object.fromEntries([...allowed.value].map(area => [area, Object.entries(routes.data.value?.[area] ?? {})
+		.filter(([, route]) => may.value === 'all' || route.method === 'GET')
+		.map(([name]) => name)]))
+	const nothing = Object.entries(permissions).filter(([, names]) => names.length === 0).map(([area]) => sayArea(area))
+	if (nothing.length > 0) {
+		formProblem.value = `There is nothing to read in: ${nothing.join(', ')}. Leave that out, or choose "Read and change".`
+		return
+	}
 	// To the end of the day that many days on, as the person counts days.
 	const expires = startOfDay(addDays(today.value, Number(lasts.value) + 1), zone.value).toISOString()
 	madeApi.value = ''
@@ -301,6 +343,7 @@ async function createApi(): Promise<void> {
 		adding.value = false
 		title.value = ''
 		allowed.value = new Set()
+		may.value = 'read'
 		said.value = ''
 		problem.value = ''
 	} catch (error) {
