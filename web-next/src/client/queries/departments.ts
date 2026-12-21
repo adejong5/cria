@@ -1,0 +1,246 @@
+import {computed, type MaybeRefOrGetter, toValue} from 'vue'
+import {type QueryClient, useQuery, useQueryClient} from '@tanstack/vue-query'
+import {
+	criaDepartmentsCreate,
+	criaDepartmentsDelete,
+	criaDepartmentsList,
+	criaDepartmentsOrder,
+	criaDepartmentsSuggest,
+	criaDepartmentsTasks,
+	criaDepartmentsUpdate,
+	criaTaskDepartmentDelete,
+	criaTaskDepartmentRead,
+	criaTaskDepartmentUpdate,
+} from '@/client/generated/sdk.gen'
+import type {CriaStoreDepartment} from '@/client/generated/types.gen'
+import {everyPage} from '@/client/pages'
+import {departmentsKey, isTaskDepartment, placedKey, taskDepartmentKey} from '@/client/queries/keys'
+
+// A list with departments is a store: its tasks are what to buy, and its
+// departments are in the order the store is walked.
+
+/** A department of a store, as the screens hold it. */
+export type Department = CriaStoreDepartment & {id: number, title: string}
+
+/**
+ * For how long a list's departments are taken as they were last told:
+ * they change seldom, and every list asks whether it has any.
+ */
+const FRESH_FOR = 300_000
+
+/** In no department. */
+export const NO_DEPARTMENT = 0
+
+/** What stands in for a department where an item is in none: under it, and to choose. */
+export const NONE = {id: NO_DEPARTMENT, title: 'No department'} as const
+
+function known(all: readonly CriaStoreDepartment[] | null | undefined): Department[] {
+	return (all ?? [])
+		.filter((each): each is Department => each.id !== undefined && each.title !== undefined)
+		.sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
+}
+
+async function ask(list: number): Promise<Department[]> {
+	return known((await criaDepartmentsList({path: {project: list}})).data)
+}
+
+/** A list's departments, in walking order. None for a list that is no store. */
+export function useDepartments(list: MaybeRefOrGetter<number | undefined>, wanted: MaybeRefOrGetter<boolean> = true) {
+	return useQuery({
+		queryKey: computed(() => departmentsKey(toValue(list))),
+		queryFn: ({queryKey: [, id]}) => ask(id!),
+		enabled: computed(() => toValue(list) !== undefined && toValue(wanted)),
+		staleTime: FRESH_FOR,
+	})
+}
+
+/**
+ * Which department each open task of a list is in, by the task's id: all
+ * of them, in as few requests as the server has pages. Asked again when
+ * the window is looked at again (someone else may have moved an item),
+ * and when an item shows that it says nothing of yet (StoreTasks).
+ */
+export function usePlaced(list: MaybeRefOrGetter<number | undefined>, wanted: MaybeRefOrGetter<boolean> = true) {
+	return useQuery({
+		queryKey: computed(() => placedKey(toValue(list))),
+		queryFn: async ({queryKey: [, id]}): Promise<Map<number, number>> => {
+			const all = await everyPage(async page => (await criaDepartmentsTasks({path: {project: id!}, query: {page}})).data)
+			// The server leaves out the tasks in no department. One can be written in here as in none (placeNew).
+			return new Map(all.flatMap(each => each.task_id !== undefined && each.department_id ? [[each.task_id, each.department_id]] : []))
+		},
+		enabled: computed(() => toValue(list) !== undefined && toValue(wanted)),
+	})
+}
+
+/** The department one task is in, for its panel. NO_DEPARTMENT: none. */
+export function useTaskDepartment(task: MaybeRefOrGetter<number | undefined>, wanted: MaybeRefOrGetter<boolean> = true) {
+	return useQuery({
+		queryKey: computed(() => taskDepartmentKey(toValue(task))),
+		queryFn: async ({queryKey: [, id]}): Promise<number> => (await criaTaskDepartmentRead({path: {task: id!}})).data.department_id ?? NO_DEPARTMENT,
+		enabled: computed(() => toValue(task) !== undefined && toValue(wanted)),
+	})
+}
+
+/**
+ * Puts a task that was just made where the store remembers its name
+ * going: "milk" under the department milk was last put in. Nothing is
+ * done in a list that is no store, or for a name it hasn't seen. Not
+ * waited for by what makes the task: it shows at once, and under its
+ * department a moment later. A failure leaves it in no department.
+ */
+export async function placeNew(queries: QueryClient, list: number, task: number, title: string): Promise<void> {
+	// Where which item is in which is held, the new one is said to be in none
+	// for now: it needn't be asked about when it shows (StoreTasks).
+	queries.setQueryData<Map<number, number>>(placedKey(list), held => held && new Map(held).set(task, NO_DEPARTMENT))
+	// Whether the list is a store is asked at most once in a while: most lists aren't.
+	const all = await queries.fetchQuery({queryKey: departmentsKey(list), queryFn: () => ask(list), staleTime: FRESH_FOR})
+	if (!all.length) {
+		return
+	}
+	const {department} = (await criaDepartmentsSuggest({path: {project: list}, query: {title}})).data
+	if (department?.id !== undefined) {
+		const to = department.id
+		await criaTaskDepartmentUpdate({path: {task}, body: {department_id: to}})
+		// Which is in which has changed by this one: written where it is held. An answer
+		// that is on its way may be from before, and is given up.
+		await queries.cancelQueries({queryKey: placedKey(list), exact: true})
+		queries.setQueryData<Map<number, number>>(placedKey(list), held => held && new Map(held).set(task, to))
+	}
+}
+
+// How many moves are on their way, for each list: counted together for
+// everything that moves an item (its row, its panel).
+const moves = new WeakMap<QueryClient, Map<number, number>>()
+
+/**
+ * Putting a task in a department, or in none. It shows at once. The
+ * store remembers the department for the task's name: that is the
+ * server's doing.
+ */
+export function usePutInDepartment() {
+	const queries = useQueryClient()
+	const underway = moves.get(queries) ?? new Map<number, number>()
+	moves.set(queries, underway)
+	return async function put(task: number, list: number, department: number): Promise<void> {
+		underway.set(list, (underway.get(list) ?? 0) + 1)
+		// An answer on its way is about the task where it was.
+		await Promise.all([
+			queries.cancelQueries({queryKey: placedKey(list), exact: true}),
+			queries.cancelQueries({queryKey: taskDepartmentKey(task), exact: true}),
+		])
+		queries.setQueryData<Map<number, number>>(placedKey(list), held => {
+			if (!held) {
+				return held
+			}
+			const now = new Map(held)
+			if (department === NO_DEPARTMENT) {
+				now.delete(task)
+			} else {
+				now.set(task, department)
+			}
+			return now
+		})
+		// Where a panel asks for it: also one that has no answer yet, or whose asking failed.
+		if (queries.getQueryState(taskDepartmentKey(task))) {
+			queries.setQueryData<number>(taskDepartmentKey(task), department)
+		}
+		try {
+			if (department === NO_DEPARTMENT) {
+				await criaTaskDepartmentDelete({path: {task}})
+			} else {
+				await criaTaskDepartmentUpdate({path: {task}, body: {department_id: department}})
+			}
+		} catch (error) {
+			// Back to what the server has.
+			void queries.invalidateQueries({queryKey: taskDepartmentKey(task), exact: true})
+			throw error
+		} finally {
+			// Which is in which is asked again after the last move: it was put back when it
+			// failed, and may have been asked meanwhile (an item was checked off) and answered as it was before.
+			const left = (underway.get(list) ?? 1) - 1
+			underway.set(list, left)
+			if (left === 0) {
+				void queries.invalidateQueries({queryKey: placedKey(list), exact: true})
+			}
+		}
+	}
+}
+
+/** The orders of one list's departments that are on their way: the last request, and how many were asked for. */
+interface Turn {
+	sending: Promise<unknown>
+	asked: number
+}
+
+// A list's orders are sent one after the other, so that the server ends
+// on the last one asked for, and only the answer to that one is shown:
+// an earlier answer would put back what was moved since. Kept for each
+// list, for everything that orders departments (the dialog is in the
+// sidebar and on the list's page).
+const turns = new WeakMap<QueryClient, Map<number, Turn>>()
+
+/** Adding, renaming, deleting and ordering a list's departments. The server wants write access to the list. */
+export function useDepartmentChanges(list: MaybeRefOrGetter<number>) {
+	const queries = useQueryClient()
+	const key = () => departmentsKey(toValue(list))
+	const hold = (change: (held: Department[]) => Department[]) => queries.setQueryData<Department[]>(key(), held => change(held ?? []))
+
+	/** The new one comes last. */
+	async function add(title: string): Promise<Department> {
+		const [made] = known([(await criaDepartmentsCreate({path: {project: toValue(list)}, body: {title}})).data])
+		if (!made) {
+			throw new Error('The server made a department without saying which.')
+		}
+		hold(held => [...held.filter(each => each.id !== made.id), made])
+		return made
+	}
+
+	async function rename(department: Department, title: string): Promise<void> {
+		const saved = (await criaDepartmentsUpdate({path: {project: toValue(list), department: department.id}, body: {title}})).data
+		hold(held => held.map(each => each.id === department.id ? {...each, ...saved, id: each.id, title: saved.title ?? title} : each))
+	}
+
+	/** Its tasks are left without a department. */
+	async function remove(department: Department): Promise<void> {
+		await criaDepartmentsDelete({path: {project: toValue(list), department: department.id}})
+		hold(held => held.filter(each => each.id !== department.id))
+		// Which task is in which, too: for the list, and for each task whose panel holds it.
+		void queries.invalidateQueries({queryKey: placedKey(toValue(list))})
+		void queries.invalidateQueries({predicate: isTaskDepartment})
+	}
+
+	const orders = turns.get(queries) ?? new Map<number, Turn>()
+	turns.set(queries, orders)
+
+	/**
+	 * Puts them in this order, by their ids. It shows at once, and is put
+	 * back when the server refuses the last order asked for: that is when
+	 * this fails.
+	 */
+	async function order(ids: readonly number[]): Promise<void> {
+		const project = toValue(list)
+		const turn = orders.get(project) ?? {sending: Promise.resolve(), asked: 0}
+		orders.set(project, turn)
+		const mine = ++turn.asked
+		await queries.cancelQueries({queryKey: departmentsKey(project), exact: true})
+		queries.setQueryData<Department[]>(departmentsKey(project), held => ids.flatMap(id => (held ?? []).filter(each => each.id === id)))
+		const sent = turn.sending.catch(() => undefined).then(() => criaDepartmentsOrder({path: {project}, body: {department_ids: [...ids]}}))
+		turn.sending = sent
+		try {
+			const now = known((await sent).data)
+			if (mine === turn.asked) {
+				queries.setQueryData<Department[]>(departmentsKey(project), now)
+			}
+		} catch (error) {
+			// A later order is on its way: that one says how it ends, and this one failing isn't the person's news.
+			if (mine !== turn.asked) {
+				return
+			}
+			// As the server has them: this order isn't there, and an earlier one may be.
+			await queries.invalidateQueries({queryKey: departmentsKey(project), exact: true})
+			throw error
+		}
+	}
+
+	return {add, rename, remove, order}
+}

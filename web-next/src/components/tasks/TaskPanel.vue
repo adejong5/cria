@@ -168,6 +168,12 @@
 					</div>
 				</div>
 
+				<DepartmentField
+					v-if="task.project_id !== undefined"
+					:task="id"
+					:list="task.project_id"
+				/>
+
 				<PickMany
 					label="Labels"
 					add="Add a label"
@@ -336,6 +342,7 @@ import {useListPeople} from '@/client/queries/people'
 import {NotUnder, useSubtasks} from '@/client/queries/subtasks'
 import {useChangeTask, useTask} from '@/client/queries/task'
 import AttachmentsField from '@/components/tasks/panel/AttachmentsField.vue'
+import DepartmentField from '@/components/tasks/panel/DepartmentField.vue'
 import CommentsField from '@/components/tasks/panel/CommentsField.vue'
 import EventLine from '@/components/tasks/panel/EventLine.vue'
 import TaskFacts from '@/components/tasks/panel/TaskFacts.vue'

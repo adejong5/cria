@@ -1,13 +1,15 @@
 import {ref} from 'vue'
 
 /** The orders a list can be shown in. */
-export type Sort = 'manual' | 'title' | 'due' | 'priority'
+export type Sort = 'manual' | 'title' | 'due' | 'priority' | 'department'
 
 export const sorts: readonly {value: Sort, label: string}[] = [
 	{value: 'manual', label: 'Manual'},
 	{value: 'title', label: 'A to Z'},
 	{value: 'due', label: 'Due date'},
 	{value: 'priority', label: 'Priority'},
+	// Only for a list that has departments: a store (ListTasks).
+	{value: 'department', label: 'Department'},
 ]
 
 export const DEFAULT_SORT: Sort = 'manual'
@@ -16,11 +18,13 @@ export const DEFAULT_SORT: Sort = 'manual'
  * How the server is asked for an order. Each ends on the id, so that two
  * tasks alike in what they are sorted by keep their places from page to
  * page. Manual is the list view's own order (`position`), and asked of the
- * view.
+ * view. By department, the server is asked by title: the departments
+ * are put together here (StoreTasks), and within one the items are A to Z.
  */
 export function sortParams(sort: Sort): {sort_by: string[], order_by: string[]} {
 	switch (sort) {
 		case 'title':
+		case 'department':
 			return {sort_by: ['title', 'id'], order_by: ['asc', 'asc']}
 		case 'due':
 			return {sort_by: ['due_date', 'id'], order_by: ['asc', 'asc']}

@@ -41,6 +41,27 @@ export function isLabelled(key: readonly unknown[]): boolean {
 	return key[0] === TASKS[0] && key[1] === labelledKey(undefined)[1]
 }
 
+/** The key of a list's departments; everything about them is held under it. */
+export function departmentsKey(list: number | undefined) {
+	return ['departments', list] as const
+}
+
+/** The key of which department each open task of a list is in. */
+export function placedKey(list: number | undefined) {
+	return [...departmentsKey(list), 'tasks'] as const
+}
+
+/** The key of the department one task is in, as its panel holds it: under the task's own. */
+export function taskDepartmentKey(task: number | undefined) {
+	return [...oneKey(task), 'department'] as const
+}
+
+/** Whether a query is the department of one task. */
+export function isTaskDepartment(query: Pick<Query, 'queryKey'>): boolean {
+	const key = query.queryKey
+	return key[0] === oneKey(undefined)[0] && key.length === 3 && key[2] === taskDepartmentKey(undefined)[2]
+}
+
 /** The key of how many tasks a label is on. */
 export function labelUseKey(label: number | undefined) {
 	return ['label-use', label] as const
