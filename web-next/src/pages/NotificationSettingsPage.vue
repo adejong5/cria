@@ -209,8 +209,22 @@
 		</template>
 
 		<!-- Which kinds are pushed: the person's choice, for all their browsers. -->
+		<p
+			v-if="pushKinds.isLoadingError.value"
+			class="flex flex-wrap items-center gap-3 text-danger"
+			role="alert"
+			data-no-kinds
+		>
+			{{ sayProblem(pushKinds.error.value, 'What you are notified about couldn\'t be loaded.') }}
+			<CButton
+				:busy="pushKinds.isFetching.value"
+				@click="pushKinds.refetch()"
+			>
+				Try again
+			</CButton>
+		</p>
 		<section
-			v-if="kinds.length > 0"
+			v-else-if="kinds.length > 0"
 			class="flex flex-col gap-2"
 			:aria-labelledby="id + '-kinds'"
 		>

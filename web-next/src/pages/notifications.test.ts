@@ -355,6 +355,18 @@ describe('the notification settings', () => {
 		expect(push.types).toEqual({'task.reminder': false, 'task.comment': false})
 	})
 
+	it('say so when the kinds can\'t be loaded, and try again', async () => {
+		device = standInDevice()
+		const world = home({push: {}, fails: path => path === '/push/settings'})
+		const {wrapper} = await open(world, NotificationSettingsPage)
+		expect(wrapper.find('[data-no-kinds]').text()).toContain('The server has a problem. Try again in a moment.')
+		expect(wrapper.find('[data-kinds]').exists()).toBe(false)
+		world.fails = undefined
+		await wrapper.find('[data-no-kinds] button').trigger('click')
+		await flushPromises()
+		expect(wrapper.findAll('[data-kind]')).toHaveLength(4)
+	})
+
 	it('put a kind back when the server refuses, and say so', async () => {
 		device = standInDevice()
 		const {wrapper} = await settings({types: {'task.reminder': true}}, {refuses: () => true})

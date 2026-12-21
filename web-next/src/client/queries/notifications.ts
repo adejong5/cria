@@ -45,6 +45,8 @@ export function useUnread(wanted: MaybeRefOrGetter<boolean> = true) {
 		queryFn: async () => (await notificationsList({query: {page: 1}})).data,
 		enabled: computed(() => toValue(wanted)),
 		refetchInterval: ASK_EVERY,
+		// Shown in more than one place: coming to another of them doesn't ask again.
+		staleTime: ASK_EVERY,
 	})
 	return computed(() => {
 		const items = newest.data.value?.items ?? []
@@ -122,12 +124,13 @@ function isSubscription(subscription: CriaPushSubscription): subscription is Sub
 	return typeof subscription.id === 'number'
 }
 
+async function readSubscriptions(): Promise<Subscription[]> {
+	return ((await criaPushSubscriptionsList()).data ?? []).filter(isSubscription)
+}
+
 /** The browsers that get the person's pushes, the most recently used first. */
 export function useSubscriptions() {
-	return useQuery({
-		queryKey: SUBSCRIPTIONS,
-		queryFn: async () => ((await criaPushSubscriptionsList()).data ?? []).filter(isSubscription),
-	})
+	return useQuery({queryKey: SUBSCRIPTIONS, queryFn: readSubscriptions})
 }
 
 /** The address of this browser's own subscription, or null: what the server's list knows it by. */
@@ -255,7 +258,8 @@ export async function keepSubscribed(queries: QueryClient, user: number): Promis
 		const before = await endpointHere()
 		// The one it has, unless that was made with other keys: then a new one.
 		const subscription = await subscribeHere(key)
-		const saved = (await criaPushSubscriptionsList()).data ?? []
+		// Read now, and kept for the settings to show.
+		const saved = await queries.fetchQuery({queryKey: SUBSCRIPTIONS, queryFn: readSubscriptions})
 		if (subscription.endpoint === before && saved.some(each => each.endpoint === before)) {
 			return
 		}

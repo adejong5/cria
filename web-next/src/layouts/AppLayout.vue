@@ -68,7 +68,8 @@
 					class="flex items-center gap-2 hover:text-text"
 				>
 					{{ link.label }}
-					<UnreadCount v-if="link.name === 'notifications'" />
+					<!-- Only where it shows: on a phone the count is on More. -->
+					<UnreadCount v-if="wide && link.name === 'notifications'" />
 				</RouterLink>
 				<!-- Not a route of this app: the stock app, served beside it. -->
 				<a
@@ -129,7 +130,7 @@
 					<NavIcon :path="item.icon" />
 					<!-- The notifications are behind More. -->
 					<UnreadCount
-						v-if="item.name === 'more'"
+						v-if="!wide && item.name === 'more'"
 						class="absolute -right-4 -top-1"
 					/>
 				</span>
