@@ -29,11 +29,11 @@ function apiClient(token?: string): Client {
 	}))
 }
 
-let made = 0
+let signUps = 0
 
 /** Signs up someone new, with nothing but their inbox. */
 export async function newPerson(): Promise<Person> {
-	const username = `e2e${Date.now().toString(36)}${process.pid}n${made++}`
+	const username = `e2e${Date.now().toString(36)}${process.pid}n${signUps++}`
 	const password = 'a long password'
 	const nobody = apiClient()
 	await authRegister({client: nobody, body: {username, email: `${username}@example.com`, password}})

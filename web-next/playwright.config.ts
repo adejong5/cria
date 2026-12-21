@@ -8,7 +8,6 @@ import {ADDRESS, PORT} from './e2e/address'
 // tests. Every test signs up a person of its own, so none sees another's
 // tasks and the order they run in doesn't matter.
 
-const address = ADDRESS
 // Where the server keeps its files for the run: emptied before it starts.
 const home = join(import.meta.dirname, 'e2e/.run/home')
 
@@ -24,7 +23,7 @@ export default defineConfig({
 	failOnFlakyTests: Boolean(process.env.CI),
 	reporter: process.env.CI ? [['list'], ['html', {open: 'never'}]] : 'list',
 	use: {
-		baseURL: address,
+		baseURL: ADDRESS,
 		// A failing test keeps what it did and what it looked like.
 		trace: 'retain-on-failure',
 		screenshot: 'only-on-failure',
@@ -39,14 +38,14 @@ export default defineConfig({
 	],
 	webServer: {
 		command: `rm -rf '${home}' && mkdir -p '${home}' && exec ./e2e/.run/cria web`,
-		url: `${address}/api/v2/info`,
+		url: `${ADDRESS}/api/v2/info`,
 		reuseExistingServer: false,
 		timeout: 60_000,
 		stdout: 'ignore',
 		stderr: 'pipe',
 		env: {
 			VIKUNJA_SERVICE_INTERFACE: `127.0.0.1:${PORT}`,
-			VIKUNJA_SERVICE_PUBLICURL: `${address}/`,
+			VIKUNJA_SERVICE_PUBLICURL: `${ADDRESS}/`,
 			VIKUNJA_SERVICE_ROOTPATH: home,
 			VIKUNJA_DATABASE_TYPE: 'sqlite',
 			VIKUNJA_DATABASE_PATH: join(home, 'cria.db'),
