@@ -1,6 +1,6 @@
 import {apiOrigin} from '@/client/apiUrl'
 import {workerApi} from '@/worker/api'
-import {onClick, onPush, type Page, type Scope} from '@/worker/handlers'
+import {ofApp, onClick, onPush, type Page, type Scope} from '@/worker/handlers'
 
 // Cria's service worker: it shows the server's pushes as notifications,
 // and does what their buttons say. It answers no page loads and keeps no
@@ -18,7 +18,7 @@ interface WorkerScope {
 	location: {href: string, origin: string}
 	registration: {showNotification(title: string, options: object): Promise<void>}
 	clients: {
-		matchAll(options: {type: 'window', includeUncontrolled: boolean}): Promise<(Page & {url: string, navigate(url: string): Promise<unknown>})[]>
+		matchAll(options: {type: 'window', includeUncontrolled: boolean}): Promise<(Page & {navigate(url: string): Promise<unknown>})[]>
 		openWindow(url: string): Promise<unknown>
 		claim(): Promise<void>
 	}
@@ -38,7 +38,7 @@ const api = workerApi(apiOrigin(new URL(worker.location.href).searchParams.get('
 const pages = () => worker.clients.matchAll({type: 'window', includeUncontrolled: true})
 const scope: Scope = {
 	show: note => worker.registration.showNotification(note.title, note.options),
-	pages,
+	pages: async () => (await pages()).filter(page => ofApp(page.url)),
 	open: path => worker.clients.openWindow(path),
 }
 

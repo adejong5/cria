@@ -3,7 +3,7 @@ import {authLogin, authLogout, authOpenidCallback, authRefreshToken, userShow} f
 import type {UserInfoBody} from '@/client/generated/types.gen'
 import {ApiProblem} from '@/client/problem'
 import {webAddress} from '@/auth/webAddress'
-import {isFresh, readToken, REFRESH_LOCK, storedToken, storeToken, TOKEN_KEY} from '@/auth/token'
+import {isFresh, readToken, REFRESH_LOCK, REFRESH_MARGIN, storedToken, storeToken, TOKEN_KEY} from '@/auth/token'
 
 /** The server's code for "confirm your email address before you sign in". */
 export const CODE_EMAIL_NOT_CONFIRMED = 1012
@@ -13,9 +13,6 @@ export const CODE_EMAIL_NOT_CONFIRMED = 1012
  * app". It answers the same to no code and to a wrong one.
  */
 export const CODE_NEEDED = 1017
-
-/** A token is replaced this long before it stops working, in seconds. */
-const REFRESH_MARGIN = 30
 
 type Status = 'unknown' | 'in' | 'out'
 

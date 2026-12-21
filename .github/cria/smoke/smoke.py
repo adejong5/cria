@@ -267,18 +267,26 @@ def push_check(base, reader, name):
                 time.sleep(1)
             return None
 
-        def shown():
-            """The titles of the notifications the worker is showing."""
-            return browser.execute_async_script('''
-                const done = arguments[0];
-                navigator.serviceWorker.ready
-                    .then(registration => registration.getNotifications())
-                    .then(notes => done(notes.map(note => note.title)), error => done([String(error)]));''')
+        def shown(title):
+            """Waits up to half a minute for the worker to show a notification
+            with this title: it tells the pages before the notification is up.
+            Returns whether it came, and the titles that are showing."""
+            titles = []
+            for _ in range(30):
+                titles = browser.execute_async_script('''
+                    const done = arguments[0];
+                    navigator.serviceWorker.ready
+                        .then(registration => registration.getNotifications())
+                        .then(notes => done(notes.map(note => note.title)), error => done([String(error)]));''')
+                if title in titles:
+                    return True, titles
+                time.sleep(1)
+            return False, titles
 
         status, result = reader.call('POST', '/push/test')
         check('the test push is sent', status == 200 and result.get('sent') == 1, result)
         check("the app's service worker receives it", received(lambda m: m.get('type') == 'cria.test') is not None)
-        check('and shows it as a notification', 'Cria' in shown(), shown())
+        check('and shows it as a notification', *shown('Cria'))
 
         # A real notification: another user assigns a task.
         boss.new_user('boss')

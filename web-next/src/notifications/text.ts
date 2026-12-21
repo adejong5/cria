@@ -1,5 +1,6 @@
 import type {DatabaseNotification} from '@/client/generated/types.gen'
 import {inert} from '@/notes/html'
+import {idOf} from '@/worker/message'
 
 // What a notification of the list says, and where it leads. The server
 // stores each with what it is about (a task, a list, who did it); the
@@ -28,10 +29,6 @@ function fields(value: unknown): Fields {
 
 function text(value: unknown): string {
 	return typeof value === 'string' ? value.trim() : ''
-}
-
-function id(value: unknown): number | undefined {
-	return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : undefined
 }
 
 function nameOf(person: Fields): string {
@@ -70,7 +67,7 @@ export function sayNotification(notification: DatabaseNotification, me: number |
 		at: instant(notification.created),
 		unread: isUnread(notification),
 	}
-	const taskId = id(task.id)
+	const taskId = idOf(task.id)
 	switch (notification.name) {
 		case 'task.reminder':
 			return {...said, text: `Reminder: ${title}`, task: taskId}
@@ -82,7 +79,7 @@ export function sayNotification(notification: DatabaseNotification, me: number |
 			return {...said, text: `${doer} mentioned you in ${title}`, task: taskId}
 		case 'task.assigned': {
 			const assignee = fields(about.assignee)
-			const who = id(assignee.id) === me ? 'you' : nameOf(assignee)
+			const who = idOf(assignee.id) === me ? 'you' : nameOf(assignee)
 			return {...said, text: `${doer} assigned ${title} to ${who}`, task: taskId}
 		}
 		case 'task.created':
@@ -91,10 +88,10 @@ export function sayNotification(notification: DatabaseNotification, me: number |
 			// Nothing to open: the task is gone.
 			return {...said, text: `${doer} deleted ${title}`}
 		case 'project.created':
-			return {...said, text: `${doer} made the list ${text(list.title) || 'without a name'}`, list: id(list.id)}
+			return {...said, text: `${doer} made the list ${text(list.title) || 'without a name'}`, list: idOf(list.id)}
 		case 'team.member.added': {
 			const member = fields(about.member)
-			const who = id(member.id) === me ? 'you' : nameOf(member)
+			const who = idOf(member.id) === me ? 'you' : nameOf(member)
 			return {...said, text: `${doer} added ${who} to the team ${text(fields(about.team).name)}`.trim()}
 		}
 		case 'data.export.ready':

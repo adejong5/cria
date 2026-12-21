@@ -1,4 +1,5 @@
 import {vi} from 'vitest'
+import {keyBytes} from '@/notifications/device'
 
 // For tests: a browser that can get pushes, as far as the app asks it.
 // What it has (its permission, its subscription) is the test's to set
@@ -23,11 +24,6 @@ export interface Device {
 	say(news: unknown): void
 }
 
-function bytesOf(key: string): ArrayBuffer {
-	const padded = (key + '='.repeat((4 - key.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/')
-	return Uint8Array.from(atob(padded), char => char.charCodeAt(0)).buffer
-}
-
 function keyOf(bytes: Uint8Array): string {
 	return btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 }
@@ -47,7 +43,7 @@ export function standInDevice(start: Partial<Device> = {}): Device {
 	}
 	const subscription = () => device.subscription && {
 		endpoint: device.subscription.endpoint,
-		options: {applicationServerKey: bytesOf(device.subscription.key)},
+		options: {applicationServerKey: keyBytes(device.subscription.key).buffer},
 		toJSON: () => ({endpoint: device.subscription?.endpoint, keys: {p256dh: 'p256dh-of-the-browser', auth: 'auth-of-the-browser'}}),
 		unsubscribe: async () => {
 			device.subscription = null

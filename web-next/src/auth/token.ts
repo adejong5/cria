@@ -11,6 +11,9 @@ export const TOKEN_KEY = 'token'
  */
 export const REFRESH_LOCK = 'vikunja-token-refresh'
 
+/** A token is replaced this long before it stops working, in seconds. */
+export const REFRESH_MARGIN = 30
+
 /** What the server puts in a token for a signed-in user (not a link share). */
 const USER_TOKEN = 1
 

@@ -3,7 +3,7 @@ import {fromNow, makeToken} from '@/auth/testToken'
 import {REFRESH_LOCK} from '@/auth/token'
 import {json, problem} from '@/client/testAnswers'
 import {workerApi} from '@/worker/api'
-import {type Api, onClick, onPush, type Outcome, type Page, type Scope, SNOOZE_MINUTES} from '@/worker/handlers'
+import {type Api, ofApp, onClick, onPush, type Outcome, type Page, type Scope, SNOOZE_MINUTES} from '@/worker/handlers'
 import {isNews, type Note, noteOf, pathOf, readMessage, type WorkerNews} from '@/worker/message'
 
 afterEach(() => vi.unstubAllGlobals())
@@ -74,6 +74,7 @@ function surroundings(pages: Partial<Page>[] = []) {
 			shown.push(note)
 		},
 		pages: async () => pages.map((page, at) => ({
+			url: 'https://cria.example.com/today',
 			focus: async () => {
 				focused.push(at)
 			},
@@ -189,6 +190,14 @@ describe('the worker', () => {
 		expect(told).toEqual([{type: 'cria.open', path: '/tasks/12'}])
 	})
 
+	it('knows its own pages from the classic app\'s', () => {
+		expect(ofApp('https://cria.example.com/today')).toBe(true)
+		expect(ofApp('https://cria.example.com/classics')).toBe(true)
+		expect(ofApp('https://cria.example.com/classic')).toBe(false)
+		expect(ofApp('https://cria.example.com/classic/tasks/4')).toBe(false)
+		expect(ofApp('not an address')).toBe(false)
+	})
+
 	it('takes a button on a note without a task as a tap on the note', async () => {
 		const {scope, opened} = surroundings()
 		const {api, asked} = standInApi()
@@ -253,6 +262,13 @@ describe('the worker\'s way to the server', () => {
 		])
 		expect(asked[1]?.body).toEqual({minutes: 60})
 		expect(asked[2]?.body).toEqual({read: true})
+	})
+
+	it('continues the sign-in once for two buttons pressed at the same moment', async () => {
+		const asked = standInServer()
+		const api = workerApi('https://cria.example.com', undefined)
+		expect(await Promise.all([api.done(12), api.snooze(13, 60)])).toEqual(['ok', 'ok'])
+		expect(asked.filter(each => each.path.endsWith('/refresh'))).toHaveLength(1)
 	})
 
 	it('says signed out when the sign-in can\'t be continued', async () => {

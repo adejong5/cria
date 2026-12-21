@@ -40,7 +40,8 @@ export type WorkerNews =
 	/** A notification was tapped: show this path. */
 	| {type: 'cria.open', path: string}
 
-function id(value: unknown): number | undefined {
+/** An id as the server gives one, or undefined for anything else. */
+export function idOf(value: unknown): number | undefined {
 	return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : undefined
 }
 
@@ -62,8 +63,8 @@ export function readMessage(text: string): PushMessage {
 		type: typeof from.type === 'string' ? from.type : '',
 		title: title || 'Cria',
 		body: body || (title ? undefined : 'You have a new notification.'),
-		task_id: id(from.task_id),
-		notification_id: id(from.notification_id),
+		task_id: idOf(from.task_id),
+		notification_id: idOf(from.notification_id),
 		actions: Array.isArray(from.actions) ? from.actions.filter((each): each is string => typeof each === 'string') : undefined,
 	}
 }

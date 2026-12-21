@@ -6,6 +6,7 @@ import {type Note, noteOf, pathOf, type PushMessage, readMessage, type WorkerNew
 
 /** An open page of the app, as the worker sees it. */
 export interface Page {
+	url: string
 	focused?: boolean
 	visibilityState?: string
 	focus(): Promise<unknown>
@@ -15,7 +16,7 @@ export interface Page {
 /** The worker's own surroundings. */
 export interface Scope {
 	show(note: Note): Promise<void>
-	/** The app's open pages. */
+	/** This app's open pages: not the classic app's, which is served beside it (ofApp). */
 	pages(): Promise<Page[]>
 	/** Opens the app at a path, in a new window. */
 	open(path: string): Promise<unknown>
@@ -37,6 +38,15 @@ export interface Api {
 	snooze(task: number, minutes: number): Promise<Outcome>
 	/** Marks a notification of the list as read. */
 	read(notification: number): Promise<Outcome>
+}
+
+/** Whether an open page is this app's, and not the classic app's under /classic. */
+export function ofApp(url: string): boolean {
+	try {
+		return !/^\/classic(\/|$)/.test(new URL(url).pathname)
+	} catch {
+		return false
+	}
 }
 
 /** For how long Snooze puts a reminder off, in minutes. */
