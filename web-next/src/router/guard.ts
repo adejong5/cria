@@ -75,5 +75,9 @@ export function afterSession(at: Going, how: Ending | null, providerSignOut: str
 			? {go: 'away', address: providerSignOut}
 			: {go: 'to', to: {name: 'login', query: {notice: 'signed-out'}}}
 	}
+	if (how === 'password-set' || how === 'codes-on') {
+		// Their own doing: the sign-in page says what to do next, and leads back.
+		return {go: 'to', to: {name: 'login', query: {...nextQuery(at.fullPath), notice: how}}}
+	}
 	return withSession(at, false)
 }

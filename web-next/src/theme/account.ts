@@ -1,0 +1,45 @@
+import {watch} from 'vue'
+import {useSession} from '@/auth/session'
+import {frontendSettings, useSaveSettings} from '@/client/queries/settings'
+import {parseChoice, type ThemeChoice, useTheme} from '@/theme/useTheme'
+
+/** Where the choice is kept on the account: among what the apps keep for themselves, under a key of Cria's own. */
+export const THEME_SETTING = 'cria_theme'
+
+const same = (a: ThemeChoice, b: ThemeChoice) => a.theme === b.theme && a.mode === b.mode
+
+/** The choice the account has, or null when none was ever made there. */
+export function accountTheme(settings: Parameters<typeof frontendSettings>[0]): ThemeChoice | null {
+	const kept = frontendSettings(settings)[THEME_SETTING]
+	return kept === undefined || kept === null ? null : parseChoice(JSON.stringify(kept))
+}
+
+/**
+ * Keeps the theme with the person's settings, so that it follows them to
+ * another device. For the app as a whole (App.vue).
+ * - Signing in: the account's choice is shown, in place of the device's.
+ *   An account without one takes the device's the next time it is changed.
+ * - Choosing: the choice shows at once and is kept on the device as
+ *   before (useTheme), and is saved to the account. If that fails it
+ *   stays on the device, and is saved with the next choice.
+ */
+export function useAccountTheme(): void {
+	const {user} = useSession()
+	const {choice, choose} = useTheme()
+	const save = useSaveSettings()
+
+	watch(() => accountTheme(user.value?.settings), theirs => {
+		if (theirs !== null && !same(theirs, choice.value)) {
+			choose(theirs)
+		}
+	}, {immediate: true})
+
+	watch(() => ({...choice.value}), chosen => {
+		const settings = user.value?.settings
+		const theirs = accountTheme(settings)
+		if (user.value === null || (theirs !== null && same(theirs, chosen))) {
+			return
+		}
+		save.mutate({frontend_settings: {...frontendSettings(settings), [THEME_SETTING]: chosen}})
+	})
+}

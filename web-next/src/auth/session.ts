@@ -1,6 +1,6 @@
 import {computed, readonly, ref} from 'vue'
 import {authLogin, authLogout, authOpenidCallback, authRefreshToken, userShow} from '@/client/generated/sdk.gen'
-import type {UserInfoBody} from '@/client/generated/types.gen'
+import type {UserGeneralSettings, UserInfoBody} from '@/client/generated/types.gen'
 import {ApiProblem} from '@/client/problem'
 import {webAddress} from '@/auth/webAddress'
 import {isFresh, readToken, REFRESH_LOCK, REFRESH_MARGIN, storedToken, storeToken, TOKEN_KEY} from '@/auth/token'
@@ -25,7 +25,12 @@ let refreshing: Promise<string | null> | null = null
 let epoch = 0
 
 /** How the last session here ended: by signing out here, or in any other way. */
-export type Ending = 'signed-out' | 'ended'
+/**
+ * How a session ended: by signing out here, by itself (it ran out, it was
+ * ended elsewhere), or because the person did something here that ends
+ * every sign-in of theirs (a new password, two-factor codes turned on).
+ */
+export type Ending = 'signed-out' | 'ended' | 'password-set' | 'codes-on'
 const ending = ref<Ending | null>(null)
 /**
  * Where the OpenID provider ends its own session, after a sign-out here of
@@ -85,7 +90,7 @@ function personChanged(): void {
  * is no user's token at all: the classic app keeps a link share's under the
  * same key, and that is not this app's to take away.
  */
-function drop(signingOut = false): void {
+function drop(signingOut = false, how?: Ending): void {
 	const stored = storedToken()
 	const aUsers = readToken(stored) !== null
 	if (stored === token || (aUsers && (signingOut || !isFresh(stored)))) {
@@ -100,7 +105,7 @@ function drop(signingOut = false): void {
 	userFailed.value = false
 	status.value = 'out'
 	if (held) {
-		ending.value = signingOut ? 'signed-out' : 'ended'
+		ending.value = how ?? (signingOut ? 'signed-out' : 'ended')
 		personChanged()
 	}
 }
@@ -190,6 +195,36 @@ async function loadUser(): Promise<void> {
 		}
 		throw error
 	}
+}
+
+/**
+ * The person's settings as the server now has them, after they were saved
+ * here: everything that reads them (the time zone, the first day of the
+ * week, the name) follows at once.
+ */
+export function settingsSaved(settings: UserGeneralSettings): void {
+	if (user.value !== null) {
+		user.value = {...user.value, settings, name: settings.name ?? user.value.name}
+	}
+}
+
+/** Asks who is signed in again, after something of theirs changed that the settings don't hold (the email address). */
+export function reloadUser(): Promise<void> {
+	return status.value === 'in' ? loadUser() : Promise.resolve()
+}
+
+/** The sign-in of this browser, as the list of signed-in devices names it. */
+export function currentSessionId(): string | undefined {
+	return readToken(token)?.sessionId
+}
+
+/**
+ * The server ended every sign-in of the person, this one too (a new
+ * password, two-factor codes turned on): this tab doesn't wait to be
+ * refused to find out, and the sign-in page says why they are there.
+ */
+export function sessionEnded(how: 'password-set' | 'codes-on'): void {
+	drop(false, how)
 }
 
 /**

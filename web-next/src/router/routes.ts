@@ -22,6 +22,7 @@ export const routes: RouteRecordRaw[] = [
 	{path: '/today', name: 'today', component: () => import('@/pages/TodayPage.vue'), meta: {title: 'Today', needsPerson: true}},
 	{path: '/upcoming', name: 'upcoming', component: () => import('@/pages/UpcomingPage.vue'), meta: {title: 'Upcoming', needsPerson: true}},
 	{path: '/calendar', name: 'calendar', component: () => import('@/pages/CalendarPage.vue'), meta: {title: 'Calendar', needsPerson: true}},
+	{path: '/settings', name: 'settings', component: () => import('@/pages/SettingsPage.vue'), meta: {title: 'Settings', needsPerson: true}},
 	{path: '/settings/calendar', name: 'calendar-settings', component: () => import('@/pages/CalendarSettingsPage.vue'), meta: {title: 'Google Calendar'}},
 	{path: '/notifications', name: 'notifications', component: () => import('@/pages/NotificationsPage.vue'), meta: {title: 'Notifications', needsPerson: true}},
 	{path: '/settings/notifications', name: 'notification-settings', component: () => import('@/pages/NotificationSettingsPage.vue'), meta: {title: 'Notification settings', needsPerson: true}},

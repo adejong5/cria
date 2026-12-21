@@ -160,6 +160,8 @@ const notice = computed(() => {
 			return 'Your email address is confirmed. You can sign in now.'
 		case 'signed-out':
 			return 'You are signed out.'
+		case 'codes-on':
+			return 'Two-factor codes are on. Sign in again; you will be asked for a code.'
 		default:
 			return ''
 	}

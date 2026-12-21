@@ -67,6 +67,11 @@ describe('afterSession', () => {
 		expect(afterSession(going('/today'), 'signed-out', '')).toEqual({go: 'to', to: {name: 'login', query: {notice: 'signed-out'}}})
 	})
 
+	it('says why on the sign-in page after a new password or two-factor codes, and leads back', () => {
+		expect(afterSession(going('/settings'), 'password-set', '')).toEqual({go: 'to', to: {name: 'login', query: {next: '/settings', notice: 'password-set'}}})
+		expect(afterSession(going('/settings'), 'codes-on', '')).toEqual({go: 'to', to: {name: 'login', query: {next: '/settings', notice: 'codes-on'}}})
+	})
+
 	it('goes to the OpenID provider first when it has a session to end', () => {
 		expect(afterSession(going('/today'), 'signed-out', 'https://id.example.com/end?id_token_hint=abc'))
 			.toEqual({go: 'away', address: 'https://id.example.com/end?id_token_hint=abc'})
