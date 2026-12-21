@@ -18,7 +18,7 @@
     "typecheck": "vue-tsc --build --force",
     "test": "vitest run",
     "generate:api-client": "openapi-ts",
-    "e2e:build": "pnpm run build && go build -C .. -o web-next/e2e/.run/cria .",
+    "e2e:build": "pnpm run build && (test -f ../frontend/dist/index.html || (mkdir -p ../frontend/dist && touch ../frontend/dist/index.html)) && go build -C .. -o web-next/e2e/.run/cria .",
     "e2e": "playwright test"
   },
   "dependencies": {

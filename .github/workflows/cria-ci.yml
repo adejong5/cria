@@ -219,13 +219,13 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
-          # The app, the server it is served by and tested against, and this
-          # workflow. With no usable base (a new branch), run to be safe.
+          # The app, the classic app's source (the quick-add parser and what it
+          # imports are taken from there), the server, and this workflow. With no usable base (a new branch), run to be safe.
           if [ ! -f web-next/playwright.config.ts ]; then
             echo "run=false" >> "$GITHUB_OUTPUT"
           elif [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
-          elif git diff --quiet "$BASE"...HEAD -- web-next frontend/src/modules/quickAddMagic pkg main.go go.mod go.sum .github/workflows/cria-ci.yml; then
+          elif git diff --quiet "$BASE"...HEAD -- web-next frontend/src pkg main.go go.mod go.sum .github/workflows/cria-ci.yml; then
             echo "run=false" >> "$GITHUB_OUTPUT"
           else
             echo "run=true" >> "$GITHUB_OUTPUT"
@@ -247,8 +247,6 @@ jobs:
         run: |
           npm install -g corepack@0.37.0 && corepack enable
           pnpm install --frozen-lockfile
-          # The classic app isn't tested here: a placeholder stands in for its build.
-          mkdir -p ../frontend/dist && touch ../frontend/dist/index.html
           pnpm run e2e:build
 
       - name: Install the browser

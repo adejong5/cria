@@ -104,6 +104,10 @@ of its own, so the tests don't see each other's tasks. They run one at a time:
 the database is SQLite, which answers the second of two sign-ups at the same
 moment with an error.
 
+The classic app isn't tested here: where it hasn't been built, `pnpm e2e:build`
+puts an empty page in its place (`frontend/dist/index.html`), which the server
+needs to build.
+
 `pnpm e2e:build` again after a change to the app or the server: the tests run
 what was built, not the source. A failing test leaves its trace and a screenshot
 in `web-next/test-results/`; CI keeps them with the run, as `e2e-failures`.
