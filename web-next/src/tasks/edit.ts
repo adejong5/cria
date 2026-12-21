@@ -51,11 +51,6 @@ export function minutesOf(clock: string): number | null {
 	return Number(hours) * 60 + Number(minutes)
 }
 
-/** A day field's text, when it is a day. */
-export function isDay(text: string): text is Day {
-	return /^\d{4}-\d{2}-\d{2}$/.test(text) && !Number.isNaN(Date.parse(`${text}T00:00:00Z`))
-}
-
 /** The priority the server is sent for a level: P1 urgent, P2 high, P3 medium, P4 none. */
 export function priorityOf(level: Level): number {
 	return {1: 4, 2: 3, 3: 2, 4: 0}[level]

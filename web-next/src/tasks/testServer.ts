@@ -53,6 +53,8 @@ export interface StoredList {
 export interface World {
 	/** The person's time zone. */
 	zone?: string
+	/** The day the person's weeks start on: 0 is Sunday. Monday unless said. */
+	weekStart?: number
 	/** The person's quick-add shortcuts, as the classic app's setting has them. */
 	style?: string
 	inbox?: number
@@ -103,6 +105,37 @@ export interface World {
 	remembered?: Record<string, number>
 	/** The state of each task's calendar event, by the task's id. */
 	events?: Record<number, {state: string, link?: string, user_id?: number}>
+	/** The person's Google account, as the server has it. Left out: this server can't link any. */
+	google?: StoredGoogle
+}
+
+/** A Google account's link, calendars and events as the stand-in server keeps them. */
+export interface StoredGoogle {
+	/** The address of the linked account. Left out: none is linked. */
+	email?: string
+	/** Google stopped accepting the link. */
+	needsRelink?: boolean
+	calendars?: {id: string, name: string, color?: string, primary?: boolean, shown?: boolean, access_role?: string}[]
+	events?: StoredEvent[]
+	/** The calendars whose events are missing, and why. */
+	failed?: {calendar_id: string, reason: 'not_found' | 'unavailable' | 'truncated'}[]
+	/** What asking for events is answered with, in place of them: 429, 502. */
+	eventsStatus?: number
+	/** Whether Google can't be reached to end the link. */
+	keepsLink?: boolean
+}
+
+/** An event of a calendar as the stand-in server keeps it. */
+export interface StoredEvent {
+	id: string
+	calendar_id: string
+	title: string
+	start: string
+	end: string
+	all_day?: boolean
+	task_id?: number
+	link?: string
+	location?: string
 }
 
 /** A store's department as the stand-in server keeps it. */
@@ -285,7 +318,7 @@ export function server(world: World) {
 		const id = Number(parts[1])
 
 		if (path === '/user') {
-			return json({id: 1, username: 'robin', settings: {default_project_id: world.inbox ?? 1, timezone: world.zone ?? 'UTC', frontend_settings: world.style ? {quick_add_magic_mode: world.style} : null}})
+			return json({id: 1, username: 'robin', settings: {default_project_id: world.inbox ?? 1, timezone: world.zone ?? 'UTC', week_start: world.weekStart ?? 1, frontend_settings: world.style ? {quick_add_magic_mode: world.style} : null}})
 		}
 		if (get) {
 			await world.holds?.(path, url.searchParams.get('filter') ?? '')
@@ -374,6 +407,78 @@ export function server(world: World) {
 			return tasks().some(each => each.id === id)
 				? json({task_id: id, department_id: world.inDepartment?.[id] ?? 0})
 				: problem(404, 'This task does not exist')
+		}
+		if (parts[0] === 'google' || path === '/calendar/events') {
+			const google = world.google
+			const status = {configured: google !== undefined, linked: Boolean(google?.email), email: google?.email ?? '', needs_relink: Boolean(google?.needsRelink), linked_at: google?.email ? '2026-12-01T09:00:00Z' : '0001-01-01T00:00:00Z', scopes: []}
+			if (get && path === '/google') {
+				return json(status)
+			}
+			if (!get) {
+				await world.holdsChange?.(path, body)
+				sent.push({method: input.method, path, body})
+				if (world.refuses?.(path, input.method)) {
+					return problem(403, 'Forbidden')
+				}
+			}
+			if (!google) {
+				return problem(503, 'This server has no Google OAuth client.')
+			}
+			if (input.method === 'POST' && path === '/google/auth-url') {
+				return json({url: 'https://accounts.example.com/consent?state=abc'})
+			}
+			if (input.method === 'DELETE' && path === '/google') {
+				if (google.keepsLink) {
+					return problem(502, 'Google could not be reached.')
+				}
+				delete google.email
+				google.needsRelink = false
+				google.calendars?.forEach(each => {
+					each.shown = false
+				})
+				return new Response(null, {status: 204})
+			}
+			if (!google.email) {
+				return problem(404, 'No Google account is linked.')
+			}
+			if (google.needsRelink) {
+				return problem(409, 'The Google account has to be linked again.')
+			}
+			const calendars = [...google.calendars ?? []].sort((a, b) => Number(b.primary ?? false) - Number(a.primary ?? false))
+			if (get && path === '/google/calendars') {
+				return json(calendars)
+			}
+			if (input.method === 'PUT' && path === '/google/calendars/shown') {
+				const shown = (body as {shown: string[]}).shown
+				if (shown.some(each => !calendars.some(calendar => calendar.id === each))) {
+					return problem(422, 'The account has no such calendar.')
+				}
+				calendars.forEach(each => {
+					each.shown = shown.includes(each.id)
+				})
+				return json(calendars)
+			}
+			if (get && path === '/calendar/events') {
+				if (google.eventsStatus) {
+					return problem(google.eventsStatus, 'The calendars could not be read.')
+				}
+				const from = Date.parse(url.searchParams.get('from') ?? '')
+				const to = Date.parse(url.searchParams.get('to') ?? '')
+				if (!(from < to)) {
+					return problem(422, 'The range is empty.')
+				}
+				const shown = calendars.filter(each => each.shown)
+				const gone = new Set((google.failed ?? []).filter(each => each.reason !== 'truncated').map(each => each.calendar_id))
+				return json({
+					calendars: shown,
+					events: (google.events ?? [])
+						.filter(each => shown.some(calendar => calendar.id === each.calendar_id) && !gone.has(each.calendar_id))
+						.filter(each => Date.parse(each.start) < to && (Date.parse(each.end) > from || Date.parse(each.start) >= from))
+						.sort((a, b) => Date.parse(a.start) - Date.parse(b.start) || Date.parse(a.end) - Date.parse(b.end)),
+					failed: (google.failed ?? []).filter(each => shown.some(calendar => calendar.id === each.calendar_id)),
+				})
+			}
+			return problem(404, 'Not found')
 		}
 		if (get && parts[0] === 'filters') {
 			const found = filters.find(each => each.id === id)

@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest'
-import {byDue, forToday, forUpcoming, moved, ownOnly, positionAt, rowsFrom} from '@/tasks/rows'
+import {byDue, dueOn, forToday, forUpcoming, moved, ownOnly, positionAt, rowsFrom} from '@/tasks/rows'
 import type {Task} from '@/tasks/task'
 
 const when = {today: '2026-12-18', zone: 'UTC'}
@@ -57,6 +57,24 @@ describe('forToday', () => {
 		const page = {tasks: [task(1, {due_date: '2026-12-19T03:00:00Z'})], schedules: [{task_id: 1, has_time: true, timezone: 'Europe/Berlin'}]}
 		expect(titles(forToday(rowsOf([page], 'America/Chicago'), when.today).today)).toEqual([1])
 		expect(titles(forToday(rowsOf([page]), when.today).today)).toEqual([])
+	})
+})
+
+describe('dueOn', () => {
+	it('has the rows of that day alone: what has a time first, by its time, then the most urgent', () => {
+		const rows = rowsOf([{
+			tasks: [
+				task(1, {due_date: '2026-12-18T12:00:00Z'}),
+				task(2, {due_date: '2026-12-18T15:00:00Z'}),
+				task(3, {due_date: '2026-12-19T09:00:00Z'}),
+				task(4, {due_date: '2026-12-18T09:00:00Z'}),
+				task(5, {due_date: '2026-12-18T12:00:00Z', priority: 4}),
+				task(6),
+			],
+			schedules: [{task_id: 2, has_time: true}, {task_id: 3, has_time: true}, {task_id: 4, has_time: true}],
+		}])
+		expect(titles(dueOn(rows, '2026-12-18'))).toEqual([4, 2, 5, 1])
+		expect(titles(dueOn(rows, '2026-12-20'))).toEqual([])
 	})
 })
 

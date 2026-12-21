@@ -36,6 +36,8 @@ describe('a task\'s panel whose code can\'t be loaded', () => {
 			{path: '/about/look', name: 'look', component: Screen},
 			{path: '/lists/:id', name: 'list', component: Screen},
 			{path: '/labels', name: 'labels', component: Screen},
+			{path: '/calendar', name: 'calendar', component: Screen},
+			{path: '/settings/calendar', name: 'calendar-settings', component: Screen},
 			{path: '/filters/:id', name: 'filter', component: Screen},
 			{path: '/tasks/:id', name: 'task', component: Screen, meta: {needsPerson: true}},
 		]})

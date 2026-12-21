@@ -38,6 +38,8 @@ async function open(path: string) {
 		{path: '/today', name: 'today', component: Screen, meta: {needsPerson: true}},
 		{path: '/inbox', name: 'inbox', component: Screen},
 		{path: '/upcoming', name: 'upcoming', component: Screen},
+		{path: '/calendar', name: 'calendar', component: Screen},
+		{path: '/settings/calendar', name: 'calendar-settings', component: Screen},
 		{path: '/lists', name: 'lists', component: Screen},
 		{path: '/lists/:id', name: 'list', component: Screen},
 		{path: '/labels', name: 'labels', component: Screen},

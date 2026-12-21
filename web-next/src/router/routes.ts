@@ -16,10 +16,13 @@ export const routes: RouteRecordRaw[] = [
 	// Registered at the OpenID provider: this address never changes.
 	{path: '/auth/openid/:provider', name: 'openid', component: () => import('@/pages/auth/OpenIdPage.vue'), meta: {public: true, title: 'Signing in'}},
 
-	{path: '/', redirect: {name: 'today'}},
+	// Linking a Google account ends here, with how it went: that is said where the link is.
+	{path: '/', redirect: to => typeof to.query.google === 'string' ? {name: 'calendar-settings', query: {google: to.query.google}} : {name: 'today'}},
 	{path: '/inbox', name: 'inbox', component: () => import('@/pages/ListPage.vue'), meta: {title: 'Inbox', needsPerson: true}},
 	{path: '/today', name: 'today', component: () => import('@/pages/TodayPage.vue'), meta: {title: 'Today', needsPerson: true}},
 	{path: '/upcoming', name: 'upcoming', component: () => import('@/pages/UpcomingPage.vue'), meta: {title: 'Upcoming', needsPerson: true}},
+	{path: '/calendar', name: 'calendar', component: () => import('@/pages/CalendarPage.vue'), meta: {title: 'Calendar', needsPerson: true}},
+	{path: '/settings/calendar', name: 'calendar-settings', component: () => import('@/pages/CalendarSettingsPage.vue'), meta: {title: 'Google Calendar'}},
 	{path: '/lists', name: 'lists', component: () => import('@/pages/ListsPage.vue'), meta: {title: 'Lists'}},
 	{path: '/lists/:id(\\d+)', name: 'list', component: () => import('@/pages/ListPage.vue'), meta: {title: 'List', needsPerson: true}},
 	{path: '/labels', name: 'labels', component: () => import('@/pages/LabelsPage.vue'), meta: {title: 'Labels', needsPerson: true}},

@@ -16,6 +16,15 @@ function dayFormat(zone: string): Intl.DateTimeFormat {
 	return format
 }
 
+/** Whether something is a day: text like 2026-12-21, of a date there is (not 30 February). */
+export function isDay(text: unknown): text is Day {
+	if (typeof text !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(text)) {
+		return false
+	}
+	const date = new Date(`${text}T00:00:00Z`)
+	return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === text
+}
+
 /** A time zone the browser knows, or the browser's own for one it doesn't. */
 export function knownZone(zone: string | undefined | null): string {
 	if (zone) {
@@ -105,9 +114,19 @@ export function instantAt(day: Day, minutes: number, zone: string): Date {
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
+/** Which day of the week a day is: 0 is Sunday, as the person's setting for the first day of the week has it. */
+export function weekdayOf(day: Day): number {
+	return new Date(`${day}T00:00:00Z`).getUTCDay()
+}
+
+/** What a day's day of the week is called: Monday. */
+export function weekdayName(day: Day): string {
+	return WEEKDAYS[weekdayOf(day)]!
+}
+
 function parts(day: Day): {weekday: string, month: string, date: number} {
 	const date = new Date(`${day}T00:00:00Z`)
-	return {weekday: WEEKDAYS[date.getUTCDay()]!, month: MONTHS[date.getUTCMonth()]!, date: date.getUTCDate()}
+	return {weekday: weekdayName(day), month: MONTHS[date.getUTCMonth()]!, date: date.getUTCDate()}
 }
 
 /** The day of the month, with the year when it isn't today's: 25 Dec, 3 Jan 2028. */

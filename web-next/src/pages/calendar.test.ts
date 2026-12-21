@@ -1,0 +1,541 @@
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
+import {enableAutoUnmount, flushPromises, mount, type VueWrapper} from '@vue/test-utils'
+import {QueryClient, VueQueryPlugin} from '@tanstack/vue-query'
+import {createMemoryHistory, createRouter} from 'vue-router'
+import {setupClient} from '@/client/http'
+import {resetSession, startSession} from '@/auth/session'
+import {makeToken} from '@/auth/testToken'
+import {TOKEN_KEY} from '@/auth/token'
+import {useToasts} from '@/components/ui/toasts'
+import {standInDialogs} from '@/lists/testServer'
+import CalendarPage from '@/pages/CalendarPage.vue'
+import CalendarSettingsPage from '@/pages/CalendarSettingsPage.vue'
+import TodayPage from '@/pages/TodayPage.vue'
+import {routes as appRoutes} from '@/router/routes'
+import {resetFolded} from '@/tasks/folded'
+import {setNow} from '@/tasks/now'
+import {server, type StoredEvent, type StoredGoogle, taskList, type World} from '@/tasks/testServer'
+
+enableAutoUnmount(afterEach)
+
+const routes = [
+	{path: '/today', name: 'today', component: TodayPage},
+	{path: '/calendar', name: 'calendar', component: CalendarPage},
+	{path: '/settings/calendar', name: 'calendar-settings', component: CalendarSettingsPage},
+	{path: '/tasks/:id', name: 'task', component: TodayPage},
+]
+
+async function open(world: World, path = '/calendar') {
+	const sent = server(world)
+	await startSession()
+	await flushPromises()
+	const router = createRouter({history: createMemoryHistory(), routes})
+	await router.push(path)
+	const queryClient = new QueryClient({defaultOptions: {queries: {retry: false}}})
+	const wrapper = mount(path.startsWith('/settings') ? CalendarSettingsPage : CalendarPage, {
+		global: {plugins: [router, [VueQueryPlugin, {queryClient}]]},
+		attachTo: document.body,
+	})
+	await flushPromises()
+	return {wrapper, sent, router, queryClient}
+}
+
+/** A window as wide as it says: one with room for the whole week, or for a day. */
+function wide(matches: boolean): void {
+	vi.stubGlobal('matchMedia', () => ({matches, addEventListener: () => {}, removeEventListener: () => {}}))
+}
+
+function event(id: string, title: string, start: string, end: string, more: Partial<StoredEvent> = {}): StoredEvent {
+	return {id, calendar_id: 'own@example.com', title, start, end, link: `https://calendar.example.com/${id}`, ...more}
+}
+
+const account = (events: StoredEvent[] = [], more: Partial<StoredGoogle> = {}): StoredGoogle => ({
+	email: 'robin@example.com',
+	calendars: [
+		{id: 'family@example.com', name: 'Family', color: '#4a86c5', shown: true},
+		{id: 'own@example.com', name: 'Robin', color: '#4e9a6f', primary: true, shown: true},
+		{id: 'club@example.com', name: 'Club', shown: false},
+	],
+	events,
+	...more,
+})
+
+/** It is Wednesday 23 December 2026, noon in UTC. The person's weeks start on Monday. */
+const home = (google?: StoredGoogle, more: Partial<World> = {}): World => ({
+	inbox: 1,
+	lists: [taskList(1, 'Inbox'), taskList(2, 'Home')],
+	tasks: [
+		{id: 1, title: 'Call the plumber', project_id: 2, due_date: '2026-12-22T15:00:00Z'},
+		{id: 2, title: 'Water the plants', project_id: 2, due_date: '2026-12-23T12:00:00Z'},
+		{id: 3, title: 'Buy a tree', project_id: 2, due_date: '2026-12-24T12:00:00Z'},
+		{id: 4, title: 'Next year', project_id: 2, due_date: '2027-01-04T12:00:00Z'},
+	],
+	schedules: {1: {has_time: true}},
+	google,
+	...more,
+})
+
+/** What is in the hours of each day shown: "2026-12-22: Call the plumber@900". */
+function hours(wrapper: VueWrapper): string[] {
+	return wrapper.findAll('section[data-day]').flatMap(day => day.findAll('li[data-entry]')
+		.map(each => `${day.attributes('data-day')}: ${each.find('[data-title]').text()}@${each.attributes('data-from')}`))
+}
+
+/** The all-day row: "Christmas on 2026-12-25 for 1". */
+const allDay = (wrapper: VueWrapper) => wrapper.findAll('[data-all-day] li')
+	.map(each => `${each.text()} on ${each.attributes('data-from')} for ${each.attributes('data-days')}`)
+const due = (wrapper: VueWrapper) => wrapper.findAll('[data-due] li[data-task]').map(each => each.find('a').text())
+const asksFor = (sent: {asked: string[]}, path: string) => sent.asked.filter(each => each.startsWith(path))
+const toasts = () => useToasts().toasts.value.map(toast => toast.text)
+const dialog = (wrapper: VueWrapper) => wrapper.findAll('dialog').find(each => each.attributes('open') !== undefined)!
+
+beforeEach(() => {
+	standInDialogs()
+	localStorage.clear()
+	resetFolded()
+	resetSession()
+	setupClient()
+	localStorage.setItem(TOKEN_KEY, makeToken({exp: Math.floor(Date.now() / 1000) + 600}))
+	setNow(new Date('2026-12-23T12:00:00Z'))
+	useToasts().toasts.value.forEach(toast => useToasts().dismiss(toast.id))
+	wide(true)
+})
+
+afterEach(() => vi.unstubAllGlobals())
+
+describe('the calendar', () => {
+	it('shows the week of today, as the person\'s weeks start', async () => {
+		const {wrapper} = await open(home(account()))
+		expect(wrapper.findAll('[data-day-button]').map(each => each.attributes('data-day-button'))).toEqual([
+			'2026-12-21', '2026-12-22', '2026-12-23', '2026-12-24', '2026-12-25', '2026-12-26', '2026-12-27',
+		])
+		expect(wrapper.find('[data-week]').text()).toBe('21 Dec – 27 Dec')
+		expect(wrapper.find('[data-day-button][aria-pressed="true"]').attributes('data-day-button')).toBe('2026-12-23')
+		expect(wrapper.find('[data-day-button][aria-current="date"]').attributes('data-day-button')).toBe('2026-12-23')
+	})
+
+	it('starts the week on Sunday for someone whose weeks do', async () => {
+		const {wrapper} = await open(home(account(), {weekStart: 0}))
+		expect(wrapper.find('[data-day-button]').attributes('data-day-button')).toBe('2026-12-20')
+	})
+
+	it.each([
+		['east of UTC', 'Pacific/Auckland'],
+		['west of UTC', 'America/Los_Angeles'],
+		['at UTC', 'UTC'],
+	])('shows an all-day event on its own day %s', async (_where, zone) => {
+		// As Google has it: from midnight UTC of its day to midnight UTC of the next.
+		const {wrapper} = await open(home(account([
+			event('x', 'Christmas', '2026-12-25T00:00:00Z', '2026-12-26T00:00:00Z', {all_day: true}),
+			event('t', 'Away', '2026-12-26T00:00:00Z', '2026-12-28T00:00:00Z', {all_day: true}),
+		]), {zone}), '/calendar?day=2026-12-23')
+		expect(allDay(wrapper)).toEqual(['Christmas on 2026-12-25 for 1', 'Away on 2026-12-26 for 2'])
+		// Not among the hours of any day.
+		expect(hours(wrapper).filter(each => each.includes('Christmas'))).toEqual([])
+	})
+
+	it('shows an all-day event of the week\'s first and last day, and none of the days beside the week', async () => {
+		const {wrapper} = await open(home(account([
+			event('a', 'Sunday before', '2026-12-20T00:00:00Z', '2026-12-21T00:00:00Z', {all_day: true}),
+			event('b', 'Monday', '2026-12-21T00:00:00Z', '2026-12-22T00:00:00Z', {all_day: true}),
+			event('c', 'Sunday', '2026-12-27T00:00:00Z', '2026-12-28T00:00:00Z', {all_day: true}),
+			event('d', 'Monday after', '2026-12-28T00:00:00Z', '2026-12-29T00:00:00Z', {all_day: true}),
+		]), {zone: 'America/Los_Angeles'}))
+		expect(allDay(wrapper)).toEqual(['Monday on 2026-12-21 for 1', 'Sunday on 2026-12-27 for 1'])
+	})
+
+	it.each([
+		['UTC', '2026-12-23: Lunch@720'],
+		['Europe/Berlin', '2026-12-23: Lunch@780'],
+		// There it is already the next day.
+		['Pacific/Auckland', '2026-12-24: Lunch@60'],
+	])('puts an event with a time where the clocks of the person\'s time zone have it: %s', async (zone, where) => {
+		const {wrapper} = await open(home(account([event('l', 'Lunch', '2026-12-23T12:00:00Z', '2026-12-23T13:00:00Z')]), {zone}))
+		expect(hours(wrapper)).toContain(where)
+	})
+
+	it('has tasks with a time among the hours, and beside the week what is due on the chosen day without one', async () => {
+		const {wrapper} = await open(home(account()))
+		expect(hours(wrapper)).toEqual(['2026-12-22: Call the plumber@900'])
+		expect(due(wrapper)).toEqual(['Water the plants'])
+		expect(wrapper.find('[data-due] h2').text()).toBe('Today · Wed 23 Dec')
+
+		await wrapper.find('[data-day-button="2026-12-24"]').trigger('click')
+		await flushPromises()
+		expect(due(wrapper)).toEqual(['Buy a tree'])
+		// The day with only a task with a time says that nothing else is due.
+		await wrapper.find('[data-day-button="2026-12-22"]').trigger('click')
+		await flushPromises()
+		expect(due(wrapper)).toEqual([])
+		expect(wrapper.find('[data-due]').text()).toContain('Nothing else is due this day.')
+	})
+
+	it('leads from a task among the hours to the task', async () => {
+		const {wrapper} = await open(home(account()))
+		const task = wrapper.find('li[data-entry="task:1"] a')
+		expect(task.attributes('href')).toBe('/tasks/1')
+		expect(task.attributes('aria-label')).toBe('Call the plumber, Tue 22 Dec, 3:00 PM to 3:30 PM')
+	})
+
+	it('leads from an event made for a task to that task, and from any other to Google', async () => {
+		const {wrapper} = await open(home(account([
+			// Someone else's task, that the person was invited to: it isn't among their own.
+			event('made', '✓ Fix the roof', '2026-12-23T09:00:00Z', '2026-12-23T10:00:00Z', {task_id: 77}),
+			event('own', 'Dentist', '2026-12-23T14:00:00Z', '2026-12-23T15:00:00Z', {calendar_id: 'family@example.com', location: 'Main St 5'}),
+		])))
+		expect(wrapper.find('li[data-entry="event:own@example.com:made"] a').attributes('href')).toBe('/tasks/77')
+		const dentist = wrapper.find('li[data-entry="event:family@example.com:own"] a')
+		expect(dentist.attributes('href')).toBe('https://calendar.example.com/own')
+		expect(dentist.attributes('target')).toBe('_blank')
+		expect(dentist.attributes('rel')).toBe('noopener noreferrer')
+		expect(dentist.attributes('aria-label')).toBe('Dentist, Wed 23 Dec, 2:00 PM to 3:00 PM, Main St 5, Family, opens in Google Calendar')
+	})
+
+	it('makes no link of an event\'s address that isn\'t a web page\'s', async () => {
+		const {wrapper} = await open(home(account([
+			event('j', 'Odd', '2026-12-23T09:00:00Z', '2026-12-23T10:00:00Z', {link: 'javascript:alert(1)'}),
+			event('h', 'Plain', '2026-12-23T11:00:00Z', '2026-12-23T12:00:00Z', {link: 'http://calendar.example.com/h'}),
+		])))
+		expect(hours(wrapper)).toEqual(expect.arrayContaining(['2026-12-23: Odd@540', '2026-12-23: Plain@660']))
+		expect(wrapper.findAll('section[data-day="2026-12-23"] a')).toEqual([])
+	})
+
+	it('shows a task with a time once: not its event in the calendar beside it', async () => {
+		const {wrapper} = await open(home(account([
+			event('e1', 'Call the plumber', '2026-12-22T15:00:00Z', '2026-12-22T15:30:00Z', {task_id: 1}),
+		])))
+		expect(hours(wrapper)).toEqual(['2026-12-22: Call the plumber@900'])
+	})
+
+	it('shows an event that can only be seen as taken time as busy', async () => {
+		const {wrapper} = await open(home(account([event('b', '', '2026-12-23T09:00:00Z', '2026-12-23T10:00:00Z', {link: ''})])))
+		expect(hours(wrapper)).toContain('2026-12-23: Busy@540')
+		expect(wrapper.find('li[data-entry="event:own@example.com:b"] a').exists()).toBe(false)
+	})
+
+	it('asks for a week once: moving to another asks only for that one, and coming back asks for nothing', async () => {
+		const {wrapper, sent} = await open(home(account([
+			event('n', 'New year', '2027-01-01T00:00:00Z', '2027-01-02T00:00:00Z', {all_day: true}),
+		])))
+		expect(asksFor(sent, '/calendar/events')).toHaveLength(1)
+		// Two hours more than the week on each side, for all-day events of calendars far away.
+		expect(asksFor(sent, '/calendar/events')[0]).toBe(`/calendar/events?from=${encodeURIComponent('2026-12-20T22:00:00.000Z')}&to=${encodeURIComponent('2026-12-28T02:00:00.000Z')}`)
+		const tasksAsked = () => asksFor(sent, '/tasks?').length
+		expect(tasksAsked()).toBe(1)
+
+		await wrapper.find('[data-week-after]').trigger('click')
+		await flushPromises()
+		expect(wrapper.find('[data-week]').text()).toBe('28 Dec – 3 Jan 2027')
+		expect(allDay(wrapper)).toEqual(['New year on 2027-01-01 for 1'])
+		expect(asksFor(sent, '/calendar/events')).toHaveLength(2)
+		expect(tasksAsked()).toBe(2)
+
+		await wrapper.find('[data-week-before]').trigger('click')
+		await flushPromises()
+		expect(wrapper.find('[data-week]').text()).toBe('21 Dec – 27 Dec')
+		expect(asksFor(sent, '/calendar/events')).toHaveLength(2)
+		expect(tasksAsked()).toBe(2)
+
+		// And a day of the same week asks for nothing either.
+		await wrapper.find('[data-day-button="2026-12-26"]').trigger('click')
+		await flushPromises()
+		expect(asksFor(sent, '/calendar/events')).toHaveLength(2)
+		expect(tasksAsked()).toBe(2)
+	})
+
+	it('keeps the chosen day in the address, and goes back to today', async () => {
+		const {wrapper, router} = await open(home(account()), '/calendar?day=2027-01-06')
+		expect(wrapper.find('[data-week]').text()).toBe('4 Jan 2027 – 10 Jan 2027')
+		expect(due(wrapper)).toEqual([])
+		await wrapper.find('[data-day-button="2027-01-04"]').trigger('click')
+		await flushPromises()
+		expect(router.currentRoute.value.fullPath).toBe('/calendar?day=2027-01-04')
+		expect(due(wrapper)).toEqual(['Next year'])
+		await wrapper.find('[data-week-now]').trigger('click')
+		await flushPromises()
+		expect(router.currentRoute.value.fullPath).toBe('/calendar')
+		expect(due(wrapper)).toEqual(['Water the plants'])
+	})
+
+	it('takes a day in the address that is none as today', async () => {
+		const {wrapper} = await open(home(account()), '/calendar?day=2026-02-31')
+		expect(wrapper.find('[data-week]').text()).toBe('21 Dec – 27 Dec')
+	})
+
+	it('without a linked account offers to link, and shows the tasks alone', async () => {
+		const {wrapper, sent} = await open(home({calendars: []}))
+		expect(wrapper.find('[data-offer]').text()).toContain('Link your Google account')
+		expect(wrapper.find('[data-offer] a').attributes('href')).toBe('/settings/calendar')
+		expect(hours(wrapper)).toEqual(['2026-12-22: Call the plumber@900'])
+		expect(due(wrapper)).toEqual(['Water the plants'])
+		// Nothing is asked of calendars there aren't.
+		expect(asksFor(sent, '/calendar/events')).toEqual([])
+		expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+	})
+
+	it('on a server that can\'t link accounts shows the tasks alone, and offers nothing', async () => {
+		const {wrapper, sent} = await open(home())
+		expect(wrapper.find('[data-offer]').exists()).toBe(false)
+		expect(hours(wrapper)).toEqual(['2026-12-22: Call the plumber@900'])
+		expect(asksFor(sent, '/calendar/events')).toEqual([])
+	})
+
+	it('names a calendar that couldn\'t be read, and shows the rest', async () => {
+		const {wrapper} = await open(home(account([
+			event('l', 'Lunch', '2026-12-23T12:00:00Z', '2026-12-23T13:00:00Z'),
+			event('f', 'Football', '2026-12-23T17:00:00Z', '2026-12-23T18:00:00Z', {calendar_id: 'family@example.com'}),
+		], {failed: [{calendar_id: 'family@example.com', reason: 'unavailable'}]})))
+		expect(wrapper.find('[data-missing]').text()).toBe('“Family” couldn\'t be read just now. Its events are missing.')
+		expect(hours(wrapper)).toEqual(['2026-12-22: Call the plumber@900', '2026-12-23: Lunch@720'])
+	})
+
+	it('says so when a calendar has more events than can be shown, or is gone', async () => {
+		const {wrapper} = await open(home(account([], {failed: [
+			{calendar_id: 'family@example.com', reason: 'truncated'},
+			{calendar_id: 'own@example.com', reason: 'not_found'},
+		]})))
+		expect(wrapper.findAll('[data-missing] li').map(each => each.text())).toEqual([
+			'“Family” has more events than can be shown. Some are missing.',
+			'“Robin” is no longer among your Google calendars.',
+		])
+	})
+
+	it('says when the calendars were asked for too often, shows the tasks, and tries again when asked', async () => {
+		const google = account([event('l', 'Lunch', '2026-12-23T12:00:00Z', '2026-12-23T13:00:00Z')], {eventsStatus: 429})
+		const {wrapper} = await open(home(google))
+		expect(wrapper.find('[role="alert"]').text()).toContain('Your calendars were asked for too often. Wait a minute, then try again.')
+		expect(hours(wrapper)).toEqual(['2026-12-22: Call the plumber@900'])
+		delete google.eventsStatus
+		await wrapper.find('[role="alert"] button').trigger('click')
+		await flushPromises()
+		expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+		expect(hours(wrapper)).toContain('2026-12-23: Lunch@720')
+	})
+
+	it('says when Google can\'t be reached', async () => {
+		const {wrapper} = await open(home(account([], {eventsStatus: 502})))
+		expect(wrapper.find('[role="alert"]').text()).toContain('The server has a problem. Try again in a moment.')
+	})
+
+	it('says when the account has to be linked again, and where', async () => {
+		const {wrapper, sent} = await open(home(account([], {needsRelink: true})))
+		const alert = wrapper.find('[role="alert"]')
+		expect(alert.text()).toContain('Google no longer accepts the link to your account')
+		expect(alert.find('a').attributes('href')).toBe('/settings/calendar')
+		expect(asksFor(sent, '/calendar/events')).toEqual([])
+		expect(hours(wrapper)).toEqual(['2026-12-22: Call the plumber@900'])
+	})
+
+	it('says the same when Google refuses the link only once the calendars are asked for', async () => {
+		const google = account()
+		const world = home(google)
+		const {wrapper, queryClient} = await open(world)
+		expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+		google.needsRelink = true
+		await queryClient.refetchQueries({queryKey: ['google', 'events']})
+		await flushPromises()
+		expect(wrapper.find('[role="alert"]').text()).toContain('Link it again')
+	})
+
+	it('says when no calendar is chosen to show', async () => {
+		const google = account()
+		google.calendars!.forEach(each => {
+			each.shown = false
+		})
+		const {wrapper} = await open(home(google))
+		expect(wrapper.find('[data-none-chosen]').text()).toContain('No calendar is chosen to show.')
+	})
+
+	it('on a narrow screen has the chosen day\'s column alone, and the week\'s days to choose from', async () => {
+		wide(false)
+		const {wrapper} = await open(home(account([
+			event('x', 'Christmas', '2026-12-25T00:00:00Z', '2026-12-26T00:00:00Z', {all_day: true}),
+			event('l', 'Lunch', '2026-12-23T12:00:00Z', '2026-12-23T13:00:00Z'),
+		])))
+		expect(wrapper.findAll('section[data-day]').map(each => each.attributes('data-day'))).toEqual(['2026-12-23'])
+		expect(wrapper.findAll('[data-day-button]')).toHaveLength(7)
+		expect(hours(wrapper)).toEqual(['2026-12-23: Lunch@720'])
+		expect(allDay(wrapper)).toEqual([])
+		await wrapper.find('[data-day-button="2026-12-25"]').trigger('click')
+		await flushPromises()
+		expect(allDay(wrapper)).toEqual(['Christmas on 2026-12-25 for 1'])
+		expect(hours(wrapper)).toEqual([])
+	})
+
+	it('checks a task off from beside the week', async () => {
+		const {wrapper, sent} = await open(home(account()))
+		await wrapper.find('[data-due] li[data-task] input[type="checkbox"]').setValue(true)
+		await flushPromises()
+		expect(sent.map(each => `${each.method} ${each.path}`)).toEqual(['PATCH /tasks/2'])
+		expect(due(wrapper)).toEqual([])
+		expect(toasts()).toEqual(['Task completed'])
+	})
+
+	it('leaves out what is someone else\'s to do', async () => {
+		const world = home(account())
+		world.tasks.push({id: 9, title: 'Theirs', project_id: 2, due_date: '2026-12-23T12:00:00Z', assignees: [{id: 5, username: 'kim'}]})
+		const {wrapper} = await open(world)
+		expect(due(wrapper)).toEqual(['Water the plants'])
+	})
+
+	it('loads a week with more tasks than a page has, all of it', async () => {
+		const world = home(account(), {perPage: 2})
+		world.tasks.push(
+			{id: 10, title: 'Wrap presents', project_id: 2, due_date: '2026-12-23T12:00:00Z'},
+			{id: 11, title: 'Bake', project_id: 2, due_date: '2026-12-23T12:00:00Z'},
+		)
+		const {wrapper} = await open(world)
+		expect(due(wrapper)).toEqual(['Water the plants', 'Wrap presents', 'Bake'])
+		expect(hours(wrapper)).toEqual(['2026-12-22: Call the plumber@900'])
+	})
+})
+
+describe('the Google Calendar settings', () => {
+	it('say what linking does before it is done, and go to Google for it', async () => {
+		const assign = vi.fn()
+		vi.stubGlobal('location', {...window.location, assign})
+		const {wrapper, sent} = await open(home({calendars: []}), '/settings/calendar')
+		expect(wrapper.text()).toContain('you are invited to its event by the address of your linked Google account')
+		expect(wrapper.text()).toContain('Cria reads the events of the calendars you choose to show')
+		expect(wrapper.find('[data-linked]').exists()).toBe(false)
+		expect(wrapper.find('[data-unlink]').exists()).toBe(false)
+		expect(wrapper.find('[data-link]').text()).toBe('Link a Google account')
+		await wrapper.find('[data-link]').trigger('click')
+		await flushPromises()
+		expect(sent.map(each => `${each.method} ${each.path}`)).toEqual(['POST /google/auth-url'])
+		expect(assign).toHaveBeenCalledWith('https://accounts.example.com/consent?state=abc')
+	})
+
+	it('say when linking couldn\'t be started', async () => {
+		const assign = vi.fn()
+		vi.stubGlobal('location', {...window.location, assign})
+		const {wrapper} = await open(home({calendars: []}, {refuses: () => true}), '/settings/calendar')
+		await wrapper.find('[data-link]').trigger('click')
+		await flushPromises()
+		expect(wrapper.find('[data-failed]').text()).toBe('Forbidden')
+		expect(assign).not.toHaveBeenCalled()
+	})
+
+	it.each([
+		['linked', 'status', 'Your Google account is linked.'],
+		['denied', 'alert', 'Nothing was linked: Google was told no.'],
+		['scopes', 'alert', 'Nothing was linked: Cria needs both calendar permissions. Link again, and leave both ticked at Google.'],
+		['expired', 'alert', 'Nothing was linked: it took longer than 10 minutes, or ended in another browser. Start again here.'],
+		['failed', 'alert', 'Linking didn\'t work. Try again.'],
+		['something-new', 'alert', 'Linking didn\'t work. Try again.'],
+	])('say how linking went on coming back from Google: %s', async (how, role, text) => {
+		const {wrapper, router} = await open(home(how === 'linked' ? account() : {calendars: []}), `/settings/calendar?google=${how}`)
+		const outcome = wrapper.find('[data-outcome]')
+		expect(outcome.text()).toBe(text)
+		expect(outcome.attributes('role')).toBe(role)
+		// Once: the address no longer says it.
+		expect(router.currentRoute.value.fullPath).toBe('/settings/calendar')
+	})
+
+	it('are where the server sends the browser back to after Google', async () => {
+		const router = createRouter({history: createMemoryHistory(), routes: appRoutes})
+		expect(router.resolve('/?google=linked').fullPath).toBe('/?google=linked')
+		await router.push('/?google=scopes')
+		expect(router.currentRoute.value.fullPath).toBe('/settings/calendar?google=scopes')
+		expect(router.currentRoute.value.name).toBe('calendar-settings')
+	})
+
+	it('show the linked account and its calendars, the account\'s own first', async () => {
+		const {wrapper} = await open(home(account()), '/settings/calendar')
+		expect(wrapper.find('[data-linked]').text()).toContain('Linked to robin@example.com')
+		expect(wrapper.findAll('[data-calendars] li').map(each => each.find('span:nth-of-type(2)').text())).toEqual(['Robin', 'Family', 'Club'])
+		expect(wrapper.findAll('[data-calendars] input').map(each => (each.element as HTMLInputElement).checked)).toEqual([true, true, false])
+		expect(wrapper.find('[data-link]').text()).toBe('Link another account')
+	})
+
+	it('choose which calendars show: the whole choice is sent', async () => {
+		const {wrapper, sent} = await open(home(account()), '/settings/calendar')
+		await wrapper.find('[data-calendar="club@example.com"]').setValue(true)
+		await flushPromises()
+		await wrapper.find('[data-calendar="family@example.com"]').setValue(false)
+		await flushPromises()
+		expect(sent).toEqual([
+			{method: 'PUT', path: '/google/calendars/shown', body: {shown: ['own@example.com', 'family@example.com', 'club@example.com']}},
+			{method: 'PUT', path: '/google/calendars/shown', body: {shown: ['own@example.com', 'club@example.com']}},
+		])
+		expect(wrapper.findAll('[data-calendars] input').map(each => (each.element as HTMLInputElement).checked)).toEqual([true, false, true])
+	})
+
+	it('send two choices made at once one after the other, and end on the last', async () => {
+		let letGo = () => {}
+		const waits = new Promise<void>(resolve => {
+			letGo = resolve
+		})
+		let held = 0
+		const world = home(account(), {holdsChange: () => held++ === 0 ? waits : undefined})
+		const {wrapper, sent} = await open(world, '/settings/calendar')
+		await wrapper.find('[data-calendar="club@example.com"]').setValue(true)
+		await wrapper.find('[data-calendar="family@example.com"]').setValue(false)
+		await flushPromises()
+		// The second waits for the first.
+		expect(sent).toHaveLength(0)
+		letGo()
+		await flushPromises()
+		expect(sent.map(each => (each.body as {shown: string[]}).shown)).toEqual([
+			['own@example.com', 'family@example.com', 'club@example.com'],
+			['own@example.com', 'club@example.com'],
+		])
+		expect(world.google!.calendars!.filter(each => each.shown).map(each => each.name)).toEqual(['Robin', 'Club'])
+		expect(wrapper.findAll('[data-calendars] input').map(each => (each.element as HTMLInputElement).checked)).toEqual([true, false, true])
+	})
+
+	it('put a choice back that the server refused, and say so', async () => {
+		const {wrapper} = await open(home(account(), {refuses: () => true}), '/settings/calendar')
+		await wrapper.find('[data-calendar="club@example.com"]').setValue(true)
+		await flushPromises()
+		expect(wrapper.findAll('[data-calendars] input').map(each => (each.element as HTMLInputElement).checked)).toEqual([true, true, false])
+		expect(wrapper.find('section [role="alert"]').text()).toBe('Forbidden')
+	})
+
+	it('ask for a week again once the choice of calendars changed', async () => {
+		const {wrapper, queryClient} = await open(home(account()), '/settings/calendar')
+		queryClient.setQueryData(['google', 'events', '2026-12-21', 'UTC'], {entries: [], calendars: [], missing: []})
+		await wrapper.find('[data-calendar="club@example.com"]').setValue(true)
+		await flushPromises()
+		expect(queryClient.getQueryState(['google', 'events', '2026-12-21', 'UTC'])?.isInvalidated).toBe(true)
+	})
+
+	it('say when the account has to be linked again, and offer it first', async () => {
+		const {wrapper, sent} = await open(home(account([], {needsRelink: true})), '/settings/calendar')
+		expect(wrapper.find('[data-linked] [role="alert"]').text()).toContain('Google no longer accepts this link')
+		expect(wrapper.find('[data-link]').text()).toBe('Link again')
+		// Its calendars can't be read: they aren't asked for.
+		expect(asksFor(sent, '/google/calendars')).toEqual([])
+		expect(wrapper.find('[data-calendars]').exists()).toBe(false)
+	})
+
+	it('unlink after asking, and say so', async () => {
+		const world = home(account())
+		const {wrapper, sent} = await open(world, '/settings/calendar')
+		await wrapper.find('[data-unlink]').trigger('click')
+		expect(dialog(wrapper).text()).toContain('Events that are in your Google calendar stay there.')
+		expect(sent).toEqual([])
+		await dialog(wrapper).find('[data-unlink-go]').trigger('click')
+		await flushPromises()
+		expect(sent.map(each => `${each.method} ${each.path}`)).toEqual(['DELETE /google'])
+		expect(wrapper.find('[data-linked]').exists()).toBe(false)
+		expect(wrapper.find('[data-link]').text()).toBe('Link a Google account')
+		expect(toasts()).toEqual(['Your Google account is unlinked.'])
+	})
+
+	it('keep the link when Google couldn\'t be told, and say so in the dialog', async () => {
+		const {wrapper} = await open(home(account([], {keepsLink: true})), '/settings/calendar')
+		await wrapper.find('[data-unlink]').trigger('click')
+		await dialog(wrapper).find('[data-unlink-go]').trigger('click')
+		await flushPromises()
+		expect(dialog(wrapper).find('[role="alert"]').text()).toBe('Google couldn\'t be reached to end the link, so it is kept. Try again in a moment.')
+		expect(wrapper.find('[data-linked]').exists()).toBe(true)
+		expect(toasts()).toEqual([])
+	})
+
+	it('say so on a server that can\'t link accounts', async () => {
+		const {wrapper} = await open(home(), '/settings/calendar')
+		expect(wrapper.find('[data-unconfigured]').text()).toContain('This server isn\'t set up to link Google accounts.')
+		expect(wrapper.find('[data-link]').exists()).toBe(false)
+	})
+})
