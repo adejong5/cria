@@ -5,15 +5,19 @@ function list(id: number, position: number, parent: number | null = null, title 
 	return {id, title, position, parent_project_id: parent}
 }
 
+function group(id: number, position: number) {
+	return {...list(id, position, null, `Group ${id}`), is_group: true}
+}
+
 /**
  * 1 Planning
- * 2 Work
+ * 2 Work, a group
  *   4 Clients
- *     6 Acme
+ *     6 Acme, inside a list: from before groups were told apart
  *   5 Admin
  * 3 Groceries
  */
-const lists = [list(3, 300), list(1, 100), list(2, 200), list(5, 200, 2), list(4, 100, 2), list(6, 100, 4)]
+const lists = [list(3, 300), list(1, 100), group(2, 200), list(5, 200, 2), list(4, 100, 2), list(6, 100, 4)]
 const tree = buildTree(lists)
 
 function shape(nodes: readonly ListNode[]): unknown {
@@ -77,6 +81,11 @@ describe('rowsOf', () => {
 	it('doesn\'t call a list without lists inside folded', () => {
 		expect(rowsOf(tree, new Set([1])).find(row => row.node.list.id === 1)?.folded).toBe(false)
 	})
+
+	it('folds a group that has no lists yet', () => {
+		const rows = rowsOf(buildTree([group(1, 100)]), new Set([1]))
+		expect(rows[0]?.folded).toBe(true)
+	})
 })
 
 describe('inside', () => {
@@ -105,7 +114,17 @@ describe('placeAt', () => {
 	it('moves a list into a group and out of one', () => {
 		expect(moved(3, placeAt(tree, 3, 2, 1))).toEqual([1, [2, [[4, [6]], 3, 5]]])
 		expect(moved(6, placeAt(tree, 6, null, 0))).toEqual([6, 1, [2, [4, 5]], 3])
-		expect(moved(1, placeAt(tree, 1, 3, 0))).toEqual([[2, [[4, [6]], 5]], [3, [1]]])
+	})
+
+	it('puts lists into groups only, and a group into nothing', () => {
+		expect(placeAt(tree, 1, 3, 0)).toBeNull()
+		expect(placeAt(tree, 5, 4, 0)).toBeNull()
+		expect(placeAt(buildTree([group(1, 100), group(2, 200)]), 2, 1, 0)).toBeNull()
+	})
+
+	it('leaves a list that is inside a list where it is, in another order', () => {
+		const old = buildTree([list(1, 100), list(2, 100, 1), list(3, 200, 1)])
+		expect(placeAt(old, 3, 1, 0)).toMatchObject({parent: 1, stays: true, position: 50})
 	})
 
 	it('refuses to put a group inside itself, or anywhere that isn\'t there', () => {
@@ -126,10 +145,15 @@ describe('placeAfterStep', () => {
 		expect(placeAfterStep(tree, 6, 'down')).toBeNull()
 	})
 
-	it('moves into the list above, to its end', () => {
+	it('moves into the group above, to its end', () => {
 		expect(moved(3, placeAfterStep(tree, 3, 'into'))).toEqual([1, [2, [[4, [6]], 5, 3]]])
-		expect(moved(2, placeAfterStep(tree, 2, 'into'))).toEqual([[1, [[2, [[4, [6]], 5]]]], 3])
 		expect(placeAfterStep(tree, 1, 'into')).toBeNull()
+	})
+
+	it('moves into no list, and moves no group into anything', () => {
+		expect(placeAfterStep(tree, 2, 'into')).toBeNull()
+		expect(placeAfterStep(tree, 5, 'into')).toBeNull()
+		expect(placeAfterStep(buildTree([group(1, 100), group(2, 200)]), 2, 'into')).toBeNull()
 	})
 
 	it('moves out of a group, to just below it', () => {
@@ -147,9 +171,9 @@ describe('placeByDrop', () => {
 		expect(moved(1, placeByDrop(tree, 1, 5, 'before'))).toEqual([[2, [[4, [6]], 1, 5]], 3])
 	})
 
-	it('drops a list into another, to its end', () => {
+	it('drops a list into a group, to its end', () => {
 		expect(moved(1, placeByDrop(tree, 1, 2, 'into'))).toEqual([[2, [[4, [6]], 5, 1]], 3])
-		expect(moved(5, placeByDrop(tree, 5, 3, 'into'))).toEqual([1, [2, [[4, [6]]]], [3, [5]]])
+		expect(placeByDrop(tree, 5, 3, 'into')).toBeNull()
 	})
 
 	it('refuses a drop on itself or inside itself', () => {
@@ -169,8 +193,9 @@ describe('stepsFrom', () => {
 
 	it('names the steps a list can take, and the group each lands in', () => {
 		expect(steps(1)).toEqual([['down', null]])
-		expect(steps(2)).toEqual([['up', null], ['down', null], ['into', 1]])
-		expect(steps(5)).toEqual([['up', 2], ['into', 4], ['out', null]])
+		expect(steps(2)).toEqual([['up', null], ['down', null]])
+		expect(steps(3)).toEqual([['up', null], ['into', 2]])
+		expect(steps(5)).toEqual([['up', 2], ['out', null]])
 		expect(steps(6)).toEqual([['out', 2]])
 	})
 
@@ -187,7 +212,7 @@ describe('stepsFrom', () => {
 
 describe('a list whose group isn\'t among the lists', () => {
 	// List 7's group, 99, is someone else's and not shared: 7 stands at the top.
-	const shared = buildTree([list(1, 100), list(7, 200, 99), list(3, 300)])
+	const shared = buildTree([group(1, 100), list(7, 200, 99), list(3, 300)])
 
 	it('stays in its group when it is only put in another order', () => {
 		expect(placeAfterStep(shared, 7, 'up')).toMatchObject({parent: null, stays: true})
@@ -197,7 +222,7 @@ describe('a list whose group isn\'t among the lists', () => {
 
 	it('leaves it when it is put into a group', () => {
 		expect(placeAfterStep(shared, 7, 'into')).toMatchObject({parent: 1, stays: false})
-		expect(placeByDrop(shared, 7, 3, 'into')).toMatchObject({parent: 3, stays: false})
+		expect(placeByDrop(shared, 7, 1, 'into')).toMatchObject({parent: 1, stays: false})
 	})
 
 	it('says of every other move whether the group changes', () => {

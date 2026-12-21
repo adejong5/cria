@@ -1,9 +1,9 @@
 import {type QueryClient, useMutation, useQuery, useQueryClient} from '@tanstack/vue-query'
-import {projectsCreate, projectsDelete, projectsList, projectsRestore, projectsUpdate} from '@/client/generated/sdk.gen'
+import {criaGroupsCreate, criaGroupsList, criaGroupsMake, projectsCreate, projectsDelete, projectsList, projectsRestore, projectsUpdate} from '@/client/generated/sdk.gen'
 import type {Project, ProjectWritable} from '@/client/generated/types.gen'
 import {changesTo} from '@/client/changes'
 import {everyPage} from '@/client/pages'
-import {buildTree, findNode, inside, isList, type List, type Place} from '@/lists/tree'
+import {buildTree, findNode, inside, isList, type List, type Listed, type Place} from '@/lists/tree'
 
 /** The lists this person can see. The server calls them projects. */
 const LISTS = ['lists'] as const
@@ -25,8 +25,12 @@ export function again(queries: QueryClient): Promise<void> | undefined {
 export const CAN_WRITE = 1
 export const CAN_ADMIN = 2
 
-/** Whether tasks can be added to a list: it is in use, and the person may write to it. */
-export function takesTasks(list: Pick<List, 'is_archived' | 'max_permission'>): boolean {
+/** Whether tasks can be added to a list: it is in use and no group, and the person may write to it. */
+export function takesTasks(list: Pick<List, 'is_archived' | 'max_permission' | 'is_group'>): boolean {
+	return list.is_group !== true && mayWrite(list)
+}
+
+function mayWrite(list: Pick<List, 'is_archived' | 'max_permission'>): boolean {
 	return list.is_archived !== true && (list.max_permission ?? 0) >= CAN_WRITE
 }
 
@@ -37,13 +41,31 @@ export function takesTasks(list: Pick<List, 'is_archived' | 'max_permission'>): 
  * that isn't known (not loaded yet) is left to the server to refuse.
  */
 export function mayChangeTasks(list: Pick<List, 'is_archived' | 'max_permission'> | undefined): boolean {
-	return list === undefined || takesTasks(list)
+	return list === undefined || mayWrite(list)
 }
 
-function load(archived: boolean): Promise<Project[]> {
-	return everyPage(async page => (await projectsList({
+/** How many projects the server is asked about at a time. */
+const ASKED_TOGETHER = 250
+
+/** Which of these projects are groups. */
+async function groupsAmong(ids: number[]): Promise<Set<number>> {
+	const asked: Promise<number[]>[] = []
+	for (let from = 0; from < ids.length; from += ASKED_TOGETHER) {
+		// The ids go as one value with commas between them, as for a task's schedules (issue #75).
+		asked.push(criaGroupsList({
+			query: {project_ids: ids.slice(from, from + ASKED_TOGETHER)},
+			querySerializer: {array: {explode: false, style: 'form'}},
+		}).then(answer => (answer.data ?? []).map(group => group.project_id ?? 0)))
+	}
+	return new Set((await Promise.all(asked)).flat())
+}
+
+async function load(archived: boolean): Promise<Listed[]> {
+	const projects: Project[] = await everyPage(async page => (await projectsList({
 		query: {page, expand: 'permissions', ...(archived ? {is_archived: true} : {})},
 	})).data)
+	const groups = await groupsAmong(projects.filter(isList).map(project => project.id))
+	return projects.map(project => groups.has(project.id ?? 0) ? {...project, is_group: true} : project)
 }
 
 /**
@@ -53,7 +75,7 @@ function load(archived: boolean): Promise<Project[]> {
  */
 const everything = {queryKey: LISTS, queryFn: () => load(false)} as const
 
-const listsOnly = (all: Project[]): List[] => all.filter(isList)
+const listsOnly = (all: Listed[]): List[] => all.filter(isList)
 
 /** Every list and group in use. */
 export function useLists() {
@@ -64,8 +86,8 @@ export function useLists() {
  * Adds what the server has just made to what is held, ahead of asking
  * for it all again: its screen can be opened at once.
  */
-export function nowListed(queries: QueryClient, made: Project): void {
-	queries.setQueryData<Project[]>(LISTS, held => held && [...held.filter(each => each.id !== made.id), made])
+export function nowListed(queries: QueryClient, made: Listed): void {
+	queries.setQueryData<Listed[]>(LISTS, held => held && [...held.filter(each => each.id !== made.id), made])
 }
 
 /** All of it, for what reads the part that isn't lists. */
@@ -121,6 +143,38 @@ export function useCreateList() {
 	})
 }
 
+export interface NewGroup {
+	title: string
+	hex_color: string
+}
+
+/** Makes a group: it holds lists, and is shown at once, as one. */
+export function useCreateGroup() {
+	const queries = useQueryClient()
+	return useMutation({
+		mutationFn: async (group: NewGroup): Promise<Listed> => ({
+			...(await criaGroupsCreate({body: {title: group.title, ...(group.hex_color ? {hex_color: group.hex_color} : {})}})).data,
+			is_group: true,
+		}),
+		onSuccess: made => nowListed(queries, made),
+		onSettled: () => again(queries),
+	})
+}
+
+/**
+ * Makes a group of a list that has lists inside it, from before groups
+ * were told apart. The server refuses one that has tasks.
+ */
+export function useMakeGroup() {
+	const queries = useQueryClient()
+	return useMutation({
+		mutationFn: async (id: number) => {
+			await criaGroupsMake({path: {project: id}})
+		},
+		onSettled: () => again(queries),
+	})
+}
+
 /**
  * A list to save. `regroups` says that the save puts it into another group
  * (or out of one): only then is its group sent (see writable).
@@ -142,27 +196,27 @@ export function useSaveList() {
 			changes.began(queries)
 			await queries.cancelQueries({queryKey: LISTS})
 			// What is held is everything the server lists: the saved filters among it stay as they are.
-			const before = queries.getQueryData<Project[]>(LISTS)
+			const before = queries.getQueryData<Listed[]>(LISTS)
 			// What this change touches, as it was: only that is put back if
 			// the server refuses, so that another change made meanwhile stays.
-			let touched: Project[] = []
+			let touched: Listed[] = []
 			if (before) {
 				// An archived group takes the lists inside it along, on the server too.
 				const node = list.is_archived === true ? findNode(buildTree(before), list.id) : undefined
 				const gone = new Set(node ? [list.id, ...inside(node).map(each => each.id)] : [])
-				const isGone = (each: Project) => each.id !== undefined && gone.has(each.id)
+				const isGone = (each: Listed) => each.id !== undefined && gone.has(each.id)
 				touched = before.filter(each => each.id === list.id || isGone(each))
-				queries.setQueryData<Project[]>(LISTS, before
+				queries.setQueryData<Listed[]>(LISTS, before
 					.map(each => each.id === list.id ? list : each)
 					.filter(each => !isGone(each)))
 			}
 			return {touched}
 		},
 		onError: (_error, _list, context) => {
-			const now = queries.getQueryData<Project[]>(LISTS)
+			const now = queries.getQueryData<Listed[]>(LISTS)
 			if (now && context?.touched.length) {
 				const back = new Map(context.touched.map(each => [each.id, each]))
-				queries.setQueryData<Project[]>(LISTS, [
+				queries.setQueryData<Listed[]>(LISTS, [
 					...now.filter(each => !back.has(each.id)),
 					...back.values(),
 				])

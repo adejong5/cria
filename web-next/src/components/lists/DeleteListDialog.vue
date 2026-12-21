@@ -56,7 +56,7 @@ import CDialog from '@/components/ui/CDialog.vue'
 import {useToasts} from '@/components/ui/toasts'
 import {sayProblem} from '@/client/problem'
 import {useDeleteList, useRestoreList} from '@/client/queries/lists'
-import {inside, type ListNode} from '@/lists/tree'
+import {inside, isGroup, type ListNode} from '@/lists/tree'
 
 // Deleting a list or a group: says what goes with it, and offers to undo it.
 
@@ -77,10 +77,12 @@ const within = computed(() => props.node ? inside(props.node) : [])
 
 const goes = computed(() => {
 	const count = within.value.length
-	if (count === 0) {
-		return 'The list goes, with every task in it.'
+	const lists = count === 1 ? 'list' : `${count} lists`
+	if (props.node && isGroup(props.node)) {
+		return count === 0 ? 'The group goes. There are no lists in it.' : `The group goes, with the ${lists} inside it and every task in them:`
 	}
-	return `The group goes, with the ${count === 1 ? 'list' : `${count} lists`} inside it and every task in them:`
+	// A list with lists inside it is from before groups were told apart.
+	return count === 0 ? 'The list goes, with every task in it.' : `The list goes, with every task in it, and the ${lists} inside it with theirs:`
 })
 
 watch(open, now => {
@@ -98,7 +100,7 @@ async function remove(): Promise<void> {
 	try {
 		await deletion.mutateAsync(node.list.id)
 	} catch (error) {
-		problem.value = sayProblem(error, 'The list couldn\'t be deleted. Try again.')
+		problem.value = sayProblem(error, 'It couldn\'t be deleted. Try again.')
 		return
 	}
 	open.value = false
@@ -112,7 +114,7 @@ async function remove(): Promise<void> {
 				try {
 					await restore.mutateAsync(node.list.id)
 				} catch (error) {
-					show(sayProblem(error, 'The list couldn\'t be brought back.'), {problem: true})
+					show(sayProblem(error, 'It couldn\'t be brought back.'), {problem: true})
 				}
 			},
 		},

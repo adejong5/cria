@@ -59,6 +59,9 @@ type CriaTaskHooks struct {
 	// AssigneesSet runs when a task's assignees were replaced as a whole.
 	// Upstream sends no event when that only removes assignees.
 	AssigneesSet func(s *xorm.Session, taskID int64) error
+	// Placed runs, in the change's transaction, before tasks are created in
+	// a project or a task is moved into it. An error refuses the change.
+	Placed func(s *xorm.Session, projectID int64) error
 }
 
 // CriaTaskSchedule is what a task's stored Cria schedule says about its
@@ -169,6 +172,19 @@ func criaTaskAssigneesSet(s *xorm.Session, taskID int64) error {
 			continue
 		}
 		if err := h.AssigneesSet(s, taskID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// criaTasksPlaced runs the Placed hooks for a project that is to get tasks.
+func criaTasksPlaced(s *xorm.Session, projectID int64) error {
+	for _, h := range criaTaskHooks {
+		if h.Placed == nil {
+			continue
+		}
+		if err := h.Placed(s, projectID); err != nil {
 			return err
 		}
 	}

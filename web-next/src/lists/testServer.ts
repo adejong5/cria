@@ -14,6 +14,7 @@ export interface Stored {
 	is_shared?: boolean
 	owner?: Person
 	hex_color?: string
+	is_group?: boolean
 }
 
 export interface Person {
@@ -41,10 +42,24 @@ export interface World {
 	everyone?: Person[]
 	/** The teams the person is in. */
 	teams?: {id: number, name: string}[]
+	/** The lists that have tasks, by id: none of them can be made a group. */
+	hasTasks?: number[]
 }
 
 export function list(id: number, title: string, position: number, parent = 0, may = 2): Stored {
 	return {id, title, position, parent_project_id: parent, max_permission: may}
+}
+
+/** A group: a collection of lists. */
+export function group(id: number, title: string, position: number, may = 2): Stored {
+	return {...list(id, title, position, 0, may), is_group: true}
+}
+
+/** What the server says of a project: whether it is a group is asked for apart from it. */
+function asProject(stored: Stored): Omit<Stored, 'is_group'> {
+	const project = {...stored}
+	delete project.is_group
+	return project
 }
 
 function page(items: unknown[]): Response {
@@ -77,7 +92,11 @@ export function server(world: World) {
 		}
 		if (get && path === '/projects') {
 			const archived = url.searchParams.get('is_archived') === 'true'
-			return page(lists.filter(each => archived || !each.is_archived))
+			return page(lists.filter(each => archived || !each.is_archived).map(asProject))
+		}
+		if (get && path === '/cria/groups') {
+			const ids = (url.searchParams.get('project_ids') ?? '').split(',').map(Number)
+			return json(lists.filter(each => each.is_group && ids.includes(each.id)).map(each => ({project_id: each.id})))
 		}
 		if (get && path === '/users') {
 			const letters = (url.searchParams.get('q') ?? '').toLowerCase()
@@ -133,13 +152,26 @@ export function server(world: World) {
 			return input.method === 'DELETE' ? new Response(null, {status: 204}) : json({team_id: team, permission: body.permission}, input.method === 'POST' ? 201 : 200)
 		}
 
+		if (input.method === 'POST' && path === '/cria/groups') {
+			const made = group(Math.max(0, ...lists.map(each => each.id)) + 1, String(body.title), 1000)
+			lists.push(made)
+			return json(asProject(made), 201)
+		}
+		if (input.method === 'PUT' && parts[0] === 'projects' && parts[2] === 'group') {
+			const made = lists.find(each => each.id === id)!
+			if (world.hasTasks?.includes(id)) {
+				return problem(409, 'The project has tasks.', 90041)
+			}
+			made.is_group = true
+			return new Response(null, {status: 204})
+		}
 		if (input.method === 'POST' && path === '/projects') {
 			const made: Stored = {
 				...list(Math.max(0, ...lists.map(each => each.id)) + 1, String(body.title), 1000, Number(body.parent_project_id ?? 0)),
 				hex_color: String(body.hex_color ?? ''),
 			}
 			lists.push(made)
-			return json(made, 201)
+			return json(asProject(made), 201)
 		}
 		if (input.method === 'POST' && parts[2] === 'restore') {
 			// One thing is in the trash at a time here: it all comes back.
@@ -162,7 +194,7 @@ export function server(world: World) {
 					each.is_archived = true
 				})
 			}
-			return json(changed)
+			return json(asProject(changed))
 		}
 		return problem(404, 'Not found')
 	}))

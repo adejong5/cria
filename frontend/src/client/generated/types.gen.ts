@@ -843,6 +843,13 @@ export type CriaGoogleStatus = {
     scopes?: Array<string> | null;
 };
 
+export type CriaGroup = {
+    /**
+     * The project that is a group.
+     */
+    readonly project_id?: number;
+};
+
 export type CriaInfoBodyBody = {
     /**
      * A URL to the JSON Schema for this object.
@@ -856,6 +863,21 @@ export type CriaInfoBodyBody = {
      * The Vikunja version Cria is built on, as upstream's git describe.
      */
     vikunja_version?: string;
+};
+
+export type CriaNewGroup = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    /**
+     * The group's colour, as a project's.
+     */
+    hex_color?: string;
+    /**
+     * The group's name.
+     */
+    title: string;
 };
 
 export type CriaPushKeyBodyBody = {
@@ -5071,6 +5093,17 @@ export type CriaInfoBodyBodyWritable = {
     vikunja_version?: string;
 };
 
+export type CriaNewGroupWritable = {
+    /**
+     * The group's colour, as a project's.
+     */
+    hex_color?: string;
+    /**
+     * The group's name.
+     */
+    title: string;
+};
+
 export type CriaPushKeyBodyBodyWritable = {
     /**
      * Whether this server can send push notifications. False until its VAPID keys are configured.
@@ -7463,6 +7496,61 @@ export type CriaCalendarEventsResponses = {
 
 export type CriaCalendarEventsResponse = CriaCalendarEventsResponses[keyof CriaCalendarEventsResponses];
 
+export type CriaGroupsListData = {
+    body?: never;
+    path?: never;
+    query: {
+        /**
+         * Comma-separated ids of the projects to ask about, at most 250.
+         */
+        project_ids: Array<number> | null;
+    };
+    url: '/cria/groups';
+};
+
+export type CriaGroupsListErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type CriaGroupsListError = CriaGroupsListErrors[keyof CriaGroupsListErrors];
+
+export type CriaGroupsListResponses = {
+    /**
+     * OK
+     */
+    200: Array<CriaGroup> | null;
+};
+
+export type CriaGroupsListResponse = CriaGroupsListResponses[keyof CriaGroupsListResponses];
+
+export type CriaGroupsCreateData = {
+    body: CriaNewGroupWritable;
+    path?: never;
+    query?: never;
+    url: '/cria/groups';
+};
+
+export type CriaGroupsCreateErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type CriaGroupsCreateError = CriaGroupsCreateErrors[keyof CriaGroupsCreateErrors];
+
+export type CriaGroupsCreateResponses = {
+    /**
+     * Created
+     */
+    201: Project;
+};
+
+export type CriaGroupsCreateResponse = CriaGroupsCreateResponses[keyof CriaGroupsCreateResponses];
+
 export type CriaInfoData = {
     body?: never;
     path?: never;
@@ -9803,6 +9891,66 @@ export type CriaDepartmentsUpdateResponses = {
 };
 
 export type CriaDepartmentsUpdateResponse = CriaDepartmentsUpdateResponses[keyof CriaDepartmentsUpdateResponses];
+
+export type CriaGroupsUnmakeData = {
+    body?: never;
+    path: {
+        /**
+         * The numeric id of the project.
+         */
+        project: number;
+    };
+    query?: never;
+    url: '/projects/{project}/group';
+};
+
+export type CriaGroupsUnmakeErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type CriaGroupsUnmakeError = CriaGroupsUnmakeErrors[keyof CriaGroupsUnmakeErrors];
+
+export type CriaGroupsUnmakeResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type CriaGroupsUnmakeResponse = CriaGroupsUnmakeResponses[keyof CriaGroupsUnmakeResponses];
+
+export type CriaGroupsMakeData = {
+    body?: never;
+    path: {
+        /**
+         * The numeric id of the project.
+         */
+        project: number;
+    };
+    query?: never;
+    url: '/projects/{project}/group';
+};
+
+export type CriaGroupsMakeErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type CriaGroupsMakeError = CriaGroupsMakeErrors[keyof CriaGroupsMakeErrors];
+
+export type CriaGroupsMakeResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type CriaGroupsMakeResponse = CriaGroupsMakeResponses[keyof CriaGroupsMakeResponses];
 
 export type SharesListData = {
     body?: never;

@@ -141,6 +141,20 @@ describe('a list\'s tasks', () => {
 		expect(empty.wrapper.find('h2').text()).toBe('No tasks here yet')
 	})
 
+	it('shows the lists of a group, which has no tasks of its own', async () => {
+		const world = groceries()
+		world.lists.push(taskList(4, 'Shops'), {...taskList(5, 'Corner shop'), parent_project_id: 4, position: 200}, {...taskList(6, 'Bakery'), parent_project_id: 4, position: 100})
+		world.groups = [4]
+		const {wrapper} = await open('/lists/4', world)
+		expect(wrapper.find('h1').text()).toBe('Shops')
+		expect(wrapper.findAll('[data-group-lists] a').map(each => each.text())).toEqual(['Bakery', 'Corner shop'])
+		expect(wrapper.find('form').exists()).toBe(false)
+		wrapper.unmount()
+
+		const empty = await open('/lists/4', {...groceries(), lists: [...groceries().lists, taskList(4, 'Shops')], groups: [4]})
+		expect(empty.wrapper.find('[data-group-lists]').text()).toBe('A group, with no lists in it yet.')
+	})
+
 	it('says so when the tasks can\'t be loaded', async () => {
 		const {wrapper} = await open('/lists/2', {...groceries(), fails: path => path.endsWith('/tasks')})
 		expect(wrapper.find('[role="alert"]').text()).toBe('The server has a problem. Try again in a moment.')

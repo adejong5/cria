@@ -2,7 +2,7 @@
 
 <Status milestone="frontend" />
 
-Each store is its own list inside a **Grocery stores** group, one list per store you shop at. A list becomes a store when you give it departments.
+Each store is its own list, one per store you shop at. Keep them together in a [group](/guide/lists-and-sorting), such as **Grocery stores**. A list becomes a store when you give it departments.
 
 ## Store department order
 

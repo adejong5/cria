@@ -10,7 +10,7 @@ import ListTree from '@/components/lists/ListTree.vue'
 import CToasts from '@/components/ui/CToasts.vue'
 import {useToasts} from '@/components/ui/toasts'
 import {FOLDED_KEY, resetFolded} from '@/lists/folded'
-import {list, server, standInDialogs, type Stored} from '@/lists/testServer'
+import {group, list, server, standInDialogs, type Stored} from '@/lists/testServer'
 
 const page = {render: () => null}
 
@@ -30,13 +30,18 @@ async function tree(queryClient = new QueryClient({defaultOptions: {queries: {re
 
 type Tree = Awaited<ReturnType<typeof tree>>
 
+/** The name a row shows: a list's on its link, a group's on its heading. */
+function nameIn(row: {find: Tree['find']}): string {
+	return row.find('a, button[data-group]').text()
+}
+
 /** The rows as shown: indented by two spaces for each group they are in. */
 function shown(wrapper: Tree): string[] {
-	return wrapper.findAll('li[data-list]').map(row => '  '.repeat(Math.round(parseFloat((row.element as HTMLElement).style.paddingLeft) / 0.875)) + row.find('a').text())
+	return wrapper.findAll('li[data-list]').map(row => '  '.repeat(Math.round(parseFloat((row.element as HTMLElement).style.paddingLeft) / 0.875)) + nameIn(row))
 }
 
 async function choose(wrapper: Tree, title: string, entry: string): Promise<void> {
-	const row = wrapper.findAll('li[data-list]').find(each => each.find('a').text() === title)!
+	const row = wrapper.findAll('li[data-list]').find(each => nameIn(each) === title)!
 	await row.find('button[aria-haspopup="menu"]').trigger('click')
 	await row.findAll('[role="menuitem"]').find(each => each.text() === entry)!.trigger('click')
 	await flushPromises()
@@ -65,7 +70,7 @@ afterEach(() => {
 
 const some = () => [
 	list(-2, 'My Open Tasks', 0), list(1, 'Inbox', 10),
-	list(2, 'Planning', 100), list(3, 'Work', 200), list(4, 'Clients', 100, 3), list(5, 'Admin', 200, 3), list(6, 'Groceries', 300),
+	list(2, 'Planning', 100), group(3, 'Work', 200), list(4, 'Clients', 100, 3), list(5, 'Admin', 200, 3), list(6, 'Groceries', 300),
 ]
 
 describe('ListTree', () => {
@@ -80,16 +85,16 @@ describe('ListTree', () => {
 		server({lists: some()})
 		await startSession()
 		mounted = await tree()
-		const fold = mounted.find('button[aria-label="Fold Work"]')
+		const fold = mounted.find('li[data-list="3"] button[data-group]')
 		expect(fold.attributes('aria-expanded')).toBe('true')
 
 		await fold.trigger('click')
 		expect(shown(mounted)).toEqual(['Planning', 'Work', 'Groceries'])
-		expect(mounted.find('button[aria-label="Open Work"]').attributes('aria-expanded')).toBe('false')
+		expect(fold.attributes('aria-expanded')).toBe('false')
 		expect(JSON.parse(localStorage.getItem(FOLDED_KEY)!)).toEqual([3])
 
 		// Only a group has something to fold.
-		expect(mounted.find('button[aria-label="Fold Planning"]').exists()).toBe(false)
+		expect(mounted.find('li[data-list="2"] button[data-group]').exists()).toBe(false)
 	})
 
 	it('moves a list from its menu, shows it at once, and tells the server', async () => {
@@ -105,9 +110,9 @@ describe('ListTree', () => {
 		// The keyboard stays with the row that moved.
 		expect(document.activeElement?.getAttribute('aria-label')).toBe('More for Planning')
 
-		await choose(mounted, 'Groceries', 'Move into “Planning”')
-		expect(shown(mounted)).toEqual(['Work', '  Clients', '  Admin', 'Planning', '  Groceries'])
-		expect(sent[1]).toMatchObject({path: '/projects/6', body: {parent_project_id: 2}})
+		await choose(mounted, 'Planning', 'Move into “Work”')
+		expect(shown(mounted)).toEqual(['Work', '  Clients', '  Admin', '  Planning', 'Groceries'])
+		expect(sent[1]).toMatchObject({path: '/projects/2', body: {parent_project_id: 3}})
 	})
 
 	it('tells a screen reader of the same move made twice', async () => {
@@ -132,15 +137,15 @@ describe('ListTree', () => {
 		server({lists: some()})
 		await startSession()
 		mounted = await tree()
-		const button = (title: string) => mounted!.findAll('li[data-list]').find(each => each.find('a').text() === title)!.find('button[aria-haspopup="menu"]').element
+		const button = (title: string) => mounted!.findAll('li[data-list]').find(each => nameIn(each) === title)!.find('button[aria-haspopup="menu"]').element
 
 		await choose(mounted, 'Clients', 'Move down')
 		expect(shown(mounted)).toEqual(['Planning', 'Work', '  Admin', '  Clients', 'Groceries'])
 		expect(document.activeElement).toBe(button('Clients'))
 
-		// Into the list above: the same row from the top, one deeper.
-		await choose(mounted, 'Clients', 'Move into “Admin”')
-		expect(shown(mounted)).toEqual(['Planning', 'Work', '  Admin', '    Clients', 'Groceries'])
+		// Out of the group: the same row from the top, one less deep.
+		await choose(mounted, 'Clients', 'Move out of its group')
+		expect(shown(mounted)).toEqual(['Planning', 'Work', '  Admin', 'Clients', 'Groceries'])
 		expect(document.activeElement).toBe(button('Clients'))
 	})
 
@@ -180,7 +185,7 @@ describe('ListTree', () => {
 		mounted = await tree(queryClient)
 
 		await choose(mounted, 'Planning', 'Move down')
-		const here = mounted.findAll('li[data-list]').find(each => each.find('a').text() === 'Planning')!
+		const here = mounted.findAll('li[data-list]').find(each => nameIn(each) === 'Planning')!
 		expect(document.activeElement).toBe(here.find('button[aria-haspopup="menu"]').element)
 		sidebar.unmount()
 	})
@@ -202,9 +207,9 @@ describe('ListTree', () => {
 		server({lists: some()})
 		await startSession()
 		mounted = await tree()
-		const row = mounted.findAll('li[data-list]').find(each => each.find('a').text() === 'Clients')!
+		const row = mounted.findAll('li[data-list]').find(each => nameIn(each) === 'Clients')!
 		await row.find('button[aria-haspopup="menu"]').trigger('click')
-		expect(row.findAll('[role="menuitem"]').map(each => each.text())).toEqual(['Edit…', 'New list inside…', 'Departments…', 'Move down', 'Move out of its group', 'Share…', 'Archive', 'Delete…'])
+		expect(row.findAll('[role="menuitem"]').map(each => each.text())).toEqual(['Edit…', 'Departments…', 'Move down', 'Move out of its group', 'Share…', 'Archive', 'Delete…'])
 	})
 
 	it('gives someone who may only read a list nothing to do with it', async () => {
@@ -216,33 +221,33 @@ describe('ListTree', () => {
 		expect(rows[0]!.attributes('draggable')).toBe('false')
 
 		await rows[1]!.find('button[aria-haspopup="menu"]').trigger('click')
-		expect(rows[1]!.findAll('[role="menuitem"]').map(each => each.text())).toEqual(['Edit…', 'New list inside…', 'Departments…'])
+		expect(rows[1]!.findAll('[role="menuitem"]').map(each => each.text())).toEqual(['Edit…', 'Departments…'])
 	})
 
 	it('offers no move into a group the person doesn\'t have the say over', async () => {
 		// "Theirs" is shared for writing, which isn't enough to move a list into it; "Mine" is below it.
-		server({lists: [list(2, 'Theirs', 100, 0, 1), list(3, 'Mine', 200), list(4, 'Inside theirs', 100, 2, 2)]})
+		server({lists: [group(2, 'Theirs', 100, 1), list(3, 'Mine', 200), list(4, 'Inside theirs', 100, 2, 2)]})
 		await startSession()
 		mounted = await tree()
 
-		const mine = mounted.findAll('li[data-list]').find(each => each.find('a').text() === 'Mine')!
+		const mine = mounted.findAll('li[data-list]').find(each => nameIn(each) === 'Mine')!
 		await mine.find('button[aria-haspopup="menu"]').trigger('click')
-		expect(mine.findAll('[role="menuitem"]').map(each => each.text())).toEqual(['Edit…', 'New list inside…', 'Departments…', 'Move up', 'Share…', 'Archive', 'Delete…'])
+		expect(mine.findAll('[role="menuitem"]').map(each => each.text())).toEqual(['Edit…', 'Departments…', 'Move up', 'Share…', 'Archive', 'Delete…'])
 
 		// Out of a group is to the top, which is anyone's.
-		const inside = mounted.findAll('li[data-list]').find(each => each.find('a').text() === 'Inside theirs')!
+		const inside = mounted.findAll('li[data-list]').find(each => nameIn(each) === 'Inside theirs')!
 		await inside.find('button[aria-haspopup="menu"]').trigger('click')
 		expect(inside.findAll('[role="menuitem"]').map(each => each.text())).toContain('Move out of its group')
 	})
 
 	it('lets a list move up and down inside a group that is only shared for writing', async () => {
-		const sent = server({lists: [list(2, 'Theirs', 100, 0, 1), list(3, 'First', 100, 2), list(4, 'Second', 200, 2)]})
+		const sent = server({lists: [group(2, 'Theirs', 100, 1), list(3, 'First', 100, 2), list(4, 'Second', 200, 2)]})
 		await startSession()
 		mounted = await tree()
 
-		const row = mounted.findAll('li[data-list]').find(each => each.find('a').text() === 'Second')!
+		const row = mounted.findAll('li[data-list]').find(each => nameIn(each) === 'Second')!
 		await row.find('button[aria-haspopup="menu"]').trigger('click')
-		expect(row.findAll('[role="menuitem"]').map(each => each.text())).toEqual(['Edit…', 'New list inside…', 'Departments…', 'Move up', 'Move into “First”', 'Move out of its group', 'Share…', 'Archive', 'Delete…'])
+		expect(row.findAll('[role="menuitem"]').map(each => each.text())).toEqual(['Edit…', 'Departments…', 'Move up', 'Move out of its group', 'Share…', 'Archive', 'Delete…'])
 		await row.find('button[aria-haspopup="menu"]').trigger('click')
 
 		await choose(mounted, 'Second', 'Move up')
@@ -264,15 +269,15 @@ describe('ListTree', () => {
 		expect(sent[0]).toMatchObject({path: '/projects/4', body: {title: 'Customers', position: 100}})
 		expect(sent[0]!.body).not.toHaveProperty('parent_project_id')
 
-		await choose(mounted, 'Work', 'Archive')
-		expect(sent[1]!.body).not.toHaveProperty('parent_project_id')
+		await choose(mounted, 'Groceries', 'Move into “Work”')
+		expect(sent[1]).toMatchObject({path: '/projects/6', body: {parent_project_id: 3}})
 
-		await choose(mounted, 'Groceries', 'Move into “Planning”')
-		expect(sent[2]).toMatchObject({path: '/projects/6', body: {parent_project_id: 2}})
+		await choose(mounted, 'Work', 'Archive')
+		expect(sent[2]!.body).not.toHaveProperty('parent_project_id')
 	})
 
 	it('lets a new list go into a group that is only shared for writing, but not an old one', async () => {
-		server({lists: [list(2, 'Theirs', 100, 0, 1), list(3, 'Mine', 200)]})
+		server({lists: [group(2, 'Theirs', 100, 1), list(3, 'Mine', 200)]})
 		await startSession()
 		mounted = await tree()
 		const groups = () => mounted!.findAll('dialog select option').map(each => each.text().trim())
@@ -281,8 +286,8 @@ describe('ListTree', () => {
 		expect(groups()).toEqual(['None'])
 		await mounted.find('dialog button[aria-label="Close"]').trigger('click')
 
-		await choose(mounted, 'Theirs', 'New list inside…')
-		expect(groups()).toEqual(['None', 'Theirs', 'Mine'])
+		await choose(mounted, 'Theirs', 'New list in this group…')
+		expect(groups()).toEqual(['None', 'Theirs'])
 	})
 
 	it('tells of each failed move, and keeps a later one that worked', async () => {
@@ -312,7 +317,7 @@ describe('ListTree', () => {
 		mounted = await tree()
 		vi.stubGlobal('fetch', vi.fn(async (input: Request) => input.method === 'PUT'
 			? new Response(JSON.stringify({status: 403, detail: 'Forbidden'}), {status: 403, headers: {'Content-Type': 'application/problem+json'}})
-			: new Response(JSON.stringify({items: lists, page: 1, total_pages: 1}), {status: 200, headers: {'Content-Type': 'application/json'}})))
+			: new Response(JSON.stringify(input.url.includes('/cria/groups') ? [{project_id: 3}] : {items: lists, page: 1, total_pages: 1}), {status: 200, headers: {'Content-Type': 'application/json'}})))
 
 		await choose(mounted, 'Planning', 'Move down')
 		await vi.waitFor(() => expect(shown(mounted!)).toEqual(['Planning', 'Work', '  Clients', '  Admin', 'Groceries']))
@@ -322,7 +327,7 @@ describe('ListTree', () => {
 		server({lists: [{...list(2, 'Mine', 100), is_shared: true}, list(3, 'Private', 200), {...list(4, 'Theirs', 300, 0, 0), is_shared: true}]})
 		await startSession()
 		mounted = await tree()
-		const row = (title: string) => mounted!.findAll('li[data-list]').find(each => each.find('a').text() === title)!
+		const row = (title: string) => mounted!.findAll('li[data-list]').find(each => nameIn(each) === title)!
 
 		expect(row('Mine').find('svg[aria-label="Shared"]').exists()).toBe(true)
 		expect(row('Private').find('svg[aria-label="Shared"]').exists()).toBe(false)
@@ -340,7 +345,7 @@ describe('ListTree', () => {
 		await startSession()
 		mounted = await tree()
 
-		await choose(mounted, 'Work', 'New list inside…')
+		await choose(mounted, 'Work', 'New list in this group…')
 		await mounted.find('dialog[open] input').setValue('  Invoices ')
 		await mounted.find('dialog[open] form').trigger('submit')
 		await flushPromises()
@@ -348,6 +353,77 @@ describe('ListTree', () => {
 		expect(sent).toEqual([{method: 'POST', path: '/projects', body: expect.objectContaining({title: 'Invoices', parent_project_id: 3})}])
 		expect(shown(mounted)).toEqual(['Planning', 'Work', '  Clients', '  Admin', '  Invoices', 'Groceries'])
 		expect(mounted.vm.$router.currentRoute.value.fullPath).toBe('/lists/7')
+	})
+
+	it('makes a new group, which holds lists and has no screen of its own', async () => {
+		const sent = server({lists: some()})
+		await startSession()
+		mounted = await tree()
+
+		await mounted.findAll('button').find(each => each.text() === 'New group')!.trigger('click')
+		const dialog = mounted.find('dialog[open]')
+		expect(dialog.find('h2').text()).toBe('New group')
+		// A group is in no group.
+		expect(dialog.find('select').exists()).toBe(false)
+		await dialog.find('input').setValue(' Shops ')
+		await dialog.find('form').trigger('submit')
+		await flushPromises()
+
+		expect(sent).toEqual([{method: 'POST', path: '/cria/groups', body: {title: 'Shops'}}])
+		expect(shown(mounted)).toEqual(['Planning', 'Work', '  Clients', '  Admin', 'Groceries', 'Shops'])
+		const row = mounted.find('li[data-list="7"]')
+		expect(row.find('button[data-group]').exists()).toBe(true)
+		expect(row.find('a').exists()).toBe(false)
+		expect(mounted.vm.$router.currentRoute.value.fullPath).toBe('/lists')
+
+		// A list is made in it from its menu.
+		await row.find('button[aria-haspopup="menu"]').trigger('click')
+		expect(row.findAll('[role="menuitem"]').map(each => each.text())).toEqual(['Edit…', 'New list in this group…', 'Move up', 'Share…', 'Archive', 'Delete…'])
+	})
+
+	it('names a group as one when it is changed or deleted', async () => {
+		server({lists: [...some(), group(7, 'Empty', 400)]})
+		await startSession()
+		mounted = await tree()
+
+		await choose(mounted, 'Work', 'Edit…')
+		expect(mounted.find('dialog[open] h2').text()).toBe('Edit group')
+		expect(mounted.find('dialog[open] select').exists()).toBe(false)
+		await mounted.find('dialog[open] button[aria-label="Close"]').trigger('click')
+
+		await choose(mounted, 'Empty', 'Delete…')
+		expect(mounted.find('dialog[open]').text()).toContain('The group goes. There are no lists in it.')
+	})
+
+	it('shows a list with lists inside it as it is, and makes a group of it when asked', async () => {
+		// From before groups were told apart: "Old" is a list, with a list inside it.
+		const sent = server({lists: [list(2, 'Old', 100), list(3, 'Inside', 100, 2), list(4, 'Other', 200)]})
+		await startSession()
+		mounted = await tree()
+		expect(shown(mounted)).toEqual(['Old', '  Inside', 'Other'])
+		expect(mounted.find('li[data-list="2"] a').exists()).toBe(true)
+
+		// Nothing new goes into it.
+		const other = mounted.find('li[data-list="4"]')
+		await other.find('button[aria-haspopup="menu"]').trigger('click')
+		expect(other.findAll('[role="menuitem"]').map(each => each.text())).not.toContain('Move into “Old”')
+		await other.find('button[aria-haspopup="menu"]').trigger('click')
+
+		await choose(mounted, 'Old', 'Make it a group')
+		expect(sent).toEqual([{method: 'PUT', path: '/projects/2/group', body: undefined}])
+		await vi.waitFor(() => expect(mounted!.find('li[data-list="2"] button[data-group]').exists()).toBe(true))
+	})
+
+	it('says why a list with tasks can\'t be made a group', async () => {
+		server({lists: [list(2, 'Old', 100), list(3, 'Inside', 100, 2)], hasTasks: [2]})
+		await startSession()
+		mounted = await tree()
+		const toasts = mount(CToasts, {attachTo: document.body})
+
+		await choose(mounted, 'Old', 'Make it a group')
+		expect(toasts.text()).toContain('“Old” has tasks, or has some in the trash. A group holds none: move them to a list first.')
+		expect(mounted.find('li[data-list="2"] a').exists()).toBe(true)
+		toasts.unmount()
 	})
 
 	it('deletes a group with what is inside it, and brings it all back with Undo', async () => {

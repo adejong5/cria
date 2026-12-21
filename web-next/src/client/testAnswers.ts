@@ -6,6 +6,6 @@ export function json(value: unknown, status = 200): Response {
 }
 
 /** An answer that says what went wrong, as the server sends one. */
-export function problem(status: number, detail: string): Response {
-	return new Response(JSON.stringify({status, detail}), {status, headers: {'Content-Type': 'application/problem+json'}})
+export function problem(status: number, detail: string, code?: number): Response {
+	return new Response(JSON.stringify({status, detail, ...(code === undefined ? {} : {code})}), {status, headers: {'Content-Type': 'application/problem+json'}})
 }

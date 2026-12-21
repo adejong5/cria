@@ -98,6 +98,11 @@ A project has one hook of its own: `models.AddCriaProjectDuplicated` runs once
 a duplicated project's tasks are copied, with the old and new task IDs.
 `pkg/cria/departments` uses it to copy a store's departments.
 
+`CriaTaskHooks.Placed` runs before tasks are created in a project or a task is
+moved into it, and can refuse. `pkg/cria/groups` uses it: a group is a project
+that holds projects and no tasks, and the hook keeps tasks out of it whichever
+way they come (the API, the stock app, CalDAV, an import).
+
 A new kind of hook needs a `// cria:` line in an upstream file. Add one only
 when an event can't do the job, and list it in CRIA.md.
 

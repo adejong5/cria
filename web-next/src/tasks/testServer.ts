@@ -49,6 +49,8 @@ export interface StoredList {
 	views?: {id: number, view_kind: string}[]
 	hex_color?: string
 	is_archived?: boolean
+	parent_project_id?: number
+	position?: number
 }
 
 export interface World {
@@ -98,6 +100,8 @@ export interface World {
 	comments?: Record<number, StoredComment[]>
 	/** The tasks each task is a subtask of, by the subtask's id. */
 	parents?: Record<number, number[]>
+	/** The lists that are groups, by id. */
+	groups?: number[]
 	/** The departments of the lists that are stores. */
 	departments?: StoredDepartment[]
 	/** The department each task is in, by the task's id. */
@@ -376,6 +380,10 @@ export function server(world: World) {
 		if (get && path === '/projects') {
 			// As the server does: the saved filters are listed too, each under an id below -1.
 			return json({items: [...world.lists, ...filters.map(each => ({id: -each.id - 1, title: each.title, max_permission: 2, views: each.noView ? [] : [{id: each.id + 500, view_kind: 'list'}]}))], page: 1, total_pages: 1})
+		}
+		if (get && path === '/cria/groups') {
+			const ids = (url.searchParams.get('project_ids') ?? '').split(',').map(Number)
+			return json((world.groups ?? []).filter(id => ids.includes(id)).map(id => ({project_id: id})))
 		}
 		if (parts[0] === 'projects' && parts[2] === 'departments') {
 			const departments = (world.departments ??= [])

@@ -1214,6 +1214,9 @@ func createTasksInViews(s *xorm.Session, projectID int64, tasks []*Task, a web.A
 	if err != nil {
 		return err
 	}
+	if err := criaTasksPlaced(s, projectID); err != nil { // cria: a project may refuse tasks, see cria_hooks.go
+		return err
+	}
 
 	createdBy, err := GetUserOrLinkShareUser(s, a)
 	if err != nil {
@@ -1577,6 +1580,9 @@ func (t *Task) updateSingleTaskInViews(s *xorm.Session, a web.Auth, fields []str
 
 	// If the task is being moved between projects, make sure to move the bucket + index as well
 	if t.ProjectID != 0 && ot.ProjectID != t.ProjectID {
+		if err := criaTasksPlaced(s, t.ProjectID); err != nil { // cria: a project may refuse tasks, see cria_hooks.go
+			return err
+		}
 		// Another task may already hold this retired address; the latest holder wins.
 		alias := &TaskIndexAlias{ProjectID: ot.ProjectID, Index: ot.Index}
 		has, err := s.Get(alias)

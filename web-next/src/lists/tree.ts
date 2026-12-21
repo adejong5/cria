@@ -1,14 +1,28 @@
 import type {Project} from '@/client/generated/types.gen'
 
 /**
- * Lists and groups. Every task lives in a list; a list with lists inside
- * it is a group. The server knows them as projects with a parent and a
- * position among their neighbours; this turns that flat list into the tree
- * the sidebar shows, and works out where a list that is moved ends up.
+ * Lists and groups. Every task lives in a list; a group is a collection of
+ * lists and holds no tasks. The server knows both as projects with a parent
+ * and a position among their neighbours, and marks the ones that are
+ * groups; this turns that flat list into the tree the sidebar shows, and
+ * works out where a list that is moved ends up.
+ *
+ * A list goes into a group or stands on its own. Lists made before groups
+ * were told apart may still have lists inside them: those are shown where
+ * they are and can be moved out, and nothing new is put into a list.
  */
 
-/** A list as the server sends it, with the id it always has there. */
-export type List = Project & {id: number}
+/**
+ * What the server lists as a project, with what Cria knows about it on top:
+ * whether it is a group.
+ */
+export type Listed = Project & {
+	/** A group: it holds lists, and no tasks of its own. */
+	is_group?: boolean
+}
+
+/** A list or a group as the server sends it, with the id it always has there. */
+export type List = Listed & {id: number}
 
 export interface ListNode {
 	list: List
@@ -43,8 +57,13 @@ const STEP = 2 ** 16
  * A saved list of the person's own. The server sends other things in the
  * same shape, with ids below 1 (saved filters, favourites): not lists.
  */
-export function isList(project: Project): project is List {
+export function isList(project: Listed): project is List {
 	return typeof project.id === 'number' && project.id > 0
+}
+
+/** Whether a row is a group: a collection of lists. */
+export function isGroup(node: ListNode): boolean {
+	return node.list.is_group === true
 }
 
 function byPosition(a: ListNode, b: ListNode): number {
@@ -56,7 +75,7 @@ function byPosition(a: ListNode, b: ListNode): number {
  * shared with them) stands at the top. Neighbours are in the order of their
  * positions.
  */
-export function buildTree(projects: readonly Project[]): ListNode[] {
+export function buildTree(projects: readonly Listed[]): ListNode[] {
 	const nodes = new Map<number, ListNode>()
 	for (const project of projects) {
 		if (isList(project)) {
@@ -103,7 +122,7 @@ export function withoutInbox(tree: readonly ListNode[], inbox: number | undefine
 /** The rows to show, top to bottom. */
 export function rowsOf(tree: readonly ListNode[], folded: ReadonlySet<number>, depth = 0): ListRow[] {
 	return tree.flatMap(node => {
-		const isFolded = node.children.length > 0 && folded.has(node.list.id)
+		const isFolded = (node.children.length > 0 || isGroup(node)) && folded.has(node.list.id)
 		return [{node, depth, folded: isFolded}, ...(isFolded ? [] : rowsOf(node.children, folded, depth + 1))]
 	})
 }
@@ -166,8 +185,9 @@ export function stepsFrom(where: Where, all: ReadonlyMap<number, Where>): {step:
 	if (where.index < where.among.length - 1) {
 		steps.push({step: 'down', into: where.parent})
 	}
+	// Into the group above it, when it is a list: a group stays where groups are.
 	const above = where.among[where.index - 1]
-	if (above) {
+	if (above && isGroup(above) && !isGroup(where.among[where.index]!)) {
 		steps.push({step: 'into', into: above})
 	}
 	if (where.parent) {
@@ -193,7 +213,9 @@ export function positionBetween(before: number | undefined, after: number | unde
 /**
  * Where list `id` ends up when it is put into group `parent` (null: the
  * top) as its `index`-th list, counting the lists that are there without
- * `id` itself. Null when that can't be: a group can't go inside itself.
+ * `id` itself. Null when that can't be: only a group takes lists, and a
+ * group goes into nothing. What is inside a list from before groups were
+ * told apart can still be put in another order there.
  */
 export function placeAt(tree: readonly ListNode[], id: number, parent: number | null, index: number): Place | null {
 	const moved = findNode(tree, id)
@@ -207,6 +229,10 @@ export function placeAt(tree: readonly ListNode[], id: number, parent: number | 
 			return null
 		}
 		among = group.children
+		const comes = !among.includes(moved)
+		if (comes && (!isGroup(group) || isGroup(moved))) {
+			return null
+		}
 	}
 	const others = among.filter(node => node.list.id !== id)
 	const at = Math.max(0, Math.min(index, others.length))
@@ -235,7 +261,7 @@ export type Step = 'up' | 'down' | 'into' | 'out'
 
 /**
  * Where a step takes a list. Up and down stay among the neighbours; `into`
- * goes to the end of the list above it, which becomes or is a group; `out`
+ * goes to the end of the group above it; `out`
  * leaves the group, to just below it. Null when there is nowhere to go.
  */
 export function placeAfterStep(tree: readonly ListNode[], id: number, step: Step): Place | null {

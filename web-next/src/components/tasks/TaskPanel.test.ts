@@ -91,6 +91,14 @@ describe('the task panel', () => {
 		expect(wrapper.findAll('[data-field="list"] option').map(option => option.text())).toEqual(['Inbox', 'House'])
 	})
 
+	it('doesn\'t offer a group: it holds lists, not tasks', async () => {
+		const world = home()
+		world.lists.push(taskList(9, 'Shops'))
+		world.groups = [9]
+		const {wrapper} = await open(world)
+		expect(wrapper.findAll('[data-field="list"] option').map(option => option.text())).toEqual(['Inbox', 'House'])
+	})
+
 	it('saves a new title when the keyboard leaves it, and nothing else of the task', async () => {
 		const {wrapper, sent} = await open(home())
 		await wrapper.find('textarea').setValue('  Water   the fern ')

@@ -22,6 +22,29 @@
 		>
 			It may have been deleted or archived, or it isn't shared with you.
 		</p>
+		<!-- A group has no tasks of its own: its lists, to go on from. -->
+		<div
+			v-else-if="list?.is_group"
+			data-group-lists
+			class="flex flex-col gap-2 px-1"
+		>
+			<p class="text-muted">
+				{{ within.length ? 'A group of lists:' : 'A group, with no lists in it yet.' }}
+			</p>
+			<ul class="flex flex-col">
+				<li
+					v-for="each in within"
+					:key="each.id"
+				>
+					<RouterLink
+						:to="{name: 'list', params: {id: each.id}}"
+						class="flex min-h-tap items-center rounded-card px-2 hover:bg-primary-soft"
+					>
+						{{ each.title }}
+					</RouterLink>
+				</li>
+			</ul>
+		</div>
 		<ListTasks
 			v-else-if="list"
 			:key="list.id"
@@ -33,7 +56,7 @@
 
 <script setup lang="ts">
 import {computed} from 'vue'
-import {useRoute} from 'vue-router'
+import {RouterLink, useRoute} from 'vue-router'
 import {useSession} from '@/auth/session'
 import {sayProblem} from '@/client/problem'
 import {useLists} from '@/client/queries/lists'
@@ -42,7 +65,8 @@ import {cssColour} from '@/lists/colours'
 import {useTabTitle} from '@/router/tabTitle'
 
 // One list and its tasks. The inbox is a list too: the one new tasks go to
-// when no other is named.
+// when no other is named. A group, which the sidebar doesn't lead to, shows
+// its lists.
 
 const route = useRoute()
 const {user} = useSession()
@@ -50,6 +74,10 @@ const lists = useLists()
 const inbox = computed(() => route.name === 'inbox')
 const wanted = computed(() => inbox.value ? user.value?.settings?.default_project_id : Number(route.params.id))
 const list = computed(() => lists.data.value?.find(each => each.id === wanted.value))
+/** The lists of a group, in their order. */
+const within = computed(() => (lists.data.value ?? [])
+	.filter(each => each.parent_project_id === list.value?.id)
+	.sort((a, b) => (a.position ?? 0) - (b.position ?? 0) || a.id - b.id))
 const colour = computed(() => cssColour(list.value?.hex_color))
 const heading = computed(() => inbox.value ? 'Inbox' : list.value?.title ?? (lists.isSuccess.value ? 'This list isn\'t here' : ''))
 
