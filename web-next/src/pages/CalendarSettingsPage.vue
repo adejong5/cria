@@ -220,7 +220,7 @@
 import {computed, onMounted, ref, useId, watch} from 'vue'
 import {RouterLink, useRoute, useRouter} from 'vue-router'
 import {ApiProblem, sayProblem} from '@/client/problem'
-import {needsLinkingAgain, useCalendars, useGoogle, useGoogleChanges} from '@/client/queries/calendar'
+import {needsLinkingAgain, notLinked, useCalendars, useGoogle, useGoogleChanges} from '@/client/queries/calendar'
 import CButton from '@/components/ui/CButton.vue'
 import CDialog from '@/components/ui/CDialog.vue'
 import {useToasts} from '@/components/ui/toasts'
@@ -263,7 +263,7 @@ onMounted(async () => {
 
 // The calendars say the link is no good: the link is asked about again, and says so itself.
 watch(() => calendars.error.value, error => {
-	if (needsLinkingAgain(error) || (error instanceof ApiProblem && error.status === 404)) {
+	if (needsLinkingAgain(error) || notLinked(error)) {
 		void google.refetch()
 	}
 })

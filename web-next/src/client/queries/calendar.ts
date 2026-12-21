@@ -4,7 +4,7 @@ import {criaCalendarEvents, criaGoogleAuthUrl, criaGoogleCalendarsList, criaGoog
 import type {CriaCalendarEvent, CriaCalendarFailed, CriaGoogleCalendar} from '@/client/generated/types.gen'
 import {CALENDARS, eventsKey, GOOGLE} from '@/client/queries/keys'
 import {ApiProblem} from '@/client/problem'
-import {type Entry, rangeOf} from '@/calendar/week'
+import {type Entry, rangeOf, WEEK_FRESH_FOR} from '@/calendar/week'
 import {cssColour} from '@/lists/colours'
 import type {Day} from '@/tasks/days'
 
@@ -29,9 +29,6 @@ export interface WeekEvents {
 	missing: Missing[]
 }
 
-/** How long a week's events are taken as they were read: the server keeps its own answer as long. */
-const FRESH_FOR = 60_000
-
 function isCalendar(calendar: CriaGoogleCalendar): calendar is Calendar {
 	return typeof calendar.id === 'string' && calendar.id !== ''
 }
@@ -42,7 +39,7 @@ export function useGoogle() {
 		queryKey: GOOGLE,
 		queryFn: async () => (await criaGoogleStatus()).data,
 		// The link is made and ended on its own page, which asks again itself.
-		staleTime: FRESH_FOR,
+		staleTime: WEEK_FRESH_FOR,
 	})
 }
 
@@ -72,6 +69,19 @@ export function useCalendars(wanted: MaybeRefOrGetter<boolean>) {
 	})
 }
 
+/**
+ * An address to open, only when it is a web page's over https. Google
+ * makes an event's link, and it is put on the page as a link: nothing
+ * else than a page is let through (not `javascript:`, not `data:`).
+ */
+export function webAddress(link: string | undefined): string | undefined {
+	try {
+		return link && new URL(link).protocol === 'https:' ? link : undefined
+	} catch {
+		return undefined
+	}
+}
+
 function entryOf(event: CriaCalendarEvent, calendars: Map<string, Calendar>): Entry | null {
 	const start = new Date(event.start ?? '')
 	const end = new Date(event.end ?? '')
@@ -90,7 +100,7 @@ function entryOf(event: CriaCalendarEvent, calendars: Map<string, Calendar>): En
 		calendar: calendar?.name,
 		location: event.location || undefined,
 		task: event.task_id || undefined,
-		link: event.link || undefined,
+		link: webAddress(event.link),
 	}
 }
 
@@ -116,7 +126,7 @@ export function useWeekEvents(week: MaybeRefOrGetter<Day>, zone: MaybeRefOrGette
 			}
 		},
 		enabled: computed(() => toValue(wanted)),
-		staleTime: FRESH_FOR,
+		staleTime: WEEK_FRESH_FOR,
 		// "Link again" and "too often" stay true when asked again at once; the page has a button to try.
 		retry: false,
 	})

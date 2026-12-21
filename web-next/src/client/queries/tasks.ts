@@ -1,6 +1,7 @@
 import {computed, type MaybeRefOrGetter, toValue} from 'vue'
 import {type InfiniteData, keepPreviousData, type QueryClient, useInfiniteQuery, useMutation, useQueryClient} from '@tanstack/vue-query'
 import {criaTaskSchedulesList, criaTaskScheduleUpdate, patchTasksRead, projectTasksList, projectViewTasksList, taskLabelsBulkReplace, tasksCreate, tasksList, tasksPositionUpdate} from '@/client/generated/sdk.gen'
+import {WEEK_FRESH_FOR} from '@/calendar/week'
 import {changesTo} from '@/client/changes'
 import type {Task as ApiTask, JsonPatchOp, LabelWritable, PaginatedTask, Schedule, UserWritable} from '@/client/generated/types.gen'
 import {placeNew} from '@/client/queries/departments'
@@ -215,9 +216,6 @@ export function useDueTasks(which: 'before' | 'on' | 'after', day: MaybeRefOrGet
 		placeholderData: keepPreviousData,
 	})
 }
-
-/** How long a week's tasks are taken as they were read: as long as its events are. */
-const WEEK_FRESH_FOR = 60_000
 
 /**
  * The open tasks due in the week that starts on a day, in every list,

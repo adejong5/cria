@@ -1,4 +1,4 @@
-import {addDays, type Day, daysBetween, minutesIn, startOfDay} from '@/tasks/days'
+import {addDays, type Day, daysBetween, minutesIn, startOfDay, weekdayOf} from '@/tasks/days'
 
 // A week of the calendar, as the week view lays it out: which days it
 // has, which of them an entry is on, and where in a day's column it goes.
@@ -23,15 +23,10 @@ export interface Entry {
 	link?: string
 }
 
-/** Sunday is 0, as the person's setting for the first day of the week has it. */
-function weekday(day: Day): number {
-	return new Date(`${day}T00:00:00Z`).getUTCDay()
-}
-
 /** The first day of the week a day is in, for weeks that start on `startsOn` (0 is Sunday). */
 export function weekOf(day: Day, startsOn: number): Day {
 	const first = Number.isInteger(startsOn) && startsOn >= 0 && startsOn <= 6 ? startsOn : 0
-	return addDays(day, -((weekday(day) - first + 7) % 7))
+	return addDays(day, -((weekdayOf(day) - first + 7) % 7))
 }
 
 /** The seven days of the week that starts on a day. */
@@ -186,6 +181,13 @@ export function blocksOn(entries: readonly Entry[], day: Day, zone: string): Blo
 	close()
 	return blocks
 }
+
+/**
+ * How long a week that was read is taken as it was, its events and its
+ * tasks alike: the server keeps its own answer about events as long.
+ * Coming back to a week within that asks for nothing.
+ */
+export const WEEK_FRESH_FOR = 60_000
 
 /** The range to ask a calendar for a week's events. */
 export interface Range {

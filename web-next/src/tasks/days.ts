@@ -105,9 +105,19 @@ export function instantAt(day: Day, minutes: number, zone: string): Date {
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
+/** Which day of the week a day is: 0 is Sunday, as the person's setting for the first day of the week has it. */
+export function weekdayOf(day: Day): number {
+	return new Date(`${day}T00:00:00Z`).getUTCDay()
+}
+
+/** What a day's day of the week is called: Monday. */
+export function weekdayName(day: Day): string {
+	return WEEKDAYS[weekdayOf(day)]!
+}
+
 function parts(day: Day): {weekday: string, month: string, date: number} {
 	const date = new Date(`${day}T00:00:00Z`)
-	return {weekday: WEEKDAYS[date.getUTCDay()]!, month: MONTHS[date.getUTCMonth()]!, date: date.getUTCDate()}
+	return {weekday: weekdayName(day), month: MONTHS[date.getUTCMonth()]!, date: date.getUTCDate()}
 }
 
 /** The day of the month, with the year when it isn't today's: 25 Dec, 3 Jan 2028. */

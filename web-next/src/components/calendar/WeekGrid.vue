@@ -19,7 +19,7 @@
 				:data-day-button="day"
 				@click="emit('select', day)"
 			>
-				<span aria-hidden="true">{{ weekdayOf(day) }}</span>
+				<span aria-hidden="true">{{ weekdayName(day).slice(0, 3) }}</span>
 				<span
 					class="flex size-7 items-center justify-center rounded-full"
 					:class="day === today ? 'bg-primary text-on-primary' : ''"
@@ -137,7 +137,7 @@
 import {computed, onMounted, useTemplateRef} from 'vue'
 import EntryLink from '@/components/calendar/EntryLink.vue'
 import {allDaySpan, barsOn, blocksOn, DAY, type Entry} from '@/calendar/week'
-import {type Day, dateLabel, dayHeading, minutesIn, timeIn} from '@/tasks/days'
+import {type Day, dateLabel, dayHeading, minutesIn, timeIn, weekdayName} from '@/tasks/days'
 
 /**
  * A week of entries: the days across, the hours down, all-day events in
@@ -163,9 +163,6 @@ const whole = computed(() => props.days.length > 1)
 const bars = computed(() => barsOn(props.entries, props.days))
 const columns = computed(() => props.days.map(day => ({day, blocks: blocksOn(props.entries, day, props.zone)})))
 const nowAt = computed(() => minutesIn(props.now, props.zone))
-
-const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
-const weekdayOf = (day: Day) => WEEKDAYS[new Date(`${day}T00:00:00Z`).getUTCDay()]
 
 // An hour as the person's language writes it: 9 AM, 09. Read off a clock in UTC, which has every hour once.
 const hourFormat = new Intl.DateTimeFormat(undefined, {hour: 'numeric', timeZone: 'UTC'})

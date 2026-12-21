@@ -191,6 +191,15 @@ describe('the calendar', () => {
 		expect(dentist.attributes('aria-label')).toBe('Dentist, Wed 23 Dec, 2:00 PM to 3:00 PM, Main St 5, Family, opens in Google Calendar')
 	})
 
+	it('makes no link of an event\'s address that isn\'t a web page\'s', async () => {
+		const {wrapper} = await open(home(account([
+			event('j', 'Odd', '2026-12-23T09:00:00Z', '2026-12-23T10:00:00Z', {link: 'javascript:alert(1)'}),
+			event('h', 'Plain', '2026-12-23T11:00:00Z', '2026-12-23T12:00:00Z', {link: 'http://calendar.example.com/h'}),
+		])))
+		expect(hours(wrapper)).toEqual(expect.arrayContaining(['2026-12-23: Odd@540', '2026-12-23: Plain@660']))
+		expect(wrapper.findAll('section[data-day="2026-12-23"] a')).toEqual([])
+	})
+
 	it('shows a task with a time once: not its event in the calendar beside it', async () => {
 		const {wrapper} = await open(home(account([
 			event('e1', 'Call the plumber', '2026-12-22T15:00:00Z', '2026-12-22T15:30:00Z', {task_id: 1}),
