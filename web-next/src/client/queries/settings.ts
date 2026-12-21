@@ -27,6 +27,7 @@ import {
 	userUpdateEmail,
 } from '@/client/generated/sdk.gen'
 import type {ApiTokenWritable, JsonPatchOp, UserGeneralSettings, UserGeneralSettingsWritable} from '@/client/generated/types.gen'
+import {everyPage} from '@/client/pages'
 import {ApiProblem} from '@/client/problem'
 import {API_ROUTES, API_TOKENS, AVATAR, CALDAV_TOKENS, SESSIONS, TIMEZONES, TOTP, TOTP_PICTURE} from '@/client/queries/keys'
 
@@ -80,7 +81,8 @@ export function useSaveSettings() {
  * A change as a merge patch (RFC 7396): the fields it names, as they are
  * to be. The one place the request's type is gone around: the generated
  * client types the body as JSON Patch only, which can't add a key below
- * a `frontend_settings` that is null. What goes in is checked here.
+ * a `frontend_settings` that is null. What goes in is typed: a field
+ * that doesn't exist is still caught where the change is written.
  */
 function asMergePatch(change: SettingsChange): {body: JsonPatchOp[], headers: {'Content-Type': 'application/merge-patch+json'}} {
 	return {body: change as unknown as JsonPatchOp[], headers: {'Content-Type': 'application/merge-patch+json'}}
@@ -105,20 +107,6 @@ async function saveFor(who: number | undefined, change: SettingsChange): Promise
 		...rest,
 		...(frontend ? {frontend_settings: {...frontendSettings(settings), ...frontend}} : {}),
 	}))
-}
-
-const PER_PAGE = 50
-
-/** A whole list, page by page: these are short, and one left out can't be ended or deleted. */
-async function everyPage<Item>(read: (page: number) => Promise<{items?: Item[] | null, total_pages?: number}>): Promise<Item[]> {
-	const all: Item[] = []
-	for (let page = 1; ; page++) {
-		const got = await read(page)
-		all.push(...got.items ?? [])
-		if (page >= (got.total_pages ?? 1) || !got.items?.length) {
-			return all
-		}
-	}
 }
 
 /** The time zones the server knows, by name. */
@@ -212,7 +200,7 @@ export function useTotpChanges() {
 export function useSessions() {
 	return useQuery({
 		queryKey: SESSIONS,
-		queryFn: () => everyPage(async page => (await sessionsList({query: {page, per_page: PER_PAGE}})).data),
+		queryFn: () => everyPage(async page => (await sessionsList({query: {page}})).data),
 	})
 }
 
@@ -262,7 +250,7 @@ export function useAvatarChanges() {
 export function useCaldavTokens(wanted: () => boolean) {
 	return useQuery({
 		queryKey: CALDAV_TOKENS,
-		queryFn: () => everyPage(async page => (await caldavTokensList({query: {page, per_page: PER_PAGE}})).data),
+		queryFn: () => everyPage(async page => (await caldavTokensList({query: {page}})).data),
 		enabled: wanted,
 	})
 }
@@ -286,7 +274,7 @@ export function useCaldavTokenChanges() {
 export function useApiTokens() {
 	return useQuery({
 		queryKey: API_TOKENS,
-		queryFn: () => everyPage(async page => (await tokensList({query: {page, per_page: PER_PAGE}})).data),
+		queryFn: () => everyPage(async page => (await tokensList({query: {page}})).data),
 	})
 }
 

@@ -454,7 +454,7 @@ describe('other apps', () => {
 	it('leaves calendar tokens out where the server has no CalDAV', async () => {
 		const {wrapper, sent} = await open(home({server: {caldav_enabled: false}}))
 		expect(wrapper.find('[data-caldav]').exists()).toBe(false)
-		expect(sent.asked).not.toContain('/user/settings/token/caldav?per_page=50')
+		expect(sent.asked).not.toContain('/user/settings/token/caldav?page=1')
 	})
 
 	it('makes an API token for the areas chosen, shown once, and deletes one', async () => {
