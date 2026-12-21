@@ -17,7 +17,7 @@ import {type Device, removeDevice, standInDevice} from '@/notifications/testDevi
 import NotificationSettingsPage from '@/pages/NotificationSettingsPage.vue'
 import NotificationsPage from '@/pages/NotificationsPage.vue'
 import {setNow} from '@/tasks/now'
-import {PUSH_KEY, server, type StoredNotification, type StoredPush, taskList, type World} from '@/tasks/testServer'
+import {STAND_IN_VAPID_KEY, server, type StoredNotification, type StoredPush, taskList, type World} from '@/tasks/testServer'
 
 enableAutoUnmount(afterEach)
 
@@ -133,6 +133,28 @@ describe('the notification list', () => {
 		expect(wrapper.find('[role="alert"]').text()).toBe('Forbidden')
 	})
 
+	it('leaves a list that is paged further down where it is when a push comes, and asks for the count', async () => {
+		device = standInDevice()
+		const Both = {
+			setup() {
+				useWorkerNews()
+				return () => [h(UnreadCount), h(NotificationsPage)]
+			},
+		}
+		const world = home({notifications: three(), perPage: 2})
+		const {wrapper, sent} = await open(world, Both)
+		await wrapper.findAll('button').find(button => button.text() === 'Show more')?.trigger('click')
+		await flushPromises()
+		expect(wrapper.findAll('[data-notification]')).toHaveLength(3)
+		const before = sent.asked.length
+		world.notifications?.unshift({id: 4, name: 'task.reminder', created: '2026-12-23T11:59:00Z', notification: {task: plants}})
+		device.say({type: 'cria.push', message: {type: 'task.reminder', title: 'Reminder'}})
+		await flushPromises()
+		expect(sent.asked.slice(before)).toEqual(['/notifications?page=1'])
+		expect(wrapper.findAll('[data-notification]')).toHaveLength(3)
+		expect(wrapper.find('[data-unread-count]').text()).toBe('2+2 or more unread')
+	})
+
 	it('says so when there are none', async () => {
 		const {wrapper} = await open(home())
 		expect(wrapper.find('[data-none]').text()).toContain('Nothing yet')
@@ -229,7 +251,7 @@ describe('the notification settings', () => {
 		await wrapper.find('[data-turn-on]').trigger('click')
 		await flushPromises()
 		expect(device.permission).toBe('granted')
-		expect(device.subscription).toEqual({endpoint: 'https://push.example.com/send/1', key: PUSH_KEY})
+		expect(device.subscription).toEqual({endpoint: 'https://push.example.com/send/1', key: STAND_IN_VAPID_KEY})
 		expect(device.registered).toEqual(['/sw.js'])
 		expect(sent).toEqual([{method: 'POST', path: '/push/subscriptions', body: {
 			endpoint: 'https://push.example.com/send/1',
@@ -278,7 +300,7 @@ describe('the notification settings', () => {
 	})
 
 	it('list the subscribed browsers, and take one away', async () => {
-		device = standInDevice({permission: 'granted', hasWorker: true, subscription: {endpoint: 'https://push.example.com/here', key: PUSH_KEY}})
+		device = standInDevice({permission: 'granted', hasWorker: true, subscription: {endpoint: 'https://push.example.com/here', key: STAND_IN_VAPID_KEY}})
 		setWantedBy(1)
 		const push: StoredPush = {subscriptions: [
 			{id: 4, endpoint: 'https://push.example.com/here', label: 'Firefox on Linux'},
@@ -299,7 +321,7 @@ describe('the notification settings', () => {
 	})
 
 	it('turn notifications off here: the server\'s and the browser\'s subscription both end', async () => {
-		device = standInDevice({permission: 'granted', hasWorker: true, subscription: {endpoint: 'https://push.example.com/here', key: PUSH_KEY}})
+		device = standInDevice({permission: 'granted', hasWorker: true, subscription: {endpoint: 'https://push.example.com/here', key: STAND_IN_VAPID_KEY}})
 		setWantedBy(1)
 		const {wrapper, sent} = await settings({subscriptions: [{id: 4, endpoint: 'https://push.example.com/here', label: 'Firefox on Linux'}]})
 		await wrapper.find('[data-turn-off]').trigger('click')
@@ -401,7 +423,7 @@ describe('a browser that was subscribed', () => {
 		const queries = new QueryClient({defaultOptions: {queries: {retry: false}}})
 		return {sent, queries}
 	}
-	const here = {endpoint: 'https://push.example.com/here', key: PUSH_KEY}
+	const here = {endpoint: 'https://push.example.com/here', key: STAND_IN_VAPID_KEY}
 
 	it('is left alone when the server has it', async () => {
 		setWantedBy(1)
@@ -426,7 +448,7 @@ describe('a browser that was subscribed', () => {
 		const push: StoredPush = {subscriptions: [{id: 4, endpoint: here.endpoint}]}
 		const {queries} = await keeping(push, {subscription: {...here, key: 'BTheKeyFromBeforeAAA'}})
 		await keepSubscribed(queries, 1)
-		expect(device?.subscription).toEqual({endpoint: 'https://push.example.com/send/1', key: PUSH_KEY})
+		expect(device?.subscription).toEqual({endpoint: 'https://push.example.com/send/1', key: STAND_IN_VAPID_KEY})
 		expect(push.subscriptions?.map(each => each.endpoint)).toContain('https://push.example.com/send/1')
 	})
 
@@ -446,11 +468,13 @@ describe('a browser that was subscribed', () => {
 
 	it('ends its subscription when the person signs out', async () => {
 		setWantedBy(1)
-		device = standInDevice({permission: 'granted', hasWorker: true, subscription: here})
+		device = standInDevice({permission: 'granted', hasWorker: true, subscription: here, notes: ['Reminder: Water the plants', 'Cria']})
 		const {wrapper} = await open(home({push: {}}), SignOutButton)
 		await wrapper.find('button').trigger('click')
 		await flushPromises()
 		expect(device.subscription).toBeNull()
+		// What was showing is taken down: it is not for whoever is here next.
+		expect(device.notes).toEqual([])
 		expect(wantedBy()).toBeNull()
 	})
 
@@ -504,7 +528,7 @@ describe('what the worker says', () => {
 
 	it('keeps the browser subscribed for who turned notifications on', async () => {
 		setWantedBy(1)
-		device = standInDevice({permission: 'granted', hasWorker: true, subscription: {endpoint: 'https://push.example.com/here', key: PUSH_KEY}})
+		device = standInDevice({permission: 'granted', hasWorker: true, subscription: {endpoint: 'https://push.example.com/here', key: STAND_IN_VAPID_KEY}})
 		const {sent} = await open(home({push: {}}), Listener)
 		expect(sent.map(each => `${each.method} ${each.path}`)).toEqual(['POST /push/subscriptions'])
 	})

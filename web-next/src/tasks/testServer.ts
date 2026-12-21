@@ -134,7 +134,7 @@ export interface StoredPush {
 }
 
 /** The key the stand-in server gives browsers to subscribe with. */
-export const PUSH_KEY = 'BPushKeyOfTheStandInServerAA'
+export const STAND_IN_VAPID_KEY = 'BPushKeyOfTheStandInServerAA'
 
 /** A Google account's link, calendars and events as the stand-in server keeps them. */
 export interface StoredGoogle {
@@ -481,7 +481,7 @@ export function server(world: World) {
 			}
 			const push = world.push
 			if (get && path === '/push/key') {
-				return json({enabled: push !== undefined, public_key: push ? PUSH_KEY : ''})
+				return json({enabled: push !== undefined, public_key: push ? STAND_IN_VAPID_KEY : ''})
 			}
 			const subscriptions = push ? (push.subscriptions ??= []) : []
 			if (get && path === '/push/subscriptions') {

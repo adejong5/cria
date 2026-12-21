@@ -104,6 +104,16 @@ export async function unsubscribeHere(): Promise<void> {
 	await (await subscriptionHere())?.unsubscribe()
 }
 
+/** Takes down the notifications of this site that are showing. Fine when there are none. */
+export async function closeNotesHere(): Promise<void> {
+	if (pushSupport() !== 'ok') {
+		return
+	}
+	for (const note of await (await navigator.serviceWorker.getRegistration('/'))?.getNotifications() ?? []) {
+		note.close()
+	}
+}
+
 /** Asks the person whether this site may show notifications, when that isn't settled. */
 export async function askPermission(): Promise<NotificationPermission> {
 	return Notification.permission === 'default' ? await Notification.requestPermission() : Notification.permission

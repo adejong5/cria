@@ -1,6 +1,7 @@
+/// <reference lib="webworker" />
 import {apiOrigin} from '@/client/apiUrl'
 import {workerApi} from '@/worker/api'
-import {ofApp, onClick, onPush, type Page, type Scope} from '@/worker/handlers'
+import {ofApp, onClick, onPush, type Scope} from '@/worker/handlers'
 
 // Cria's service worker: it shows the server's pushes as notifications,
 // and does what their buttons say. It answers no page loads and keeps no
@@ -8,28 +9,10 @@ import {ofApp, onClick, onPush, type Page, type Scope} from '@/worker/handlers'
 //
 // Built by itself into /sw.js (vite.config.ts), apart from the app.
 
-/** What an event lets the worker finish before the browser stops it. */
-interface Waits {
-	waitUntil(work: Promise<unknown>): void
-}
-
-/** The worker's global scope, as far as this file uses it. */
-interface WorkerScope {
-	location: {href: string, origin: string}
-	registration: {showNotification(title: string, options: object): Promise<void>}
-	clients: {
-		matchAll(options: {type: 'window', includeUncontrolled: boolean}): Promise<(Page & {navigate(url: string): Promise<unknown>})[]>
-		openWindow(url: string): Promise<unknown>
-		claim(): Promise<void>
-	}
-	skipWaiting(): Promise<void>
-	addEventListener(type: 'install', listener: (event: Waits) => void): void
-	addEventListener(type: 'activate', listener: (event: Waits) => void): void
-	addEventListener(type: 'push', listener: (event: Waits & {data: {text(): string} | null}) => void): void
-	addEventListener(type: 'notificationclick', listener: (event: Waits & {action: string, notification: {data: unknown, close(): void}}) => void): void
-}
-
-const worker = self as unknown as WorkerScope
+// The worker's global scope, by the browser's own description of it (the
+// WebWorker library, named at the top). The app's files are checked as a
+// page's, where `self` is a window: here it is said what it really is.
+const worker = self as unknown as ServiceWorkerGlobalScope
 
 // Where the API is: the page that registered the worker says so in the
 // worker's address, when it isn't this origin (notifications/device.ts).

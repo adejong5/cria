@@ -18,6 +18,8 @@ export interface Device {
 	registered: string[]
 	/** Whether a worker is registered. */
 	hasWorker: boolean
+	/** The titles of the notifications that are showing. */
+	notes: string[]
 	/** Whether subscribing fails. */
 	refuses?: boolean
 	/** Sends the pages what a worker would. */
@@ -38,6 +40,7 @@ export function standInDevice(start: Partial<Device> = {}): Device {
 		made: 0,
 		registered: [],
 		hasWorker: false,
+		notes: [],
 		say: news => listeners.forEach(listener => listener(new MessageEvent('message', {data: news}))),
 		...start,
 	}
@@ -51,6 +54,12 @@ export function standInDevice(start: Partial<Device> = {}): Device {
 		},
 	}
 	const registration = {
+		getNotifications: async () => device.notes.map(title => ({
+			title,
+			close: () => {
+				device.notes = device.notes.filter(each => each !== title)
+			},
+		})),
 		pushManager: {
 			getSubscription: async () => subscription(),
 			subscribe: async ({applicationServerKey}: {applicationServerKey: Uint8Array}) => {

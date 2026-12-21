@@ -3,7 +3,7 @@ import {afterEach, describe, expect, it, vi} from 'vitest'
 import {browserLabel, endpointHere, keyBytes, permission, pushSupport, setWantedBy, subscribeHere, unsubscribeHere, wantedBy, workerAddress} from '@/notifications/device'
 import {removeDevice, standInDevice} from '@/notifications/testDevice'
 import {isUnread, kindsOf, sayNotification} from '@/notifications/text'
-import {PUSH_KEY} from '@/tasks/testServer'
+import {STAND_IN_VAPID_KEY} from '@/tasks/testServer'
 
 afterEach(() => {
 	vi.unstubAllGlobals()
@@ -95,10 +95,10 @@ describe('push in this browser', () => {
 	it('subscribes once with a key, and again with another', async () => {
 		const device = standInDevice({permission: 'granted'})
 		expect(await endpointHere()).toBeNull()
-		const first = await subscribeHere(PUSH_KEY)
+		const first = await subscribeHere(STAND_IN_VAPID_KEY)
 		expect(first).toEqual({endpoint: 'https://push.example.com/send/1', keys: {p256dh: 'p256dh-of-the-browser', auth: 'auth-of-the-browser'}})
 		expect(device.registered).toEqual(['/sw.js'])
-		expect(await subscribeHere(PUSH_KEY)).toEqual(first)
+		expect(await subscribeHere(STAND_IN_VAPID_KEY)).toEqual(first)
 		expect(device.made).toBe(1)
 		expect((await subscribeHere('BAnotherKeyOfTheServerAA')).endpoint).toBe('https://push.example.com/send/2')
 		expect(await endpointHere()).toBe('https://push.example.com/send/2')

@@ -3,7 +3,7 @@ import {type InfiniteData, type QueryClient, useInfiniteQuery, useMutation, useQ
 import {criaPushKey, criaPushSettingsRead, criaPushSubscriptionsCreate, criaPushSubscriptionsDelete, criaPushSubscriptionsList, criaPushTest, notificationsList, notificationsMarkAllRead, notificationsMarkRead, patchCriaPushSettingsRead} from '@/client/generated/sdk.gen'
 import type {CriaPushSubscription, DatabaseNotification, PaginatedDatabaseNotification} from '@/client/generated/types.gen'
 import {NOTIFICATIONS, oneKey, PUSH_HERE, PUSH_KEY, PUSH_KINDS, SUBSCRIPTIONS, TASKS} from '@/client/queries/keys'
-import {askPermission, browserLabel, endpointHere, permission, pushSupport, setWantedBy, type Subscribed, subscribeHere, unsubscribeHere, wantedBy} from '@/notifications/device'
+import {askPermission, browserLabel, closeNotesHere, endpointHere, permission, pushSupport, setWantedBy, type Subscribed, subscribeHere, unsubscribeHere, wantedBy} from '@/notifications/device'
 import {isUnread} from '@/notifications/text'
 import type {WorkerNews} from '@/worker/message'
 
@@ -55,19 +55,39 @@ export function useUnread(wanted: MaybeRefOrGetter<boolean> = true) {
 	})
 }
 
-function marked(queries: QueryClient, read: (notification: DatabaseNotification) => boolean): void {
+/** What is held of the notifications, to put back when a change is refused. */
+interface Held {
+	list: Pages | undefined
+	newest: PaginatedDatabaseNotification | undefined
+}
+
+/** Marks notifications as read in what is held, and gives what was held before. */
+function marked(queries: QueryClient, read: (notification: DatabaseNotification) => boolean): Held {
+	const before: Held = {list: queries.getQueryData<Pages>(LIST), newest: queries.getQueryData<PaginatedDatabaseNotification>(NEWEST)}
 	const now = new Date().toISOString()
 	const page = (held: PaginatedDatabaseNotification): PaginatedDatabaseNotification => ({...held, items: held.items?.map(each => read(each) && isUnread(each) ? {...each, read_at: now} : each)})
 	queries.setQueryData<Pages>(LIST, held => held && {...held, pages: held.pages.map(page)})
 	queries.setQueryData<PaginatedDatabaseNotification>(NEWEST, held => held && page(held))
+	return before
 }
 
 /**
- * Asks for the notifications again: the newest page, and the list from
- * its start. What was loaded of the list beyond its first page is let
- * go first, so that a list paged far down isn't asked for page by page.
+ * Asks for the notifications again after news from outside this page (a
+ * push, something done from a notification): the count always. The list
+ * too, from its start, unless someone is looking at it further down than
+ * its first page: that one is left where it is, and is asked for again
+ * the next time it is opened.
  */
 function again(queries: QueryClient): Promise<void> {
+	const pages = queries.getQueryData<Pages>(LIST)?.pages.length ?? 0
+	const lookedAt = (queries.getQueryCache().find({queryKey: LIST, exact: true})?.getObserversCount() ?? 0) > 0
+	if (pages > 1 && lookedAt) {
+		return Promise.all([
+			queries.invalidateQueries({queryKey: NEWEST, exact: true}),
+			queries.invalidateQueries({queryKey: LIST, exact: true, refetchType: 'none'}),
+		]).then(() => undefined)
+	}
+	// Not looked at: what was loaded beyond the first page is let go, and not asked for page by page.
 	queries.setQueryData<Pages>(LIST, held => held && held.pages.length > 1
 		? {pages: held.pages.slice(0, 1), pageParams: held.pageParams.slice(0, 1)}
 		: held)
@@ -76,14 +96,18 @@ function again(queries: QueryClient): Promise<void> {
 
 /**
  * Marking notifications as read. It shows at once, in the list and in
- * the count. When the server took it, only the count is asked for again:
- * the list is as it shows. When it refused, both are.
+ * the count, and is put back as it was when the server refuses. Only the
+ * count is asked for again after: the list is as it shows.
  */
 export function useNotificationChanges() {
 	const queries = useQueryClient()
-	const settled = (_: unknown, error: unknown) => error
-		? again(queries)
-		: queries.invalidateQueries({queryKey: NEWEST, exact: true})
+	const putBack = (_: unknown, __: unknown, before: Held | undefined) => {
+		if (before) {
+			queries.setQueryData(LIST, before.list)
+			queries.setQueryData(NEWEST, before.newest)
+		}
+	}
+	const settled = () => queries.invalidateQueries({queryKey: NEWEST, exact: true})
 
 	const read = useMutation({
 		mutationFn: async (notification: number) => {
@@ -91,8 +115,9 @@ export function useNotificationChanges() {
 		},
 		onMutate: async notification => {
 			await queries.cancelQueries({queryKey: NOTIFICATIONS})
-			marked(queries, each => each.id === notification)
+			return marked(queries, each => each.id === notification)
 		},
+		onError: putBack,
 		onSettled: settled,
 	})
 
@@ -102,8 +127,9 @@ export function useNotificationChanges() {
 		},
 		onMutate: async () => {
 			await queries.cancelQueries({queryKey: NOTIFICATIONS})
-			marked(queries, () => true)
+			return marked(queries, () => true)
 		},
+		onError: putBack,
 		onSettled: settled,
 	})
 
@@ -182,13 +208,18 @@ async function save(subscription: Subscribed): Promise<void> {
 	await criaPushSubscriptionsCreate({body: {...subscription, label: browserLabel()}})
 }
 
-/** Changes to push: this browser on and off, another browser removed, a test, a kind on or off. */
-export function usePushChanges() {
-	const queries = useQueryClient()
-	const again = () => Promise.all([
+/** Asks again which browsers are subscribed, and whether this one is. */
+function refreshSubscriptions(queries: QueryClient): Promise<unknown> {
+	return Promise.all([
 		queries.invalidateQueries({queryKey: SUBSCRIPTIONS}),
 		queries.invalidateQueries({queryKey: PUSH_HERE}),
 	])
+}
+
+/** Changes to push: this browser on and off, another browser removed, a test, a kind on or off. */
+export function usePushChanges() {
+	const queries = useQueryClient()
+	const refresh = () => refreshSubscriptions(queries)
 
 	/** Turns notifications on in this browser, for the person with this id. The browser asks them first when it hasn't. */
 	const turnOn = useMutation({
@@ -205,7 +236,7 @@ export function usePushChanges() {
 			setWantedBy(user)
 			return 'on'
 		},
-		onSettled: again,
+		onSettled: refresh,
 	})
 
 	/** Removes a subscribed browser. This one's own subscription ends at its push service too. */
@@ -218,14 +249,14 @@ export function usePushChanges() {
 				await unsubscribeHere()
 			}
 		},
-		onSettled: again,
+		onSettled: refresh,
 	})
 
 	/** Sends a test to every subscribed browser, and says how many it reached. */
 	const test = useMutation({
 		mutationFn: async () => (await criaPushTest()).data,
 		// A browser the push service says is gone was removed from the list.
-		onSettled: again,
+		onSettled: refresh,
 	})
 
 	/** Turns one kind of notification on or off, and leaves the others as they are. */
@@ -282,10 +313,7 @@ export async function keepSubscribed(queries: QueryClient, user: number): Promis
 			return
 		}
 		await save(subscription)
-		await Promise.all([
-			queries.invalidateQueries({queryKey: SUBSCRIPTIONS}),
-			queries.invalidateQueries({queryKey: PUSH_HERE}),
-		])
+		await refreshSubscriptions(queries)
 	} catch {
 		// Tried again the next time the app is opened.
 	}
@@ -299,6 +327,8 @@ export async function keepSubscribed(queries: QueryClient, user: number): Promis
 export async function leavePush(): Promise<void> {
 	setWantedBy(null)
 	try {
+		// What is still showing is theirs: its text, and its buttons, are not for whoever is here next.
+		await closeNotesHere()
 		await unsubscribeHere()
 	} catch {
 		// The server pushes nothing to it any more either way.
