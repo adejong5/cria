@@ -206,7 +206,7 @@ import {RouterLink, useRouter} from 'vue-router'
 import {useSession} from '@/auth/session'
 import {daysOf, type Entry, isDay, weekOf} from '@/calendar/week'
 import {sayProblem} from '@/client/problem'
-import {askedTooOften, type Missing, needsLinkingAgain, notLinked, useGoogle, useWeekEvents} from '@/client/queries/calendar'
+import {askedTooOften, type Missing, needsLinkingAgain, notLinked, useGoogle, useLinkChecked, useWeekEvents} from '@/client/queries/calendar'
 import {useWeekTasks} from '@/client/queries/tasks'
 import WeekGrid from '@/components/calendar/WeekGrid.vue'
 import MoreTasks from '@/components/tasks/MoreTasks.vue'
@@ -220,7 +220,7 @@ import {addDays, type Day, dayHeading, monthDay} from '@/tasks/days'
 import {useListNames} from '@/tasks/listNames'
 import {useNesting} from '@/tasks/nesting'
 import {useClock, useNow} from '@/tasks/now'
-import {forToday, ownOnly, rowsFrom} from '@/tasks/rows'
+import {dueOn, ownOnly, rowsFrom} from '@/tasks/rows'
 import {instantOf} from '@/tasks/task'
 
 // A week of the person's Google calendars with their own tasks in it:
@@ -263,12 +263,7 @@ const problem = computed(() => {
 	}
 	return sayProblem(error, 'Your calendars couldn\'t be loaded.')
 })
-// An answer that says the link is gone or no good: the link is asked about again, and says so itself.
-watch(() => events.error.value, error => {
-	if (needsLinkingAgain(error) || notLinked(error)) {
-		void google.refetch()
-	}
-})
+useLinkChecked(() => events.error.value)
 
 function sayMissing(missing: Missing): string {
 	return {
@@ -318,7 +313,7 @@ const entries = computed<Entry[]>(() => {
 })
 
 const {nest, fold} = useNesting()
-const dayRows = computed(() => nest(forToday(rows.value.filter(row => row.due!.time === null), selected.value).today))
+const dayRows = computed(() => nest(dueOn(rows.value.filter(row => row.due!.time === null), selected.value)))
 const timedThatDay = computed(() => timed.value.some(row => row.due!.day === selected.value))
 const {names, mayCheck} = useListNames()
 const checking = useChecking()

@@ -220,7 +220,7 @@
 import {computed, onMounted, ref, useId, watch} from 'vue'
 import {RouterLink, useRoute, useRouter} from 'vue-router'
 import {ApiProblem, sayProblem} from '@/client/problem'
-import {needsLinkingAgain, notLinked, useCalendars, useGoogle, useGoogleChanges} from '@/client/queries/calendar'
+import {useCalendars, useGoogle, useGoogleChanges, useLinkChecked} from '@/client/queries/calendar'
 import CButton from '@/components/ui/CButton.vue'
 import CDialog from '@/components/ui/CDialog.vue'
 import {useToasts} from '@/components/ui/toasts'
@@ -261,12 +261,7 @@ onMounted(async () => {
 	await again()
 })
 
-// The calendars say the link is no good: the link is asked about again, and says so itself.
-watch(() => calendars.error.value, error => {
-	if (needsLinkingAgain(error) || notLinked(error)) {
-		void google.refetch()
-	}
-})
+useLinkChecked(() => calendars.error.value)
 
 const failed = ref('')
 // On the way to Google: the button stays busy until the page is left.

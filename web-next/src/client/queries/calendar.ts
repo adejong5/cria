@@ -1,4 +1,4 @@
-import {computed, type MaybeRefOrGetter, toValue} from 'vue'
+import {computed, type MaybeRefOrGetter, toValue, watch} from 'vue'
 import {type QueryClient, useMutation, useQuery, useQueryClient} from '@tanstack/vue-query'
 import {criaCalendarEvents, criaGoogleAuthUrl, criaGoogleCalendarsList, criaGoogleCalendarsShow, criaGoogleStatus, criaGoogleUnlink} from '@/client/generated/sdk.gen'
 import type {CriaCalendarEvent, CriaCalendarFailed, CriaGoogleCalendar} from '@/client/generated/types.gen'
@@ -29,6 +29,9 @@ export interface WeekEvents {
 	missing: Missing[]
 }
 
+/** How long what was said about the link is taken as it was. What reads through it asks again when it is refused (useLinkChecked). */
+const LINK_FRESH_FOR = 60_000
+
 function isCalendar(calendar: CriaGoogleCalendar): calendar is Calendar {
 	return typeof calendar.id === 'string' && calendar.id !== ''
 }
@@ -39,7 +42,7 @@ export function useGoogle() {
 		queryKey: GOOGLE,
 		queryFn: async () => (await criaGoogleStatus()).data,
 		// The link is made and ended on its own page, which asks again itself.
-		staleTime: WEEK_FRESH_FOR,
+		staleTime: LINK_FRESH_FOR,
 	})
 }
 
@@ -56,6 +59,20 @@ export function notLinked(error: unknown): boolean {
 /** Whether calendars were asked for too often: 429. */
 export function askedTooOften(error: unknown): boolean {
 	return error instanceof ApiProblem && error.status === 429
+}
+
+/**
+ * For what reads through the link (the calendars, a week's events): when
+ * its answer says the link is gone or no good, the link is asked about
+ * again, and says so itself wherever it is shown.
+ */
+export function useLinkChecked(error: () => unknown): void {
+	const queries = useQueryClient()
+	watch(error, now => {
+		if (needsLinkingAgain(now) || notLinked(now)) {
+			void queries.invalidateQueries({queryKey: GOOGLE, exact: true})
+		}
+	})
 }
 
 /** The calendars of the linked account, the account's own first, read from Google now. */

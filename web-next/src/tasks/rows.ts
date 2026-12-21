@@ -102,6 +102,11 @@ export function forToday(rows: readonly Row[], today: Day): {late: Row[], today:
 	}
 }
 
+/** The rows due on a day, in the order a day has them: what has a time first, then the most urgent. */
+export function dueOn(rows: readonly Row[], day: Day): Row[] {
+	return rows.filter(row => row.due?.day === day).sort(withinDay)
+}
+
 /** What Upcoming shows: the days after today that have something due, in order. */
 export function forUpcoming(rows: readonly Row[], today: Day): {day: Day, rows: Row[]}[] {
 	const days = new Map<Day, Row[]>()
