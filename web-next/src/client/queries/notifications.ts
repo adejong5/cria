@@ -63,20 +63,31 @@ export function useUnread(wanted: MaybeRefOrGetter<boolean> = true) {
 	})
 }
 
-/** What is held of the notifications, to put back when a change is refused. */
-interface Held {
-	list: Pages | undefined
-	newest: PaginatedDatabaseNotification | undefined
-}
+/** How the server writes "not read". */
+const NEVER = '0001-01-01T00:00:00Z'
 
-/** Marks notifications as read in what is held, and gives what was held before. */
-function marked(queries: QueryClient, read: (notification: DatabaseNotification) => boolean): Held {
-	const before: Held = {list: queries.getQueryData<Pages>(LIST), newest: queries.getQueryData<PaginatedDatabaseNotification>(NEWEST)}
-	const now = new Date().toISOString()
-	const page = (held: PaginatedDatabaseNotification): PaginatedDatabaseNotification => ({...held, items: held.items?.map(each => read(each) && isUnread(each) ? {...each, read_at: now} : each)})
+/** Writes when notifications were read into what is held of them, list and count alike. */
+function setRead(queries: QueryClient, which: (notification: DatabaseNotification) => boolean, at: string): void {
+	const page = (held: PaginatedDatabaseNotification): PaginatedDatabaseNotification => ({...held, items: held.items?.map(each => which(each) ? {...each, read_at: at} : each)})
 	queries.setQueryData<Pages>(LIST, held => held && {...held, pages: held.pages.map(page)})
 	queries.setQueryData<PaginatedDatabaseNotification>(NEWEST, held => held && page(held))
-	return before
+}
+
+/**
+ * Marks notifications as read in what is held, and gives the ids of
+ * those it marked: the ones to put back when the server refuses. Others
+ * are not this change's to touch: one marked a moment before stays.
+ */
+function marked(queries: QueryClient, read: (notification: DatabaseNotification) => boolean): Set<number> {
+	const ids = new Set<number>()
+	setRead(queries, each => {
+		if (each.id === undefined || !read(each) || !isUnread(each)) {
+			return false
+		}
+		ids.add(each.id)
+		return true
+	}, new Date().toISOString())
+	return ids
 }
 
 /**
@@ -110,15 +121,14 @@ async function again(queries: QueryClient): Promise<void> {
 
 /**
  * Marking notifications as read. It shows at once, in the list and in
- * the count, and is put back as it was when the server refuses. Only the
+ * the count, and what it marked is unread again when the server refuses. Only the
  * count is asked for again after: the list is as it shows.
  */
 export function useNotificationChanges() {
 	const queries = useQueryClient()
-	const putBack = (_: unknown, __: unknown, before: Held | undefined) => {
-		if (before) {
-			queries.setQueryData(LIST, before.list)
-			queries.setQueryData(NEWEST, before.newest)
+	const putBack = (_: unknown, __: unknown, ids: Set<number> | undefined) => {
+		if (ids?.size) {
+			setRead(queries, each => each.id !== undefined && ids.has(each.id), NEVER)
 		}
 	}
 	const settled = () => queries.invalidateQueries({queryKey: NEWEST, exact: true})

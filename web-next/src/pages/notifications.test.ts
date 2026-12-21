@@ -155,6 +155,28 @@ describe('the notification list', () => {
 		expect(wrapper.find('[data-unread-count]').text()).toBe('2+2 or more unread')
 	})
 
+	it('puts back only what a refused change marked: one marked a moment later stays read', async () => {
+		let release = () => {}
+		const held = new Promise<void>(resolve => {
+			release = resolve
+		})
+		const world = home({
+			notifications: three(),
+			holdsChange: path => path === '/notifications/3' ? held : undefined,
+			refuses: path => path === '/notifications/3',
+		})
+		const {wrapper} = await open(world)
+		await wrapper.find('[data-notification="3"] [data-read]').trigger('click')
+		await flushPromises()
+		await wrapper.find('[data-notification="2"] [data-read]').trigger('click')
+		await flushPromises()
+		expect(wrapper.findAll('[data-unread]')).toHaveLength(0)
+		release()
+		await flushPromises()
+		expect(wrapper.find('[data-notification="3"]').attributes('data-unread')).toBeDefined()
+		expect(wrapper.find('[data-notification="2"]').attributes('data-unread')).toBeUndefined()
+	})
+
 	it('says so when there are none', async () => {
 		const {wrapper} = await open(home())
 		expect(wrapper.find('[data-none]').text()).toContain('Nothing yet')

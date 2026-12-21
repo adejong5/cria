@@ -158,7 +158,7 @@ async function marking(change: Promise<unknown>): Promise<void> {
 	try {
 		await change
 	} catch (error) {
-		// It shows as unread again: the list was asked for anew.
+		// It shows as unread again: what the change marked was put back.
 		failed.value = sayProblem(error, 'That couldn\'t be marked as read. Try again.')
 	}
 }
