@@ -862,8 +862,9 @@ func TestPUTDescriptionKeepsABackslashBeforeN(t *testing.T) {
 	exported := caldavGET(t, e, taskHref).Body.String()
 	require.Equal(t, http.StatusNoContent, caldavPUT(t, e, taskHref, exported).Code)
 	assert.Equal(t, stored, storedTask(t, "uid-caldav-test").Description)
-	// DTSTAMP is when the answer was written: it differs when a second begins between the two.
-	stamp := regexp.MustCompile(`(?m)^DTSTAMP:.*$`)
+	// Both say when the task was last saved, and the PUT above saved it
+	// again: they differ when a second began between the two saves.
+	stamp := regexp.MustCompile(`(?m)^(DTSTAMP|LAST-MODIFIED):.*$`)
 	assert.Equal(t, stamp.ReplaceAllString(exported, ""), stamp.ReplaceAllString(caldavGET(t, e, taskHref).Body.String(), ""))
 }
 
