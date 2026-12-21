@@ -1,7 +1,8 @@
 import {expect, test} from '@playwright/test'
-import {checkOff, day, inboxOf, newPerson, newTask, signIn} from './support'
+import {checkOff, days, fillSignIn, inboxOf, newPerson, newTask, signIn} from './support'
 
 test('a task typed into the add bar is understood, shown, and gone once checked off', async ({page, request}) => {
+	const {today} = days()
 	const person = await newPerson(request)
 	await signIn(page, person)
 
@@ -25,7 +26,7 @@ test('a task typed into the add bar is understood, shown, and gone once checked 
 	// As the server has it: due today, with its priority, in the inbox.
 	const inbox = await inboxOf(person)
 	const saved = await person.api<{items: {title: string, due_date: string, priority: number, done: boolean}[]}>('GET', `/projects/${inbox}/tasks`)
-	expect(saved.items.map(task => [task.title, task.due_date.slice(0, 10), task.priority, task.done])).toEqual([['Buy milk', day(), 3, false]])
+	expect(saved.items.map(task => [task.title, task.due_date.slice(0, 10), task.priority, task.done])).toEqual([['Buy milk', today, 3, false]])
 
 	await checkOff(page, 'Buy milk')
 	await expect(row).toHaveCount(0)
@@ -38,8 +39,9 @@ test('a task typed into the add bar is understood, shown, and gone once checked 
 })
 
 test('a task checked off by mistake comes back with Undo', async ({page, request}) => {
+	const {today} = days()
 	const person = await newPerson(request)
-	await newTask(person, await inboxOf(person), 'Water the plants', day())
+	await newTask(person, await inboxOf(person), 'Water the plants', today)
 	await signIn(page, person)
 
 	const row = page.locator('li[data-task]', {hasText: 'Water the plants'})
@@ -52,8 +54,9 @@ test('a task checked off by mistake comes back with Undo', async ({page, request
 })
 
 test('a repeating task moves on to its next day when it is checked off', async ({page, request}) => {
+	const {today, tomorrow} = days()
 	const person = await newPerson(request)
-	const task = await newTask(person, await inboxOf(person), 'Take out the bins', day())
+	const task = await newTask(person, await inboxOf(person), 'Take out the bins', today)
 	await signIn(page, person)
 
 	// Opened from the list, and set to repeat every day.
@@ -70,7 +73,7 @@ test('a repeating task moves on to its next day when it is checked off', async (
 	await expect(page.locator('li[data-task]', {hasText: 'Take out the bins'})).toHaveCount(0)
 	// ...but open, and due tomorrow.
 	const after = await person.api<{done: boolean, due_date: string}>('GET', `/tasks/${task}`)
-	expect([after.done, after.due_date.slice(0, 10)]).toEqual([false, day(1)])
+	expect([after.done, after.due_date.slice(0, 10)]).toEqual([false, tomorrow])
 
 	await page.goto('/upcoming')
 	const next = page.locator('li[data-task]', {hasText: 'Take out the bins'})
@@ -84,9 +87,7 @@ test('a task opens from its address, also for someone who has to sign in first',
 
 	await page.goto(`/tasks/${task}`)
 	await expect(page).toHaveURL(/\/login\?next=/)
-	await page.getByLabel('Username or email').fill(person.username)
-	await page.getByLabel('Password', {exact: true}).fill(person.password)
-	await page.getByRole('button', {name: 'Sign in'}).click()
+	await fillSignIn(page, person)
 
 	const panel = page.getByRole('dialog', {name: 'Task'})
 	await expect(panel.getByLabel('Title')).toHaveValue('Renew the passport')

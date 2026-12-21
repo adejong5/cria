@@ -37,10 +37,15 @@ export async function newPerson(request: APIRequestContext): Promise<Person> {
 /** Signs in through the sign-in page, as a person does. */
 export async function signIn(page: Page, person: Person): Promise<void> {
 	await page.goto('/login')
-	await page.getByLabel('Username or email').fill(person.username)
-	await page.getByLabel('Password', {exact: true}).fill(person.password)
-	await page.getByRole('button', {name: 'Sign in'}).click()
+	await fillSignIn(page, person)
 	await expect(page.getByRole('heading', {level: 1, name: 'Today'})).toBeVisible()
+}
+
+/** Fills in the sign-in page that is shown and sends it: where that leads is the test's to say. */
+export async function fillSignIn(page: Page, person: Person, password = person.password): Promise<void> {
+	await page.getByLabel('Username or email').fill(person.username)
+	await page.getByLabel('Password', {exact: true}).fill(password)
+	await page.getByRole('button', {name: 'Sign in'}).click()
 }
 
 /** Whether the window is a phone's: the navigation is at the bottom there, and there is no sidebar. */
@@ -68,9 +73,15 @@ export async function inboxOf(person: Person): Promise<number> {
 	return settings.default_project_id
 }
 
-/** A day, counted from today (UTC, as the server and the browser are here), as `2030-01-31`. */
-export function day(fromToday = 0): string {
-	return new Date(Date.now() + fromToday * 86_400_000).toISOString().slice(0, 10)
+/**
+ * Today and tomorrow (UTC, as the server and the browser are here), as
+ * `2030-01-31`. Read once, at the start of a test: asked again later, the
+ * day could be the next one.
+ */
+export function days(): {today: string, tomorrow: string} {
+	const now = Date.now()
+	const day = (from: number) => new Date(now + from * 86_400_000).toISOString().slice(0, 10)
+	return {today: day(0), tomorrow: day(1)}
 }
 
 /** The titles of the tasks on the page, in the order they are shown. */

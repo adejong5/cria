@@ -1,5 +1,5 @@
 import {expect, test} from '@playwright/test'
-import {isPhone, newPerson, signIn} from './support'
+import {fillSignIn, isPhone, newPerson, signIn} from './support'
 
 test('signing in leads to Today, and signing out to the sign-in page', async ({page, request}) => {
 	const person = await newPerson(request)
@@ -25,9 +25,7 @@ test('signing in leads to Today, and signing out to the sign-in page', async ({p
 test('a wrong password is said, and nobody is signed in', async ({page, request}) => {
 	const person = await newPerson(request)
 	await page.goto('/login')
-	await page.getByLabel('Username or email').fill(person.username)
-	await page.getByLabel('Password', {exact: true}).fill('not the password')
-	await page.getByRole('button', {name: 'Sign in'}).click()
+	await fillSignIn(page, person, 'not the password')
 	await expect(page.getByText('Wrong username or password.')).toBeVisible()
 	await expect(page).toHaveURL(/\/login/)
 })
@@ -36,8 +34,6 @@ test('a screen that needs a sign-in asks for one, and leads on to it after', asy
 	const person = await newPerson(request)
 	await page.goto('/upcoming')
 	await expect(page).toHaveURL(/\/login\?next=/)
-	await page.getByLabel('Username or email').fill(person.username)
-	await page.getByLabel('Password', {exact: true}).fill(person.password)
-	await page.getByRole('button', {name: 'Sign in'}).click()
+	await fillSignIn(page, person)
 	await expect(page.getByRole('heading', {level: 1, name: 'Upcoming'})).toBeVisible()
 })
