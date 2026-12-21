@@ -43,19 +43,7 @@
 					@click="setFolded(row.node.list.id, !row.folded)"
 				>
 					<span class="inline-flex h-tap w-7 shrink-0 items-center justify-center text-muted">
-						<svg
-							viewBox="0 0 16 16"
-							class="size-3.5 transition-transform"
-							:class="row.folded ? '' : 'rotate-90'"
-							fill="none"
-							stroke="currentColor"
-							stroke-width="2"
-							stroke-linecap="round"
-							stroke-linejoin="round"
-							aria-hidden="true"
-						>
-							<path d="M6 3l5 5-5 5" />
-						</svg>
+						<FoldArrow :folded="row.folded" />
 					</span>
 					<span class="truncate px-2">{{ row.node.list.title }}</span>
 					<SharedMark
@@ -72,19 +60,7 @@
 						:aria-label="`${row.folded ? 'Open' : 'Fold'} ${row.node.list.title}`"
 						@click="setFolded(row.node.list.id, !row.folded)"
 					>
-						<svg
-							viewBox="0 0 16 16"
-							class="size-3.5 transition-transform"
-							:class="row.folded ? '' : 'rotate-90'"
-							fill="none"
-							stroke="currentColor"
-							stroke-width="2"
-							stroke-linecap="round"
-							stroke-linejoin="round"
-							aria-hidden="true"
-						>
-							<path d="M6 3l5 5-5 5" />
-						</svg>
+						<FoldArrow :folded="row.folded" />
 					</button>
 					<span
 						v-else
@@ -198,6 +174,7 @@ import DeleteListDialog from '@/components/lists/DeleteListDialog.vue'
 import ListDialog from '@/components/lists/ListDialog.vue'
 import ShareListDialog from '@/components/lists/ShareListDialog.vue'
 import {ApiProblem, sayProblem} from '@/client/problem'
+import FoldArrow from '@/components/lists/FoldArrow.vue'
 import SharedMark from '@/components/lists/SharedMark.vue'
 import {CAN_ADMIN, CAN_WRITE, placed, type Save, takesTasks, useLists, useMakeGroup, useSaveList} from '@/client/queries/lists'
 import {cssColour} from '@/lists/colours'
@@ -304,7 +281,7 @@ function allowed(place: Place | null): Place | null {
 	return place && (place.stays || mayPutInto(place.parent === null ? null : findNode(tree.value, place.parent))) ? place : null
 }
 
-/** The server's word for a list that can't be a group: it has tasks. */
+/** The server's word for a list that can't be a group: it has tasks (ErrCodeProjectHasTasks in pkg/cria/groups/errors.go). */
 const HAS_TASKS = 90041
 
 const makeGroup = useMakeGroup()

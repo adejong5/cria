@@ -62,6 +62,7 @@ import {sayProblem} from '@/client/problem'
 import {useLists} from '@/client/queries/lists'
 import ListTasks from '@/components/tasks/ListTasks.vue'
 import {cssColour} from '@/lists/colours'
+import {buildTree, findNode} from '@/lists/tree'
 import {useTabTitle} from '@/router/tabTitle'
 
 // One list and its tasks. The inbox is a list too: the one new tasks go to
@@ -74,10 +75,10 @@ const lists = useLists()
 const inbox = computed(() => route.name === 'inbox')
 const wanted = computed(() => inbox.value ? user.value?.settings?.default_project_id : Number(route.params.id))
 const list = computed(() => lists.data.value?.find(each => each.id === wanted.value))
-/** The lists of a group, in their order. */
-const within = computed(() => (lists.data.value ?? [])
-	.filter(each => each.parent_project_id === list.value?.id)
-	.sort((a, b) => (a.position ?? 0) - (b.position ?? 0) || a.id - b.id))
+/** The lists of a group, in their order. Worked out for a group only. */
+const within = computed(() => list.value?.is_group
+	? (findNode(buildTree(lists.data.value ?? []), list.value.id)?.children ?? []).map(node => node.list)
+	: [])
 const colour = computed(() => cssColour(list.value?.hex_color))
 const heading = computed(() => inbox.value ? 'Inbox' : list.value?.title ?? (lists.isSuccess.value ? 'This list isn\'t here' : ''))
 
