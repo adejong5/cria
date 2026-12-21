@@ -315,6 +315,21 @@ describe('the departments of a list', () => {
 		return all
 	}
 
+	/** The dialog by itself, open, without a list behind it. */
+	async function alone(world: World) {
+		const sent = server(world)
+		await startSession()
+		await flushPromises()
+		const queryClient = new QueryClient({defaultOptions: {queries: {retry: false}}})
+		const wrapper = mount(DepartmentsDialog, {
+			props: {list: {id: 2, title: 'Corner shop'}, open: true},
+			global: {plugins: [[VueQueryPlugin, {queryClient}]]},
+			attachTo: document.body,
+		})
+		await flushPromises()
+		return {wrapper, sent}
+	}
+
 	it('are listed in walking order', async () => {
 		const {wrapper} = await opened(shop())
 		expect(dialog(wrapper).find('h2').text()).toBe('Departments of Corner shop')
@@ -399,16 +414,7 @@ describe('the departments of a list', () => {
 
 	it('take no new one until they are known', async () => {
 		byDepartment()
-		const sent = server({...shop(), fails: path => path === '/projects/2/departments'})
-		await startSession()
-		await flushPromises()
-		const queryClient = new QueryClient({defaultOptions: {queries: {retry: false}}})
-		const wrapper = mount(DepartmentsDialog, {
-			props: {list: {id: 2, title: 'Corner shop'}, open: true},
-			global: {plugins: [[VueQueryPlugin, {queryClient}]]},
-			attachTo: document.body,
-		})
-		await flushPromises()
+		const {wrapper, sent} = await alone({...shop(), fails: path => path === '/projects/2/departments'})
 		expect(dialog(wrapper).find('[role="alert"]').text()).toContain('The server has a problem.')
 		await addDepartment(wrapper, 'Deli')
 		expect(sent).toEqual([])
@@ -452,16 +458,7 @@ describe('the departments of a list', () => {
 	})
 
 	it('make a list a store with the first of them: it is then shown by department', async () => {
-		const sent = server({...shop(), departments: [], inDepartment: {}})
-		await startSession()
-		await flushPromises()
-		const queryClient = new QueryClient({defaultOptions: {queries: {retry: false}}})
-		const wrapper = mount(DepartmentsDialog, {
-			props: {list: {id: 2, title: 'Corner shop'}, open: true},
-			global: {plugins: [[VueQueryPlugin, {queryClient}]]},
-			attachTo: document.body,
-		})
-		await flushPromises()
+		const {wrapper, sent} = await alone({...shop(), departments: [], inDepartment: {}})
 		expect(dialog(wrapper).text()).toContain('None yet. Add the first one below.')
 		await addDepartment(wrapper, 'Produce')
 		expect(changes(sent)).toEqual(['POST /projects/2/departments {"title":"Produce"}'])

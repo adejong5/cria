@@ -163,7 +163,7 @@ import DeleteListDialog from '@/components/lists/DeleteListDialog.vue'
 import ListDialog from '@/components/lists/ListDialog.vue'
 import ShareListDialog from '@/components/lists/ShareListDialog.vue'
 import {sayProblem} from '@/client/problem'
-import {CAN_ADMIN, CAN_WRITE, placed, type Save, useLists, useSaveList} from '@/client/queries/lists'
+import {CAN_ADMIN, CAN_WRITE, placed, type Save, takesTasks, useLists, useSaveList} from '@/client/queries/lists'
 import {cssColour} from '@/lists/colours'
 import {useFolded} from '@/lists/folded'
 import {useSession} from '@/auth/session'
@@ -228,7 +228,7 @@ const menus = computed(() => {
 		const items: Entry[] = []
 		if (may >= CAN_WRITE) {
 			items.push({id: 'edit', label: 'Edit…'}, {id: 'inside', label: 'New list inside…'})
-			if (!list.is_archived) {
+			if (takesTasks(list)) {
 				items.push({id: 'departments', label: 'Departments…'})
 			}
 		}

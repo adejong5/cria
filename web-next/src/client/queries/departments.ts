@@ -91,15 +91,15 @@ export async function placeNew(queries: QueryClient, list: number, task: number,
 	}
 }
 
+// How many moves are on their way, for each list: counted together for
+// everything that moves an item (its row, its panel).
+const moves = new WeakMap<QueryClient, Map<number, number>>()
+
 /**
  * Putting a task in a department, or in none. It shows at once. The
  * store remembers the department for the task's name: that is the
  * server's doing.
  */
-// How many moves are on their way, for each list: counted together for
-// everything that moves an item (its row, its panel).
-const moves = new WeakMap<QueryClient, Map<number, number>>()
-
 export function usePutInDepartment() {
 	const queries = useQueryClient()
 	const underway = moves.get(queries) ?? new Map<number, number>()
@@ -179,28 +179,30 @@ export function useDepartmentChanges(list: MaybeRefOrGetter<number>) {
 		void queries.invalidateQueries({predicate: isTaskDepartment})
 	}
 
-	// Orders are sent one after the other, so that the server ends on the
-	// last one asked for, and only the answer to that one is shown: an
-	// earlier answer would put back what was moved since.
-	let sending: Promise<unknown> = Promise.resolve()
-	let asked = 0
+	// A list's orders are sent one after the other, so that the server ends
+	// on the last one asked for, and only the answer to that one is shown:
+	// an earlier answer would put back what was moved since. Kept for each
+	// list: the one dialog serves whichever list it is opened for.
+	const orders = new Map<number, {sending: Promise<unknown>, asked: number}>()
 
 	/** Puts them in this order, by their ids. It shows at once, and is put back when the server refuses. */
 	async function order(ids: readonly number[]): Promise<void> {
-		const mine = ++asked
 		const project = toValue(list)
+		const turn = orders.get(project) ?? {sending: Promise.resolve(), asked: 0}
+		orders.set(project, turn)
+		const mine = ++turn.asked
 		await queries.cancelQueries({queryKey: departmentsKey(project), exact: true})
 		queries.setQueryData<Department[]>(departmentsKey(project), held => ids.flatMap(id => (held ?? []).filter(each => each.id === id)))
-		const sent = sending.catch(() => undefined).then(() => criaDepartmentsOrder({path: {project}, body: {department_ids: [...ids]}}))
-		sending = sent
+		const sent = turn.sending.catch(() => undefined).then(() => criaDepartmentsOrder({path: {project}, body: {department_ids: [...ids]}}))
+		turn.sending = sent
 		try {
 			const now = known((await sent).data)
-			if (mine === asked) {
+			if (mine === turn.asked) {
 				queries.setQueryData<Department[]>(departmentsKey(project), now)
 			}
 		} catch (error) {
 			// As the server has them: this order isn't there, and an earlier one may be.
-			if (mine === asked) {
+			if (mine === turn.asked) {
 				await queries.invalidateQueries({queryKey: departmentsKey(project), exact: true})
 			}
 			throw error
