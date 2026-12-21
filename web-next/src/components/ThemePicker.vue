@@ -8,7 +8,7 @@
 				<label
 					v-for="theme in themes"
 					:key="theme.id"
-					class="flex min-h-tap cursor-pointer items-center gap-3 rounded-card border bg-surface px-3 py-2 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-primary-text"
+					class="relative flex min-h-tap cursor-pointer items-center gap-3 rounded-card border bg-surface px-3 py-2 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-primary-text"
 					:class="choice.theme === theme.id ? 'border-primary-text' : 'border-border'"
 				>
 					<input
@@ -49,7 +49,7 @@
 				<label
 					v-for="option in modes"
 					:key="option.id"
-					class="inline-flex min-h-tap cursor-pointer items-center rounded-control px-4 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-primary-text"
+					class="relative inline-flex min-h-tap cursor-pointer items-center rounded-control px-4 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-primary-text"
 					:class="choice.mode === option.id ? 'bg-primary-soft font-medium text-primary-text' : 'text-text'"
 				>
 					<input
@@ -72,7 +72,13 @@ import {useId} from 'vue'
 import {themes} from '@/theme/themes'
 import {type ModeChoice, useTheme} from '@/theme/useTheme'
 
-/** Choosing a theme, and light or dark. The choice shows at once. */
+/**
+ * Choosing a theme, and light or dark. The choice shows at once.
+ *
+ * Each label is `relative`: its hidden radio is placed by it. Placed by
+ * the page instead, a radio far down a long screen makes the page itself
+ * longer than the window, and choosing it scrolls the whole app away.
+ */
 const {choice, mode, choose} = useTheme()
 
 // For the names of the two groups of options: a second picker on a page has its own.

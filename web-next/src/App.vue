@@ -11,6 +11,7 @@ import {useRoute} from 'vue-router'
 import AppLayout from '@/layouts/AppLayout.vue'
 import AuthLayout from '@/layouts/AuthLayout.vue'
 import {useWorkerNews} from '@/notifications/news'
+import {useAccountTheme} from '@/theme/account'
 
 // The frame around a screen: the app's navigation, or for the pages that
 // need no sign-in just the logo. Each frame shows the screen itself.
@@ -20,4 +21,7 @@ const route = useRoute()
 // What the service worker says: a push came in, a notification was tapped.
 // Here, where every screen is: a tap also leads on from the sign-in page.
 useWorkerNews()
+
+// The theme is the person's, wherever they sign in.
+useAccountTheme()
 </script>

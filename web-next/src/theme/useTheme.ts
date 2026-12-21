@@ -98,9 +98,13 @@ export function startTheme(): void {
 	watch([() => choice.value.theme, mode], apply, {immediate: true, flush: 'sync'})
 }
 
+/** Counts the choices made in this tab: one that another tab made, and this one follows, isn't among them. */
+const chosenHere = ref(0)
+
 /** The theme in use, and a way to choose another. */
 export function useTheme() {
-	function choose(next: Partial<ThemeChoice>): void {
+	/** Shows a theme and keeps it on the device, without it being the person's choice here: the one their account has. */
+	function show(next: Partial<ThemeChoice>): void {
 		choice.value = {...choice.value, ...next}
 		try {
 			localStorage.setItem(STORAGE_KEY, JSON.stringify(choice.value))
@@ -109,5 +113,10 @@ export function useTheme() {
 		}
 	}
 
-	return {choice: readonly(choice), mode, choose}
+	function choose(next: Partial<ThemeChoice>): void {
+		show(next)
+		chosenHere.value++
+	}
+
+	return {choice: readonly(choice), mode, choose, show, chosenHere: readonly(chosenHere)}
 }

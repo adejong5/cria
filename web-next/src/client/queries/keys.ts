@@ -113,3 +113,28 @@ export const PUSH_HERE = [...PUSH, 'here'] as const
 
 /** The key of which kinds of notification are pushed. */
 export const PUSH_KINDS = [...PUSH, 'kinds'] as const
+
+/** The person's own settings: what isn't part of who is signed in (auth/session.ts). */
+export const ACCOUNT = ['account'] as const
+
+/** The time zones the server knows. */
+export const TIMEZONES = [...ACCOUNT, 'timezones'] as const
+
+/** The sign-ins of the person, one per device. */
+export const SESSIONS = [...ACCOUNT, 'sessions'] as const
+
+/** Whether two-factor codes are on. */
+export const TOTP = [...ACCOUNT, 'totp'] as const
+
+/** The picture for setting two-factor codes up. */
+export const TOTP_PICTURE = [...TOTP, 'picture'] as const
+
+/** Where the person's picture comes from, and the picture. */
+export const AVATAR = [...ACCOUNT, 'avatar'] as const
+
+/** The tokens for calendar apps. */
+export const CALDAV_TOKENS = [...ACCOUNT, 'caldav'] as const
+
+/** The tokens for other programs, and what one can be allowed. */
+export const API_TOKENS = [...ACCOUNT, 'tokens'] as const
+export const API_ROUTES = [...ACCOUNT, 'routes'] as const

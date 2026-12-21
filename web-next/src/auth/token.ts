@@ -21,6 +21,8 @@ export interface TokenFacts {
 	userId: number
 	/** When it stops working, in seconds since 1970. */
 	expires: number
+	/** The sign-in it belongs to, as the list of signed-in devices names it. */
+	sessionId?: string
 }
 
 /** Reads a token without checking it: the server does that. Null if it isn't a user's token. */
@@ -35,11 +37,11 @@ export function readToken(token: string | null): TokenFacts | null {
 		if (typeof claims !== 'object' || claims === null) {
 			return null
 		}
-		const {type, id, exp} = claims as Record<string, unknown>
+		const {type, id, exp, sid} = claims as Record<string, unknown>
 		if (type !== USER_TOKEN || typeof id !== 'number' || typeof exp !== 'number') {
 			return null
 		}
-		return {userId: id, expires: exp}
+		return {userId: id, expires: exp, ...(typeof sid === 'string' && sid !== '' ? {sessionId: sid} : {})}
 	} catch {
 		return null
 	}

@@ -26,10 +26,17 @@
 			</dt>
 			<dd>{{ data?.version }}</dd>
 		</dl>
+		<RouterLink
+			:to="{name: 'look'}"
+			class="self-start text-primary-text hover:underline"
+		>
+			Look and feel: the themes and the parts the app is built from
+		</RouterLink>
 	</section>
 </template>
 
 <script setup lang="ts">
+import {RouterLink} from 'vue-router'
 import {useServerInfo} from '@/client/queries/info'
 
 const {data, isPending, isError} = useServerInfo()

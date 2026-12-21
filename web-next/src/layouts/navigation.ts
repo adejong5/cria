@@ -11,9 +11,8 @@ export const navigation = [
 export const secondaryNavigation = [
 	{name: 'notifications', label: 'Notifications'},
 	{name: 'labels', label: 'Labels'},
-	{name: 'calendar-settings', label: 'Google Calendar'},
+	{name: 'settings', label: 'Settings'},
 	{name: 'about', label: 'About'},
-	{name: 'look', label: 'Look and feel'},
 ] as const
 
 /** On a phone, the way to everything the sidebar has below the main screens. */

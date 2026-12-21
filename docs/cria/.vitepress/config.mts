@@ -146,6 +146,7 @@ export default defineConfig({
 					{text: 'Notifications', link: '/guide/notifications'},
 					{text: 'Voice and AI', link: '/guide/voice-and-ai'},
 					{text: 'Themes', link: '/guide/themes'},
+					{text: 'Settings', link: '/guide/settings'},
 					{text: 'Android app', link: '/guide/android'},
 				],
 			},

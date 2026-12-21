@@ -1,5 +1,6 @@
 import {vi} from 'vitest'
 import {json, problem} from '@/client/testAnswers'
+import {accountAnswer, type StoredAccount} from '@/settings/testAccount'
 
 // For tests: a server with tasks in lists, that filters, orders and pages
 // them the way the real one does for what the app asks, takes changes, and
@@ -109,6 +110,8 @@ export interface World {
 	google?: StoredGoogle
 	/** The person's notifications, newest first. */
 	notifications?: StoredNotification[]
+	/** The person and their settings, beyond the ones above (settings/testAccount.ts). */
+	account?: StoredAccount
 	/** Push, as the server has it. Left out: this server sends none. */
 	push?: StoredPush
 }
@@ -265,6 +268,15 @@ function compare(a: StoredTask, b: StoredTask, field: string): number {
 	throw new Error(`the stand-in server doesn't sort by "${field}"`)
 }
 
+/** What a request carried: its JSON, or for a form with a file just that it was one. */
+function parsed(text: string): unknown {
+	try {
+		return JSON.parse(text)
+	} catch {
+		return {form: true}
+	}
+}
+
 /** Stands in for the server. Returns what was sent to it, GETs left out; `asked` has every address asked for. */
 export function server(world: World) {
 	const asked: string[] = []
@@ -339,13 +351,18 @@ export function server(world: World) {
 		asked.push(path + url.search)
 		const files = carried.get(input)
 		const text = files ? '' : await input.clone().text()
-		const body: unknown = files ? {files: files.map(file => file.name)} : text ? JSON.parse(text) : undefined
+		const body: unknown = files ? {files: files.map(file => file.name)} : text ? parsed(text) : undefined
 		const parts = path.split('/').filter(Boolean)
 		const get = input.method === 'GET'
 		const id = Number(parts[1])
 
-		if (path === '/user') {
-			return json({id: 1, username: 'robin', settings: {default_project_id: world.inbox ?? 1, timezone: world.zone ?? 'UTC', week_start: world.weekStart ?? 1, frontend_settings: world.style ? {quick_add_magic_mode: world.style} : null}})
+		const account = await accountAnswer(world, input.method, path, body, async () => {
+			await world.holdsChange?.(path, body)
+			sent.push({method: input.method, path, body})
+			return world.refuses?.(path, input.method) ? problem(403, 'Forbidden') : undefined
+		})
+		if (account) {
+			return account
 		}
 		if (get) {
 			await world.holds?.(path, url.searchParams.get('filter') ?? '')
@@ -354,7 +371,7 @@ export function server(world: World) {
 			return problem(500, 'Internal server error')
 		}
 		if (path === '/info') {
-			return json({version: 'test', max_file_size: world.maxFileSize ?? '20MB', task_attachments_enabled: !world.noAttachments})
+			return json({version: 'test', max_file_size: world.maxFileSize ?? '20MB', task_attachments_enabled: !world.noAttachments, ...world.account?.server})
 		}
 		if (get && path === '/projects') {
 			// As the server does: the saved filters are listed too, each under an id below -1.
