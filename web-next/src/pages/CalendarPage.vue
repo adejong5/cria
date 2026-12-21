@@ -115,7 +115,7 @@
 			>
 				<li
 					v-for="each in events.data.value.missing"
-					:key="each.name + each.reason"
+					:key="`${each.id} ${each.reason}`"
 				>
 					{{ sayMissing(each) }}
 				</li>

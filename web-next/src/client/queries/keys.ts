@@ -73,9 +73,12 @@ export const GOOGLE = ['google'] as const
 /** The key of the calendars the linked Google account has. */
 export const CALENDARS = [...GOOGLE, 'calendars'] as const
 
-/** The key of the events of every week that is held, or of one week's in a time zone. */
-export function eventsKey(...week: [week: string, zone: string] | []) {
-	return [...GOOGLE, 'events', ...week] as const
+/** The key of the events of every week that is held. */
+export const EVENTS = [...GOOGLE, 'events'] as const
+
+/** The key of the events of one week, in a time zone. */
+export function weekEventsKey(week: string, zone: string) {
+	return [...EVENTS, week, zone] as const
 }
 
 /** The key of how many tasks a label is on. */

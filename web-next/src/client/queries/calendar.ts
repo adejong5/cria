@@ -2,7 +2,7 @@ import {computed, type MaybeRefOrGetter, toValue, watch} from 'vue'
 import {type QueryClient, useMutation, useQuery, useQueryClient} from '@tanstack/vue-query'
 import {criaCalendarEvents, criaGoogleAuthUrl, criaGoogleCalendarsList, criaGoogleCalendarsShow, criaGoogleStatus, criaGoogleUnlink} from '@/client/generated/sdk.gen'
 import type {CriaCalendarEvent, CriaCalendarFailed, CriaGoogleCalendar} from '@/client/generated/types.gen'
-import {CALENDARS, eventsKey, GOOGLE} from '@/client/queries/keys'
+import {CALENDARS, EVENTS, GOOGLE, weekEventsKey} from '@/client/queries/keys'
 import {ApiProblem} from '@/client/problem'
 import {type Entry, rangeOf, WEEK_FRESH_FOR} from '@/calendar/week'
 import {cssColour} from '@/lists/colours'
@@ -17,6 +17,8 @@ export type Calendar = CriaGoogleCalendar & {id: string}
 
 /** A calendar whose events are missing from a week, all or in part, and why. */
 export interface Missing {
+	/** The calendar's id at Google: two calendars can have one name. */
+	id: string
 	name: string
 	reason: NonNullable<CriaCalendarFailed['reason']>
 }
@@ -128,9 +130,9 @@ function entryOf(event: CriaCalendarEvent, calendars: Map<string, Calendar>): En
  */
 export function useWeekEvents(week: MaybeRefOrGetter<Day>, zone: MaybeRefOrGetter<string>, wanted: MaybeRefOrGetter<boolean>) {
 	return useQuery({
-		queryKey: computed(() => eventsKey(toValue(week), toValue(zone))),
+		queryKey: computed(() => weekEventsKey(toValue(week), toValue(zone))),
 		queryFn: async ({queryKey: [, , ofWeek, inZone]}): Promise<WeekEvents> => {
-			const range = rangeOf(ofWeek!, inZone!)
+			const range = rangeOf(ofWeek, inZone)
 			const got = (await criaCalendarEvents({query: {from: range.from.toISOString(), to: range.to.toISOString()}})).data
 			const calendars = (got.calendars ?? []).filter(isCalendar)
 			const byId = new Map(calendars.map(calendar => [calendar.id, calendar]))
@@ -138,7 +140,7 @@ export function useWeekEvents(week: MaybeRefOrGetter<Day>, zone: MaybeRefOrGette
 				entries: (got.events ?? []).flatMap(event => entryOf(event, byId) ?? []),
 				calendars,
 				missing: (got.failed ?? []).flatMap(failed => failed.reason
-					? [{name: byId.get(failed.calendar_id ?? '')?.name || failed.calendar_id || 'A calendar', reason: failed.reason}]
+					? [{id: failed.calendar_id ?? '', name: byId.get(failed.calendar_id ?? '')?.name || failed.calendar_id || 'A calendar', reason: failed.reason}]
 					: []),
 			}
 		},
@@ -180,7 +182,7 @@ export function useGoogleChanges() {
 		onSuccess: () => {
 			// Nothing of its calendars is kept.
 			queries.removeQueries({queryKey: CALENDARS})
-			queries.removeQueries({queryKey: eventsKey()})
+			queries.removeQueries({queryKey: EVENTS})
 		},
 		onSettled: again,
 	})
@@ -216,7 +218,7 @@ export function useGoogleChanges() {
 		} finally {
 			if (mine === turn.asked) {
 				// The weeks held are of the calendars chosen before.
-				void queries.invalidateQueries({queryKey: eventsKey()})
+				void queries.invalidateQueries({queryKey: EVENTS})
 			}
 		}
 	}
