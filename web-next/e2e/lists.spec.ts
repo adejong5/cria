@@ -1,8 +1,8 @@
 import {expect, test} from '@playwright/test'
 import {newList, newPerson, newTask, saved, shownTasks, signIn} from './support'
 
-test('a list is shown in the order asked for, and keeps it', async ({page, request}) => {
-	const person = await newPerson(request)
+test('a list is shown in the order asked for, and keeps it', async ({page}) => {
+	const person = await newPerson()
 	const list = await newList(person, 'Errands')
 	for (const title of ['Pears', 'Apples', 'Milk']) {
 		await newTask(person, list, title)
@@ -21,8 +21,8 @@ test('a list is shown in the order asked for, and keeps it', async ({page, reque
 	await expect.poll(() => shownTasks(page)).toEqual(['Apples', 'Milk', 'Pears'])
 })
 
-test('a task is moved up its list with the keyboard, and stays there', async ({page, request}) => {
-	const person = await newPerson(request)
+test('a task is moved up its list with the keyboard, and stays there', async ({page}) => {
+	const person = await newPerson()
 	const list = await newList(person, 'Packing')
 	for (const title of ['Tent', 'Stove', 'Map']) {
 		await newTask(person, list, title)

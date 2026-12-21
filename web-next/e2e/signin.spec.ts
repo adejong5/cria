@@ -1,8 +1,8 @@
 import {expect, test} from '@playwright/test'
 import {fillSignIn, isPhone, newPerson, signIn} from './support'
 
-test('signing in leads to Today, and signing out to the sign-in page', async ({page, request}) => {
-	const person = await newPerson(request)
+test('signing in leads to Today, and signing out to the sign-in page', async ({page}) => {
+	const person = await newPerson()
 	await signIn(page, person)
 	await expect(page).toHaveURL(/\/today$/)
 
@@ -22,16 +22,16 @@ test('signing in leads to Today, and signing out to the sign-in page', async ({p
 	await expect(page).toHaveURL(/\/login\?next=/)
 })
 
-test('a wrong password is said, and nobody is signed in', async ({page, request}) => {
-	const person = await newPerson(request)
+test('a wrong password is said, and nobody is signed in', async ({page}) => {
+	const person = await newPerson()
 	await page.goto('/login')
 	await fillSignIn(page, person, 'not the password')
 	await expect(page.getByText('Wrong username or password.')).toBeVisible()
 	await expect(page).toHaveURL(/\/login/)
 })
 
-test('a screen that needs a sign-in asks for one, and leads on to it after', async ({page, request}) => {
-	const person = await newPerson(request)
+test('a screen that needs a sign-in asks for one, and leads on to it after', async ({page}) => {
+	const person = await newPerson()
 	await page.goto('/upcoming')
 	await expect(page).toHaveURL(/\/login\?next=/)
 	await fillSignIn(page, person)

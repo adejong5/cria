@@ -1,37 +1,45 @@
-import {type APIRequestContext, expect, type Page} from '@playwright/test'
+import {expect, type Page} from '@playwright/test'
+import {
+	authLogin,
+	authRegister,
+	projectsCreate,
+	tasksCreate,
+	userShow,
+} from '../src/client/generated'
+import {type Client, createClient, createConfig} from '../src/client/generated/client'
+import {ADDRESS} from './address'
 
 // What the tests share: a person of their own for each, and the API for
-// what a test needs to be there before it starts.
+// what a test needs to be there before it starts. The API is called with
+// the app's own generated client: a route or a field that is renamed is a
+// type error here too.
 
 export interface Person {
 	username: string
 	password: string
-	token: string
-	/** The API as this person: `path` is below /api/v2. */
-	api<Got = unknown>(method: string, path: string, body?: unknown): Promise<Got>
+	/** The API as this person: handed to the generated client's functions as `client`. */
+	client: Client
+}
+
+function apiClient(token?: string): Client {
+	return createClient(createConfig({
+		baseUrl: `${ADDRESS}/api/v2`,
+		throwOnError: true,
+		headers: token ? {Authorization: `Bearer ${token}`} : {},
+	}))
 }
 
 let made = 0
 
 /** Signs up someone new, with nothing but their inbox. */
-export async function newPerson(request: APIRequestContext): Promise<Person> {
+export async function newPerson(): Promise<Person> {
 	const username = `e2e${Date.now().toString(36)}${process.pid}n${made++}`
 	const password = 'a long password'
-	const signedUp = await request.post('/api/v2/register', {data: {username, email: `${username}@example.com`, password}})
-	expect(signedUp.ok(), `signing up: ${signedUp.status()} ${await signedUp.text().catch(() => '')}`).toBe(true)
-	const signedIn = await request.post('/api/v2/login', {data: {username, password}})
-	expect(signedIn.ok(), `signing in: ${signedIn.status()}`).toBe(true)
-	const {token} = await signedIn.json() as {token: string}
-	return {
-		username,
-		password,
-		token,
-		async api<Got>(method: string, path: string, body?: unknown): Promise<Got> {
-			const answer = await request.fetch(`/api/v2${path}`, {method, data: body, headers: {Authorization: `Bearer ${token}`}})
-			expect(answer.ok(), `${method} ${path}: ${answer.status()} ${await answer.text().catch(() => '')}`).toBe(true)
-			return (answer.status() === 204 ? undefined : await answer.json()) as Got
-		},
-	}
+	const nobody = apiClient()
+	await authRegister({client: nobody, body: {username, email: `${username}@example.com`, password}})
+	const {data} = await authLogin({client: nobody, body: {username, password}})
+	expect(data.token, 'signing in gives a token').toBeTruthy()
+	return {username, password, client: apiClient(data.token)}
 }
 
 /** Signs in through the sign-in page, as a person does. */
@@ -53,24 +61,20 @@ export function isPhone(page: Page): boolean {
 	return (page.viewportSize()?.width ?? 0) < 768
 }
 
-interface Made {
-	id: number
-}
-
 /** A list of the person's, made through the API. */
 export async function newList(person: Person, title: string): Promise<number> {
-	return (await person.api<Made>('POST', '/projects', {title})).id
+	return (await projectsCreate({client: person.client, body: {title}})).data.id!
 }
 
 /** A task in a list, made through the API. `due` is a day, as `2030-01-31`: the task is due that day, at no time. */
 export async function newTask(person: Person, list: number, title: string, due?: string): Promise<number> {
-	return (await person.api<Made>('POST', `/projects/${list}/tasks`, {title, ...(due ? {due_date: `${due}T00:00:00Z`} : {})})).id
+	const made = await tasksCreate({client: person.client, path: {project: list}, body: {title, ...(due ? {due_date: `${due}T00:00:00Z`} : {})}})
+	return made.data.id!
 }
 
 /** The person's inbox: the list they have from the start. */
 export async function inboxOf(person: Person): Promise<number> {
-	const {settings} = await person.api<{settings: {default_project_id: number}}>('GET', '/user')
-	return settings.default_project_id
+	return (await userShow({client: person.client})).data.settings!.default_project_id!
 }
 
 /**
@@ -86,7 +90,8 @@ export function days(): {today: string, tomorrow: string} {
 
 /** The titles of the tasks on the page, in the order they are shown. */
 export async function shownTasks(page: Page): Promise<string[]> {
-	return page.locator('li[data-task] a').first().waitFor().then(() => page.locator('li[data-task]').evaluateAll(rows => rows.map(row => row.querySelector('a')?.textContent?.trim() ?? '')))
+	await page.locator('li[data-task] a').first().waitFor()
+	return page.locator('li[data-task]').evaluateAll(rows => rows.map(row => row.querySelector('a')?.textContent?.trim() ?? ''))
 }
 
 /** Checks a task off, as a person does: by its round mark. */

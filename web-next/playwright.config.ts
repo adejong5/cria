@@ -1,5 +1,6 @@
 import {defineConfig, devices} from '@playwright/test'
 import {join} from 'node:path'
+import {ADDRESS, PORT} from './e2e/address'
 
 // End-to-end tests of the app as it is served: the server's own binary, with
 // the built app inside, on a database that is new for the run (the one
@@ -7,8 +8,7 @@ import {join} from 'node:path'
 // tests. Every test signs up a person of its own, so none sees another's
 // tasks and the order they run in doesn't matter.
 
-const PORT = Number(process.env.CRIA_E2E_PORT ?? 3478)
-const address = `http://127.0.0.1:${PORT}`
+const address = ADDRESS
 // Where the server keeps its files for the run: emptied before it starts.
 const home = join(import.meta.dirname, 'e2e/.run/home')
 

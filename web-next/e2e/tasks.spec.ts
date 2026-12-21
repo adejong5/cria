@@ -1,9 +1,10 @@
 import {expect, test} from '@playwright/test'
+import {projectTasksList, tasksRead} from '../src/client/generated'
 import {checkOff, days, fillSignIn, inboxOf, newPerson, newTask, saved, signIn} from './support'
 
-test('a task typed into the add bar is understood, shown, and gone once checked off', async ({page, request}) => {
+test('a task typed into the add bar is understood, shown, and gone once checked off', async ({page}) => {
 	const {today} = days()
-	const person = await newPerson(request)
+	const person = await newPerson()
 	await signIn(page, person)
 
 	// The sidebar's button on a desktop, the round one on a phone: the same name.
@@ -25,8 +26,8 @@ test('a task typed into the add bar is understood, shown, and gone once checked 
 
 	// As the server has it: due today, with its priority, in the inbox.
 	const inbox = await inboxOf(person)
-	const kept = await person.api<{items: {title: string, due_date: string, priority: number, done: boolean}[]}>('GET', `/projects/${inbox}/tasks`)
-	expect(kept.items.map(task => [task.title, task.due_date.slice(0, 10), task.priority, task.done])).toEqual([['Buy milk', today, 3, false]])
+	const kept = (await projectTasksList({client: person.client, path: {project: inbox}})).data
+	expect(kept.items?.map(task => [task.title, task.due_date?.slice(0, 10), task.priority, task.done])).toEqual([['Buy milk', today, 3, false]])
 
 	await saved(page, '/tasks/', () => checkOff(page, 'Buy milk'))
 	await expect(row).toHaveCount(0)
@@ -38,9 +39,9 @@ test('a task typed into the add bar is understood, shown, and gone once checked 
 	await expect(page.locator('li[data-task]', {hasText: 'Buy milk'})).toHaveCount(0)
 })
 
-test('a task checked off by mistake comes back with Undo', async ({page, request}) => {
+test('a task checked off by mistake comes back with Undo', async ({page}) => {
 	const {today} = days()
-	const person = await newPerson(request)
+	const person = await newPerson()
 	await newTask(person, await inboxOf(person), 'Water the plants', today)
 	await signIn(page, person)
 
@@ -53,9 +54,9 @@ test('a task checked off by mistake comes back with Undo', async ({page, request
 	await expect(page.getByRole('checkbox', {name: 'Done: Water the plants'})).not.toBeChecked()
 })
 
-test('a repeating task moves on to its next day when it is checked off', async ({page, request}) => {
+test('a repeating task moves on to its next day when it is checked off', async ({page}) => {
 	const {today, tomorrow} = days()
-	const person = await newPerson(request)
+	const person = await newPerson()
 	const task = await newTask(person, await inboxOf(person), 'Take out the bins', today)
 	await signIn(page, person)
 
@@ -74,8 +75,8 @@ test('a repeating task moves on to its next day when it is checked off', async (
 	// Not due today any more...
 	await expect(page.locator('li[data-task]', {hasText: 'Take out the bins'})).toHaveCount(0)
 	// ...but open, and due tomorrow.
-	const after = await person.api<{done: boolean, due_date: string}>('GET', `/tasks/${task}`)
-	expect([after.done, after.due_date.slice(0, 10)]).toEqual([false, tomorrow])
+	const after = (await tasksRead({client: person.client, path: {task}})).data
+	expect([after.done, after.due_date?.slice(0, 10)]).toEqual([false, tomorrow])
 
 	await page.goto('/upcoming')
 	const next = page.locator('li[data-task]', {hasText: 'Take out the bins'})
@@ -83,8 +84,8 @@ test('a repeating task moves on to its next day when it is checked off', async (
 	await expect(page.getByRole('checkbox', {name: 'Done: Take out the bins'})).not.toBeChecked()
 })
 
-test('a task opens from its address, also for someone who has to sign in first', async ({page, request}) => {
-	const person = await newPerson(request)
+test('a task opens from its address, also for someone who has to sign in first', async ({page}) => {
+	const person = await newPerson()
 	const task = await newTask(person, await inboxOf(person), 'Renew the passport')
 
 	await page.goto(`/tasks/${task}`)
@@ -100,8 +101,8 @@ test('a task opens from its address, also for someone who has to sign in first',
 	await expect(page.getByRole('dialog', {name: 'Task'}).getByLabel('Title')).toHaveValue('Renew the passport')
 })
 
-test('a task that isn\'t there says so', async ({page, request}) => {
-	const person = await newPerson(request)
+test('a task that isn\'t there says so', async ({page}) => {
+	const person = await newPerson()
 	await signIn(page, person)
 	await page.goto('/tasks/99999999')
 	await expect(page.getByRole('dialog', {name: 'Task'})).toContainText('This task does not exist')

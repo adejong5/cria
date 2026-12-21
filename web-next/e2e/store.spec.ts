@@ -1,4 +1,5 @@
 import {expect, type Page, test} from '@playwright/test'
+import {criaDepartmentsCreate, criaTaskDepartmentUpdate} from '../src/client/generated'
 import {newList, newPerson, newTask, type Person, saved, signIn} from './support'
 
 /** What the store view shows: each department with its items, as they are walked. */
@@ -11,11 +12,11 @@ async function aisles(page: Page): Promise<[string, string[]][]> {
 }
 
 async function newDepartment(person: Person, list: number, title: string): Promise<number> {
-	return (await person.api<{id: number}>('POST', `/projects/${list}/departments`, {title})).id
+	return (await criaDepartmentsCreate({client: person.client, path: {project: list}, body: {title}})).data.id!
 }
 
-test('a grocery list is shown in the order the store is walked', async ({page, request}) => {
-	const person = await newPerson(request)
+test('a grocery list is shown in the order the store is walked', async ({page}) => {
+	const person = await newPerson()
 	const list = await newList(person, 'Groceries')
 	// The store's departments, from the door to the till.
 	const produce = await newDepartment(person, list, 'Produce')
@@ -25,8 +26,8 @@ test('a grocery list is shown in the order the store is walked', async ({page, r
 	const yoghurt = await newTask(person, list, 'Yoghurt')
 	await newTask(person, list, 'Milk')
 	await newTask(person, list, 'Bread')
-	await person.api('PUT', `/tasks/${apples}/department`, {department_id: produce})
-	await person.api('PUT', `/tasks/${yoghurt}/department`, {department_id: dairy})
+	await criaTaskDepartmentUpdate({client: person.client, path: {task: apples}, body: {department_id: produce}})
+	await criaTaskDepartmentUpdate({client: person.client, path: {task: yoghurt}, body: {department_id: dairy}})
 
 	await signIn(page, person)
 	await page.goto(`/lists/${list}`)
