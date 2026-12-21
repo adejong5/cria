@@ -31,6 +31,9 @@ const FRESH_FOR = 300_000
 /** In no department. */
 export const NO_DEPARTMENT = 0
 
+/** What stands in for a department where an item is in none: under it, and to choose. */
+export const NONE = {id: NO_DEPARTMENT, title: 'No department'} as const
+
 function known(all: readonly CriaStoreDepartment[] | null | undefined): Department[] {
 	return (all ?? [])
 		.filter((each): each is Department => each.id !== undefined && each.title !== undefined)
@@ -149,6 +152,19 @@ export function usePutInDepartment() {
 	}
 }
 
+/** The orders of one list's departments that are on their way: the last request, and how many were asked for. */
+interface Turn {
+	sending: Promise<unknown>
+	asked: number
+}
+
+// A list's orders are sent one after the other, so that the server ends
+// on the last one asked for, and only the answer to that one is shown:
+// an earlier answer would put back what was moved since. Kept for each
+// list, for everything that orders departments (the dialog is in the
+// sidebar and on the list's page).
+const turns = new WeakMap<QueryClient, Map<number, Turn>>()
+
 /** Adding, renaming, deleting and ordering a list's departments. The server wants write access to the list. */
 export function useDepartmentChanges(list: MaybeRefOrGetter<number>) {
 	const queries = useQueryClient()
@@ -179,11 +195,8 @@ export function useDepartmentChanges(list: MaybeRefOrGetter<number>) {
 		void queries.invalidateQueries({predicate: isTaskDepartment})
 	}
 
-	// A list's orders are sent one after the other, so that the server ends
-	// on the last one asked for, and only the answer to that one is shown:
-	// an earlier answer would put back what was moved since. Kept for each
-	// list: the one dialog serves whichever list it is opened for.
-	const orders = new Map<number, {sending: Promise<unknown>, asked: number}>()
+	const orders = turns.get(queries) ?? new Map<number, Turn>()
+	turns.set(queries, orders)
 
 	/** Puts them in this order, by their ids. It shows at once, and is put back when the server refuses. */
 	async function order(ids: readonly number[]): Promise<void> {

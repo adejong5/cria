@@ -84,7 +84,7 @@
 import {computed, ref, useId, watch} from 'vue'
 import {useQueryClient} from '@tanstack/vue-query'
 import {sayProblem} from '@/client/problem'
-import {type Department, NO_DEPARTMENT, usePlaced, usePutInDepartment} from '@/client/queries/departments'
+import {type Department, NO_DEPARTMENT, NONE, usePlaced, usePutInDepartment} from '@/client/queries/departments'
 import {placedKey} from '@/client/queries/keys'
 import TaskRow from '@/components/tasks/TaskRow.vue'
 import {useToasts} from '@/components/ui/toasts'
@@ -116,7 +116,7 @@ const put = usePutInDepartment()
 const said = ref('')
 // The item whose department is being chosen: its select was touched, or has the keyboard.
 const choosing = ref<number | null>(null)
-const choices = computed(() => [...props.departments, {id: NO_DEPARTMENT, title: 'No department'}])
+const choices = computed(() => [...props.departments, NONE])
 
 // The items were asked for again, so something may have changed: one was
 // added, and put where its name goes, or was unchecked. Which is in which
@@ -138,7 +138,7 @@ const groups = computed(() => {
 	}
 	return [
 		...props.departments.map(each => ({id: each.id, title: each.title, rows: within.get(each.id) ?? []})),
-		{id: NO_DEPARTMENT, title: 'No department', rows: none},
+		{...NONE, rows: none},
 	].filter(group => group.rows.length)
 })
 
