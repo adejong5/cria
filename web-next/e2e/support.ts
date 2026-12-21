@@ -94,3 +94,15 @@ export async function checkOff(page: Page, title: string): Promise<void> {
 	// The checkbox itself is there for screen readers only: the mark around it is what is tapped.
 	await page.locator('label', {has: page.getByRole('checkbox', {name: `Done: ${title}`, exact: true})}).click()
 }
+
+/**
+ * Does something, and waits until the server has taken the change it leads
+ * to. The page shows a change before it is sent: a reload, or a look at
+ * the API, right after could come before the server has it. `address` is
+ * part of the address the change goes to.
+ */
+export async function saved(page: Page, address: string, change: () => Promise<void>): Promise<void> {
+	const taken = page.waitForResponse(answer => answer.request().method() !== 'GET' && answer.url().includes(address) && answer.ok())
+	await change()
+	await taken
+}

@@ -261,21 +261,24 @@ describe('a list\'s tasks', () => {
 			expect(document.activeElement).toBe(handle)
 		})
 
-		it('stays where the person went meanwhile, and isn\'t taken back when that is left', async () => {
+		it('stays where the person went meanwhile', async () => {
 			let field: HTMLElement | null = null
-			const handle = await moved(() => {
+			await moved(() => {
 				field = document.querySelector<HTMLElement>('input[aria-label^="Add a task"]')
 				field?.focus()
 			})
 			expect(field).not.toBeNull()
 			expect(document.activeElement).toBe(field)
+		})
 
+		it('isn\'t taken back when what the person went to is left', async () => {
+			let field: HTMLElement | null = null
 			await moved(() => {
 				field = document.querySelector<HTMLElement>('input[aria-label^="Add a task"]')
 				field?.focus()
 				field?.blur()
 			})
-			expect(document.activeElement).not.toBe(handle)
+			expect(field).not.toBeNull()
 			expect(document.activeElement?.hasAttribute('data-handle')).toBe(false)
 		})
 

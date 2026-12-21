@@ -1,5 +1,5 @@
 import {expect, test} from '@playwright/test'
-import {newList, newPerson, newTask, shownTasks, signIn} from './support'
+import {newList, newPerson, newTask, saved, shownTasks, signIn} from './support'
 
 test('a list is shown in the order asked for, and keeps it', async ({page, request}) => {
 	const person = await newPerson(request)
@@ -35,10 +35,10 @@ test('a task is moved up its list with the keyboard, and stays there', async ({p
 	// One step at a time, as a person does: the handle keeps the keyboard between them.
 	const handle = page.locator('li[data-task]', {hasText: last}).locator('[data-handle]')
 	await handle.focus()
-	await page.keyboard.press('ArrowUp')
+	await saved(page, '/position', () => page.keyboard.press('ArrowUp'))
 	await expect.poll(() => shownTasks(page)).toEqual([before[0], last, before[1]])
 	await expect(handle).toBeFocused()
-	await page.keyboard.press('ArrowUp')
+	await saved(page, '/position', () => page.keyboard.press('ArrowUp'))
 	const moved = [last, ...before.slice(0, -1)]
 	await expect.poll(() => shownTasks(page)).toEqual(moved)
 

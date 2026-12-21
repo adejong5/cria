@@ -1,5 +1,5 @@
 import {expect, test} from '@playwright/test'
-import {checkOff, days, fillSignIn, inboxOf, newPerson, newTask, signIn} from './support'
+import {checkOff, days, fillSignIn, inboxOf, newPerson, newTask, saved, signIn} from './support'
 
 test('a task typed into the add bar is understood, shown, and gone once checked off', async ({page, request}) => {
 	const {today} = days()
@@ -25,10 +25,10 @@ test('a task typed into the add bar is understood, shown, and gone once checked 
 
 	// As the server has it: due today, with its priority, in the inbox.
 	const inbox = await inboxOf(person)
-	const saved = await person.api<{items: {title: string, due_date: string, priority: number, done: boolean}[]}>('GET', `/projects/${inbox}/tasks`)
-	expect(saved.items.map(task => [task.title, task.due_date.slice(0, 10), task.priority, task.done])).toEqual([['Buy milk', today, 3, false]])
+	const kept = await person.api<{items: {title: string, due_date: string, priority: number, done: boolean}[]}>('GET', `/projects/${inbox}/tasks`)
+	expect(kept.items.map(task => [task.title, task.due_date.slice(0, 10), task.priority, task.done])).toEqual([['Buy milk', today, 3, false]])
 
-	await checkOff(page, 'Buy milk')
+	await saved(page, '/tasks/', () => checkOff(page, 'Buy milk'))
 	await expect(row).toHaveCount(0)
 	await expect(page.getByText('Task completed')).toBeVisible()
 
@@ -63,12 +63,14 @@ test('a repeating task moves on to its next day when it is checked off', async (
 	await page.getByRole('link', {name: 'Take out the bins'}).click()
 	const panel = page.getByRole('dialog', {name: 'Task'})
 	await expect(panel.getByLabel('Title')).toHaveValue('Take out the bins')
-	await panel.locator('select[data-field="repeat"]').selectOption('daily')
+	await saved(page, '/schedule', async () => {
+		await panel.locator('select[data-field="repeat"]').selectOption('daily')
+	})
 	await expect(panel.locator('[data-repeat-says]')).toContainText(/every day/i)
 	await panel.getByRole('button', {name: 'Close the task'}).click()
 	await expect(panel).toHaveCount(0)
 
-	await checkOff(page, 'Take out the bins')
+	await saved(page, '/tasks/', () => checkOff(page, 'Take out the bins'))
 	// Not due today any more...
 	await expect(page.locator('li[data-task]', {hasText: 'Take out the bins'})).toHaveCount(0)
 	// ...but open, and due tomorrow.

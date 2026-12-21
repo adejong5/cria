@@ -1,5 +1,5 @@
 import {expect, type Page, test} from '@playwright/test'
-import {newList, newPerson, newTask, type Person, signIn} from './support'
+import {newList, newPerson, newTask, type Person, saved, signIn} from './support'
 
 /** What the store view shows: each department with its items, as they are walked. */
 async function aisles(page: Page): Promise<[string, string[]][]> {
@@ -37,12 +37,16 @@ test('a grocery list is shown in the order the store is walked', async ({page, r
 	// Put where they are in the store: milk through the task itself, bread from the list.
 	await page.getByRole('link', {name: 'Milk'}).click()
 	const panel = page.getByRole('dialog', {name: 'Task'})
-	await panel.locator('select[data-field="department"]').selectOption({label: 'Dairy'})
+	await saved(page, '/department', async () => {
+		await panel.locator('select[data-field="department"]').selectOption({label: 'Dairy'})
+	})
 	await panel.getByRole('button', {name: 'Close the task'}).click()
 	// The row's own choice has every department in it once it is being used.
 	const ofBread = page.getByLabel('Department of Bread')
 	await ofBread.focus()
-	await ofBread.selectOption({label: 'Bakery'})
+	await saved(page, '/department', async () => {
+		await ofBread.selectOption({label: 'Bakery'})
+	})
 
 	const walked: [string, string[]][] = [['Produce', ['Apples']], ['Bakery', ['Bread']], ['Dairy', ['Milk', 'Yoghurt']]]
 	await expect.poll(() => aisles(page)).toEqual(walked)
