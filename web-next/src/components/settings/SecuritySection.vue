@@ -228,7 +228,7 @@
 </template>
 
 <script setup lang="ts">
-import {computed, onScopeDispose, ref, watch} from 'vue'
+import {computed, ref} from 'vue'
 import {PASSWORD_MIN, PASSWORD_TOO_SHORT} from '@/auth/password'
 import {currentSessionId, useSession} from '@/auth/session'
 import {sayProblem} from '@/client/problem'
@@ -238,6 +238,7 @@ import SettingsSection from '@/components/settings/SettingsSection.vue'
 import CButton from '@/components/ui/CButton.vue'
 import CTextField from '@/components/ui/CTextField.vue'
 import {browserName} from '@/settings/browsers'
+import {useAttempt, usePictureAddress} from '@/settings/attempt'
 import {sayWhen} from '@/settings/when'
 import {useNow} from '@/tasks/now'
 
@@ -246,21 +247,7 @@ import {useNow} from '@/tasks/now'
 const {user} = useSession()
 const info = useServerInfo()
 const {zone, today} = useNow()
-const said = ref('')
-const problem = ref('')
-
-async function attempt(what: string, fallback: string, work: () => Promise<unknown>): Promise<boolean> {
-	said.value = ''
-	problem.value = ''
-	try {
-		await work()
-		said.value = what
-		return true
-	} catch (error) {
-		problem.value = sayProblem(error, fallback)
-		return false
-	}
-}
+const {attempt, said, problem} = useAttempt()
 
 const password = useChangePassword()
 const oldPassword = ref('')
@@ -282,18 +269,7 @@ const changes = useTotpChanges()
 const totpPassword = ref('')
 const code = ref('')
 const image = useTotpPicture(() => local() && totp.data.value?.begun === true && !totp.data.value.enabled)
-const picture = ref('')
-watch(() => image.data.value, bytes => {
-	if (picture.value) {
-		URL.revokeObjectURL(picture.value)
-	}
-	picture.value = bytes ? URL.createObjectURL(bytes) : ''
-}, {immediate: true})
-onScopeDispose(() => {
-	if (picture.value) {
-		URL.revokeObjectURL(picture.value)
-	}
-})
+const picture = usePictureAddress(() => image.data.value)
 
 async function begin(): Promise<void> {
 	// The password stays in its field: the next step asks for it again.

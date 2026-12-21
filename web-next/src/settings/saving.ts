@@ -1,5 +1,4 @@
 import {ref} from 'vue'
-import type {UserGeneralSettingsWritable} from '@/client/generated/types.gen'
 import {sayProblem} from '@/client/problem'
 import {useSaveSettings} from '@/client/queries/settings'
 
@@ -16,7 +15,7 @@ export function useSaving() {
 	/** Counts the changes that weren't taken: a field that showed one shows what was before again. */
 	const reverted = ref(0)
 
-	async function change(what: string, to: UserGeneralSettingsWritable): Promise<boolean> {
+	async function change(what: string, to: Parameters<typeof save.mutateAsync>[0]): Promise<boolean> {
 		saved.value = ''
 		failed.value = ''
 		try {

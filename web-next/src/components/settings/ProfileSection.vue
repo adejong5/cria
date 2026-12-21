@@ -43,6 +43,7 @@
 					:model-value="provider.data.value ?? ''"
 					:options="providers"
 					:disabled="provider.isPending.value || avatar.from.isPending.value"
+					:reverted="notChanged"
 					data-picture-from
 					@update:model-value="setProvider($event)"
 				/>
@@ -119,14 +120,14 @@
 </template>
 
 <script setup lang="ts">
-import {computed, onScopeDispose, ref, useId, watch} from 'vue'
+import {computed, ref, useId, watch} from 'vue'
 import {useSession} from '@/auth/session'
-import {sayProblem} from '@/client/problem'
 import {useAvatar, useAvatarChanges, useAvatarProvider, useEmailChanges} from '@/client/queries/settings'
 import SelectField from '@/components/settings/SelectField.vue'
 import SettingsSection from '@/components/settings/SettingsSection.vue'
 import CButton from '@/components/ui/CButton.vue'
 import CTextField from '@/components/ui/CTextField.vue'
+import {useAttempt, usePictureAddress} from '@/settings/attempt'
 import {useSaving} from '@/settings/saving'
 
 // Who the person is to others: name, picture, email address.
@@ -134,23 +135,14 @@ import {useSaving} from '@/settings/saving'
 const id = useId()
 const {user} = useSession()
 const {change, saved, failed, saving} = useSaving()
-/** How the last change went that isn't a general setting. */
-const said = ref('')
-const problem = ref('')
+const {attempt, said, problem} = useAttempt()
 
-async function attempt(what: string, fallback: string, work: () => Promise<unknown>): Promise<boolean> {
+/** One line says how the last change went: the one before, of either kind, goes. */
+function clear(): void {
 	said.value = ''
 	problem.value = ''
 	saved.value = ''
 	failed.value = ''
-	try {
-		await work()
-		said.value = what
-		return true
-	} catch (error) {
-		problem.value = sayProblem(error, fallback)
-		return false
-	}
 }
 
 const name = ref(user.value?.settings?.name ?? '')
@@ -160,8 +152,7 @@ watch(() => user.value?.settings?.name, now => {
 })
 
 function saveName(): void {
-	said.value = ''
-	problem.value = ''
+	clear()
 	void change('The name is saved.', {name: name.value.trim()})
 }
 
@@ -184,28 +175,23 @@ const providers = computed(() => [...new Set([provider.data.value ?? '', ...CHOS
 	.map(each => ({value: each, label: PROVIDERS[each] ?? each})))
 
 const image = useAvatar(() => user.value?.username)
-/** An address for the picture's bytes, given back when it is no longer shown. */
-const picture = ref('')
-watch(() => image.data.value, bytes => {
-	if (picture.value) {
-		URL.revokeObjectURL(picture.value)
-	}
-	picture.value = bytes ? URL.createObjectURL(bytes) : ''
-}, {immediate: true})
-onScopeDispose(() => {
-	if (picture.value) {
-		URL.revokeObjectURL(picture.value)
-	}
-})
+const picture = usePictureAddress(() => image.data.value)
 
-function setProvider(to: string): void {
-	void attempt('The picture is changed.', 'The picture couldn\'t be changed. Try again.', () => avatar.from.mutateAsync(to))
+/** Counts the choices of where it comes from that weren't taken: the field shows what was before again. */
+const notChanged = ref(0)
+
+async function setProvider(to: string): Promise<void> {
+	clear()
+	if (!await attempt('The picture is changed.', 'The picture couldn\'t be changed. Try again.', () => avatar.from.mutateAsync(to))) {
+		notChanged.value++
+	}
 }
 
 async function upload(event: Event): Promise<void> {
 	const field = event.target as HTMLInputElement
 	const file = field.files?.[0]
 	if (file) {
+		clear()
 		await attempt('Your picture is uploaded.', 'The picture couldn\'t be uploaded. Try again.', () => avatar.upload.mutateAsync(file))
 		// The same file can be chosen again.
 		field.value = ''
@@ -217,6 +203,7 @@ const newEmail = ref('')
 const password = ref('')
 
 async function changeEmail(): Promise<void> {
+	clear()
 	const done = await attempt(
 		'The email address is changed. If this server sends mail, it takes effect once you open the link sent to the new address.',
 		'The email address couldn\'t be changed. Try again.',
@@ -229,6 +216,7 @@ async function changeEmail(): Promise<void> {
 }
 
 function cancelEmail(): void {
+	clear()
 	void attempt('The old email address stays.', 'That couldn\'t be done. Try again.', () => email.cancel.mutateAsync())
 }
 </script>

@@ -24,7 +24,6 @@ let refreshing: Promise<string | null> | null = null
 /** Goes up with every sign-out, so that a refresh under way doesn't sign back in. */
 let epoch = 0
 
-/** How the last session here ended: by signing out here, or in any other way. */
 /**
  * How a session ended: by signing out here, by itself (it ran out, it was
  * ended elsewhere), or because the person did something here that ends

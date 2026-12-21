@@ -87,6 +87,8 @@ beforeEach(() => {
 	setupClient()
 	setNow(new Date('2026-12-23T12:00:00Z'))
 	useTheme().choose({theme: defaultTheme, mode: 'system'})
+	// The pictures' bytes get an address the test DOM can't make.
+	vi.stubGlobal('URL', Object.assign(URL, {createObjectURL: vi.fn(() => 'blob:picture'), revokeObjectURL: vi.fn()}))
 	localStorage.removeItem('cria.theme')
 })
 
@@ -159,6 +161,38 @@ describe('date, time and language', () => {
 		expect((wrapper.find('[data-week-start] select').element as HTMLSelectElement).value).toBe('1')
 	})
 
+	it('saves two quick changes one after the other, the second with the first in it', async () => {
+		let release = () => {}
+		const held = new Promise<void>(resolve => {
+			release = resolve
+		})
+		let first = true
+		const world = home({}, {holdsChange: () => {
+			const hold = first ? held : undefined
+			first = false
+			return hold
+		}})
+		const {wrapper, sent} = await open(world)
+		await wrapper.find('[data-week-start] select').setValue('0')
+		await wrapper.find('[data-language] select').setValue('de-DE')
+		await flushPromises()
+		release()
+		await flushPromises()
+		const saves = sent.filter(each => each.path === '/user/settings/general').map(each => each.body as Record<string, unknown>)
+		expect(saves.map(each => [each.week_start, each.language])).toEqual([[0, 'en'], [0, 'de-DE']])
+		expect(useSession().user.value?.settings).toMatchObject({week_start: 0, language: 'de-DE'})
+	})
+
+	it('shows the time that was before when a new one isn\'t saved', async () => {
+		const {wrapper} = await open(home({settings: {overdue_tasks_reminders_enabled: true}}, {refuses: () => true}))
+		await wrapper.find('[data-overdue-time]').setValue('07:30')
+		await flushPromises()
+		expect((wrapper.find('[data-overdue-time]').element as HTMLInputElement).value).toBe('09:00')
+		await wrapper.find('[data-picture-from] select').setValue('marble')
+		await flushPromises()
+		expect((wrapper.find('[data-picture-from] select').element as HTMLSelectElement).value).toBe('initials')
+	})
+
 	it('offers the languages the server has', () => {
 		const files = readdirSync(resolve(process.cwd(), '../pkg/i18n/lang')).map(file => file.replace(/\.json$/, '')).sort()
 		expect([...LANGUAGES].sort()).toEqual(files)
@@ -218,6 +252,13 @@ describe('adding tasks and looks', () => {
 		expect(sent).toEqual([])
 	})
 
+	it('doesn\'t save a theme that another tab chose', async () => {
+		const {sent} = await open(home())
+		window.dispatchEvent(new StorageEvent('storage', {key: 'cria.theme', newValue: JSON.stringify({theme: 'heather', mode: 'dark'})}))
+		await flushPromises()
+		expect(sent).toEqual([])
+	})
+
 	it('leaves the device\'s theme when the account has none, and saves nothing by itself', async () => {
 		useTheme().choose({mode: 'dark'})
 		const {sent} = await open(home())
@@ -238,7 +279,6 @@ describe('the profile', () => {
 	})
 
 	it('shows the picture and changes where it comes from', async () => {
-		vi.stubGlobal('URL', Object.assign(URL, {createObjectURL: vi.fn(() => 'blob:picture'), revokeObjectURL: vi.fn()}))
 		const {wrapper, sent} = await open(home())
 		expect(wrapper.find('[data-picture]').attributes('src')).toBe('blob:picture')
 		await choose(wrapper, '[data-picture-from]', 'marble')
@@ -286,7 +326,6 @@ describe('signing in', () => {
 	})
 
 	it('sets two-factor codes up in two steps, after which the sign-in is over', async () => {
-		vi.stubGlobal('URL', Object.assign(URL, {createObjectURL: vi.fn(() => 'blob:picture'), revokeObjectURL: vi.fn()}))
 		const {wrapper, sent} = await open(home())
 		expect(wrapper.find('[data-totp-not-on]').exists()).toBe(true)
 		await fill(wrapper.find('[data-totp-begin-form]'), ['secret12'])

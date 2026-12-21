@@ -95,7 +95,7 @@
 					<CButton
 						:busy="apiChanges.remove.isPending.value && apiChanges.remove.variables.value === token.id"
 						data-remove
-						@click="removeApi(token.id ?? 0, token.title ?? '')"
+						@click="removeApi(token.id, token.title ?? '')"
 					>
 						Delete
 					</CButton>
@@ -208,6 +208,7 @@ import SelectField from '@/components/settings/SelectField.vue'
 import SettingsSection from '@/components/settings/SettingsSection.vue'
 import CButton from '@/components/ui/CButton.vue'
 import CTextField from '@/components/ui/CTextField.vue'
+import {useAttempt} from '@/settings/attempt'
 import {sayWhen} from '@/settings/when'
 import {addDays, dateLabel, dayIn, startOfDay} from '@/tasks/days'
 import {useNow} from '@/tasks/now'
@@ -217,21 +218,7 @@ import {useNow} from '@/tasks/now'
 const {user} = useSession()
 const info = useServerInfo()
 const {zone, today} = useNow()
-const said = ref('')
-const problem = ref('')
-
-async function attempt(what: string, fallback: string, work: () => Promise<unknown>): Promise<boolean> {
-	said.value = ''
-	problem.value = ''
-	try {
-		await work()
-		said.value = what
-		return true
-	} catch (error) {
-		problem.value = sayProblem(error, fallback)
-		return false
-	}
-}
+const {attempt, said, problem} = useAttempt()
 
 const caldavAddress = computed(() => `${apiOrigin(window.API_URL ?? '', window.location.origin)}/dav/principals/${user.value?.username ?? ''}/`)
 const caldav = useCaldavTokens(() => info.data.value?.caldav_enabled === true)
@@ -321,7 +308,10 @@ async function createApi(): Promise<void> {
 	}
 }
 
-function removeApi(id: number, name: string): void {
+function removeApi(id: number | undefined, name: string): void {
+	if (id === undefined) {
+		return
+	}
 	void attempt(`"${name}" is deleted. A program that used it can no longer sign in.`, 'The token couldn\'t be deleted. Try again.', () => apiChanges.remove.mutateAsync(id))
 }
 </script>

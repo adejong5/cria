@@ -33,7 +33,7 @@
 				class="min-h-tap self-start rounded-control border border-border-strong bg-surface px-3 text-base text-text"
 				:value="settings?.overdue_tasks_reminders_time ?? '09:00'"
 				data-overdue-time
-				@change="setTime(($event.target as HTMLInputElement).value)"
+				@change="setTime($event.target as HTMLInputElement)"
 			>
 			<p class="text-sm text-muted">
 				In your time zone. The push for overdue tasks comes at the same time; it is turned on and off with the other notifications.
@@ -68,10 +68,10 @@ const info = useServerInfo()
 /** Unknown counts as yes: the note is only for a server that says it sends none. */
 const mails = computed(() => info.data.value?.email_reminders_enabled !== false)
 
-function setTime(time: string): void {
-	// A cleared field is not a time: the one before stays.
-	if (/^\d\d:\d\d$/.test(time)) {
-		void change('The time is saved.', {overdue_tasks_reminders_time: time})
+async function setTime(field: HTMLInputElement): Promise<void> {
+	// A cleared field is not a time, and one that wasn't saved is not in effect: the one before shows again.
+	if (!/^\d\d:\d\d$/.test(field.value) || !await change('The time is saved.', {overdue_tasks_reminders_time: field.value})) {
+		field.value = settings.value?.overdue_tasks_reminders_time ?? '09:00'
 	}
 }
 </script>

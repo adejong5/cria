@@ -49,6 +49,20 @@ export function frontendSettings(settings: UserGeneralSettings | undefined): Rec
 	return typeof kept === 'object' && kept !== null && !Array.isArray(kept) ? kept as Record<string, unknown> : {}
 }
 
+/** The save under way, and those waiting behind it. */
+let saving: Promise<unknown> = Promise.resolve()
+
+/**
+ * Runs one save after another, whichever section asked: every save
+ * carries all the settings, so two at once would each send the other's
+ * old value, and the one that lands last would undo the other.
+ */
+function inTurn<Got>(save: () => Promise<Got>): Promise<Got> {
+	const mine = saving.then(save, save)
+	saving = mine.catch(() => undefined)
+	return mine
+}
+
 /**
  * Saving general settings: the ones given change, the others stay. Everything
  * that reads them follows once the server has them, not before: a setting
@@ -57,13 +71,28 @@ export function frontendSettings(settings: UserGeneralSettings | undefined): Rec
 export function useSaveSettings() {
 	const {user} = useSession()
 	return useMutation({
-		mutationFn: async (change: UserGeneralSettingsWritable) => {
-			const next = {...writable(user.value?.settings), ...change}
+		mutationFn: (change: UserGeneralSettingsWritable | ((settings: UserGeneralSettings | undefined) => UserGeneralSettingsWritable)) => inTurn(async () => {
+			// From what the save before left: never from what was there when this one was asked for.
+			const settings = user.value?.settings
+			const next = {...writable(settings), ...(typeof change === 'function' ? change(settings) : change)}
 			await userUpdateSettings({body: next})
-			return next
-		},
-		onSuccess: next => settingsSaved({...user.value?.settings, ...next}),
+			settingsSaved({...user.value?.settings, ...next})
+		}),
 	})
+}
+
+const PER_PAGE = 50
+
+/** A whole list, page by page: these are short, and one left out can't be ended or deleted. */
+async function everyPage<Item>(read: (page: number) => Promise<{items?: Item[] | null, total_pages?: number}>): Promise<Item[]> {
+	const all: Item[] = []
+	for (let page = 1; ; page++) {
+		const got = await read(page)
+		all.push(...got.items ?? [])
+		if (page >= (got.total_pages ?? 1) || !got.items?.length) {
+			return all
+		}
+	}
 }
 
 /** The time zones the server knows, by name. */
@@ -153,7 +182,7 @@ export function useTotpChanges() {
 export function useSessions() {
 	return useQuery({
 		queryKey: SESSIONS,
-		queryFn: async () => (await sessionsList({query: {per_page: 50}})).data.items ?? [],
+		queryFn: () => everyPage(async page => (await sessionsList({query: {page, per_page: PER_PAGE}})).data),
 	})
 }
 
@@ -203,7 +232,7 @@ export function useAvatarChanges() {
 export function useCaldavTokens(wanted: () => boolean) {
 	return useQuery({
 		queryKey: CALDAV_TOKENS,
-		queryFn: async () => (await caldavTokensList({query: {per_page: 50}})).data.items ?? [],
+		queryFn: () => everyPage(async page => (await caldavTokensList({query: {page, per_page: PER_PAGE}})).data),
 		enabled: wanted,
 	})
 }
@@ -227,7 +256,7 @@ export function useCaldavTokenChanges() {
 export function useApiTokens() {
 	return useQuery({
 		queryKey: API_TOKENS,
-		queryFn: async () => (await tokensList({query: {per_page: 50}})).data.items ?? [],
+		queryFn: () => everyPage(async page => (await tokensList({query: {page, per_page: PER_PAGE}})).data),
 	})
 }
 

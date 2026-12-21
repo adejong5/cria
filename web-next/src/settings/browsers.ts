@@ -1,4 +1,4 @@
-import {browserLabel} from '@/notifications/device'
+import {browserLabel, browserOf} from '@/notifications/device'
 
 /**
  * A name for a signed-in device, from what its program said it is when it
@@ -10,6 +10,5 @@ export function browserName(said: string | undefined): string {
 	if (text === '') {
 		return 'A device'
 	}
-	const label = browserLabel(text)
-	return label.startsWith('A browser') ? text.slice(0, 60) : label
+	return browserOf(text) === null ? text.slice(0, 60) : browserLabel(text)
 }

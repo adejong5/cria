@@ -56,9 +56,10 @@ const style = computed(() => styleOf(user.value?.settings?.frontend_settings))
 
 function setStyle(to: string): void {
 	if (to === 'todoist' || to === 'vikunja' || to === 'off') {
-		void change('The shortcuts are saved.', {
-			frontend_settings: {...frontendSettings(user.value?.settings), quick_add_magic_mode: KEPT[to]},
-		})
+		// What else is kept there is read when the save has its turn: a theme chosen a moment ago is among it.
+		void change('The shortcuts are saved.', settings => ({
+			frontend_settings: {...frontendSettings(settings), quick_add_magic_mode: KEPT[to]},
+		}))
 	}
 }
 </script>

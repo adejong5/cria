@@ -119,14 +119,19 @@ export async function askPermission(): Promise<NotificationPermission> {
 	return Notification.permission === 'default' ? await Notification.requestPermission() : Notification.permission
 }
 
-/** A name for this browser in the list of subscribed ones: "Firefox on Linux". */
-export function browserLabel(agent: string = navigator.userAgent): string {
-	const browser = /Edg\//.test(agent) ? 'Edge'
+/** Which browser a program says it is, or null when it names none of the ones known here. */
+export function browserOf(agent: string): string | null {
+	return /Edg\//.test(agent) ? 'Edge'
 		: /OPR\//.test(agent) ? 'Opera'
 			: /Firefox\//.test(agent) ? 'Firefox'
 				: /Chrome\//.test(agent) ? 'Chrome'
 					: /Safari\//.test(agent) ? 'Safari'
-						: 'A browser'
+						: null
+}
+
+/** A name for this browser in the list of subscribed ones: "Firefox on Linux". */
+export function browserLabel(agent: string = navigator.userAgent): string {
+	const browser = browserOf(agent) ?? 'A browser'
 	const system = /Android/.test(agent) ? 'Android'
 		: /iPhone|iPad|iPod/.test(agent) ? 'iOS'
 			: /Windows/.test(agent) ? 'Windows'
