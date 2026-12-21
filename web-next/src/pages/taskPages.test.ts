@@ -238,6 +238,65 @@ describe('a list\'s tasks', () => {
 		expect(row(wrapper, 'Milk').find('[data-mark="repeats"]').attributes('aria-label')).toBe('Repeats')
 	})
 
+	// A browser takes the keyboard from a row that is moved in the page; here that is done by hand.
+	describe('the keyboard after a move with it', () => {
+		async function moved(then: (handle: HTMLElement) => void) {
+			const {wrapper} = await open('/lists/2', groceries())
+			const handle = row(wrapper, 'Milk').find('[data-handle]').element as HTMLElement
+			handle.focus()
+			await row(wrapper, 'Milk').find('[data-handle]').trigger('keydown', {key: 'ArrowDown'})
+			then(handle)
+			// The row is drawn in its new place only now.
+			await flushPromises()
+			expect(shown(wrapper).slice(0, 2)).toEqual(['Bread', 'Milk {Today}'])
+			return row(wrapper, 'Milk').find('[data-handle]').element
+		}
+
+		afterEach(() => {
+			vi.restoreAllMocks()
+		})
+
+		it('is given back to the handle when the move took it', async () => {
+			const handle = await moved(handle => handle.blur())
+			expect(document.activeElement).toBe(handle)
+		})
+
+		it('stays where the person went meanwhile, and isn\'t taken back when that is left', async () => {
+			let field: HTMLElement | null = null
+			const handle = await moved(() => {
+				field = document.querySelector<HTMLElement>('input[aria-label^="Add a task"]')
+				field?.focus()
+			})
+			expect(field).not.toBeNull()
+			expect(document.activeElement).toBe(field)
+
+			await moved(() => {
+				field = document.querySelector<HTMLElement>('input[aria-label^="Add a task"]')
+				field?.focus()
+				field?.blur()
+			})
+			expect(document.activeElement).not.toBe(handle)
+			expect(document.activeElement?.hasAttribute('data-handle')).toBe(false)
+		})
+
+		it('isn\'t given back after a tap elsewhere', async () => {
+			await moved(handle => {
+				document.body.dispatchEvent(new Event('pointerdown', {bubbles: true}))
+				handle.blur()
+			})
+			expect(document.activeElement?.hasAttribute('data-handle')).toBe(false)
+		})
+
+		it('isn\'t given back a while later', async () => {
+			await moved(handle => {
+				const now = Date.now()
+				vi.spyOn(Date, 'now').mockReturnValue(now + 3000)
+				handle.blur()
+			})
+			expect(document.activeElement?.hasAttribute('data-handle')).toBe(false)
+		})
+	})
+
 	it('moves a repeating task on to its next date, and takes that back too', async () => {
 		const world = groceries()
 		world.schedules![1] = {has_time: false, timezone: 'UTC', rrule: 'FREQ=DAILY'}

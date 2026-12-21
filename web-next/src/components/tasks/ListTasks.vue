@@ -206,7 +206,7 @@
 </template>
 
 <script setup lang="ts">
-import {computed, nextTick, ref, useId, useTemplateRef, watch} from 'vue'
+import {computed, nextTick, onBeforeUnmount, onMounted, ref, useId, useTemplateRef, watch} from 'vue'
 import {useSession} from '@/auth/session'
 import {sayProblem} from '@/client/problem'
 import {CAN_WRITE, takesTasks} from '@/client/queries/lists'
@@ -392,8 +392,11 @@ function moveTo(row: Row, index: number): boolean {
 /** How long after a move with the keyboard its handle is given the keyboard back, when a redraw took it. */
 const HANDLE_KEPT_MS = 2000
 
-/** The task moved last with the keyboard, and until when its handle is given the keyboard back. */
-const kept = ref<{task: number, until: number} | null>(null)
+/**
+ * The task moved last with the keyboard, and until when its handle is
+ * given the keyboard back. Nothing is drawn from it: not a ref.
+ */
+let kept: {task: number, until: number} | null = null
 
 function handleOf(task: number): HTMLElement | null {
 	return root.value?.querySelector<HTMLElement>(`[data-task="${task}"] [data-handle]`) ?? null
@@ -403,23 +406,38 @@ function handleOf(task: number): HTMLElement | null {
 // was being loaded is called off first), and again when the server's
 // answer is drawn. A browser takes the keyboard from what is moved in the
 // page, and the next arrow key would go nowhere: it is given back each
-// time the rows are drawn, for a short while. Only when it fell to
-// nothing: not from where the person went meanwhile.
+// time the rows are drawn, for a short while, when it fell to nothing.
 watch(openRows, () => {
-	const move = kept.value
-	if (move === null) {
+	if (kept === null) {
 		return
 	}
-	if (Date.now() > move.until) {
-		kept.value = null
+	if (Date.now() > kept.until) {
+		kept = null
 	} else if (document.activeElement === null || document.activeElement === document.body) {
-		handleOf(move.task)?.focus()
+		handleOf(kept.task)?.focus()
 	}
 }, {flush: 'post'})
 
+// Not once the person went on to something else: a tap or a click anywhere,
+// or the keyboard on anything but that handle. What falls to nothing after
+// that (a row checked off, say) is theirs, and stays there.
+function letGo(event: Event): void {
+	if (kept !== null && (event.type === 'pointerdown' || event.target !== handleOf(kept.task))) {
+		kept = null
+	}
+}
+onMounted(() => {
+	document.addEventListener('pointerdown', letGo, true)
+	document.addEventListener('focusin', letGo)
+})
+onBeforeUnmount(() => {
+	document.removeEventListener('pointerdown', letGo, true)
+	document.removeEventListener('focusin', letGo)
+})
+
 /** After a move with the keyboard: the keyboard stays on the row's handle, also once the row is moved in the page. */
 async function keepHandle(row: Row): Promise<void> {
-	kept.value = {task: row.task.id, until: Date.now() + HANDLE_KEPT_MS}
+	kept = {task: row.task.id, until: Date.now() + HANDLE_KEPT_MS}
 	await nextTick()
 	handleOf(row.task.id)?.focus()
 }
