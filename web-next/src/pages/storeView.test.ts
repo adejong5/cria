@@ -88,6 +88,14 @@ const checkedOff = (wrapper: VueWrapper) => wrapper.findAll('ul[aria-label="Comp
 const changes = (sent: {method: string, path: string, body: unknown}[]) => sent.map(each => `${each.method} ${each.path} ${JSON.stringify(each.body)}`)
 const toasts = () => useToasts().toasts.value.map(toast => toast.text)
 const dialog = (wrapper: VueWrapper) => wrapper.findAll('dialog').find(each => each.attributes('open') !== undefined)!
+/** Chooses a department for an item, at its row: the choices are there once its select is used. */
+async function place(wrapper: VueWrapper, title: string, department: number): Promise<void> {
+	const select = row(wrapper, title).find('select')
+	await select.trigger('focus')
+	await select.setValue(String(department))
+	await flushPromises()
+}
+
 const row = (wrapper: VueWrapper, title: string) => wrapper.findAll('li[data-task]').find(each => each.find('a').text() === title)!
 const names = (wrapper: VueWrapper) => dialog(wrapper).findAll('li[data-department]').map(each => each.find('span').text())
 
@@ -167,6 +175,11 @@ describe('a store', () => {
 		const {wrapper, sent} = await open(world)
 		const select = row(wrapper, 'Candles').find('select')
 		expect(select.attributes('aria-label')).toBe('Department of Candles')
+		// Until it is used, a row's select says only its own department; then, every one.
+		expect(wrapper.findAll('li[data-task] select option')).toHaveLength(5)
+		await select.trigger('focus')
+		expect(select.findAll('option').map(each => each.text())).toEqual(['Produce', 'Dairy', 'Frozen', 'Bakery', 'No department'])
+		expect(wrapper.findAll('li[data-task] select option')).toHaveLength(9)
 		await select.setValue('12')
 		await flushPromises()
 		expect(changes(sent)).toEqual(['PUT /tasks/4/department {"department_id":12}'])
@@ -175,8 +188,7 @@ describe('a store', () => {
 		expect(wrapper.find('section ~ p[aria-live]').text()).toBe('Candles is now under Frozen.')
 
 		// And out of every department.
-		await row(wrapper, 'Milk').find('select').setValue('0')
-		await flushPromises()
+		await place(wrapper, 'Milk', 0)
 		expect(changes(sent).at(-1)).toBe('DELETE /tasks/2/department undefined')
 		expect(walk(wrapper).at(-1)).toBe('No department: Milk')
 	})
@@ -190,8 +202,7 @@ describe('a store', () => {
 		})
 		world.holdsChange = path => path === '/tasks/4/department' ? waits : undefined
 		const {wrapper, global} = await open(world)
-		await row(wrapper, 'Candles').find('select').setValue('12')
-		await flushPromises()
+		await place(wrapper, 'Candles', 12)
 		// Asked meanwhile, and answered as it was before the move.
 		await global.plugins[1][1].queryClient.refetchQueries({queryKey: ['departments', 2, 'tasks']})
 		await flushPromises()
@@ -203,8 +214,7 @@ describe('a store', () => {
 	it('puts an item back, and says so, when the server refuses the move', async () => {
 		byDepartment()
 		const {wrapper} = await open({...shop(), refuses: path => path === '/tasks/4/department'})
-		await row(wrapper, 'Candles').find('select').setValue('12')
-		await flushPromises()
+		await place(wrapper, 'Candles', 12)
 		expect(walk(wrapper).at(-1)).toBe('No department: Candles')
 		expect(toasts()).toEqual(['Forbidden'])
 	})

@@ -59,7 +59,7 @@
 		<template v-else-if="store && open.data.value">
 			<!-- Not on an archived list, as in the sidebar's menu. -->
 			<CButton
-				v-if="mayWrite && takesTasks(list)"
+				v-if="takesTasks(list)"
 				look="plain"
 				class="self-end"
 				data-departments

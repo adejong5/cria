@@ -45,23 +45,26 @@
 						v-if="mayWrite"
 						#end
 					>
-						<!-- One gesture moves an item, and the store remembers where its name goes. -->
+						<!--
+							One gesture moves an item, and the store remembers where its name goes.
+							Only the select that is being used has every department in it: the
+							others say their own, so that a long list isn't hundreds of them over.
+						-->
 						<select
 							class="mt-1.5 min-h-tap max-w-[40%] shrink-0 self-start rounded-control border border-border-strong bg-surface px-2 text-sm text-text"
 							:aria-label="`Department of ${row.task.title}`"
 							:value="group.id"
 							data-department-of
+							@pointerdown="choosing = row.task.id"
+							@focus="choosing = row.task.id"
 							@change="move(row, Number(($event.target as HTMLSelectElement).value))"
 						>
 							<option
-								v-for="each in departments"
+								v-for="each in choosing === row.task.id ? choices : [group]"
 								:key="each.id"
 								:value="each.id"
 							>
 								{{ each.title }}
-							</option>
-							<option :value="NO_DEPARTMENT">
-								No department
 							</option>
 						</select>
 					</template>
@@ -111,6 +114,9 @@ const toasts = useToasts()
 const placed = usePlaced(() => props.list)
 const put = usePutInDepartment()
 const said = ref('')
+// The item whose department is being chosen: its select was touched, or has the keyboard.
+const choosing = ref<number | null>(null)
+const choices = computed(() => [...props.departments, {id: NO_DEPARTMENT, title: 'No department'}])
 
 // The items were asked for again, so something may have changed: one was
 // added, and put where its name goes, or was unchecked. Which is in which
