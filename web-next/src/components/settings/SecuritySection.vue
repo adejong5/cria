@@ -238,7 +238,8 @@ import SettingsSection from '@/components/settings/SettingsSection.vue'
 import CButton from '@/components/ui/CButton.vue'
 import CTextField from '@/components/ui/CTextField.vue'
 import {browserName} from '@/settings/browsers'
-import {useAttempt, usePictureAddress} from '@/settings/attempt'
+import {useAttempt} from '@/settings/attempt'
+import {usePictureAddress} from '@/settings/picture'
 import {sayWhen} from '@/settings/when'
 import {useNow} from '@/tasks/now'
 
@@ -290,14 +291,18 @@ async function turnOff(): Promise<void> {
 
 const sessions = useSessions()
 const end = useEndSession()
-const devices = computed(() => (sessions.data.value ?? []).flatMap(each => each.id
-	? [{
-		id: each.id,
-		name: browserName(each.device_info),
-		used: sayWhen(each.last_active, zone.value, today.value),
-		here: each.id === currentSessionId(),
-	}]
-	: []))
+const devices = computed(() => {
+	// Read once: it is the same for every row.
+	const here = currentSessionId()
+	return (sessions.data.value ?? []).flatMap(each => each.id
+		? [{
+			id: each.id,
+			name: browserName(each.device_info),
+			used: sayWhen(each.last_active, zone.value, today.value),
+			here: each.id === here,
+		}]
+		: [])
+})
 
 function endDevice(id: string, name: string): void {
 	void attempt(`${name} is signed out.`, 'That device couldn\'t be signed out. Try again.', () => end.mutateAsync(id))

@@ -2,8 +2,8 @@
 	<SettingsSection
 		name="profile"
 		title="Profile"
-		:saved="saved || said"
-		:failed="failed || problem"
+		:saved="said"
+		:failed="problem"
 	>
 		<form
 			class="flex flex-col gap-3"
@@ -127,23 +127,18 @@ import SelectField from '@/components/settings/SelectField.vue'
 import SettingsSection from '@/components/settings/SettingsSection.vue'
 import CButton from '@/components/ui/CButton.vue'
 import CTextField from '@/components/ui/CTextField.vue'
-import {useAttempt, usePictureAddress} from '@/settings/attempt'
+import {useAttempt} from '@/settings/attempt'
+import {usePictureAddress} from '@/settings/picture'
 import {useSaving} from '@/settings/saving'
 
 // Who the person is to others: name, picture, email address.
 
 const id = useId()
 const {user} = useSession()
-const {change, saved, failed, saving} = useSaving()
-const {attempt, said, problem} = useAttempt()
-
-/** One line says how the last change went: the one before, of either kind, goes. */
-function clear(): void {
-	said.value = ''
-	problem.value = ''
-	saved.value = ''
-	failed.value = ''
-}
+// One pair of lines for the section: a general setting and anything else say how they went in the same place.
+const lines = useAttempt()
+const {attempt, said, problem} = lines
+const {change, saving} = useSaving(lines)
 
 const name = ref(user.value?.settings?.name ?? '')
 // As the server has it, once it is known or was saved.
@@ -152,7 +147,6 @@ watch(() => user.value?.settings?.name, now => {
 })
 
 function saveName(): void {
-	clear()
 	void change('The name is saved.', {name: name.value.trim()})
 }
 
@@ -181,7 +175,6 @@ const picture = usePictureAddress(() => image.data.value)
 const notChanged = ref(0)
 
 async function setProvider(to: string): Promise<void> {
-	clear()
 	if (!await attempt('The picture is changed.', 'The picture couldn\'t be changed. Try again.', () => avatar.from.mutateAsync(to))) {
 		notChanged.value++
 	}
@@ -191,7 +184,6 @@ async function upload(event: Event): Promise<void> {
 	const field = event.target as HTMLInputElement
 	const file = field.files?.[0]
 	if (file) {
-		clear()
 		await attempt('Your picture is uploaded.', 'The picture couldn\'t be uploaded. Try again.', () => avatar.upload.mutateAsync(file))
 		// The same file can be chosen again.
 		field.value = ''
@@ -203,7 +195,6 @@ const newEmail = ref('')
 const password = ref('')
 
 async function changeEmail(): Promise<void> {
-	clear()
 	const done = await attempt(
 		'The email address is changed. If this server sends mail, it takes effect once you open the link sent to the new address.',
 		'The email address couldn\'t be changed. Try again.',
@@ -216,7 +207,6 @@ async function changeEmail(): Promise<void> {
 }
 
 function cancelEmail(): void {
-	clear()
 	void attempt('The old email address stays.', 'That couldn\'t be done. Try again.', () => email.cancel.mutateAsync())
 }
 </script>
