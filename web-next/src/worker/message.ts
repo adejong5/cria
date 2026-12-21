@@ -10,6 +10,8 @@ export interface PushMessage {
 	body?: string
 	task_id?: number
 	notification_id?: number
+	/** Who the push is for: nothing is done from it for anyone else. */
+	user_id?: number
 	/** The buttons to show: "done" and "snooze" on a task that is due. */
 	actions?: string[]
 }
@@ -65,6 +67,7 @@ export function readMessage(text: string): PushMessage {
 		body: body || (title ? undefined : 'You have a new notification.'),
 		task_id: idOf(from.task_id),
 		notification_id: idOf(from.notification_id),
+		user_id: idOf(from.user_id),
 		actions: Array.isArray(from.actions) ? from.actions.filter((each): each is string => typeof each === 'string') : undefined,
 	}
 }

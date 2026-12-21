@@ -34,9 +34,12 @@ const busy = ref(false)
 async function press(): Promise<void> {
 	busy.value = true
 	try {
-		await signOut()
-		// This browser gets no more pushes for them: the server stopped with the sign-in, and the browser's push service is told.
+		// First, while the page is still here: signing out can lead away to
+		// the OpenID provider at once. It needs no sign-in and can't fail,
+		// and signing out ends the session whatever the server says: nobody
+		// stays signed in without their subscription.
 		await leavePush()
+		await signOut()
 	} finally {
 		busy.value = false
 	}

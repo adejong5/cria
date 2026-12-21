@@ -2,8 +2,8 @@ import {onScopeDispose, watch} from 'vue'
 import {useQueryClient} from '@tanstack/vue-query'
 import {useRouter} from 'vue-router'
 import {onPersonChanged, useSession} from '@/auth/session'
-import {heardFromWorker, keepSubscribed} from '@/client/queries/notifications'
-import {closeNotesHere, pushSupport} from '@/notifications/device'
+import {heardFromWorker, keepSubscribed, leavePush} from '@/client/queries/notifications'
+import {closeNotesHere, pushSupport, wantedBy} from '@/notifications/device'
 import {isNews} from '@/worker/message'
 
 /**
@@ -18,9 +18,19 @@ export function useWorkerNews(): void {
 	const {user} = useSession()
 
 	watch(() => user.value?.id, id => {
-		if (id !== undefined) {
-			void keepSubscribed(queries, id)
+		if (id === undefined) {
+			return
 		}
+		// Someone else turned notifications on here, and their sign-in may
+		// still be alive at the server (signing in doesn't end the one
+		// before): their pushes are not for this person. The browser's
+		// subscription ends, and what is showing is taken down.
+		const wanted = wantedBy()
+		if (wanted !== null && wanted !== id) {
+			void leavePush()
+			return
+		}
+		void keepSubscribed(queries, id)
 	}, {immediate: true})
 
 	if (pushSupport() !== 'ok') {

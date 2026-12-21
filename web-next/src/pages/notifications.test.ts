@@ -198,6 +198,10 @@ describe('the notification list', () => {
 		const {wrapper} = await open(home({notifications: read, perPage: 2}))
 		expect(wrapper.findAll('[data-unread]')).toHaveLength(0)
 		expect(wrapper.find('[data-read-all]').exists()).toBe(true)
+		// Once all are marked there is nothing left to offer it for.
+		await wrapper.find('[data-read-all]').trigger('click')
+		await flushPromises()
+		expect(wrapper.find('[data-read-all]').exists()).toBe(false)
 	})
 
 	it('asks only for the count again after marking, however far the list was paged', async () => {
@@ -555,6 +559,16 @@ describe('what the worker says', () => {
 		expect(device.notes).toEqual([])
 		expect(device.subscription).not.toBeNull()
 		expect(wantedBy()).toBe(1)
+	})
+
+	it('ends the subscription of someone else who turned notifications on here', async () => {
+		setWantedBy(2)
+		device = standInDevice({permission: 'granted', hasWorker: true, subscription: {endpoint: 'https://push.example.com/here', key: STAND_IN_VAPID_KEY}, notes: ['Reminder: Their task']})
+		const {sent} = await open(home({push: {}}), Listener)
+		expect(device.subscription).toBeNull()
+		expect(device.notes).toEqual([])
+		expect(wantedBy()).toBeNull()
+		expect(sent).toEqual([])
 	})
 
 	it('asks for the notifications again on a push', async () => {

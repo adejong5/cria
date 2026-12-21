@@ -119,7 +119,7 @@
 </template>
 
 <script setup lang="ts">
-import {computed, ref} from 'vue'
+import {computed, ref, watch} from 'vue'
 import {RouterLink} from 'vue-router'
 import {useSession} from '@/auth/session'
 import {sayProblem} from '@/client/problem'
@@ -149,8 +149,15 @@ const shown = computed(() => (notifications.data.value?.pages ?? []).flatMap(pag
 	}
 }))
 
-// Something shown is unread, or there is more of the list that isn't loaded and may be.
-const markable = computed(() => shown.value.some(each => each.unread) || (shown.value.length > 0 && notifications.hasNextPage.value))
+// Something shown is unread, or there is more of the list that isn't loaded
+// and may be: not once all were marked, until the list is asked for again.
+const allMarked = ref(false)
+watch(() => notifications.isFetching.value, fetching => {
+	if (fetching) {
+		allMarked.value = false
+	}
+})
+const markable = computed(() => shown.value.some(each => each.unread) || (shown.value.length > 0 && notifications.hasNextPage.value && !allMarked.value))
 
 const failed = ref('')
 async function marking(change: Promise<unknown>): Promise<void> {
@@ -163,5 +170,7 @@ async function marking(change: Promise<unknown>): Promise<void> {
 	}
 }
 const mark = (notification: number) => marking(read.mutateAsync(notification))
-const markAll = () => marking(readAll.mutateAsync())
+const markAll = () => marking(readAll.mutateAsync().then(() => {
+	allMarked.value = true
+}))
 </script>

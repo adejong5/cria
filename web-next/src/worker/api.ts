@@ -1,7 +1,7 @@
 import {createClient, createConfig} from '@/client/generated/client'
 import {authRefreshToken, criaTaskSnooze, notificationsMarkRead, patchTasksRead} from '@/client/generated/sdk.gen'
 import {ApiProblem, toProblem} from '@/client/problem'
-import {isFresh, REFRESH_LOCK, REFRESH_MARGIN} from '@/auth/token'
+import {isFresh, readToken, REFRESH_LOCK, REFRESH_MARGIN} from '@/auth/token'
 import type {Api, Outcome} from '@/worker/handlers'
 
 // The service worker's own way to the server, through the generated
@@ -70,8 +70,12 @@ export function workerApi(baseUrl: string, locks: Locks | undefined): Api {
 	}))
 	client.interceptors.error.use((error, response, request) => toProblem(error, response, request))
 
-	async function outcomeOf(request: () => Promise<unknown>): Promise<Outcome> {
+	async function outcomeOf(as: number | undefined, request: () => Promise<unknown>): Promise<Outcome> {
 		try {
+			// Whoever is signed in here now: the one the notification was for, or nothing is asked.
+			if (as !== undefined && readToken(await token())?.userId !== as) {
+				return 'signed-out'
+			}
 			await request()
 			return 'ok'
 		} catch (error) {
@@ -92,11 +96,11 @@ export function workerApi(baseUrl: string, locks: Locks | undefined): Api {
 	}
 
 	return {
-		done: task => outcomeOf(() => patchTasksRead({client, path: {task}, body: [{op: 'replace', path: '/done', value: true}]})),
-		snooze: (task, minutes) => outcomeOf(() => criaTaskSnooze({client, path: {task}, body: {minutes}})),
+		done: (task, as) => outcomeOf(as, () => patchTasksRead({client, path: {task}, body: [{op: 'replace', path: '/done', value: true}]})),
+		snooze: (task, minutes, as) => outcomeOf(as, () => criaTaskSnooze({client, path: {task}, body: {minutes}})),
 		forget: () => {
 			held = null
 		},
-		read: notification => outcomeOf(() => notificationsMarkRead({client, path: {notificationid: notification}, body: {read: true}})),
+		read: (notification, as) => outcomeOf(as, () => notificationsMarkRead({client, path: {notificationid: notification}, body: {read: true}})),
 	}
 }

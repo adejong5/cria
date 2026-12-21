@@ -58,6 +58,10 @@ type Message struct {
 	URL            string `json:"url,omitempty"`
 	TaskID         int64  `json:"task_id,omitempty"`
 	NotificationID int64  `json:"notification_id,omitempty"`
+	// UserID is who the push is for. A browser holds one person's
+	// subscription and may have another signed in by the time a button is
+	// pressed: the app acts on a push only for the person it was sent to.
+	UserID int64 `json:"user_id,omitempty"`
 	// Actions are the buttons to show: "done" and "snooze" on a reminder.
 	// The apps write their labels.
 	Actions []string `json:"actions,omitempty"`
@@ -230,6 +234,7 @@ func messageFor(dbn *notifications.DatabaseNotification, u *user.User) *Message 
 		Title:          "Cria",
 		URL:            config.ServicePublicURL.GetString(),
 		NotificationID: dbn.ID,
+		UserID:         u.ID,
 	}
 	raw, err := json.Marshal(dbn.Notification)
 	if err != nil {
@@ -323,10 +328,11 @@ func Test(userID int64) (*Result, error) {
 		return nil, err
 	}
 	outcomes, err := deliver(subs, &Message{
-		Type:  TypeTest,
-		Title: "Cria",
-		Body:  "Push notifications are working.",
-		URL:   config.ServicePublicURL.GetString(),
+		Type:   TypeTest,
+		Title:  "Cria",
+		Body:   "Push notifications are working.",
+		URL:    config.ServicePublicURL.GetString(),
+		UserID: userID,
 	})
 	if err != nil {
 		return nil, err

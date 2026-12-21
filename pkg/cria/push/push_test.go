@@ -416,6 +416,7 @@ func TestMessage(t *testing.T) {
 		assert.Equal(t, "https://cria.example.com/tasks/12", m.URL)
 		assert.Equal(t, int64(12), m.TaskID)
 		assert.Equal(t, int64(7), m.NotificationID)
+		assert.Equal(t, reader.ID, m.UserID, "who it is for")
 		assert.Equal(t, []string{"done", "snooze"}, m.Actions)
 	})
 
@@ -935,6 +936,7 @@ func TestOverdueTasksArePushed(t *testing.T) {
 		assert.Equal(t, "task #6 lower due date, task #5 higher due date", m.Body)
 		assert.Equal(t, "https://cria.example.com/", m.URL)
 		assert.Zero(t, m.TaskID)
+		assert.Equal(t, owner, m.UserID, "who it is for")
 		assert.Empty(t, m.Actions)
 
 		// More than it lists: the rest are counted.

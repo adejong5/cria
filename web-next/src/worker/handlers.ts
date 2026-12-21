@@ -25,19 +25,23 @@ export interface Scope {
 /** How a request from a notification ended. */
 export type Outcome =
 	| 'ok'
-	/** The sign-in this browser subscribed in is over. */
+	/** The sign-in this browser subscribed in is over, or someone else is signed in here now. */
 	| 'signed-out'
 	/** The server said no: the task is gone, or may not be changed. */
 	| 'refused'
 	/** The server couldn't be reached, or failed. */
 	| 'failed'
 
-/** What a notification's buttons ask of the server. */
+/**
+ * What a notification's buttons ask of the server. `as` is the person the
+ * notification was for, when it says: with someone else signed in here by
+ * now, nothing is asked and it ends as signed out.
+ */
 export interface Api {
-	done(task: number): Promise<Outcome>
-	snooze(task: number, minutes: number): Promise<Outcome>
+	done(task: number, as: number | undefined): Promise<Outcome>
+	snooze(task: number, minutes: number, as: number | undefined): Promise<Outcome>
 	/** Marks a notification of the list as read. */
-	read(notification: number): Promise<Outcome>
+	read(notification: number, as: number | undefined): Promise<Outcome>
 	/**
 	 * Lets go of the token it holds. A token is for one tap: by the next,
 	 * someone else may be signed in here, and the worker isn't told.
@@ -89,7 +93,7 @@ async function show(scope: Scope, path: string): Promise<void> {
 function failureOf(message: PushMessage, action: string, outcome: Exclude<Outcome, 'ok'>): Note {
 	const what = action === 'done' ? 'checked off' : 'snoozed'
 	const why: Record<typeof outcome, string> = {
-		'signed-out': 'You are signed out of Cria in this browser. Tap to sign in.',
+		'signed-out': 'You are signed out of Cria in this browser, or someone else is signed in. Tap to open Cria.',
 		'refused': 'The task is gone, or you may not change it. Tap to open Cria.',
 		'failed': 'Cria couldn\'t be reached. Tap to open the task.',
 	}
@@ -101,7 +105,7 @@ function failureOf(message: PushMessage, action: string, outcome: Exclude<Outcom
 			icon: '/icons/icon-192.png',
 			badge: '/icons/icon-192.png',
 			// Without buttons: the same request would end the same way.
-			data: {type: message.type, title: message.title, task_id: outcome === 'refused' ? undefined : message.task_id},
+			data: {type: message.type, title: message.title, task_id: outcome === 'failed' ? message.task_id : undefined},
 			actions: [],
 		},
 	}
@@ -125,21 +129,21 @@ async function tapped(scope: Scope, api: Api, action: string, data: unknown): Pr
 	const message = readMessage(JSON.stringify(data ?? null))
 	const task = message.task_id
 	if ((action === 'done' || action === 'snooze') && task) {
-		const outcome = action === 'done' ? await api.done(task) : await api.snooze(task, SNOOZE_MINUTES)
+		const outcome = action === 'done' ? await api.done(task, message.user_id) : await api.snooze(task, SNOOZE_MINUTES, message.user_id)
 		if (outcome !== 'ok') {
 			await scope.show(failureOf(message, action, outcome))
 			return
 		}
 		// Dealt with: it isn't unread in the list any more. If that fails, it only stays marked.
 		if (message.notification_id) {
-			await api.read(message.notification_id)
+			await api.read(message.notification_id, message.user_id)
 		}
 		await tell(scope, {type: 'cria.changed', task})
 		return
 	}
 	// First, while the tap still counts as one: a browser opens a window only then.
 	await show(scope, pathOf(message))
-	if (message.notification_id && await api.read(message.notification_id) === 'ok') {
+	if (message.notification_id && await api.read(message.notification_id, message.user_id) === 'ok') {
 		await tell(scope, {type: 'cria.changed'})
 	}
 }
