@@ -283,6 +283,14 @@ describe('adding tasks and looks', () => {
 		expect(sent.map(each => (each.body as {frontend_settings: Record<string, {mode: string}>}).frontend_settings[THEME_SETTING]?.mode)).toEqual(['light', 'dark'])
 	})
 
+	it('says so when a chosen theme isn\'t kept with the account, and shows it all the same', async () => {
+		const {wrapper} = await open(home({}, {refuses: () => true}))
+		await wrapper.findAll('input[type="radio"]').find(input => input.attributes('value') === 'dark')?.setValue(true)
+		await flushPromises()
+		expect(wrapper.find('[data-theme-not-kept]').text()).toBe('Forbidden It shows on this device until then.')
+		expect(useTheme().choice.value.mode).toBe('dark')
+	})
+
 	it('doesn\'t save a theme that another tab chose', async () => {
 		const {sent} = await open(home())
 		window.dispatchEvent(new StorageEvent('storage', {key: 'cria.theme', newValue: JSON.stringify({theme: 'heather', mode: 'dark'})}))
@@ -431,6 +439,23 @@ describe('other apps', () => {
 		await flushPromises()
 		expect(sent.at(-1)).toEqual({method: 'DELETE', path: '/user/settings/token/caldav/4', body: undefined})
 		expect(wrapper.findAll('[data-caldav-token]')).toHaveLength(1)
+	})
+
+	it('starts the token form anew after Cancel', async () => {
+		const {wrapper} = await open(home())
+		await wrapper.find('[data-api-add]').trigger('click')
+		await flushPromises()
+		const form = wrapper.find('[data-api-form]')
+		await form.find('input').setValue('A script')
+		await form.trigger('submit')
+		await flushPromises()
+		expect(form.find('[role="alert"]').exists()).toBe(true)
+		await form.findAll('button').find(button => button.text() === 'Cancel')?.trigger('click')
+		await wrapper.find('[data-api-add]').trigger('click')
+		await flushPromises()
+		const again = wrapper.find('[data-api-form]')
+		expect((again.find('input').element as HTMLInputElement).value).toBe('')
+		expect(again.find('[role="alert"]').exists()).toBe(false)
 	})
 
 	it('allows a token everything in its areas when asked to', async () => {

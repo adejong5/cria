@@ -215,7 +215,7 @@
 					>
 						Make the token
 					</CButton>
-					<CButton @click="adding = false">
+					<CButton @click="closeForm">
 						Cancel
 					</CButton>
 				</div>
@@ -320,6 +320,16 @@ function expiryOf(at: string | undefined): string {
 	return when.getTime() < clock.value.getTime() ? 'Expired' : `Works through ${dateLabel(dayIn(new Date(when.getTime() - 1), zone.value), today.value)}`
 }
 
+/** Closes the form as it was before anything was entered: opened again, it starts anew. */
+function closeForm(): void {
+	adding.value = false
+	title.value = ''
+	lasts.value = '90'
+	allowed.value = new Set()
+	may.value = 'read'
+	formProblem.value = ''
+}
+
 async function createApi(): Promise<void> {
 	formProblem.value = ''
 	if (allowed.value.size === 0) {
@@ -340,10 +350,7 @@ async function createApi(): Promise<void> {
 	madeApi.value = ''
 	try {
 		madeApi.value = (await apiChanges.create.mutateAsync({title: title.value.trim(), expires_at: expires, permissions})).token ?? ''
-		adding.value = false
-		title.value = ''
-		allowed.value = new Set()
-		may.value = 'read'
+		closeForm()
 		said.value = ''
 		problem.value = ''
 	} catch (error) {

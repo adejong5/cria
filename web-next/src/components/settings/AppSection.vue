@@ -15,7 +15,18 @@
 			@update:model-value="setStyle($event)"
 		/>
 		<ThemePicker />
-		<p class="text-sm text-muted">
+		<p
+			v-if="themeNotKept"
+			class="text-danger"
+			role="alert"
+			data-theme-not-kept
+		>
+			{{ themeNotKept }} It shows on this device until then.
+		</p>
+		<p
+			v-else
+			class="text-sm text-muted"
+		>
 			The theme is kept with your account: it is the same wherever you sign in.
 		</p>
 	</SettingsSection>
@@ -29,6 +40,7 @@ import SettingsSection from '@/components/settings/SettingsSection.vue'
 import ThemePicker from '@/components/ThemePicker.vue'
 import {prefixesOf, type Style, styleOf} from '@/quickadd/style'
 import {useSaving} from '@/settings/saving'
+import {useThemeNotKept} from '@/theme/account'
 
 // How a line in the add bar is read, and the theme. The theme saves itself (theme/account.ts).
 
@@ -51,6 +63,7 @@ const KEPT: Record<Style | 'off', string> = {todoist: 'todoist', vikunja: 'vikun
 
 const {user} = useSession()
 const {change, saved, failed, reverted} = useSaving()
+const themeNotKept = useThemeNotKept()
 const style = computed(() => styleOf(user.value?.settings?.frontend_settings))
 
 function setStyle(to: string): void {

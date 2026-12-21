@@ -1,10 +1,19 @@
-import {watch} from 'vue'
+import {readonly, ref, type Ref, watch} from 'vue'
 import {useSession} from '@/auth/session'
+import {sayProblem} from '@/client/problem'
 import {frontendSettings, useSaveSettings} from '@/client/queries/settings'
 import {parseChoice, type ThemeChoice, useTheme} from '@/theme/useTheme'
 
 /** Where the choice is kept on the account: among what the apps keep for themselves, under a key of Cria's own. */
 export const THEME_SETTING = 'cria_theme'
+
+/** Why the last choice isn't on the account, when it isn't: for where the theme is chosen to say so. */
+const notKept = ref('')
+
+/** What went wrong keeping the last chosen theme with the account; empty when it is kept. */
+export function useThemeNotKept(): Readonly<Ref<string>> {
+	return readonly(notKept)
+}
 
 const same = (a: ThemeChoice, b: ThemeChoice) => a.theme === b.theme && a.mode === b.mode
 
@@ -21,7 +30,7 @@ export function accountTheme(settings: Parameters<typeof frontendSettings>[0]): 
  *   An account without one takes the device's the next time it is changed.
  * - Choosing: the choice shows at once and is kept on the device as
  *   before (useTheme), and is saved to the account. If that fails it
- *   stays on the device, and is saved with the next choice.
+ *   stays on the device, and where it was chosen says so (useThemeNotKept).
  */
 export function useAccountTheme(): void {
 	const {user} = useSession()
@@ -33,6 +42,8 @@ export function useAccountTheme(): void {
 	// choice made here, which shows already; one that didn't save stays on
 	// the device, and a second quick choice isn't undone by the first landing.
 	watch(() => user.value?.id, id => {
+		// What went wrong for the person before is not this one's to read.
+		notKept.value = ''
 		const theirs = id === undefined ? null : accountTheme(user.value?.settings)
 		if (theirs !== null && !same(theirs, choice.value)) {
 			show(theirs)
@@ -45,7 +56,12 @@ export function useAccountTheme(): void {
 	// device may have changed that since.
 	watch(chosenHere, () => {
 		if (user.value !== null) {
-			save.mutate({frontend_settings: {[THEME_SETTING]: {...choice.value}}})
+			notKept.value = ''
+			save.mutate({frontend_settings: {[THEME_SETTING]: {...choice.value}}}, {
+				onError: error => {
+					notKept.value = sayProblem(error, 'The theme couldn\'t be kept with your account. Try again.')
+				},
+			})
 		}
 	})
 }
