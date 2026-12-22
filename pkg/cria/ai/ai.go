@@ -73,9 +73,22 @@ func Enabled() bool { return server.Enabled() }
 // Model is the name of the model that is asked, or empty when none is set.
 func Model() string { return server.ModelName() }
 
-// ContextSize is how many tokens of context the model is asked to keep, or
-// 0 for what the model server gives it.
-func ContextSize() int { return max(keyContextSize.GetInt(), 0) }
+// DefaultContextSize is the context the model is asked for where none is
+// set, in tokens: a size that the models Cria is for hold on a graphics
+// card of a usual size. It is asked for, and not left to the model server:
+// what a model server gives by itself can be half of it, and what doesn't
+// fit a context is dropped from the start of what the model is told,
+// without a word.
+const DefaultContextSize = 8192
+
+// ContextSize is how many tokens of context the model is asked to keep:
+// what is set, or DefaultContextSize.
+func ContextSize() int {
+	if size := keyContextSize.GetInt(); size > 0 {
+		return size
+	}
+	return DefaultContextSize
+}
 
 // Timeout is how long one answer may take.
 func Timeout() time.Duration {
@@ -181,10 +194,7 @@ func Chat(ctx context.Context, req Request) (*Message, error) {
 		defer cancel()
 	}
 
-	options := map[string]any{"temperature": 0}
-	if size := ContextSize(); size > 0 {
-		options["num_ctx"] = size
-	}
+	options := map[string]any{"temperature": 0, "num_ctx": ContextSize()}
 	body := map[string]any{
 		"model":    Model(),
 		"messages": req.Messages,

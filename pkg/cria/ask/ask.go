@@ -81,9 +81,6 @@ const (
 	// minGiven is what the tools may give however small the context: a
 	// search's worth.
 	minGiven = 2000
-	// assumedContext is the context, in tokens, where none is set: a size
-	// that the models Cria is for have at the least.
-	assumedContext = 8192
 	// keptFree is how much of the context, in tokens, is left for the
 	// model's own turns and its answer.
 	keptFree = 1000
@@ -100,11 +97,7 @@ func room(said int) int {
 // holds is how many characters the model's context has for what it is
 // told and given.
 func holds() int {
-	tokens := ai.ContextSize()
-	if tokens == 0 {
-		tokens = assumedContext
-	}
-	return (tokens - keptFree) * 5 / 2
+	return (ai.ContextSize() - keptFree) * 5 / 2
 }
 
 // told is the name of a list or a label as the model is told it: no
@@ -206,6 +199,9 @@ type has struct {
 }
 
 // gather collects the lists the person can see and the labels they can use.
+// The lists are read the way the app's own are, which reads more of each
+// than its name: that is the one place that says which lists a person
+// sees, and a second way to say it could come to say something else.
 func gather(s *xorm.Session, u *user.User) (*has, error) {
 	read, _, _, err := (&models.Project{}).ReadAll(s, u, "", 1, maxLists)
 	if err != nil {
@@ -372,12 +368,13 @@ func (l *looking) listsOf(s *xorm.Session, tasks []*models.Task) (map[int64]stri
 }
 
 // rows makes of tasks what the model is given, and notes them as found:
-// ones an answer may name once the result is given (see use). Whether a task has a time is its schedule's to say.
+// ones an answer may name once the result is given (see use).
 func (l *looking) rows(s *xorm.Session, tasks []*models.Task, notes bool) ([]found, error) {
 	ids := make([]int64, 0, len(tasks))
 	for _, task := range tasks {
 		ids = append(ids, task.ID)
 	}
+	// Whether a task has a time is its schedule's to say.
 	schedules, err := schedule.GetMany(s, ids)
 	if err != nil {
 		return nil, fmt.Errorf("the schedules of %d tasks: %w", len(ids), err)

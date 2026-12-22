@@ -451,7 +451,7 @@ func TestQuestion(t *testing.T) {
 
 	t.Run("how much the tools give follows the model's context", func(t *testing.T) {
 		aitest.ContextSize(t, 0)
-		assert.Equal(t, 12000, ask.Room(3000), "none set: a small one is assumed, and a question of a usual size has all there is")
+		assert.Equal(t, 12000, ask.Room(3000), "none set: a small one is asked for, and a question of a usual size has all there is")
 		assert.Equal(t, 7980, ask.Room(10000), "many lists leave less")
 		aitest.ContextSize(t, 4096)
 		assert.Equal(t, 4740, ask.Room(3000))
