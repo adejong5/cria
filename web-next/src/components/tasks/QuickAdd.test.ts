@@ -110,6 +110,15 @@ describe('the quick-add line', () => {
 		expect(toasts()).toEqual([])
 	})
 
+	it('counts a repeat without a day from the day the line is for', async () => {
+		const {wrapper, sent} = await line(home(), {list: 2, due: '2026-12-25'})
+		await type(wrapper, 'Bins every week')
+		expect(chips(wrapper)).toEqual(['due: Fri 25 Dec', 'repeat: Every Friday'])
+		await type(wrapper, 'Pay rent every 17th')
+		await add(wrapper)
+		expect(sent[0]).toEqual({method: 'POST', path: '/projects/2/tasks', body: {title: 'Pay rent', due_date: '2027-01-17T06:00:00.000Z'}})
+	})
+
 	it('takes a repeat back: its words stay in the title, and the date goes with it', async () => {
 		const {wrapper, sent} = await line(home())
 		await type(wrapper, 'Bins every week')

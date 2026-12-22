@@ -177,7 +177,8 @@ function reading(anyone = false, skip: Skipped = skipped.value): Read {
 	if (style.value === 'off') {
 		return {title: line.value.trim(), due: null, list: null, priority: null, labels: [], people: [], repeat: null}
 	}
-	const found = read(line.value, style.value, {list: knownList, person: name => anyone || personNamed(name) !== undefined}, skip)
+	// A repeat without a day counts from the day the line is for, or from today where the person is.
+	const found = read(line.value, style.value, {list: knownList, person: name => anyone || personNamed(name) !== undefined}, skip, new Date(), props.due ?? today.value)
 	// "In two hours" is a moment: its day and time are what the clocks show then where the person is.
 	const at = found.due?.instant
 	return at ? {...found, due: {day: dayIn(at, zone.value), minutes: minutesIn(at, zone.value), instant: at}} : found

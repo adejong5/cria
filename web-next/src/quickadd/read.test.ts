@@ -126,6 +126,14 @@ describe('reading a line', () => {
 		expect(said('Bins every monday starting jan 1')).toEqual(['Bins', '2027-01-04', null, 'FREQ=WEEKLY;BYDAY=MO'])
 	})
 
+	it('counts a repeat without a day from the day it is given', () => {
+		const from = (line: string) => read(line, 'todoist', known, NOTHING_SKIPPED, NOW, '2026-12-25').due?.day
+		expect(from('Bins every week')).toBe('2026-12-25')
+		expect(from('Bins every monday')).toBe('2026-12-28')
+		// A day the line says counts before it.
+		expect(from('Bins every monday tomorrow')).toBe('2026-12-21')
+	})
+
 	it('leaves words that are no repeat as they are', () => {
 		expect(due('Stir every 5 minutes')).toMatchObject({title: 'Stir every 5 minutes', repeat: null})
 		expect(due('Party every 31 feb')).toMatchObject({repeat: null})

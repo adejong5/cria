@@ -108,10 +108,11 @@ function dueFrom(text: string, now: Date): {due: ReadDue, rest: string} | null {
 
 /**
  * When a task that repeats is first due: the rule's first day, counted
- * from the day the line says, or from today. The time the line says stays.
+ * from the day the line says, or from the day a line without one is for.
+ * The time the line says stays.
  */
-function firstDue(rule: Rule, said: ReadDue | null, now: Date): ReadDue {
-	const from = said?.day ?? dayOn(now)
+function firstDue(rule: Rule, said: ReadDue | null, otherwise: Day): ReadDue {
+	const from = said?.day ?? otherwise
 	const day = firstOn(rule, from)
 	// "In two hours" is a moment of one day: on another day it is that time of day.
 	return {day, minutes: said?.minutes ?? null, instant: day === from ? said?.instant ?? null : null}
@@ -153,9 +154,11 @@ export function listOf(line: string, style: Style, knownList: Known['list'], ski
 
 /**
  * Reads a line. `now` is the moment "today" and "in two hours" count
- * from, by this device's clock.
+ * from, by this device's clock. `from` is the day a repeat counts from
+ * when the line says no day: the day the line is for, or today where
+ * the person is.
  */
-export function read(line: string, style: Style, known: Known, skipped: Skipped = NOTHING_SKIPPED, now: Date = new Date()): Read {
+export function read(line: string, style: Style, known: Known, skipped: Skipped = NOTHING_SKIPPED, now: Date = new Date(), from: Day = dayOn(now)): Read {
 	const whole = line.trim()
 	if (quoted(whole)) {
 		return {...NOTHING, title: whole.slice(1, -1)}
@@ -190,7 +193,7 @@ export function read(line: string, style: Style, known: Known, skipped: Skipped 
 		text = dated.rest
 	}
 	text = text.replace(HELD, held)
-	const due = repeated === null ? dated?.due ?? null : firstDue(repeated.rule, dated?.due ?? null, now)
+	const due = repeated === null ? dated?.due ?? null : firstDue(repeated.rule, dated?.due ?? null, from)
 
 	// Upstream's parser leaves the spaces around what it takes out.
 	const title = text.replace(/\s+/g, ' ').trim()
