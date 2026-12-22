@@ -267,6 +267,21 @@ func TestFind(t *testing.T) {
 		starts, _ := offered(t, f)
 		assert.Equal(t, []string{"22 15:00-16:00", "22 17:30-18:30", "23 07:00-08:00"}, starts[:3])
 
+		// One with an end takes all of its time, also when it started before now.
+		s := db.NewSession()
+		_, err := s.Table("tasks").Where("id = ?", 3).Update(map[string]any{"due_date": at(22, 9, 0), "end_date": at(22, 16, 30)})
+		require.NoError(t, err)
+		require.NoError(t, s.Commit())
+		s.Close()
+		find(t, me, 1, 0)
+		starts, _ = offered(t, f)
+		assert.Equal(t, []string{"22 16:30-17:30", "22 17:00-18:00", "23 07:00-08:00"}, starts[:3])
+		s = db.NewSession()
+		_, err = s.Table("tasks").Where("id = ?", 3).Update(map[string]any{"due_date": at(22, 17, 0), "end_date": time.Time{}})
+		require.NoError(t, err)
+		require.NoError(t, s.Commit())
+		s.Close()
+
 		// The task's own time is no time taken: it is the one being moved.
 		plan(t, 1, at(22, 15, 0), true)
 		find(t, me, 1, 0)

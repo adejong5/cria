@@ -138,6 +138,8 @@ export interface FoundTimes {
 	times: FoundTime[]
 	missing: string[]
 	notSharing: string[]
+	/** Whether times were looked for only until the task is due, and not in the days ahead. */
+	untilDue: boolean
 }
 
 /**
@@ -154,6 +156,7 @@ export async function findTimes(task: number, zone: string, signal?: AbortSignal
 		}),
 		missing: found.calendars_missing ?? [],
 		notSharing: found.not_sharing ?? [],
+		untilDue: found.until_due ?? false,
 	}
 }
 

@@ -119,7 +119,6 @@
 						:task="id"
 						:zone="zone"
 						:today="today"
-						:due-day="due.day"
 						@take="setDue"
 					/>
 				</div>

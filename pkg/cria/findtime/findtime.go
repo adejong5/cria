@@ -101,6 +101,7 @@ type Times struct {
 	Timezone string   `json:"timezone" doc:"The IANA time zone the days were counted in."`
 	Minutes  int      `json:"minutes" doc:"How long each time is, in minutes."`
 	Unseen   []string `json:"calendars_missing" doc:"The usernames of those the task is given to whose Google calendar couldn't be looked at: none is linked, or Google didn't answer. Their planned tasks and their hours still count."`
+	UntilDue bool     `json:"until_due" doc:"Whether times were looked for only until the task is due. False for a task with no day it is due, one that is overdue or due too soon for a time before it, and one due in more than two weeks: those have the days ahead."`
 	Private  []string `json:"not_sharing" doc:"The usernames of those the task is given to who haven't said that others may find a time for them (shared, in their hours). Nothing of theirs was looked at: the times may not suit them."`
 }
 
@@ -146,7 +147,7 @@ func Find(ctx context.Context, asked Asked) (*Times, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := &Times{Slots: []Slot{}, Timezone: asked.Zone.String(), Minutes: asked.Minutes, Unseen: []string{}, Private: about.private}
+	out := &Times{Slots: []Slot{}, Timezone: asked.Zone.String(), Minutes: asked.Minutes, Unseen: []string{}, Private: about.private, UntilDue: about.untilDue}
 	if !about.to.After(about.from) {
 		return out, nil
 	}
@@ -190,15 +191,20 @@ func Find(ctx context.Context, asked Asked) (*Times, error) {
 type about struct {
 	task    *models.Task
 	hasTime bool
-	// Those whose calendars, tasks and hours count: who asks, and those
-	// who let others find a time for them. private are the usernames of
-	// the task's other people, of whom nothing is looked at.
+	// Those of the task's people whose calendars, tasks and hours count:
+	// who asks, when the task is theirs to do, and those who let others
+	// find a time for them. private are the usernames of the task's other
+	// people, of whom nothing is looked at. Someone who asks for a task
+	// that is given to others only is not one of its people: the time is
+	// not theirs to keep free.
 	people  []*user.User
 	private []string
 	// The stretch times are looked for in, and what is taken in it by
 	// planned tasks and by people's hours.
 	from, to time.Time
 	busy     []span
+	// untilDue says that the stretch ends when the task is due.
+	untilDue bool
 }
 
 // gather reads the task, who it is given to, their hours and the tasks
@@ -236,7 +242,7 @@ func gather(s *xorm.Session, asked Asked, length time.Duration) (*about, error) 
 	if err != nil {
 		return nil, fmt.Errorf("the hours of users %v: %w", all, err)
 	}
-	out.from, out.to = window(asked.Now, asked.Zone, task.DueDate, sch.HasTime, length)
+	out.from, out.to, out.untilDue = window(asked.Now, asked.Zone, task.DueDate, sch.HasTime, length)
 
 	ids := make([]int64, 0, len(given))
 	for _, person := range given {
@@ -271,7 +277,7 @@ func gather(s *xorm.Session, asked Asked, length time.Duration) (*about, error) 
 
 // window is the stretch times are looked for in: from soon, on a half
 // hour, until the task is due, or for a week when it isn't, or is already.
-func window(now time.Time, zone *time.Location, due time.Time, hasTime bool, length time.Duration) (from, to time.Time) {
+func window(now time.Time, zone *time.Location, due time.Time, hasTime bool, length time.Duration) (from, to time.Time, untilDue bool) {
 	from = now.Add(lead).Truncate(step)
 	if from.Before(now.Add(lead)) {
 		from = from.Add(step)
@@ -286,23 +292,26 @@ func window(now time.Time, zone *time.Location, due time.Time, hasTime bool, len
 		}
 		// A task that is overdue, or due too soon for a time before it, has the week.
 		if !until.Before(from.Add(length)) {
-			to = until
+			to, untilDue = until, true
 		}
 	}
 	if latest := now.Add(maxHorizon); to.After(latest) {
-		to = latest
+		to, untilDue = latest, false
 	}
-	return from, to
+	return from, to, untilDue
 }
 
 // plannedTasks are the stretches taken by the open tasks with a time of
 // day that are someone's of ids: given to them, or made by them and given
-// to nobody. Each takes as long as its calendar event does.
+// to nobody. Each takes as long as its calendar event does: until its
+// end, or half an hour where it has none.
 func plannedTasks(s *xorm.Session, ids []int64, not int64, from, to time.Time) ([]span, error) {
 	var rows []struct {
 		ID      int64     `xorm:"id"`
 		DueDate time.Time `xorm:"due_date"`
+		EndDate time.Time `xorm:"end_date"`
 	}
+	earliest := from.UTC().Add(-24 * time.Hour).Format(sqlTime)
 	assignedToAnyone := builder.Select("task_id").From("task_assignees")
 	assignedToThem := builder.Select("task_id").From("task_assignees").Where(builder.In("user_id", ids))
 	err := s.Table("tasks").
@@ -311,20 +320,24 @@ func plannedTasks(s *xorm.Session, ids []int64, not int64, from, to time.Time) (
 		And(builder.Neq{"tasks.id": not}).
 		// A day's margin: how a time is stored depends on the database and
 		// its time zone. Which are in the stretch is for Go to say, below.
-		And(builder.Gte{"tasks.due_date": from.UTC().Add(-24 * time.Hour).Format(sqlTime)}).
+		// One that started before the stretch can end in it.
+		And(builder.Or(builder.Gte{"tasks.due_date": earliest}, builder.Gte{"tasks.end_date": earliest})).
 		And(builder.Lt{"tasks.due_date": to.UTC().Add(24 * time.Hour).Format(sqlTime)}).
 		And(builder.Or(
 			builder.In("tasks.id", assignedToThem),
 			builder.And(builder.In("tasks.created_by_id", ids), builder.NotIn("tasks.id", assignedToAnyone)),
 		)).
-		Cols("tasks.id", "tasks.due_date").
+		Cols("tasks.id", "tasks.due_date", "tasks.end_date").
 		Find(&rows)
 	if err != nil {
 		return nil, fmt.Errorf("the planned tasks of users %v: %w", ids, err)
 	}
 	out := make([]span, 0, len(rows))
 	for _, row := range rows {
-		each := span{row.DueDate, row.DueDate.Add(taskevents.DefaultLength)}
+		each := span{row.DueDate, row.EndDate}
+		if !each.end.After(each.start) {
+			each.end = each.start.Add(taskevents.DefaultLength)
+		}
 		if each.end.After(from) && each.start.Before(to) {
 			out = append(out, each)
 		}

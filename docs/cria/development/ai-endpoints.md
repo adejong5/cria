@@ -66,14 +66,14 @@ It answers 422 (code 90070) for a question of nothing but spaces, 503 (90060) wi
 {"task_id": 12, "minutes": 60, "timezone": "Europe/Berlin"}
 ```
 
-The answer is `slots` (each with `start`, `end` and the model's `reason`), `timezone`, `minutes`, `calendars_missing` (the usernames of those whose Google calendar couldn't be looked at) and `not_sharing` (those who haven't let others find a time for them).
+The answer is `slots` (each with `start`, `end` and the model's `reason`), `timezone`, `minutes`, `until_due` (whether times were looked for only until the task is due), `calendars_missing` (the usernames of those whose Google calendar couldn't be looked at) and `not_sharing` (those who haven't let others find a time for them).
 
 How it works (`pkg/cria/findtime`):
 
-1. The people are those the task is given to, or the user when it is given to nobody. Only someone who may change the task can ask, for a task given to ten people at the most, and one request at a time.
+1. The people are those the task is given to, or the user when it is given to nobody. A user who asks for a task that is given to others only is not one of them: nothing of the user's counts. Only someone who may change the task can ask, for a task given to ten people at the most, and one request at a time.
 1. Of someone else, anything is looked at only when they have said so: `shared` in their hours, which is off until they turn it on. Without it they are named in `not_sharing`, nothing of theirs is read, and they count as asleep from 22:00 to 7:00.
 2. Times are looked for from the next half hour until the task is due, or for a week when it isn't due or is overdue, two weeks at the most.
-3. Taken, for the user and for those who share, are: the events of each person's shown Google calendars (not whole-day events, and not the task's own event), the open tasks with a time of day that are theirs (half an hour each, as their calendar events are), and the hours each person sleeps and works.
+3. Taken, for the user and for those who share, are: the events of each person's shown Google calendars (not whole-day events, and not the task's own event), the open tasks with a time of day that are theirs (until their end, or half an hour where they have none, as their calendar events are), and the hours each person sleeps and works.
 4. Of the free times, half an hour apart, the first of every morning, afternoon and evening is offered to the model, twelve at the most.
 5. The model picks up to three of those and says why, from the task's title, notes, due day and priority. The schema lets it name only the numbers of the times offered, and Go checks that again. If it picks nothing that is there, the first three are returned without reasons.
 

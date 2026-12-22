@@ -1339,7 +1339,8 @@ describe('finding a time for a task', () => {
 		await look(both.wrapper)
 		expect(both.wrapper.find('[data-find="private"]').text()).toContain('robin and sam haven\'t let others find a time for them')
 
-		const due = await open(finding(() => ({slots: []}), {tasks: [{id: 5, title: 'Water the plants', project_id: 2, due_date: '2026-12-24T06:00:00Z'}]}))
+		// The server says whether it looked until the task is due: an overdue task has the days ahead.
+		const due = await open(finding(() => ({slots: [], until_due: true})))
 		await look(due.wrapper)
 		expect(due.wrapper.find('[data-find="none"]').text()).toBe('No time is free before this is due.')
 	})

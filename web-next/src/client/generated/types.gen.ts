@@ -1302,6 +1302,10 @@ export type CriaTimes = {
      * The IANA time zone the days were counted in.
      */
     timezone?: string;
+    /**
+     * Whether times were looked for only until the task is due. False for a task with no day it is due, one that is overdue or due too soon for a time before it, and one due in more than two weeks: those have the days ahead.
+     */
+    until_due?: boolean;
 };
 
 export type CriaTranscript = {
@@ -5571,6 +5575,10 @@ export type CriaTimesWritable = {
      * The IANA time zone the days were counted in.
      */
     timezone?: string;
+    /**
+     * Whether times were looked for only until the task is due. False for a task with no day it is due, one that is overdue or due too soon for a time before it, and one due in more than two weeks: those have the days ahead.
+     */
+    until_due?: boolean;
 };
 
 export type DatabaseNotificationsWritable = {

@@ -34,7 +34,7 @@
 				role="status"
 				data-find="none"
 			>
-				No time is free {{ dueDay ? 'before this is due' : 'in the days ahead' }}.
+				No time is free {{ found.untilDue ? 'before this is due' : 'in the days ahead' }}.
 			</p>
 			<ul
 				v-else
@@ -103,8 +103,6 @@ const props = defineProps<{
 	/** The time zone the task's dates are meant in. */
 	zone: string
 	today: Day
-	/** The day the task is due, or empty. */
-	dueDay: string
 }>()
 
 const emit = defineEmits<{take: [when: When]}>()
