@@ -24,6 +24,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"code.vikunja.io/api/pkg/cria/ai"
 	"code.vikunja.io/api/pkg/cria/ai/aitest"
@@ -152,6 +153,16 @@ func TestQuestion(t *testing.T) {
 			}
 		}
 		assert.Equal(t, []string{"search_tasks", "get_task"}, names, "nothing that changes anything")
+	})
+
+	t.Run("only the line an answer ends with says its tasks", func(t *testing.T) {
+		got, _, err := talk(t, f, me, "what is overdue?",
+			uses(`search_tasks {"overdue":true}`),
+			aitest.Text("Tasks: three are overdue, #5 the oldest.\nThey are old.\ntasks: #6, 28."))
+		require.NoError(t, err)
+		assert.Equal(t, "Tasks: three are overdue, #5 the oldest. They are old.", got.Text, "a line of the answer's own words stays")
+		require.Len(t, got.Tasks, 1, "an id is written with its sign")
+		assert.Equal(t, int64(6), got.Tasks[0].ID)
 	})
 
 	t.Run("a search runs as who asks, and its tasks are what the answer may name", func(t *testing.T) {
@@ -407,6 +418,28 @@ func TestQuestion(t *testing.T) {
 		// The last of the twenty wasn't given, and is none the answer may name.
 		require.Len(t, got.Tasks, 1)
 		assert.Equal(t, first[0], got.Tasks[0].ID)
+	})
+
+	t.Run("someone with very many lists of long names leaves the model room all the same", func(t *testing.T) {
+		aitest.ContextSize(t, 0)
+		var lists []*models.Project
+		var labels []*models.Label
+		for i := range 200 {
+			lists = append(lists, &models.Project{ID: int64(i + 1), Title: fmt.Sprintf("%03d %s", i, strings.Repeat("a", 240))})
+		}
+		for i := range 100 {
+			labels = append(labels, &models.Label{ID: int64(i + 1), Title: fmt.Sprintf("%03d %s", i, strings.Repeat("o", 240))})
+		}
+		size, told := ask.Offered(lists, labels)
+		// What a small context holds, less the instructions and a search's worth.
+		assert.Less(t, size, (8192-1000)*5/2-4000-2000)
+		require.NotEmpty(t, told)
+		assert.Less(t, len(told), 200, "the first of the lists")
+		assert.Equal(t, 120, utf8.RuneCountInString(told[0]), "each no longer than a title is")
+
+		aitest.ContextSize(t, 32000)
+		_, told = ask.Offered(lists, labels)
+		assert.Len(t, told, 200, "a model with room is told all of them")
 	})
 
 	t.Run("how much the tools give follows the model's context", func(t *testing.T) {
