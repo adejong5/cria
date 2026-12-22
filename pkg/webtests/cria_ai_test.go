@@ -41,7 +41,7 @@ func TestCriaAIStatus(t *testing.T) {
 		share, err := auth.NewLinkShareJWTAuthtoken(&models.LinkSharing{ID: 1, Hash: "test", ProjectID: 1, Permission: models.PermissionRead, SharingType: models.SharingTypeWithoutPassword, SharedByID: 1})
 		require.NoError(t, err)
 		rec := humaRequest(t, e, http.MethodGet, "/api/v2/ai", "", share, "")
-		assert.GreaterOrEqual(t, rec.Code, http.StatusBadRequest, rec.Body.String())
+		assert.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
 		assert.NotContains(t, rec.Body.String(), aitest.Model)
 	})
 	t.Run("off while the server has no model set up", func(t *testing.T) {

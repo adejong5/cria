@@ -28,3 +28,31 @@ func HoldTurn() (release func()) {
 	turn <- struct{}{}
 	return func() { <-turn }
 }
+
+// SetModel names another model, and returns the way back.
+func SetModel(model string) (restore func()) {
+	old := keyModel.GetString()
+	keyModel.Set(model)
+	forgetStatus()
+	return func() {
+		keyModel.Set(old)
+		forgetStatus()
+	}
+}
+
+// Waiting is how many questions a person has waiting or asked.
+func Waiting(user int64) int {
+	linesMu.Lock()
+	defer linesMu.Unlock()
+	if own, ok := lines[user]; ok {
+		return own.waiting
+	}
+	return 0
+}
+
+// Lines is how many people have a question waiting or asked.
+func Lines() int {
+	linesMu.Lock()
+	defer linesMu.Unlock()
+	return len(lines)
+}

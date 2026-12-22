@@ -20,7 +20,7 @@ Cria is built for one consumer graphics card with around 12 to 16 GB of memory. 
 
 Mid-size models of the common families, such as Qwen and Gemma, in the 8B to 14B range are a good place to start. Cria turns off the model's "thinking" for speed and asks at temperature 0.
 
-There is no default model. Cria asks one question at a time, so several people asking at once wait their turn instead of slowing each other down.
+There is no default model. Cria asks one question at a time, so several people asking at once wait their turn instead of slowing each other down. Each person has one place in that line, however much they ask at once.
 
 ### Comparing models
 

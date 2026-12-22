@@ -143,10 +143,13 @@ type Message struct {
 
 // ToolCall is the model asking for a tool.
 type ToolCall struct {
-	Function struct {
-		Name      string          `json:"name"`
-		Arguments json.RawMessage `json:"arguments"`
-	} `json:"function"`
+	Function ToolFunction `json:"function"`
+}
+
+// ToolFunction is the tool a call asks for, and the arguments it is given.
+type ToolFunction struct {
+	Name      string          `json:"name"`
+	Arguments json.RawMessage `json:"arguments"`
 }
 
 // Tool is something the model may ask for: a name, what it does, and the
@@ -164,28 +167,100 @@ type Request struct {
 	Schema any
 	// Tools are what the model may ask for, or none.
 	Tools []Tool
+	// User is the id of who asks, or 0 for the server itself. One person's
+	// questions go one after another, so one person has one place in the
+	// line for the model however much they ask at once.
+	User int64
+	// Limit is how long the model may take once it is asked, or 0 for
+	// what is left of the time limit.
+	Limit time.Duration
+	// Finish has a question that the model was asked finished though who
+	// asked has left: for an answer that is kept for others. One that is
+	// still waiting its turn is dropped when who asked leaves, as any is.
+	Finish bool
 }
 
 // The one call at a time: a model answers one question after another, and
 // a second question at once only makes both slow.
 var turn = make(chan struct{}, 1)
 
+// A person's own line: the questions of one person wait here for each
+// other before one of them waits its turn with everyone else's.
+type line struct {
+	turn    chan struct{}
+	waiting int
+}
+
+var (
+	linesMu sync.Mutex
+	lines   = map[int64]*line{}
+)
+
+// enter waits in a person's own line until their question before this one
+// is through, and returns what lets the next one go.
+func enter(ctx context.Context, user int64) (leave func(), err error) {
+	linesMu.Lock()
+	own, ok := lines[user]
+	if !ok {
+		own = &line{turn: make(chan struct{}, 1)}
+		lines[user] = own
+	}
+	own.waiting++
+	linesMu.Unlock()
+	left := func() {
+		linesMu.Lock()
+		own.waiting--
+		if own.waiting == 0 {
+			delete(lines, user)
+		}
+		linesMu.Unlock()
+	}
+	select {
+	case own.turn <- struct{}{}:
+		return func() {
+			<-own.turn
+			left()
+		}, nil
+	case <-ctx.Done():
+		left()
+		return nil, ctx.Err()
+	}
+}
+
 // onTurn is told when a question's turn begins and ends: for tests.
 var onTurn func(begins bool)
 
 // Chat asks the model and returns its answer: text (JSON, with a schema)
-// or the tools it asks for. Questions wait their turn; one that waits or
-// takes longer than the time limit fails with ErrUnavailable. When who
-// asked goes away meanwhile (ctx is done), the error is ctx's own, and
-// nothing is logged.
+// or the tools it asks for. Questions wait their turn: first for the
+// other questions of who asks (Request.User), then with everyone's. One
+// that waits or takes longer than the time limit fails with
+// ErrUnavailable. When who asked goes away meanwhile (ctx is done), the
+// error is ctx's own, and nothing is logged.
 func Chat(ctx context.Context, req Request) (*Message, error) {
 	if !Enabled() {
 		return nil, &ErrNotConfigured{}
 	}
 	base := BaseURL()
 	asker := ctx
-	ctx, cancel := context.WithTimeout(ctx, Timeout())
+	deadline := time.Now().Add(Timeout())
+	ctx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
+	// busy is what waiting in vain comes to: who asked has gone, which is
+	// not the model's doing and no error of the server's, or the time is up.
+	busy := func() (*Message, error) {
+		if err := asker.Err(); err != nil {
+			return nil, err
+		}
+		log.Errorf("[Cria AI] The model was busy for too long")
+		return nil, &ErrUnavailable{}
+	}
+	if req.User != 0 {
+		leave, err := enter(ctx, req.User)
+		if err != nil {
+			return busy()
+		}
+		defer leave()
+	}
 	select {
 	case turn <- struct{}{}:
 		defer func() { <-turn }()
@@ -194,12 +269,17 @@ func Chat(ctx context.Context, req Request) (*Message, error) {
 			defer onTurn(false)
 		}
 	case <-ctx.Done():
-		// Who asked has gone: that is not the model's doing, and no error of the server's.
-		if err := asker.Err(); err != nil {
-			return nil, err
-		}
-		log.Errorf("[Cria AI] The model was busy for too long")
-		return nil, &ErrUnavailable{}
+		return busy()
+	}
+	// The model is asked from here on.
+	if req.Finish {
+		asker = context.WithoutCancel(asker)
+		ctx, cancel = context.WithDeadline(asker, deadline)
+		defer cancel()
+	}
+	if req.Limit > 0 {
+		ctx, cancel = context.WithTimeout(ctx, req.Limit)
+		defer cancel()
 	}
 
 	options := map[string]any{"temperature": 0}
@@ -272,9 +352,28 @@ func call(ctx context.Context, method, address string, body, into any) error {
 		return fmt.Errorf("status %d", resp.StatusCode)
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, maxAnswer)).Decode(into); err != nil {
-		return errors.New("the answer is no JSON")
+		return fmt.Errorf("read the answer: %s", why(err))
 	}
 	return nil
+}
+
+// why says what was wrong with an answer that couldn't be read, without
+// any of the answer: a JSON error names the character it stopped at.
+func why(err error) string {
+	var syntax *json.SyntaxError
+	var mismatch *json.UnmarshalTypeError
+	switch {
+	case errors.As(err, &syntax):
+		return fmt.Sprintf("it is no JSON from byte %d on", syntax.Offset)
+	case errors.As(err, &mismatch):
+		return fmt.Sprintf("its field %q is a %s", mismatch.Field, mismatch.Value)
+	case errors.Is(err, io.ErrUnexpectedEOF), errors.Is(err, io.EOF):
+		return fmt.Sprintf("it ends before it is whole, or is longer than %d bytes", maxAnswer)
+	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
+		return "it took too long"
+	default:
+		return "it couldn't be read"
+	}
 }
 
 // Status is how the AI stands on this server.
@@ -360,9 +459,9 @@ func hasModel(ctx context.Context, base, model string) bool {
 // the way back. For tests only, see package aitest: it changes the
 // server's settings and the client every call uses.
 func StandIn(base, model string, c *http.Client) (restore func()) {
-	oldURL := keyURL.GetString()
+	oldURL, oldModel := keyURL.GetString(), keyModel.GetString()
 	keyURL.Set(base)
-	backToModel := SetModel(model)
+	keyModel.Set(model)
 	clientMu.Lock()
 	oldClient := client
 	client = c
@@ -370,22 +469,10 @@ func StandIn(base, model string, c *http.Client) (restore func()) {
 	forgetStatus()
 	return func() {
 		keyURL.Set(oldURL)
-		backToModel()
+		keyModel.Set(oldModel)
 		clientMu.Lock()
 		client = oldClient
 		clientMu.Unlock()
-		forgetStatus()
-	}
-}
-
-// SetModel names another model, and returns the way back. For tests only:
-// it changes the server's settings.
-func SetModel(model string) (restore func()) {
-	old := keyModel.GetString()
-	keyModel.Set(model)
-	forgetStatus()
-	return func() {
-		keyModel.Set(old)
 		forgetStatus()
 	}
 }

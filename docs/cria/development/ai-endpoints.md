@@ -6,7 +6,7 @@ The AI features are endpoints in Cria's Go backend, on `/api/v2` like every Cria
 
 ## The model
 
-`pkg/cria/ai` is the one way to the model: `ai.Chat` sends one question to Ollama's `/api/chat`, with a JSON schema for the answer or tools the model may call, thinking off and temperature 0. Questions go one at a time and wait their turn, within the time limit. Nothing that was asked or answered is logged.
+`pkg/cria/ai` is the one way to the model: `ai.Chat` sends one question to Ollama's `/api/chat`, with a JSON schema for the answer or tools the model may call, thinking off and temperature 0. Questions go one at a time and wait their turn, within the time limit. A question says who asks (`Request.User`): one person's questions go one after another before they wait with everyone's, so one person has one place in the line however much they ask at once. A question that is still waiting is dropped when who asked leaves. Nothing that was asked or answered is logged.
 
 `GET /api/v2/ai` says whether a model is set up and there (`enabled`, `ready`, `model`). Clients show the AI features only while `ready` is true.
 
