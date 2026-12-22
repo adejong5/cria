@@ -109,13 +109,11 @@ func Gather(s *xorm.Session, u *user.User, defaultList int64, text string) (*Kno
 		if i == maxListsAsked {
 			break
 		}
-		users, err := models.ListUsersFromProject(s, project, u, "")
+		users, of, err := peopleOf(s, u, project)
 		if err != nil {
-			return nil, fmt.Errorf("the people of list %d: %w", project.ID, err)
+			return nil, err
 		}
-		of := make(map[int64]bool, len(users))
 		for _, each := range users {
-			of[each.ID] = true
 			if !people[each.ID] && len(known.People) < maxPeople {
 				people[each.ID] = true
 				known.People = append(known.People, PreviewPerson{ID: each.ID, Username: each.Username, Name: strings.TrimSpace(each.Name)})
@@ -131,8 +129,14 @@ func Gather(s *xorm.Session, u *user.User, defaultList int64, text string) (*Kno
 // it isn't there, is archived, or is none the person can add tasks to.
 func defaultOf(s *xorm.Session, u *user.User, id int64) (*models.Project, error) {
 	own, err := models.GetProjectSimpleByID(s, id)
-	if err != nil || own.IsArchived {
-		return nil, nil //nolint:nilerr // a list that isn't there is no default, and no error of the sentence's
+	if models.IsErrProjectDoesNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("the default list %d: %w", id, err)
+	}
+	if own.IsArchived {
+		return nil, nil
 	}
 	can, err := own.CanWrite(s, u)
 	if err != nil {
@@ -177,13 +181,19 @@ func peopleLater(u *user.User, project *models.Project) (map[int64]bool, error) 
 	}
 	s := db.NewReadSession()
 	defer s.Close()
+	_, of, err := peopleOf(s, u, project)
+	return of, err
+}
+
+// peopleOf are the people a list's tasks can be given to, and their ids.
+func peopleOf(s *xorm.Session, u *user.User, project *models.Project) ([]*user.User, map[int64]bool, error) {
 	users, err := models.ListUsersFromProject(s, project, u, "")
 	if err != nil {
-		return nil, fmt.Errorf("the people of list %d: %w", project.ID, err)
+		return nil, nil, fmt.Errorf("the people of list %d: %w", project.ID, err)
 	}
 	of := make(map[int64]bool, len(users))
 	for _, each := range users {
 		of[each.ID] = true
 	}
-	return of, nil
+	return users, of, nil
 }
