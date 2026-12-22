@@ -349,17 +349,8 @@ func criaAIHoursUpdate(ctx context.Context, in *criaAIHoursInput) (*singleBody[c
 	if err != nil {
 		return nil, err
 	}
-	s, err := db.NewWriteSession()
-	if err != nil {
-		return nil, translateDomainError(err)
-	}
-	defer s.Close()
 	hours := in.Body.Hours
-	if err := findtime.SaveHours(s, u.ID, &hours); err != nil {
-		_ = s.Rollback()
-		return nil, translateDomainError(err)
-	}
-	if err := s.Commit(); err != nil {
+	if err := findtime.SaveHours(u.ID, &hours); err != nil {
 		return nil, translateDomainError(err)
 	}
 	return &singleBody[criaHours]{Body: &criaHours{Hours: hours}}, nil

@@ -120,7 +120,7 @@ export interface World {
 		/** What it answers to a question: the text, and the tasks that is about. */
 		answers?: (question: string) => {answer: string, tasks?: Record<string, unknown>[]}
 		/** The times it finds for a task, and whose calendar it couldn't look at. */
-		finds?: (task: number, zone: string | undefined) => {slots: {start: string, end: string, reason?: string}[], calendars_missing?: string[]}
+		finds?: (task: number, zone: string | undefined) => {slots: {start: string, end: string, reason?: string}[], calendars_missing?: string[], not_sharing?: string[]}
 		/** The person's hours, as the server has them. Left out: what someone who saved none has. */
 		hours?: Record<string, unknown>
 	}
@@ -414,10 +414,10 @@ export function server(world: World) {
 				return problem(502, 'the language model gave no answer, try again later', 90061)
 			}
 			const asked = body as {task_id: number, timezone?: string}
-			return json({calendars_missing: [], timezone: asked.timezone ?? 'UTC', minutes: 60, ...world.ai?.finds?.(asked.task_id, asked.timezone)})
+			return json({calendars_missing: [], not_sharing: [], timezone: asked.timezone ?? 'UTC', minutes: 60, ...world.ai?.finds?.(asked.task_id, asked.timezone)})
 		}
 		if (path === '/ai/schedule/hours' && (input.method === 'GET' || input.method === 'PUT')) {
-			const hours = {sleep_from: 1320, sleep_to: 420, work_from: 540, work_to: 1020, work_days: [], timezone: '', ...world.ai?.hours}
+			const hours = {sleep_from: 1320, sleep_to: 420, work_from: 540, work_to: 1020, work_days: [], timezone: '', shared: false, ...world.ai?.hours}
 			if (input.method === 'GET') {
 				return json(hours)
 			}

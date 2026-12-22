@@ -20,6 +20,8 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -69,12 +71,7 @@ func plan(t *testing.T, task int64, due time.Time, hasTime bool) {
 
 func saveHours(t *testing.T, userID int64, hours *findtime.Hours) error {
 	t.Helper()
-	s := db.NewSession()
-	defer s.Close()
-	if err := findtime.SaveHours(s, userID, hours); err != nil {
-		return err
-	}
-	return s.Commit()
+	return findtime.SaveHours(userID, hours)
 }
 
 // picks is the model picking times by their numbers.
@@ -311,9 +308,33 @@ func TestFind(t *testing.T) {
 	t.Run("everyone a task is given to has to be free", func(t *testing.T) {
 		picks(t, f, 1)
 		// User 2 works on Tuesdays and Wednesdays until six, and sleeps from nine.
-		require.NoError(t, saveHours(t, 2, &findtime.Hours{SleepFrom: 21 * 60, SleepTo: 7 * 60, WorkFrom: 8 * 60, WorkTo: 18 * 60, WorkDays: []int{2, 3}}))
-		find(t, me, 30, 0)
+		theirs := &findtime.Hours{SleepFrom: 21 * 60, SleepTo: 7 * 60, WorkFrom: 8 * 60, WorkTo: 18 * 60, WorkDays: []int{2, 3}}
+		require.NoError(t, saveHours(t, 2, theirs))
+		// That is theirs to know until they say otherwise: they sleep when most do, and are named.
+		got := find(t, me, 30, 0)
 		starts, _ := offered(t, f)
+		assert.Equal(t, []string{"22 15:00-16:00", "22 17:30-18:30", "23 07:00-08:00", "23 12:00-13:00"}, starts[:4])
+		assert.Equal(t, []string{"user2"}, got.Private)
+		// A task of theirs with a time is not looked at either.
+		plan(t, 31, at(22, 15, 0), true)
+		s := db.NewSession()
+		_, err := s.Insert(&models.TaskAssginee{TaskID: 31, UserID: 2})
+		require.NoError(t, err)
+		require.NoError(t, s.Commit())
+		s.Close()
+		find(t, me, 30, 0)
+		starts, _ = offered(t, f)
+		assert.Equal(t, "22 15:00-16:00", starts[0])
+
+		theirs.Shared = true
+		require.NoError(t, saveHours(t, 2, theirs))
+		got = find(t, me, 30, 0)
+		starts, _ = offered(t, f)
+		assert.Equal(t, "22 18:00-19:00", starts[0], "their task and their work are in the way")
+		assert.Empty(t, got.Private)
+		plan(t, 31, at(22, 15, 0), false)
+		find(t, me, 30, 0)
+		starts, _ = offered(t, f)
 		assert.Equal(t, []string{"22 18:00-19:00", "23 07:00-08:00", "23 18:00-19:00", "24 07:00-08:00"}, starts[:4])
 	})
 
@@ -325,6 +346,34 @@ func TestFind(t *testing.T) {
 		assert.Empty(t, got.Slots)
 		assert.NotNil(t, got.Slots)
 		assert.Equal(t, before, f.Questions())
+	})
+
+	t.Run("one at a time for a person, and for a task of no more people than a few", func(t *testing.T) {
+		before := f.Questions()
+		release := findtime.Asking(me.ID)
+		_, err := findtime.Find(context.Background(), findtime.Asked{TaskID: 1, User: me, Now: now, Zone: time.UTC})
+		var busy *findtime.ErrBusy
+		require.ErrorAs(t, err, &busy)
+		release()
+		find(t, me, 1, 0)
+		assert.Equal(t, before+1, f.Questions())
+
+		s := db.NewSession()
+		for id := int64(3); id <= 12; id++ {
+			_, err := s.Insert(&models.TaskAssginee{TaskID: 30, UserID: id})
+			require.NoError(t, err)
+		}
+		require.NoError(t, s.Commit())
+		s.Close()
+		_, err = findtime.Find(context.Background(), findtime.Asked{TaskID: 30, User: me, Now: now, Zone: time.UTC})
+		var many *findtime.ErrTooManyPeople
+		require.ErrorAs(t, err, &many)
+		assert.Equal(t, before+1, f.Questions())
+		s = db.NewSession()
+		_, err = s.Where("task_id = ? AND user_id > 2", 30).Delete(&models.TaskAssginee{})
+		require.NoError(t, err)
+		require.NoError(t, s.Commit())
+		s.Close()
 	})
 
 	t.Run("only for a task one may change", func(t *testing.T) {
@@ -369,17 +418,36 @@ func TestFindWithCalendars(t *testing.T) {
 	me := person(t, 1)
 	picks(t, f, 1)
 
+	t.Run("the calendar of someone who doesn't share is not read", func(t *testing.T) {
+		var asked []int64
+		defer findtime.Calendars(func(_ context.Context, userID int64, _, _ time.Time) (*google.Events, error) {
+			asked = append(asked, userID)
+			return &google.Events{}, nil
+		})()
+		got := find(t, me, 30, 0)
+		assert.Equal(t, []int64{1}, asked)
+		assert.Equal(t, []string{"user2"}, got.Private)
+		assert.Empty(t, got.Unseen)
+	})
+
 	t.Run("someone without a linked account is named, and their hours still count", func(t *testing.T) {
+		shared := findtime.DefaultHours()
+		shared.Shared = true
+		require.NoError(t, saveHours(t, 2, shared))
 		got := find(t, me, 30, 0)
 		assert.Equal(t, []string{"user1", "user2"}, got.Unseen)
+		assert.Empty(t, got.Private)
 		starts, _ := offered(t, f)
 		assert.Equal(t, "22 15:00-16:00", starts[0])
 	})
 
 	t.Run("what is in a calendar takes its time, for each of the task's people", func(t *testing.T) {
 		var asked []int64
+		var lock sync.Mutex
 		defer findtime.Calendars(func(_ context.Context, userID int64, from, to time.Time) (*google.Events, error) {
+			lock.Lock()
 			asked = append(asked, userID)
+			lock.Unlock()
 			assert.Equal(t, at(22, 15, 0), from)
 			assert.Equal(t, now.Add(7*24*time.Hour), to)
 			if userID == 2 {
@@ -400,6 +468,7 @@ func TestFindWithCalendars(t *testing.T) {
 		got := find(t, me, 30, 0)
 		starts, document := offered(t, f)
 		assert.Equal(t, []string{"22 17:30-18:30", "23 07:30-08:30", "23 12:00-13:00"}, starts[:3])
+		slices.Sort(asked)
 		assert.Equal(t, []int64{1, 2}, asked)
 		assert.Equal(t, []string{"user2"}, got.Unseen, "one of whose calendars didn't answer")
 		assert.NotContains(t, document, "x", "nothing of anyone's calendar goes to the model but the times that are free")

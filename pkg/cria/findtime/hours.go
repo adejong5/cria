@@ -44,6 +44,7 @@ type Hours struct {
 	WorkTo    int    `xorm:"int not null" json:"work_to" minimum:"0" maximum:"1439" doc:"When your work ends, in minutes after midnight. Earlier than work_from for a shift over midnight, which counts for the day it starts on."`
 	WorkDays  []int  `xorm:"json not null" json:"work_days" maxItems:"7" doc:"The days you work, 0 for Sunday to 6 for Saturday. Empty: no working hours are kept free."`
 	Timezone  string `xorm:"varchar(100) not null default ''" json:"timezone" maxLength:"100" doc:"The IANA time zone the hours are in. Empty: the time zone of whoever asks for a time."`
+	Shared    bool   `xorm:"bool not null default false" json:"shared" doc:"Whether others may have a time found for a task that is given to you. When true, your Google calendars, your tasks with a time and these hours count for whoever asks, who learns when you are free and never why you are not. When false, which it is until you say so, nothing of yours is looked at for anyone else."`
 
 	Created time.Time `xorm:"created not null" json:"-"`
 	Updated time.Time `xorm:"updated not null" json:"-"`
@@ -92,25 +93,65 @@ func HoursOf(s *xorm.Session, userID int64) (*Hours, error) {
 	return hours, nil
 }
 
+// hoursOfAll are the hours those of ids have saved, by person. Someone
+// who saved none is not in it.
+func hoursOfAll(s *xorm.Session, ids []int64) (map[int64]*Hours, error) {
+	var rows []*Hours
+	if err := s.In("user_id", ids).Find(&rows); err != nil {
+		return nil, err
+	}
+	out := make(map[int64]*Hours, len(rows))
+	for _, row := range rows {
+		if row.WorkDays == nil {
+			row.WorkDays = []int{}
+		}
+		out[row.UserID] = row
+	}
+	return out, nil
+}
+
 // SaveHours saves a person's hours, in place of what they had.
-func SaveHours(s *xorm.Session, userID int64, hours *Hours) error {
+func SaveHours(userID int64, hours *Hours) error {
 	if err := hours.check(); err != nil {
 		return err
 	}
 	hours.UserID = userID
 	slices.Sort(hours.WorkDays)
-	has, err := s.Where("user_id = ?", userID).Exist(&Hours{})
+	err := saveHours(hours)
+	if err == nil {
+		return nil
+	}
+	// Two first saves at once: the other made the row this one found none of. It is there now.
+	s := db.NewReadSession()
+	has, existErr := s.Where("user_id = ?", userID).Exist(&Hours{})
+	s.Close()
+	if existErr != nil || !has {
+		return err
+	}
+	return saveHours(hours)
+}
+
+// saveHours writes hours, each try in a transaction of its own: one that
+// failed can't be gone on with.
+func saveHours(hours *Hours) error {
+	s, err := db.NewWriteSession()
 	if err != nil {
 		return err
 	}
-	if has {
-		_, err = s.Where("user_id = ?", userID).
-			Cols("sleep_from", "sleep_to", "work_from", "work_to", "work_days", "timezone").
+	defer s.Close()
+	has, err := s.Where("user_id = ?", hours.UserID).Exist(&Hours{})
+	if err == nil && has {
+		_, err = s.Where("user_id = ?", hours.UserID).
+			Cols("sleep_from", "sleep_to", "work_from", "work_to", "work_days", "timezone", "shared").
 			Update(hours)
+	} else if err == nil {
+		_, err = s.Insert(hours)
+	}
+	if err != nil {
+		_ = s.Rollback()
 		return err
 	}
-	_, err = s.Insert(hours)
-	return err
+	return s.Commit()
 }
 
 // check says what is wrong with hours as they were sent.

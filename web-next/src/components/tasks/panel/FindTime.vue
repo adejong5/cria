@@ -68,6 +68,13 @@
 				{{ missing }}
 			</p>
 			<p
+				v-if="found.notSharing.length"
+				class="text-sm text-muted"
+				data-find="private"
+			>
+				{{ notSharing }}
+			</p>
+			<p
 				v-if="found.times.length"
 				class="text-sm text-muted"
 			>
@@ -147,6 +154,12 @@ const missing = computed(() => {
 	const names = found.value?.missing ?? []
 	const who = names.length === 1 ? `${names[0]}'s calendar` : `The calendars of ${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
 	return `${who} couldn't be looked at: no Google account is linked, or Google didn't answer. Their tasks and hours were counted.`
+})
+
+const notSharing = computed(() => {
+	const names = found.value?.notSharing ?? []
+	const who = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
+	return `${who} ${names.length === 1 ? 'hasn\'t' : 'haven\'t'} let others find a time for them: nothing of theirs was looked at, and these times may not suit them. It is turned on in their settings.`
 })
 
 function take(time: FoundTime): void {

@@ -66,13 +66,14 @@ It answers 422 (code 90070) for a question of nothing but spaces, 503 (90060) wi
 {"task_id": 12, "minutes": 60, "timezone": "Europe/Berlin"}
 ```
 
-The answer is `slots` (each with `start`, `end` and the model's `reason`), `timezone`, `minutes`, and `calendars_missing`: the usernames of those whose Google calendar couldn't be looked at.
+The answer is `slots` (each with `start`, `end` and the model's `reason`), `timezone`, `minutes`, `calendars_missing` (the usernames of those whose Google calendar couldn't be looked at) and `not_sharing` (those who haven't let others find a time for them).
 
 How it works (`pkg/cria/findtime`):
 
-1. The people are those the task is given to, or the user when it is given to nobody. Only someone who may change the task can ask.
+1. The people are those the task is given to, or the user when it is given to nobody. Only someone who may change the task can ask, for a task given to ten people at the most, and one request at a time.
+1. Of someone else, anything is looked at only when they have said so: `shared` in their hours, which is off until they turn it on. Without it they are named in `not_sharing`, nothing of theirs is read, and they count as asleep from 22:00 to 7:00.
 2. Times are looked for from the next half hour until the task is due, or for a week when it isn't due or is overdue, two weeks at the most.
-3. Taken are: the events of each person's shown Google calendars (not whole-day events, and not the task's own event), the open tasks with a time of day that are theirs (half an hour each, as their calendar events are), and the hours each person sleeps and works.
+3. Taken, for the user and for those who share, are: the events of each person's shown Google calendars (not whole-day events, and not the task's own event), the open tasks with a time of day that are theirs (half an hour each, as their calendar events are), and the hours each person sleeps and works.
 4. Of the free times, half an hour apart, the first of every morning, afternoon and evening is offered to the model, twelve at the most.
 5. The model picks up to three of those and says why, from the task's title, notes, due day and priority. The schema lets it name only the numbers of the times offered, and Go checks that again. If it picks nothing that is there, the first three are returned without reasons.
 
@@ -80,12 +81,13 @@ Things to know:
 
 - Calendars are read with the scope Cria already asks for (`calendar.events`), through the events of each calendar. Google's free/busy call would need another scope, and everyone would have to link again.
 - The model sees the task's own text and the free times. It sees nothing of anyone's calendar: not an event, not who is busy when.
-- Other people's calendars are read with their own link, and only to work out when everyone is free. What the user learns of someone else is when a task could be done, never why another time is taken.
+- Other people's calendars are read with their own link, only when they share, and only to work out when everyone is free. What the user learns of someone who shares is when a task could be done, never why another time is taken. That includes the times of tasks the user can't see: it is what sharing means, and the setting says so.
+- Calendars are read a few people at a time.
 - Nothing is changed. The app sets the task's due date and the schedule's `has_time` when a time is taken, which makes its [calendar event](/guide/calendar).
 
-`GET` and `PUT /api/v2/ai/schedule/hours` read and replace the user's own hours: `sleep_from`, `sleep_to`, `work_from`, `work_to` in minutes after midnight, `work_days` (0 is Sunday) and `timezone`. Someone who has saved none sleeps from 22:00 to 7:00 and has no working hours. They are kept in `cria_hours`.
+`GET` and `PUT /api/v2/ai/schedule/hours` read and replace the user's own hours: `sleep_from`, `sleep_to`, `work_from`, `work_to` in minutes after midnight, `work_days` (0 is Sunday), `timezone` and `shared`. Someone who has saved none sleeps from 22:00 to 7:00 and has no working hours. They are kept in `cria_hours`.
 
-It answers 403 for a task the user may not change, 422 (code 90076) for a length under 15 or over 480 minutes, 422 (90075) for hours that are none, 503 (90060) without a language model, and 502 (90061) when the model gave no answer.
+It answers 403 for a task the user may not change, 422 (code 90076) for a length under 15 or over 480 minutes, 422 (90075) for hours that are none, 422 (90078) for a task given to more than ten people, 429 (90077) while another request of the same person's is under way, 503 (90060) without a language model, and 502 (90061) when the model gave no answer.
 
 `TestLiveTimes` in `pkg/cria/findtime` is the test set: tasks whose words say what time suits them, and the kind of time that should come first.
 

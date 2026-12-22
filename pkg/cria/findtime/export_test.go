@@ -38,3 +38,9 @@ func (h *Hours) Taken(from, to time.Time, zone *time.Location) [][2]time.Time {
 	}
 	return out
 }
+
+// Asking has a time being found for a person, until the func returned is called.
+func Asking(userID int64) (done func()) {
+	asking.Store(userID, true)
+	return func() { asking.Delete(userID) }
+}

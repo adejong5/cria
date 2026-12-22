@@ -130,10 +130,14 @@ export interface FoundTime {
 	reason: string
 }
 
-/** The times found for a task, and whose calendar couldn't be looked at (usernames). */
+/**
+ * The times found for a task, whose calendar couldn't be looked at, and
+ * who doesn't let others find a time for them (usernames).
+ */
 export interface FoundTimes {
 	times: FoundTime[]
 	missing: string[]
+	notSharing: string[]
 }
 
 /**
@@ -149,11 +153,17 @@ export async function findTimes(task: number, zone: string, signal?: AbortSignal
 			return Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) ? [] : [{start, end, reason: each.reason ?? ''}]
 		}),
 		missing: found.calendars_missing ?? [],
+		notSharing: found.not_sharing ?? [],
 	}
 }
 
-/** The hours a person keeps free of tasks: minutes after midnight, and the days they work (0: Sunday). */
+/**
+ * The hours a person keeps free of tasks: minutes after midnight, and the
+ * days they work (0: Sunday). shared: whether others may have a time found
+ * for a task that is given to this person.
+ */
 export interface Hours {
+	shared: boolean
 	sleep_from: number
 	sleep_to: number
 	work_from: number
@@ -172,6 +182,7 @@ function hoursOf(read: CriaHours): Hours {
 		work_to: read.work_to ?? 0,
 		work_days: read.work_days ?? [],
 		timezone: read.timezone ?? '',
+		shared: read.shared ?? false,
 	}
 }
 
@@ -183,11 +194,21 @@ export function useHours() {
 	})
 }
 
-/** Saves the person's hours, in place of what they had. */
+/**
+ * Saves the person's hours, in place of what they had. They are sent
+ * whole, so they show at once: a second change made before the first is
+ * saved is a change to that one, and doesn't undo it. Saves go one after
+ * another, and what the server has is read again when one fails.
+ */
 export function useSaveHours() {
 	const queries = useQueryClient()
 	return useMutation({
+		scope: {id: 'ai-hours'},
 		mutationFn: async (hours: Hours) => hoursOf((await criaAiHoursUpdate({body: hours})).data),
-		onSuccess: saved => queries.setQueryData(hoursKey, saved),
+		onMutate: async hours => {
+			await queries.cancelQueries({queryKey: hoursKey})
+			queries.setQueryData(hoursKey, hours)
+		},
+		onError: () => queries.invalidateQueries({queryKey: hoursKey}),
 	})
 }

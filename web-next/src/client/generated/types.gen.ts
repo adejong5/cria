@@ -979,6 +979,10 @@ export type CriaHours = {
      */
     readonly $schema?: string;
     /**
+     * Whether others may have a time found for a task that is given to you. When true, your Google calendars, your tasks with a time and these hours count for whoever asks, who learns when you are free and never why you are not. When false, which it is until you say so, nothing of yours is looked at for anyone else.
+     */
+    shared?: boolean;
+    /**
      * When you go to sleep, in minutes after midnight. No time for a task is suggested between this and sleep_to. The same as sleep_to: no such hours.
      */
     sleep_from?: number;
@@ -1286,6 +1290,10 @@ export type CriaTimes = {
      * How long each time is, in minutes.
      */
     minutes?: number;
+    /**
+     * The usernames of those the task is given to who haven't said that others may find a time for them (shared, in their hours). Nothing of theirs was looked at: the times may not suit them.
+     */
+    not_sharing?: Array<string> | null;
     /**
      * Up to three times that everyone the task is given to is free, the one that suits the task best first. Empty when no time is free before the task is due, or in the days ahead.
      */
@@ -5398,6 +5406,10 @@ export type CriaGoogleStatusWritable = {
 
 export type CriaHoursWritable = {
     /**
+     * Whether others may have a time found for a task that is given to you. When true, your Google calendars, your tasks with a time and these hours count for whoever asks, who learns when you are free and never why you are not. When false, which it is until you say so, nothing of yours is looked at for anyone else.
+     */
+    shared?: boolean;
+    /**
      * When you go to sleep, in minutes after midnight. No time for a task is suggested between this and sleep_to. The same as sleep_to: no such hours.
      */
     sleep_from?: number;
@@ -5547,6 +5559,10 @@ export type CriaTimesWritable = {
      * How long each time is, in minutes.
      */
     minutes?: number;
+    /**
+     * The usernames of those the task is given to who haven't said that others may find a time for them (shared, in their hours). Nothing of theirs was looked at: the times may not suit them.
+     */
+    not_sharing?: Array<string> | null;
     /**
      * Up to three times that everyone the task is given to is free, the one that suits the task best first. Empty when no time is free before the task is due, or in the days ahead.
      */

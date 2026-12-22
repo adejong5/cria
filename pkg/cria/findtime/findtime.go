@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -36,6 +37,7 @@ import (
 	"code.vikunja.io/api/pkg/models"
 	"code.vikunja.io/api/pkg/user"
 
+	"golang.org/x/sync/errgroup"
 	"xorm.io/builder"
 	"xorm.io/xorm"
 )
@@ -46,6 +48,12 @@ const (
 	DefaultMinutes = 60
 	MinMinutes     = 15
 	MaxMinutes     = 480
+
+	// MaxPeople is how many people a task may be given to for a time to be
+	// found: each has calendars to read. atOnce is how many people's
+	// calendars are read at a time.
+	MaxPeople = 10
+	atOnce    = 4
 
 	// step is how far apart the starts of two times are.
 	step = 30 * time.Minute
@@ -91,7 +99,12 @@ type Times struct {
 	Timezone string   `json:"timezone" doc:"The IANA time zone the days were counted in."`
 	Minutes  int      `json:"minutes" doc:"How long each time is, in minutes."`
 	Unseen   []string `json:"calendars_missing" doc:"The usernames of those the task is given to whose Google calendar couldn't be looked at: none is linked, or Google didn't answer. Their planned tasks and their hours still count."`
+	Private  []string `json:"not_sharing" doc:"The usernames of those the task is given to who haven't said that others may find a time for them (shared, in their hours). Nothing of theirs was looked at: the times may not suit them."`
 }
+
+// asking are the people a time is being found for right now: one at a
+// time each, before anything is read for them.
+var asking sync.Map
 
 // eventsBetween reads a person's calendars. A test has its own.
 var eventsBetween = google.EventsBetween
@@ -120,6 +133,10 @@ func Find(ctx context.Context, asked Asked) (*Times, error) {
 		asked.Zone = time.UTC
 	}
 	length := time.Duration(asked.Minutes) * time.Minute
+	if _, already := asking.LoadOrStore(asked.User.ID, true); already {
+		return nil, &ErrBusy{}
+	}
+	defer asking.Delete(asked.User.ID)
 
 	s := db.NewReadSession()
 	about, err := gather(s, asked, length)
@@ -127,21 +144,31 @@ func Find(ctx context.Context, asked Asked) (*Times, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := &Times{Slots: []Slot{}, Timezone: asked.Zone.String(), Minutes: asked.Minutes, Unseen: []string{}}
+	out := &Times{Slots: []Slot{}, Timezone: asked.Zone.String(), Minutes: asked.Minutes, Unseen: []string{}, Private: about.private}
 	if !about.to.After(about.from) {
 		return out, nil
 	}
 
+	// A few people's calendars at a time: each is a call to Google.
+	taken := make([][]span, len(about.people))
+	seen := make([]bool, len(about.people))
+	reads, readCtx := errgroup.WithContext(ctx)
+	reads.SetLimit(atOnce)
+	for i, person := range about.people {
+		reads.Go(func() (err error) {
+			taken[i], seen[i], err = calendar(readCtx, person, asked.TaskID, about.from, about.to)
+			return err
+		})
+	}
+	if err := reads.Wait(); err != nil {
+		return nil, err
+	}
 	busy := about.busy
-	for _, person := range about.people {
-		theirs, seen, err := calendar(ctx, person, asked.TaskID, about.from, about.to)
-		if err != nil {
-			return nil, err
-		}
-		if !seen {
+	for i, person := range about.people {
+		if !seen[i] {
 			out.Unseen = append(out.Unseen, person.Username)
 		}
-		busy = append(busy, theirs...)
+		busy = append(busy, taken[i]...)
 	}
 	slices.Sort(out.Unseen)
 
@@ -161,7 +188,11 @@ func Find(ctx context.Context, asked Asked) (*Times, error) {
 type about struct {
 	task    *models.Task
 	hasTime bool
+	// Those whose calendars, tasks and hours count: who asks, and those
+	// who let others find a time for them. private are the usernames of
+	// the task's other people, of whom nothing is looked at.
 	people  []*user.User
+	private []string
 	// The stretch times are looked for in, and what is taken in it by
 	// planned tasks and by people's hours.
 	from, to time.Time
@@ -186,24 +217,47 @@ func gather(s *xorm.Session, asked Asked, length time.Duration) (*about, error) 
 	if err != nil {
 		return nil, fmt.Errorf("the schedule of task %d: %w", task.ID, err)
 	}
-	out := &about{task: task, hasTime: sch.HasTime, people: task.Assignees}
+	out := &about{task: task, hasTime: sch.HasTime, private: []string{}}
+	given := task.Assignees
 	// A task given to nobody is whoever asks's to do.
-	if len(out.people) == 0 {
-		out.people = []*user.User{asked.User}
+	if len(given) == 0 {
+		given = []*user.User{asked.User}
+	}
+	if len(given) > MaxPeople {
+		return nil, &ErrTooManyPeople{}
+	}
+	all := make([]int64, 0, len(given))
+	for _, person := range given {
+		all = append(all, person.ID)
+	}
+	saved, err := hoursOfAll(s, all)
+	if err != nil {
+		return nil, fmt.Errorf("the hours of users %v: %w", all, err)
 	}
 	out.from, out.to = window(asked.Now, asked.Zone, task.DueDate, sch.HasTime, length)
-	if !out.to.After(out.from) {
-		return out, nil
-	}
 
-	ids := make([]int64, 0, len(out.people))
-	for _, person := range out.people {
-		ids = append(ids, person.ID)
-		hours, err := HoursOf(s, person.ID)
-		if err != nil {
-			return nil, fmt.Errorf("the hours of user %d: %w", person.ID, err)
+	ids := make([]int64, 0, len(given))
+	for _, person := range given {
+		hours := saved[person.ID]
+		// Someone else's calendars, tasks and hours are theirs until they
+		// say otherwise: such a person sleeps when most do, and that is all.
+		if person.ID != asked.User.ID && (hours == nil || !hours.Shared) {
+			out.private = append(out.private, person.Username)
+			hours = nil
+		} else {
+			out.people = append(out.people, person)
+			ids = append(ids, person.ID)
 		}
-		out.busy = append(out.busy, hours.taken(out.from, out.to, asked.Zone)...)
+		if hours == nil {
+			hours = DefaultHours()
+		}
+		if out.to.After(out.from) {
+			out.busy = append(out.busy, hours.taken(out.from, out.to, asked.Zone)...)
+		}
+	}
+	slices.Sort(out.private)
+	if !out.to.After(out.from) || len(ids) == 0 {
+		return out, nil
 	}
 	planned, err := plannedTasks(s, ids, task.ID, out.from, out.to)
 	if err != nil {
@@ -247,7 +301,8 @@ func plannedTasks(s *xorm.Session, ids []int64, not int64, from, to time.Time) (
 		ID      int64     `xorm:"id"`
 		DueDate time.Time `xorm:"due_date"`
 	}
-	given := builder.Select("task_id").From("task_assignees")
+	assignedToAnyone := builder.Select("task_id").From("task_assignees")
+	assignedToThem := builder.Select("task_id").From("task_assignees").Where(builder.In("user_id", ids))
 	err := s.Table("tasks").
 		Join("INNER", "cria_task_schedules", "cria_task_schedules.task_id = tasks.id").
 		Where(builder.Eq{"tasks.done": false, "cria_task_schedules.has_time": true}).
@@ -255,8 +310,8 @@ func plannedTasks(s *xorm.Session, ids []int64, not int64, from, to time.Time) (
 		And(builder.Gte{"tasks.due_date": from.Add(-taskevents.DefaultLength)}).
 		And(builder.Lt{"tasks.due_date": to}).
 		And(builder.Or(
-			builder.In("tasks.id", builder.Select("task_id").From("task_assignees").Where(builder.In("user_id", ids))),
-			builder.And(builder.In("tasks.created_by_id", ids), builder.NotIn("tasks.id", given)),
+			builder.In("tasks.id", assignedToThem),
+			builder.And(builder.In("tasks.created_by_id", ids), builder.NotIn("tasks.id", assignedToAnyone)),
 		)).
 		Cols("tasks.id", "tasks.due_date").
 		Find(&rows)

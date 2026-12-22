@@ -42,6 +42,8 @@ const (
 	// Package findtime's, for finding a time.
 	ErrCodeInvalidHours  = 90075
 	ErrCodeInvalidLength = 90076
+	ErrCodeFindBusy      = 90077
+	ErrCodeTooManyPeople = 90078
 )
 
 // ErrNotConfigured means the server has no language model set up.

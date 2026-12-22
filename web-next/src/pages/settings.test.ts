@@ -254,12 +254,43 @@ describe('hours kept free of tasks', () => {
 		const zone = (hours(sent)[0] as {timezone: string}).timezone
 		expect(zone).not.toBe('')
 		expect(hours(sent)).toEqual([
-			{sleep_from: 1410, sleep_to: 420, work_from: 540, work_to: 1020, work_days: [], timezone: zone},
-			{sleep_from: 1410, sleep_to: 420, work_from: 540, work_to: 1020, work_days: [1], timezone: zone},
-			{sleep_from: 1410, sleep_to: 420, work_from: 540, work_to: 1020, work_days: [1, 5], timezone: zone},
-			{sleep_from: 1410, sleep_to: 420, work_from: 540, work_to: 1020, work_days: [5], timezone: zone},
+			{sleep_from: 1410, sleep_to: 420, work_from: 540, work_to: 1020, work_days: [], timezone: zone, shared: false},
+			{sleep_from: 1410, sleep_to: 420, work_from: 540, work_to: 1020, work_days: [1], timezone: zone, shared: false},
+			{sleep_from: 1410, sleep_to: 420, work_from: 540, work_to: 1020, work_days: [1, 5], timezone: zone, shared: false},
+			{sleep_from: 1410, sleep_to: 420, work_from: 540, work_to: 1020, work_days: [5], timezone: zone, shared: false},
 		])
 		expect(wrapper.text()).toContain('Your hours are saved.')
+	})
+
+	it('keep a change that is made while another is being saved', async () => {
+		let letGo = () => {}
+		const waits = new Promise<void>(resolve => {
+			letGo = resolve
+		})
+		let held = false
+		const {wrapper, sent} = await open(home({}, {ai: {ready: true}, holdsChange: path => {
+			if (path !== '/ai/schedule/hours' || held) {
+				return undefined
+			}
+			held = true
+			return waits
+		}}))
+		await wrapper.find('[data-hours-day="1"]').setValue(true)
+		await wrapper.find('[data-hours-day="5"]').setValue(true)
+		letGo()
+		await flushPromises()
+		expect(hours(sent).map(each => (each as {work_days: number[]}).work_days)).toEqual([[1], [1, 5]])
+		expect(wrapper.findAll('[data-hours-day]').filter(each => (each.element as HTMLInputElement).checked)).toHaveLength(2)
+	})
+
+	it('lets others find a time for the person only once they say so', async () => {
+		const {wrapper, sent} = await open(home({}, {ai: {ready: true}}))
+		const shared = wrapper.find('[data-hours-shared] input')
+		expect((shared.element as HTMLInputElement).checked).toBe(false)
+		await shared.setValue(true)
+		await flushPromises()
+		expect((hours(sent)[0] as {shared: boolean}).shared).toBe(true)
+		expect((wrapper.find('[data-hours-shared] input').element as HTMLInputElement).checked).toBe(true)
 	})
 
 	it('show what was there again when a change isn\'t saved, or is no time', async () => {

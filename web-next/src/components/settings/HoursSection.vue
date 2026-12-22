@@ -7,7 +7,7 @@
 		:failed="problem"
 	>
 		<p class="text-sm text-muted">
-			"Find a time" on a task suggests no time in these hours, for any task that is given to you.
+			"Find a time" on a task suggests no time in these hours.
 		</p>
 		<div class="flex flex-wrap gap-4">
 			<label
@@ -49,11 +49,19 @@
 				With no day chosen, no working hours are kept free. Sleep and wake the same time: no sleeping hours.
 			</p>
 		</fieldset>
+		<CheckField
+			label="Let others find a time for tasks that are given to me"
+			hint="They see times when you are free, by your calendars, your tasks with a time and these hours, and never what you are doing at another time. Until you turn this on, nothing of yours is looked at for anyone else."
+			:model-value="hours.data.value.shared"
+			data-hours-shared
+			@update:model-value="save({shared: $event})"
+		/>
 	</SettingsSection>
 </template>
 
 <script setup lang="ts">
 import {type Hours, useAi, useHours, useSaveHours} from '@/client/queries/ai'
+import CheckField from '@/components/settings/CheckField.vue'
 import SettingsSection from '@/components/settings/SettingsSection.vue'
 import {useAttempt} from '@/settings/attempt'
 import {clockOf, minutesOf} from '@/tasks/edit'
@@ -86,6 +94,7 @@ const {attempt, said, problem} = useAttempt()
 
 /** Saves the hours with a change, as hours in the time zone the person is in now. */
 function save(change: Partial<Hours>): Promise<boolean> {
+	// As they show now: with a change that is still being saved.
 	const now = hours.data.value
 	if (!now) {
 		return Promise.resolve(false)
