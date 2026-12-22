@@ -16,6 +16,7 @@
 package sentence
 
 import (
+	"fmt"
 	"net/http"
 
 	"code.vikunja.io/api/pkg/web"
@@ -28,7 +29,7 @@ const ErrCodeNoSentence = 90062
 type ErrNoSentence struct{}
 
 func (*ErrNoSentence) Error() string {
-	return "there is no sentence to read, or it is longer than 1000 characters"
+	return fmt.Sprintf("there is no sentence to read, or it is longer than %d characters", MaxText)
 }
 
 // HTTPError holds the http error description

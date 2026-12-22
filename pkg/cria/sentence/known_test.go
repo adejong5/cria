@@ -90,9 +90,13 @@ func TestGather(t *testing.T) {
 
 	t.Run("many lists named: no more are asked about than a few, the default first", func(t *testing.T) {
 		// Every one of user 1's lists is a "Test" with a number.
-		known := gather(t, 1, 19, "test1 test2 test3 test4 test5 test6 test7 test8 test9 test10 test11 test12")
-		assert.Len(t, known.PeopleOf, 6)
-		assert.Contains(t, known.PeopleOf, int64(19))
+		known := gather(t, 1, 19, "test1 test7 test8 test10 test11 test14 test15 test16 test17")
+		asked := make([]int64, 0, len(known.PeopleOf))
+		for id := range known.PeopleOf {
+			asked = append(asked, id)
+		}
+		// The longer names before the short ones: "test1" is in "test10" too, and is not what is meant by it.
+		assert.ElementsMatch(t, []int64{19, 10, 11, 14, 16, 17}, asked)
 	})
 
 	t.Run("the list a task goes to is asked about first, whichever it is", func(t *testing.T) {
