@@ -37,14 +37,12 @@ import (
 	"net/textproto"
 	"net/url"
 	"strings"
-	"sync"
 	"time"
 	"unicode/utf8"
 
 	"code.vikunja.io/api/pkg/config"
 	"code.vikunja.io/api/pkg/cria/ai"
 	"code.vikunja.io/api/pkg/log"
-	"code.vikunja.io/api/pkg/utils"
 )
 
 // Config keys, see docs/cria/config.md.
@@ -67,23 +65,15 @@ const (
 	maxAnswer = 1 << 20
 )
 
+// server is the speech-to-text server, as the settings name it.
+var server = &ai.Server{URL: keyURL, Model: keyModel, Log: "[Cria speech]", What: "Speech"}
+
 // BaseURL is the speech-to-text server's address without a trailing slash,
 // or empty when none is set or it is no http address.
-func BaseURL() string {
-	raw := strings.TrimSuffix(strings.TrimSpace(keyURL.GetString()), "/")
-	if raw == "" {
-		return ""
-	}
-	u, err := url.Parse(raw)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		warnOnce("url", "[Cria speech] Speech stays off: %s is not an http address", keyURL)
-		return ""
-	}
-	return raw
-}
+func BaseURL() string { return server.BaseURL() }
 
 // Model is the name of the speech model that is asked for, or empty.
-func Model() string { return strings.TrimSpace(keyModel.GetString()) }
+func Model() string { return server.ModelName() }
 
 // Language is the language clips are in, as a two-letter code, or empty
 // for the speech model to tell.
@@ -91,42 +81,9 @@ func Language() string { return strings.TrimSpace(keyLanguage.GetString()) }
 
 // Enabled is true when the server has the address of a speech-to-text
 // server and the name of its model.
-func Enabled() bool {
-	if BaseURL() == "" {
-		return false
-	}
-	if Model() == "" {
-		warnOnce("model", "[Cria speech] Speech stays off: %s is set and %s is not", keyURL, keyModel)
-		return false
-	}
-	return true
-}
+func Enabled() bool { return server.Enabled() }
 
-var warned sync.Map
-
-func warnOnce(what, format string, args ...any) {
-	if _, again := warned.LoadOrStore(what, true); !again {
-		log.Errorf(format, args...)
-	}
-}
-
-var (
-	clientMu sync.Mutex
-	client   *http.Client
-)
-
-// httpClient is shared by all calls. The address is the administrator's,
-// and is meant to be on the local network: it needs no guard against
-// private addresses. It has no time limit of its own: each call has one.
-func httpClient() *http.Client {
-	clientMu.Lock()
-	defer clientMu.Unlock()
-	if client == nil {
-		client = utils.NewUnguardedHTTPClient()
-		client.Timeout = 0
-	}
-	return client
-}
+func httpClient() *http.Client { return server.Client() }
 
 // The line for the speech server: one clip at a time, and one of a
 // person's in the line at a time.
@@ -359,18 +316,5 @@ func short(text string) string {
 // returns the way back. For tests only, see package speechtest: it changes
 // the server's settings and the client every call uses.
 func StandIn(base, model string, c *http.Client) (restore func()) {
-	oldURL, oldModel := keyURL.GetString(), keyModel.GetString()
-	keyURL.Set(base)
-	keyModel.Set(model)
-	clientMu.Lock()
-	oldClient := client
-	client = c
-	clientMu.Unlock()
-	return func() {
-		keyURL.Set(oldURL)
-		keyModel.Set(oldModel)
-		clientMu.Lock()
-		client = oldClient
-		clientMu.Unlock()
-	}
+	return server.StandIn(base, model, c)
 }
