@@ -201,9 +201,6 @@ func Find(ctx context.Context, asked Asked) (*Times, error) {
 		}
 	}
 	out := &Times{Slots: []Slot{}, Timezone: asked.Zone.String(), Minutes: asked.Minutes, CalendarsMissing: []string{}, NotSharing: known.private, UntilDue: known.untilDue}
-	if !known.to.After(known.from) {
-		return out, nil
-	}
 
 	// A few people's calendars at a time: each is a call to Google.
 	taken := make([][]span, len(known.people))
@@ -348,12 +345,10 @@ func gather(s *xorm.Session, asked Asked, length time.Duration) (*about, error) 
 		if hours == nil {
 			hours = DefaultHours()
 		}
-		if out.to.After(out.from) {
-			out.busy = append(out.busy, hours.taken(out.from, out.to, asked.Zone)...)
-		}
+		out.busy = append(out.busy, hours.taken(out.from, out.to, asked.Zone)...)
 	}
 	slices.Sort(out.private)
-	if !out.to.After(out.from) || len(ids) == 0 {
+	if len(ids) == 0 {
 		return out, nil
 	}
 	planned, err := plannedTasks(s, ids, task.ID, out.from, out.to)
@@ -366,6 +361,7 @@ func gather(s *xorm.Session, asked Asked, length time.Duration) (*about, error) 
 
 // window is the stretch times are looked for in: from soon, on a half
 // hour, until the task is due, or for a week when it isn't, or is already.
+// It is never empty: it ends at least a length after it starts.
 func window(now time.Time, zone *time.Location, due time.Time, hasTime bool, length time.Duration) (from, to time.Time, untilDue bool) {
 	// On a half hour of the clock where who asks is: not every place is
 	// whole half hours from another.
