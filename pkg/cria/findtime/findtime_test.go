@@ -459,6 +459,17 @@ func TestFind(t *testing.T) {
 		_, err = findtime.Find(context.Background(), findtime.Asked{TaskID: 1, User: me, Now: now, Zone: time.UTC})
 		require.ErrorAs(t, err, new(*findtime.ErrTooOften))
 		assert.Equal(t, before, f.Questions())
+		// A request that is refused for another reason is none of the twenty.
+		findtime.ForgetAsks()
+		for range findtime.MaxAsks + 1 {
+			_, err = findtime.Find(context.Background(), findtime.Asked{TaskID: 99999, User: me, Now: now, Zone: time.UTC})
+			require.Error(t, err)
+			require.NotErrorAs(t, err, new(*findtime.ErrTooOften))
+		}
+		for range findtime.MaxAsks {
+			_, err = findtime.Find(context.Background(), findtime.Asked{TaskID: 1, User: me, Now: now, Zone: time.UTC})
+			require.NoError(t, err)
+		}
 		// Someone else is not kept waiting by that.
 		_, err = findtime.Find(context.Background(), findtime.Asked{TaskID: 30, User: person(t, 2), Now: now, Zone: time.UTC})
 		require.ErrorAs(t, err, new(models.ErrGenericForbidden), "not theirs to change, which is all that is in the way")

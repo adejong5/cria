@@ -184,15 +184,18 @@ func Find(ctx context.Context, asked Asked) (*Times, error) {
 		return nil, &ErrBusy{}
 	}
 	defer asking.Delete(asked.User.ID)
-	if tooOften(asked.User.ID, time.Now()) {
-		return nil, &ErrTooOften{}
-	}
 
 	s := db.NewReadSession()
 	about, err := gather(s, asked, length)
 	s.Close()
 	if err != nil {
 		return nil, err
+	}
+	// Counted once it is known to be a task the person may ask for: one
+	// that was refused is none. Nothing of anyone's calendar was read yet,
+	// and nobody was told whose time is shared with whom.
+	if tooOften(asked.User.ID, time.Now()) {
+		return nil, &ErrTooOften{}
 	}
 	for _, owner := range about.met {
 		if err := bind(owner, about.asker); err != nil {
@@ -275,8 +278,18 @@ func gather(s *xorm.Session, asked Asked, length time.Duration) (*about, error) 
 	if !can {
 		return nil, models.ErrGenericForbidden{}
 	}
-	if err := task.ReadOne(s, asked.User); err != nil {
+	// The task and who it is given to: nothing else of it is used.
+	simple, err := models.GetTaskByIDSimple(s, asked.TaskID)
+	if err != nil {
 		return nil, fmt.Errorf("task %d: %w", asked.TaskID, err)
+	}
+	task = &simple
+	if err := s.Table("users").
+		Join("INNER", "task_assignees", "task_assignees.user_id = users.id").
+		Where("task_assignees.task_id = ?", task.ID).
+		OrderBy("users.id").
+		Find(&task.Assignees); err != nil {
+		return nil, fmt.Errorf("who task %d is given to: %w", task.ID, err)
 	}
 	sch, err := schedule.Get(s, task.ID)
 	if err != nil {
