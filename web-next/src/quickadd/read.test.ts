@@ -109,6 +109,8 @@ describe('reading a line', () => {
 		expect(said('Plan !4')).toEqual(['Plan', 0])
 		expect(said('Plan !5')).toEqual(['Plan !5', null])
 		expect(said('Plan !0')).toEqual(['Plan !0', null])
+		// A number that is no level doesn't keep the next one from being read.
+		expect(said('Plan !5 !2')).toEqual(['Plan !5', 3])
 	})
 
 	it('leaves words for repeating and "!0" in the title', () => {

@@ -1,6 +1,5 @@
 import {parseDate} from '@upstream/modules/quickAddMagic/dateParser'
 import {getItemsFromPrefix} from '@upstream/modules/quickAddMagic/prefixParser'
-import {getPriority} from '@upstream/modules/quickAddMagic/priorityParser'
 import {cleanupItemText} from '@upstream/modules/quickAddMagic/textCleanup'
 import {prefixesOf, type Style} from '@/quickadd/style'
 import {priorityOf} from '@/tasks/edit'
@@ -98,6 +97,11 @@ function dueFrom(text: string, now: Date): {due: ReadDue, rest: string} | null {
 
 const NOTHING: Omit<Read, 'title'> = {due: null, list: null, priority: null, labels: [], people: []}
 
+/** The level a number after "!" says: one of 1 to 4, written as that and nothing more. */
+function levelSaid(written: string): Level | null {
+	return /^[1-4]$/.test(written) ? Number(written) as Level : null
+}
+
 /** Whether a line is in quotes: then it is a title and nothing else. */
 function quoted(whole: string): boolean {
 	return whole.length >= 2 && ['"', '\''].some(quote => whole.startsWith(quote) && whole.endsWith(quote))
@@ -144,9 +148,8 @@ export function read(line: string, style: Style, known: Known, skipped: Skipped 
 
 	// "!1" to "!4" are P1 to P4, the way a priority is shown everywhere
 	// else here, and not the server's numbers, which count the other way.
-	// Any other number is no level, and stays as words.
-	const found = skipped.priority ? null : getPriority(text, prefixes.priority)
-	const level = found !== null && found >= 1 && found <= 4 ? found as Level : null
+	// Any other number is no level, and stays as words: the first that is one counts.
+	const level = skipped.priority ? null : getItemsFromPrefix(text, prefixes.priority).map(levelSaid).find(each => each !== null) ?? null
 	const priority = level === null ? null : priorityOf(level)
 	if (level !== null) {
 		text = cleanupItemText(text, [String(level)], prefixes.priority)
