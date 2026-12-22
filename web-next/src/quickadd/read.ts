@@ -2,7 +2,7 @@ import {parseDate} from '@upstream/modules/quickAddMagic/dateParser'
 import {getItemsFromPrefix} from '@upstream/modules/quickAddMagic/prefixParser'
 import {getPriority} from '@upstream/modules/quickAddMagic/priorityParser'
 import {cleanupItemText} from '@upstream/modules/quickAddMagic/textCleanup'
-import {firstOn, repeatFrom} from '@/quickadd/repeat'
+import {firstOn, repeatFrom, withDay} from '@/quickadd/repeat'
 import {prefixesOf, type Style} from '@/quickadd/style'
 import type {Day} from '@/tasks/days'
 import type {Rule} from '@/tasks/repeat'
@@ -198,5 +198,5 @@ export function read(line: string, style: Style, known: Known, skipped: Skipped 
 	// Upstream's parser leaves the spaces around what it takes out.
 	const title = text.replace(/\s+/g, ' ').trim()
 	// Nothing left to call it: the line is its own title, with nothing read from it.
-	return title === '' ? {...NOTHING, title: whole} : {title, due, list, priority, labels, people, repeat: repeated?.rule ?? null}
+	return title === '' ? {...NOTHING, title: whole} : {title, due, list, priority, labels, people, repeat: repeated && due ? withDay(repeated.rule, due.day) : null}
 }

@@ -136,8 +136,8 @@ describe('the quick-add line', () => {
 		await type(wrapper, 'Standup every weekday at 9am')
 		await add(wrapper)
 		expect(toasts()).toEqual([
-			'The task was added, but its repeat couldn\'t be saved. Open the task to set it.',
-			'The task was added, but its repeat and its time couldn\'t be saved. Open the task to set them.',
+			'The task was added, but its day couldn\'t be saved for your time zone. It may show a day off somewhere else. Its repeat wasn\'t saved either: open the task to set it.',
+			'The task was added, but its time couldn\'t be saved. It shows as due that day, without a time. Its repeat wasn\'t saved either: open the task to set it.',
 		])
 	})
 

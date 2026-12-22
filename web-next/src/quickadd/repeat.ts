@@ -1,5 +1,5 @@
 import {addDays, type Day} from '@/tasks/days'
-import {MONTH_DAYS, parted, type Rule, ruleWith, type Unit, WEEK, type Weekday, weekdayOf} from '@/tasks/repeat'
+import {type InMonth, MONTH_DAYS, parted, presetsFor, type Rule, ruleWith, type Unit, WEEK, type Weekday, weekdayOf} from '@/tasks/repeat'
 
 // The words of a line that say how the task repeats: "every 17th",
 // "every Monday and Thursday", "every other week". They are read here
@@ -11,6 +11,8 @@ import {MONTH_DAYS, parted, type Rule, ruleWith, type Unit, WEEK, type Weekday, 
 const DAY = '(?:mon(?:days?)?|tue(?:s(?:days?)?)?|wed(?:nesdays?)?|thu(?:r(?:s(?:days?)?)?)?|fri(?:days?)?|sat(?:urdays?)?|sun(?:days?)?)'
 const MONTH = '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)'
 const DATE = '([0-9]{1,2})(?:st|nd|rd|th)?'
+const ORDINAL = '([0-9]{1,2})(?:st|nd|rd|th)'
+const BARE = '([0-9]{1,2})(?=$| (?:at|@|starting|from) )'
 const NTH = '(first|1st|second|2nd|third|3rd|fourth|4th|last)'
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
 const UNITS: Record<string, Unit> = {day: 'DAILY', week: 'WEEKLY', month: 'MONTHLY', year: 'YEARLY'}
@@ -49,9 +51,13 @@ const WAYS: readonly {said: RegExp, rule: (found: string[]) => Rule | null}[] = 
 		const named = days!.split(/, ?| and | & | /i).map(dayOf)
 		return ruleWith('WEEKLY', {every: other ? 2 : 1, days: WEEK.filter(day => named.includes(day))})
 	}),
-	// "Every 5 minutes" is no day of a month: nothing here repeats within a day.
-	// Nor is "every 5th Friday": no month is sure to have one.
-	way(`${DATE}(?! (?:sec|min|hour|hr|${DAY}(?:$| )))`, ([date]) => Number(date) >= 1 && Number(date) <= 31 ? ruleWith('MONTHLY', {inMonth: {kind: 'date', date: Number(date)}}) : null),
+	// A date of the month is said as one ("17th"), or as a number that ends what is said of the
+	// repeat ("every 17", "every 17 at 9am"): in "every 2 or 3 days" the 2 is no date. Nor is
+	// "every 5th Friday" the 5th: no month is sure to have a fifth Friday.
+	way(`(?:${ORDINAL}(?! ${DAY}(?:$| ))|${BARE})`, ([said, bare]) => {
+		const date = Number(said ?? bare)
+		return date >= 1 && date <= 31 ? ruleWith('MONTHLY', {inMonth: {kind: 'date', date}}) : null
+	}),
 ]
 
 // One word says it at the end of the line, or before its day or time: in
@@ -77,38 +83,59 @@ export function repeatFrom(text: string): {rule: Rule, at: number, length: numbe
 	return word && {rule: ruleWith(WORDS[word[2]!.toLowerCase()]!), at: word.index, length: word[0].length}
 }
 
-/** Whether a rule that names its days has a day among them. One that names none has every day. */
-function onDay(rule: Rule, day: Day): boolean {
-	const {month, date} = parted(day)
-	const last = parted(addDays(day, 1)).date === 1
-	const dated = (wanted: number) => wanted === -1 ? last : wanted === date
-	if (rule.unit === 'WEEKLY') {
-		return rule.days.length === 0 || rule.days.includes(weekdayOf(day))
+const two = (number: number) => String(number).padStart(2, '0')
+
+/** The day of a month a rule that names one falls on, or null in a month that has none. */
+function dayIn(year: number, month: number, wanted: InMonth): Day | null {
+	const length = new Date(Date.UTC(year, month, 0)).getUTCDate()
+	const on = (date: number): Day => `${String(year).padStart(4, '0')}-${two(month)}-${two(date)}`
+	if (wanted.kind === 'date') {
+		const date = wanted.date === -1 ? length : wanted.date
+		return date <= length ? on(date) : null
 	}
-	if (rule.unit === 'MONTHLY' && rule.inMonth?.kind === 'date') {
-		return dated(rule.inMonth.date)
-	}
-	if (rule.unit === 'MONTHLY' && rule.inMonth?.kind === 'weekday') {
-		const {nth, day: weekday} = rule.inMonth
-		return weekdayOf(day) === weekday && (nth === -1 ? parted(addDays(day, 7)).month !== month : Math.ceil(date / 7) === nth)
-	}
-	if (rule.unit === 'YEARLY' && rule.inYear) {
-		return rule.inYear.month === month && dated(rule.inYear.date)
-	}
-	return true
+	// The first of that weekday in the month, then so many weeks on: the last is as far as the month goes.
+	const first = 1 + (WEEK.indexOf(wanted.day) - WEEK.indexOf(weekdayOf(on(1))) + 7) % 7
+	return on(first + 7 * (wanted.nth === -1 ? Math.floor((length - first) / 7) : wanted.nth - 1))
 }
 
 // 29 February comes round within eight years, also over a century's end.
-const FAR = 8 * 366
+const FAR = 8 * 12 + 1
 
 /**
  * The first day a rule falls on, counted from a day, that day too: a
- * task that repeats on the 17th is first due on the next 17th.
+ * task that repeats on the 17th is first due on the next 17th. A rule
+ * that names no day falls on the day it is counted from.
  */
 export function firstOn(rule: Rule, from: Day): Day {
-	let day = from
-	for (let tried = 0; tried < FAR && !onDay(rule, day); tried++) {
-		day = addDays(day, 1)
+	if (rule.unit === 'WEEKLY' && rule.days.length) {
+		const ahead = [0, 1, 2, 3, 4, 5, 6].find(days => rule.days.includes(weekdayOf(addDays(from, days))))
+		return addDays(from, ahead ?? 0)
 	}
-	return onDay(rule, day) ? day : from
+	const wanted = rule.unit === 'MONTHLY' ? rule.inMonth : rule.unit === 'YEARLY' && rule.inYear ? {kind: 'date' as const, date: rule.inYear.date} : null
+	if (wanted === null) {
+		return from
+	}
+	// Month by month: a year's rule has one month in each.
+	let {year, month} = parted(from)
+	for (let tried = 0; tried < FAR; tried++) {
+		const day = rule.unit === 'YEARLY' && rule.inYear?.month !== month ? null : dayIn(year, month, wanted)
+		if (day !== null && day >= from) {
+			return day
+		}
+		year += month === 12 ? 1 : 0
+		month = month % 12 + 1
+	}
+	return from
+}
+
+/**
+ * A rule with its day said: "every week", first due on a Friday, is every
+ * Friday, as the task's panel would have it. The day then stays the
+ * rule's when the task's date is moved by hand.
+ */
+export function withDay(rule: Rule, first: Day): Rule {
+	const named = rule.unit === 'DAILY' || rule.days.length > 0 || rule.inMonth !== null || rule.inYear !== null
+	const preset = {DAILY: null, WEEKLY: 'weekly', MONTHLY: 'monthly-date', YEARLY: 'yearly'}[rule.unit]
+	const like = named ? undefined : presetsFor(first).find(each => each.id === preset)
+	return like ? {...like.rule, every: rule.every} : rule
 }

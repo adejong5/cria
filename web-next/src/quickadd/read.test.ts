@@ -1,5 +1,5 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
-import {rruleOf} from '@/tasks/repeat'
+import {presetsFor, rruleOf, sameRule} from '@/tasks/repeat'
 import {type Known, listOf, NOTHING_SKIPPED, read, type Skipped} from './read'
 
 // A Friday, a little after noon.
@@ -115,15 +115,33 @@ describe('reading a line', () => {
 		expect(said('Pay rent every 18')).toEqual(['Pay rent', '2026-12-18', null, 'FREQ=MONTHLY;BYMONTHDAY=18'])
 		expect(said('Bins every Monday and thu')).toEqual(['Bins', '2026-12-21', null, 'FREQ=WEEKLY;BYDAY=MO,TH'])
 		expect(said('Standup every weekday at 9am')).toEqual(['Standup', '2026-12-18', 9 * 60, 'FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR'])
-		expect(said('Water the plants every other week')).toEqual(['Water the plants', '2026-12-18', null, 'FREQ=WEEKLY;INTERVAL=2'])
+		expect(said('Water the plants every other week')).toEqual(['Water the plants', '2026-12-18', null, 'FREQ=WEEKLY;INTERVAL=2;BYDAY=FR'])
 		expect(said('Stretch daily')).toEqual(['Stretch', '2026-12-18', null, 'FREQ=DAILY'])
-		expect(said('Review every 3 months starting 5 jan')).toEqual(['Review', '2027-01-05', null, 'FREQ=MONTHLY;INTERVAL=3'])
+		expect(said('Review every 3 months starting 5 jan')).toEqual(['Review', '2027-01-05', null, 'FREQ=MONTHLY;INTERVAL=3;BYMONTHDAY=5'])
 		expect(said('Book club every last Thursday')).toEqual(['Book club', '2026-12-31', null, 'FREQ=MONTHLY;BYDAY=-1TH'])
 		expect(said('Close the books every last day')).toEqual(['Close the books', '2026-12-31', null, 'FREQ=MONTHLY;BYMONTHDAY=-1'])
 		expect(said('Card for Sam every 3 March')).toEqual(['Card for Sam', '2027-03-03', null, 'FREQ=YEARLY;BYMONTH=3;BYMONTHDAY=3'])
 		expect(said('Leap day every feb 29')).toEqual(['Leap day', '2028-02-29', null, 'FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=29'])
 		// The day said is where it counts from: the first Monday from 1 January.
 		expect(said('Bins every monday starting jan 1')).toEqual(['Bins', '2027-01-04', null, 'FREQ=WEEKLY;BYDAY=MO'])
+	})
+
+	it('names the day of a repeat that says none, as the task\'s panel does', () => {
+		const preset = (id: string) => presetsFor('2026-12-18').find(each => each.id === id)!.rule
+		expect(sameRule(due('Bins every week').repeat, preset('weekly'))).toBe(true)
+		expect(sameRule(due('Bins weekly').repeat, preset('weekly'))).toBe(true)
+		expect(sameRule(due('Rent every month').repeat, preset('monthly-date'))).toBe(true)
+		expect(sameRule(due('Card every year').repeat, preset('yearly'))).toBe(true)
+		expect(sameRule(due('Stretch every day').repeat, preset('daily'))).toBe(true)
+		// On the last day of a month: the last day of each, not the 31st.
+		expect(rruleOf(due('Close the books every month starting dec 31').repeat!)).toBe('FREQ=MONTHLY;BYMONTHDAY=-1')
+	})
+
+	it('reads a number as a date of the month only where it ends the repeat', () => {
+		expect(due('Feed the cat every 2 or 3 days')).toMatchObject({title: 'Feed the cat every 2 or 3 days', repeat: null})
+		expect(due('Call every 3 nights')).toMatchObject({title: 'Call every 3 nights', repeat: null})
+		expect(due('Pay rent every 17 at 9am')).toMatchObject({title: 'Pay rent', due: {day: '2027-01-17', minutes: 9 * 60}, repeat: {inMonth: {kind: 'date', date: 17}}})
+		expect(due('Pay rent every 1st')).toMatchObject({title: 'Pay rent', due: {day: '2027-01-01'}})
 	})
 
 	it('counts a repeat without a day from the day it is given', () => {

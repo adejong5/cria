@@ -274,6 +274,18 @@ watch(line, now => {
 	}
 })
 
+/**
+ * What to say when a task was made and its schedule couldn't be saved.
+ * One request holds the time zone of the day, whether it has a time, and
+ * the repeat: all of what was wanted of them is missing.
+ */
+function sayUnsaved(dayAlone: boolean, repeats: boolean): string {
+	const lost = dayAlone
+		? 'its day couldn\'t be saved for your time zone. It may show a day off somewhere else.'
+		: 'its time couldn\'t be saved. It shows as due that day, without a time.'
+	return `The task was added, but ${lost}${repeats ? ' Its repeat wasn\'t saved either: open the task to set it.' : ''}`
+}
+
 let gone = false
 onBeforeUnmount(() => {
 	gone = true
@@ -319,14 +331,7 @@ async function submit(): Promise<void> {
 		})
 		line.value = ''
 		if (missed.includes('day')) {
-			toasts.show(read.repeat
-				// The repeat goes with the time: one request holds both.
-				? due?.minutes === null
-					? 'The task was added, but its repeat couldn\'t be saved. Open the task to set it.'
-					: 'The task was added, but its repeat and its time couldn\'t be saved. Open the task to set them.'
-				: due?.minutes === null
-					? 'The task was added, but its day couldn\'t be saved for your time zone. It may show a day off somewhere else.'
-					: 'The task was added, but its time couldn\'t be saved. It shows as due that day, without a time.', {problem: true})
+			toasts.show(sayUnsaved(due?.minutes === null, read.repeat !== null), {problem: true})
 		}
 		if (missed.includes('labels')) {
 			toasts.show('The task was added, but not all of its labels.', {problem: true})
