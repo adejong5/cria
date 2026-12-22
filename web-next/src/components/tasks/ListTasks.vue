@@ -129,7 +129,7 @@
 			v-if="open.data.value"
 			class="flex flex-col gap-1"
 		>
-			<!-- In a store what is checked off stays in sight, at the bottom: a slip is put right there. -->
+			<!-- In a store what is checked off is in sight at the bottom unless it is hidden: a slip is put right there. -->
 			<div
 				v-if="store"
 				class="flex items-center justify-between gap-2 border-b border-border-strong px-1"

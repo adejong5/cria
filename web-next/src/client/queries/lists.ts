@@ -130,13 +130,13 @@ export interface Save {
 	regroups?: boolean
 }
 
+/** The key of what changes a list or takes it away, for asking whether one is on its way. */
+export const CHANGING_LIST = ['lists', 'changing'] as const
+
 /**
  * Saves a changed list. The change shows at once and is taken back if the
  * server refuses it: a list that is dragged shouldn't jump back and forth.
  */
-/** The key of what changes a list or takes it away, for asking whether one is on its way. */
-export const CHANGING_LIST = ['lists', 'changing'] as const
-
 export function useSaveList() {
 	const queries = useQueryClient()
 	return useMutation({
