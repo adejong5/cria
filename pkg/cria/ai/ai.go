@@ -82,8 +82,9 @@ func Model() string { return server.ModelName() }
 const DefaultContextSize = 8192
 
 // MinContextSize is the smallest context that can be set, in tokens: the
-// instructions of a question alone take half of it.
-const MinContextSize = 2048
+// longest instructions and a sentence take a third of it, and what is
+// left holds the names a person has and the model's answer.
+const MinContextSize = 4096
 
 // ContextSize is how many tokens of context the model is asked to keep:
 // what is set, or DefaultContextSize.

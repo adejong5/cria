@@ -219,38 +219,57 @@ const maxName = 120
 
 // fitted is what the person has as the model is told it: names no longer
 // than maxName, and of very many lists, labels and people the first that
-// fit a share of the model's context. Each name is told twice, as data and
-// as what the answer may say, and all of it has to leave the context room
-// for the instructions: a context that is too full drops them without a
-// word. It is for telling the model only: what the model answers is looked
-// up in what the person has, by the names as they were told (see told).
-func (k *Known) fitted() *Known {
+// fit a share of room, the characters the model's context has left beside
+// its instructions and the sentence. Each name is told twice, as data and
+// as what the answer may say: a context that is too full drops the
+// instructions without a word. The lists the sentence names, and the one
+// the task goes to anyway, are told before the others: a list is only
+// taken when it is said. It is for telling the model only: what the model
+// answers is looked up in what the person has, by the names as they were
+// told (see told).
+func (k *Known) fitted(text string, defaultList int64, room int) *Known {
 	out := *k
-	holds := ai.Holds()
+	size := func(l List) int { return ai.NameSize(l.Title) }
 	out.Lists = make([]List, 0, len(k.Lists))
 	for _, list := range k.Lists {
 		list.Title = told(list.Title)
 		out.Lists = append(out.Lists, list)
 	}
-	out.Lists = ai.Fitting(out.Lists, holds/8, func(l List) int { return ai.NameSize(l.Title) })
+	if len(ai.Fitting(out.Lists, room/8, size)) < len(out.Lists) {
+		// Not all of them: the ones that can be taken first, in their order.
+		first, others := make([]List, 0, len(k.Lists)), []List{}
+		for i, list := range k.Lists {
+			if list.ID == defaultList || says(text, list.Title) {
+				first = append(first, out.Lists[i])
+			} else {
+				others = append(others, out.Lists[i])
+			}
+		}
+		out.Lists = ai.Fitting(append(first, others...), room/8, size)
+	}
 	out.Labels = make([]PreviewLabel, 0, len(k.Labels))
 	for _, label := range k.Labels {
 		label.Title = told(label.Title)
 		out.Labels = append(out.Labels, label)
 	}
-	out.Labels = ai.Fitting(out.Labels, holds/10, func(l PreviewLabel) int { return ai.NameSize(l.Title) })
+	out.Labels = ai.Fitting(out.Labels, room/10, func(l PreviewLabel) int { return ai.NameSize(l.Title) })
 	out.People = make([]PreviewPerson, 0, len(k.People))
 	for _, person := range k.People {
 		person.Name = told(person.Name)
 		out.People = append(out.People, person)
 	}
 	// The username twice, the name once, and what JSON writes around them.
-	out.People = ai.Fitting(out.People, holds/6, func(p PreviewPerson) int { return 2*len(p.Username) + len(p.Name) + 30 })
+	out.People = ai.Fitting(out.People, room/6, func(p PreviewPerson) int { return 2*len(p.Username) + len(p.Name) + 30 })
 	return &out
 }
 
-// told is a name as the model is told it.
-func told(name string) string { return cut(name, maxName) }
+// schemaSize is about how many characters the answer's schema takes
+// without any names in it.
+const schemaSize = 700
+
+// told is a name as the model is told it. The model's answer is trimmed
+// before it is looked up, so no name is told with a space at its end.
+func told(name string) string { return strings.TrimSpace(cut(name, maxName)) }
 
 // schema is the form the model's answer has to have. What the person has
 // are enums: the model can name no list, label or person that isn't there.
@@ -293,14 +312,15 @@ func Read(ctx context.Context, known *Known, asked Asked) (*Preview, error) {
 	now := asked.Now.In(asked.Zone)
 	// The model is told what fits. Its answer is checked against all the
 	// person has: with their names whole, as they are given back.
-	fitted := known.fitted()
+	system := prompt(now)
+	fitted := known.fitted(text, asked.List, max(0, ai.Holds()-len(system)-len(text)-schemaSize))
 	given, err := document(fitted, text)
 	if err != nil {
 		return nil, err
 	}
 	answer, err := ai.Chat(ctx, ai.Request{
 		Messages: []ai.Message{
-			{Role: "system", Content: prompt(now)},
+			{Role: "system", Content: system},
 			{Role: "user", Content: given},
 		},
 		Schema: schema(fitted),
@@ -346,11 +366,20 @@ func check(known *Known, defaultList int64, text string, model *said, now time.T
 
 	if name := strings.TrimSpace(model.List); name != "" {
 		list, ok := named(known.Lists, name, func(l List) string { return told(l.Title) })
-		// Two lists of one name: the one the task goes to anyway is the one meant.
+		// Two lists of one name, as the model was told it: the one the task
+		// goes to anyway is the one meant, or else the one the sentence says.
 		if ok && defaultList != list.ID {
+			said := says(text, list.Title)
 			for _, own := range known.Lists {
-				if own.ID == defaultList && strings.EqualFold(own.Title, list.Title) {
+				if !strings.EqualFold(told(own.Title), told(list.Title)) {
+					continue
+				}
+				if own.ID == defaultList {
 					list = own
+					break
+				}
+				if !said && says(text, own.Title) {
+					list, said = own, true
 				}
 			}
 		}

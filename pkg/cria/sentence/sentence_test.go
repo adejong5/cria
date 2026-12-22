@@ -152,6 +152,32 @@ func TestRead(t *testing.T) {
 		assert.Len(t, many.Lists, 200, "what the person has is left as it is")
 		assert.Len(t, many.Lists[0].Title, 244)
 
+		// The list that is said, and the one the task goes to anyway, are
+		// told before the others: the last two of two hundred here.
+		_, err = sentence.Read(ctx, many, sentence.Asked{Text: "x in " + many.Lists[199].Title, List: 199, Now: now, Zone: zone})
+		require.NoError(t, err)
+		f.Set(func(f *aitest.Fake) { asked = f.Asked[len(f.Asked)-1] })
+		require.NoError(t, json.Unmarshal([]byte(asked.Messages[1].Content), &given))
+		assert.Equal(t, []string{"198 " + strings.Repeat("a", 116), "199 " + strings.Repeat("a", 116), first}, given.Lists[:3])
+
+		// A name cut at a space is told without it, and found. Two lists
+		// alike as far as they are told: the one that is said whole.
+		spaced := household()
+		long := strings.Repeat("b", 119) + " "
+		spaced.Lists = append(spaced.Lists, sentence.List{ID: 7, Title: long + "one"}, sentence.List{ID: 8, Title: long + "two"})
+		f.Set(func(f *aitest.Fake) {
+			f.Answer = func(aitest.Asked) ai.Message {
+				return aitest.JSON(t, answer(map[string]any{"title": "X", "list": strings.Repeat("b", 119)}))
+			}
+		})
+		got, err = sentence.Read(ctx, spaced, sentence.Asked{Text: "x in " + long + "two", List: 2, Now: now, Zone: zone})
+		require.NoError(t, err)
+		assert.Equal(t, int64(8), got.ListID)
+		assert.Empty(t, got.LeftOut)
+		f.Set(func(f *aitest.Fake) { asked = f.Asked[len(f.Asked)-1] })
+		require.NoError(t, json.Unmarshal([]byte(asked.Messages[1].Content), &given))
+		assert.Contains(t, given.Lists, strings.Repeat("b", 119))
+
 		aitest.ContextSize(t, 32000)
 		_, err = sentence.Read(ctx, many, sentence.Asked{Text: "x", Now: now, Zone: zone})
 		require.NoError(t, err)
