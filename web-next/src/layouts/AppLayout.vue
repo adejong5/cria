@@ -159,12 +159,12 @@ import {CLASSIC_HOME} from '@/router/classic'
 import {provideScreen} from '@/layouts/screen'
 import {useWide} from '@/layouts/wide'
 
+const secondary = useSecondaryNavigation()
+
 // The panel's code is loaded when a task is first opened: its editor is
 // the largest part of the app. When that fails (an update took the file
 // away, the connection dropped) it is said in the panel's place, and
 // tried again with the next task.
-const secondary = useSecondaryNavigation()
-
 const TaskPanel = shallowRef<Component>()
 const panelFailed = ref(false)
 
