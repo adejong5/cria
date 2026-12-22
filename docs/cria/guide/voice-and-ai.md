@@ -63,7 +63,7 @@ What counts as taken, for you and for everyone who shares with you:
 - tasks that already have a time,
 - the hours each person sleeps and works.
 
-Set your own hours under **Settings**, in **Hours kept free of tasks**. Until you do, Cria takes it that you sleep from 10 pm to 7 am and keeps no working hours free.
+Set your own hours under **Settings**, in **Hours kept free of tasks**. Until you do, Cria takes it that you sleep from 10 pm to 7 am and keeps no working hours free. Your hours are in the time zone you were in when you first set them, and stay in it when you change them somewhere else: the settings say which it is, and let you move them to where you are.
 
 - Times are looked for until the task is due. A task with no due date, or one that is overdue, gets the week ahead.
 - Nothing of someone else's is looked at unless they have named you under **People who may find a time for tasks that are given to me**, in the same part of their settings. Otherwise Cria says under the times that they don't share with you, and the times may not suit them. Someone who shares shows only when they are free, never what they are doing. Usernames have to be written exactly, capitals too: Cria doesn't say whether a name is someone's.

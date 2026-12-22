@@ -81,11 +81,25 @@
 					They see times when you are free, by your calendars, your tasks with a time and these hours, and never what you are doing at another time. For anyone else, nothing of yours is looked at. Write each username exactly: Cria doesn't say whether a name is someone's.
 				</span>
 			</label>
+			<p
+				v-if="kept"
+				class="flex flex-wrap items-center gap-3 text-sm text-muted"
+				data-hours-zone
+			>
+				These hours are in {{ kept }} time.
+				<CButton
+					v-if="kept !== zone"
+					@click="save({timezone: zone})"
+				>
+					Use {{ zone }} time
+				</CButton>
+			</p>
 		</template>
 	</SettingsSection>
 </template>
 
 <script setup lang="ts">
+import {computed} from 'vue'
 import {sayProblem} from '@/client/problem'
 import {type Hours, useAi, useHours, useSaveHours} from '@/client/queries/ai'
 import SettingsSection from '@/components/settings/SettingsSection.vue'
@@ -120,14 +134,21 @@ const saving = useSaveHours()
 const {zone} = useNow()
 const {attempt, said, problem} = useAttempt()
 
-/** Saves the hours with a change, as hours in the time zone the person is in now. */
+/** The time zone the saved hours are in: empty for hours that were never saved. */
+const kept = computed(() => hours.data.value?.timezone ?? '')
+
+/**
+ * Saves the hours with a change. They stay in the time zone they are in:
+ * a change made on a journey doesn't move a person's night. Hours that
+ * were never saved are in the time zone the person is in now.
+ */
 function save(change: Partial<Hours>): Promise<boolean> {
 	// As they show now: with a change that is still being saved.
 	const now = hours.data.value
 	if (!now) {
 		return Promise.resolve(false)
 	}
-	return attempt('Your hours are saved.', 'That couldn\'t be saved. Try again.', () => saving.mutateAsync({...now, ...change, timezone: zone.value}))
+	return attempt('Your hours are saved.', 'That couldn\'t be saved. Try again.', () => saving.mutateAsync({...now, ...change, timezone: change.timezone ?? (now.timezone || zone.value)}))
 }
 
 async function setTime(field: Time, input: HTMLInputElement): Promise<void> {

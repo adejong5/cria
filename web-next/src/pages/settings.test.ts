@@ -308,6 +308,19 @@ describe('hours kept free of tasks', () => {
 		expect(wrapper.findAll('[data-hours-day]').filter(each => (each.element as HTMLInputElement).checked)).toHaveLength(2)
 	})
 
+	it('stay in the time zone they were saved in, until the person says otherwise', async () => {
+		const {wrapper, sent} = await open(home({}, {ai: {ready: true, hours: {timezone: 'Pacific/Kiritimati'}}}))
+		expect(wrapper.find('[data-hours-zone]').text()).toContain('These hours are in Pacific/Kiritimati time.')
+		await wrapper.find('[data-hours-day="1"]').setValue(true)
+		await flushPromises()
+		expect((hours(sent)[0] as {timezone: string}).timezone).toBe('Pacific/Kiritimati')
+		await wrapper.find('[data-hours-zone] button').trigger('click')
+		await flushPromises()
+		const here = (hours(sent)[1] as {timezone: string}).timezone
+		expect(here).not.toBe('Pacific/Kiritimati')
+		expect(wrapper.find('[data-hours-zone]').text()).toBe(`These hours are in ${here} time.`)
+	})
+
 	it('say so when they couldn\'t be loaded, and can be asked for again', async () => {
 		let down = true
 		const {wrapper} = await open(home({}, {ai: {ready: true}, refuses: (path, method) => down && path === '/ai/schedule/hours' && method === 'GET'}))

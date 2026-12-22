@@ -115,9 +115,7 @@
 						:timed="hasTime"
 						:changed="task.updated"
 					/>
-					<!-- Not for a task that takes longer than a time is found for: taking a shorter one would cut it short. -->
 					<FindTime
-						v-if="(length ?? 0) <= MAX_MINUTES"
 						:task="id"
 						:zone="zone"
 						:here="mine"
@@ -346,7 +344,6 @@ import {computed, onBeforeUnmount, onMounted, ref, useId, useTemplateRef, watch}
 import {useRouter} from 'vue-router'
 import {useSession} from '@/auth/session'
 import {ApiProblem, sayProblem} from '@/client/problem'
-import {MAX_MINUTES} from '@/client/queries/ai'
 import {isKnownLabel, useLabels} from '@/client/queries/labels'
 import {CAN_WRITE, mayChangeTasks, takesTasks, useLists} from '@/client/queries/lists'
 import {useListPeople} from '@/client/queries/people'

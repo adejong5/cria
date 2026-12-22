@@ -1,6 +1,7 @@
 <template>
+	<!-- Not for a task that takes longer than a time is found for: taking a shorter one would cut it short. -->
 	<div
-		v-if="ready"
+		v-if="ready && (minutes ?? 0) <= MAX_MINUTES"
 		class="flex flex-col gap-2"
 		data-find
 	>
@@ -87,7 +88,7 @@
 <script setup lang="ts">
 import {computed, onBeforeUnmount, ref, watch} from 'vue'
 import {sayProblem} from '@/client/problem'
-import {findTimes, type FoundTime, type FoundTimes, useAi} from '@/client/queries/ai'
+import {findTimes, type FoundTime, type FoundTimes, MAX_MINUTES, MIN_MINUTES, useAi} from '@/client/queries/ai'
 import CButton from '@/components/ui/CButton.vue'
 import {type Day, dayIn, dayLabel, minutesIn, timeIn} from '@/tasks/days'
 import type {When} from '@/tasks/edit'
@@ -144,7 +145,7 @@ async function look(): Promise<void> {
 	problem.value = ''
 	found.value = null
 	try {
-		const times = await findTimes(props.task, props.here, props.minutes, mine.signal)
+		const times = await findTimes(props.task, props.here, props.minutes === undefined ? undefined : Math.max(MIN_MINUTES, props.minutes), mine.signal)
 		if (asking === mine) {
 			found.value = times
 		}
