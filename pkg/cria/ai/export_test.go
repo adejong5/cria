@@ -15,12 +15,8 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package ai
 
-// OnTurn calls a function when a question's turn begins and when it ends,
-// and returns the way back.
-func OnTurn(fn func(begins bool)) (restore func()) {
-	onTurn = fn
-	return func() { onTurn = nil }
-}
+// WaitingTurn is how many questions wait their turn with everyone's.
+func WaitingTurn() int64 { return waitingTurn.Load() }
 
 // HoldTurn takes the turn, as a question that doesn't end, and returns what
 // gives it back.
