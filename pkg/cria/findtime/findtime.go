@@ -198,8 +198,9 @@ func Find(ctx context.Context, asked Asked) (*Times, error) {
 		return nil, &ErrTooOften{}
 	}
 	for _, owner := range about.met {
+		// Tied when it can be: one that couldn't be is tied the next time its person asks.
 		if err := bind(owner, about.asker); err != nil {
-			return nil, err
+			log.Errorf("[Cria AI] A name couldn't be tied to its account: %s", err)
 		}
 	}
 	out := &Times{Slots: []Slot{}, Timezone: asked.Zone.String(), Minutes: asked.Minutes, CalendarsMissing: []string{}, NotSharing: about.private, UntilDue: about.untilDue}

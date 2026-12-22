@@ -163,16 +163,20 @@ function say(time: FoundTime): string {
 	return `${dayLabel(dayIn(time.start, props.zone), props.today)}, ${timeIn(time.start, props.zone)} to ${timeIn(time.end, props.zone)}`
 }
 
+/** Names as they are said: "a", "a and b", "a, b and c". */
+function listNames(names: string[]): string {
+	return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
+}
+
 const missing = computed(() => {
 	const names = found.value?.missing ?? []
-	const who = names.length === 1 ? `${names[0]}'s calendar` : `The calendars of ${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
+	const who = names.length === 1 ? `${names[0]}'s calendar` : `The calendars of ${listNames(names)}`
 	return `${who} couldn't be looked at: no Google account is linked, or Google didn't answer. Their tasks and hours were counted.`
 })
 
 const notSharing = computed(() => {
 	const names = found.value?.notSharing ?? []
-	const who = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
-	return `${who} ${names.length === 1 ? 'hasn\'t' : 'haven\'t'} named you as someone who may find a time for them: nothing of theirs was looked at, and these times may not suit them. They can name you in their settings.`
+	return `${listNames(names)} ${names.length === 1 ? 'hasn\'t' : 'haven\'t'} named you as someone who may find a time for them: nothing of theirs was looked at, and these times may not suit them. They can name you in their settings.`
 })
 
 function take(time: FoundTime): void {
