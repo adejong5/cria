@@ -36,8 +36,6 @@ import (
 	"code.vikunja.io/api/pkg/cria/ai"
 	"code.vikunja.io/api/pkg/cria/schedule"
 	"code.vikunja.io/api/pkg/log"
-
-	"github.com/teambition/rrule-go"
 )
 
 const (
@@ -329,13 +327,18 @@ func check(known *Known, defaultList int64, text string, model *said, now time.T
 	day, clock, timed := due(model, now, leaveOut)
 	rule := strings.TrimPrefix(strings.ToUpper(strings.TrimSpace(model.Repeat)), "RRULE:")
 	if rule != "" {
-		// A task that repeats is due: on the day said, or on the rule's first day from today.
-		on := day
-		if on.IsZero() {
-			on = first(rule, now)
+		// A task that repeats is due on a day of its rule: the first from the
+		// day said on, or from today. "Every Tuesday" with a Wednesday for
+		// its day is due the Tuesday after. The rule is checked before a day
+		// is asked of it: one that falls on no day would be searched for one
+		// to the calendar's end.
+		from := day
+		if from.IsZero() {
+			from = now
 		}
+		_, on, err := schedule.FirstDay(rule, now.Location(), from)
 		// A rule that doesn't hold leaves no day of its own behind.
-		if on.IsZero() {
+		if err != nil || on.IsZero() {
 			leaveOut(FieldRepeat)
 		} else if normal, err := schedule.ParseRule(rule, now.Location(), at(on, clock)); err == nil {
 			out.Repeat, day = normal, on
@@ -426,28 +429,6 @@ func at(day, clock time.Time) time.Time {
 	return time.Date(day.Year(), day.Month(), day.Day(), clock.Hour(), clock.Minute(), 0, 0, day.Location())
 }
 
-// first is the first day a rule falls on from today, or zero for a rule
-// that falls on none or is no rule.
-func first(rule string, now time.Time) time.Time {
-	if len(rule) > schedule.MaxRuleLength {
-		return time.Time{}
-	}
-	opt, err := rrule.StrToROptionInLocation(rule, now.Location())
-	if err != nil || opt.Freq > rrule.DAILY {
-		return time.Time{}
-	}
-	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
-	opt.Dtstart = today
-	// Only the first one is wanted.
-	opt.Count, opt.Until = 0, time.Time{}
-	set, err := rrule.NewRRule(*opt)
-	if err != nil {
-		return time.Time{}
-	}
-	// The rule's own first day: a start that isn't one of its days doesn't count.
-	return set.After(today, true)
-}
-
 // given are the people the model named that the tasks of a list can be
 // given to. For one that is nobody, or none of that list's, leaveOut is
 // called. A list that wasn't asked about beforehand is asked now.
@@ -492,23 +473,44 @@ func named[T any](all []T, name string, of func(T) string) (found T, ok bool) {
 }
 
 // says is whether a sentence has a name in it: its letters and digits, in
-// their order, without minding capitals, spaces or signs. A name without
-// letters or digits (a sign, a picture) is said when the sentence has it
-// as it is written.
+// their order, as whole words, without minding capitals, signs or how the
+// words are parted ("to-do" is said by "todo" and by "to do"). A name
+// inside a longer word is not said: "Work" isn't by "homework". Where
+// words are written without spaces between them, it is said wherever it
+// stands. A name without letters or digits (a sign, a picture) is said
+// when the sentence has it as it is written.
 func says(text, name string) bool {
-	plain := func(s string) string {
-		return strings.Map(func(r rune) rune {
-			if unicode.IsLetter(r) || unicode.IsDigit(r) {
-				return unicode.ToLower(r)
+	words := func(s string) []string {
+		return strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+	}
+	said := strings.Join(words(name), "")
+	if said == "" {
+		name = strings.TrimSpace(name)
+		return name != "" && strings.Contains(text, name)
+	}
+	in := words(text)
+	if strings.IndexFunc(said, unspaced) >= 0 {
+		return strings.Contains(strings.Join(in, ""), said)
+	}
+	// Any run of whole words that, put together, is the name.
+	for start := range in {
+		rest := said
+		for _, word := range in[start:] {
+			if !strings.HasPrefix(rest, word) {
+				break
 			}
-			return -1
-		}, s)
+			if rest = rest[len(word):]; rest == "" {
+				return true
+			}
+		}
 	}
-	if said := plain(name); said != "" {
-		return strings.Contains(plain(text), said)
-	}
-	name = strings.TrimSpace(name)
-	return name != "" && strings.Contains(text, name)
+	return false
+}
+
+// unspaced is whether a letter is of a script written without spaces
+// between words.
+func unspaced(r rune) bool {
+	return unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Thai, unicode.Lao, unicode.Khmer, unicode.Myanmar)
 }
 
 // cut is text, no longer than limit characters.

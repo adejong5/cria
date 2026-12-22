@@ -59,8 +59,14 @@ const (
 	// MaxText is the most of what was heard that is given back, in
 	// characters: what the task reader takes.
 	MaxText = 1000
-	// timeout is how long one clip may take, waiting its turn included.
+	// timeout is how long the speech server may take over one clip, once
+	// its turn has come. The app records a minute at the most (MAX_SECONDS
+	// in web-next/src/tasks/recorder.ts): that is the longest clip this
+	// has to be enough for.
 	timeout = time.Minute
+	// waitFor is how long a clip may wait its turn before that: two
+	// clips of others, each taking as long as it may.
+	waitFor = 2 * timeout
 	// maxAnswer is the most of an answer that is read.
 	maxAnswer = 1 << 20
 )
@@ -194,8 +200,6 @@ func Transcribe(ctx context.Context, user int64, clip io.ReadSeeker, contentType
 	}
 	base, model, language := BaseURL(), Model(), Language()
 	sender := ctx
-	ctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
 	// failed is what no answer comes to: who sent the clip has gone, which
 	// is no error of the server's, or the speech server didn't do it.
 	failed := func(why string) (string, error) {
@@ -219,11 +223,17 @@ func Transcribe(ctx context.Context, user int64, clip io.ReadSeeker, contentType
 		place.Leave()
 		return "", err
 	}
-	leave, err := place.Enter(ctx)
+	// The wait has its own time: a clip that waited behind another's still
+	// has all of its own once its turn comes.
+	waiting, waited := context.WithTimeout(sender, waitFor)
+	leave, err := place.Enter(waiting)
+	waited()
 	if err != nil {
 		return failed("The speech-to-text server was busy for too long")
 	}
 	defer leave()
+	ctx, cancel := context.WithTimeout(sender, timeout)
+	defer cancel()
 
 	body, formType, length, err := form(clip, size, kind, model, language)
 	if err != nil {

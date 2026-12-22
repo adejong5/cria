@@ -348,3 +348,32 @@ func TestNextCountsTheWholeLastDayForAnAllDayTask(t *testing.T) {
 	require.NoError(t, err)
 	assert.Zero(t, occ.Next, "timed: 9:00 on the 12th is after UNTIL")
 }
+
+func TestFirstDay(t *testing.T) {
+	loc, err := time.LoadLocation("Europe/Berlin")
+	require.NoError(t, err)
+	// A Wednesday.
+	day := time.Date(2026, 12, 23, 15, 0, 0, 0, loc)
+
+	normal, first, err := FirstDay("RRULE:FREQ=WEEKLY;BYDAY=TU", loc, day)
+	require.NoError(t, err)
+	assert.Equal(t, "FREQ=WEEKLY;BYDAY=TU", normal)
+	assert.Equal(t, time.Date(2026, 12, 29, 0, 0, 0, 0, loc), first, "the rule's next day")
+
+	_, first, err = FirstDay("FREQ=WEEKLY;BYDAY=WE", loc, day)
+	require.NoError(t, err)
+	assert.Equal(t, time.Date(2026, 12, 23, 0, 0, 0, 0, loc), first, "the day itself when the rule falls on it")
+
+	_, first, err = FirstDay("FREQ=DAILY;COUNT=1;UNTIL=20200101T000000Z", loc, day)
+	require.NoError(t, err)
+	assert.False(t, first.IsZero(), "a rule that has run out still has a first day")
+
+	// One that falls on no day is refused before a day is looked for.
+	begun := time.Now()
+	_, _, err = FirstDay("FREQ=DAILY;BYMONTH=2;BYMONTHDAY=30", loc, day)
+	require.Error(t, err)
+	assert.Less(t, time.Since(begun), 5*time.Second)
+
+	_, _, err = FirstDay("FREQ=HOURLY", loc, day)
+	require.Error(t, err)
+}
