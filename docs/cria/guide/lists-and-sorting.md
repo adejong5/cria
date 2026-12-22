@@ -17,7 +17,7 @@ In the new app, groups fold open and closed in the sidebar, and the app remember
 
 To move a list, drag it: onto the upper or lower edge of another list to put it before or after that one, onto its middle to put it inside. With a keyboard, open the list's menu (the three dots): it has **Move up**, **Move down**, **Move into** the list above, and **Move out of its group**.
 
-The same menu makes a new list inside a list, edits its name, colour and group, archives it, and deletes it. Deleting says what goes with the list. It all goes to the trash for 30 days, and **Undo** brings it straight back. Archived lists are on the **Lists** screen under **Show archived lists**.
+The same menu makes a new list inside a list, edits its name, colour and group, archives it, and deletes it. A list you have open has the menu beside its name too, without the moving, so on a phone, where the lists aren't beside it, you change a list from where you are. Deleting says what goes with the list. It all goes to the trash for 30 days, and **Undo** brings it straight back. Archived lists are on the **Lists** screen under **Show archived lists**.
 
 The Inbox isn't among the lists: it is the first entry of the navigation.
 

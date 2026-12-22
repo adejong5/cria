@@ -438,6 +438,48 @@ describe('a store', () => {
 		expect(failed.wrapper.find('section[data-department]').exists()).toBe(false)
 	})
 
+	it('hides what is checked off, and shows it again, from a button beside its heading: kept for the next visit', async () => {
+		byDepartment()
+		const {wrapper} = await open(shop())
+		const toggle = () => wrapper.find('[data-checked-off-toggle]')
+		expect(toggle().text()).toBe('Hide')
+		expect(toggle().attributes('aria-expanded')).toBe('true')
+		await toggle().trigger('click')
+		await flushPromises()
+		expect(checkedOff(wrapper)).toEqual([])
+		expect(wrapper.text()).toContain('Checked off')
+		expect(toggle().text()).toBe('Show')
+		expect(toggle().attributes('aria-expanded')).toBe('false')
+		// What is still to get stays as it was.
+		expect(walk(wrapper)[0]).toBe('Produce: Apples, Bananas')
+		wrapper.unmount()
+
+		resetDoneShown()
+		const again = await open(shop())
+		expect(checkedOff(again.wrapper)).toEqual([])
+		await again.wrapper.find('[data-checked-off-toggle]').trigger('click')
+		await flushPromises()
+		expect(checkedOff(again.wrapper)).toEqual(['Bread'])
+	})
+
+	it('has a menu beside its name, to change the list from where it is looked at', async () => {
+		byDepartment()
+		const {wrapper, sent} = await open(shop())
+		const menu = wrapper.find('button[aria-haspopup="menu"][aria-label="More for Corner shop"]')
+		expect(menu.exists()).toBe(true)
+		await menu.trigger('click')
+		expect(wrapper.findAll('[role="menuitem"]').map(each => each.text())).toEqual(['Edit…', 'Departments…', 'Share…', 'Archive', 'Delete…'])
+		await wrapper.findAll('[role="menuitem"]')[0]!.trigger('click')
+		await flushPromises()
+		const title = dialog(wrapper).find('input')
+		expect((title.element as HTMLInputElement).value).toBe('Corner shop')
+		await title.setValue('Corner market')
+		await dialog(wrapper).find('form').trigger('submit')
+		await flushPromises()
+		expect(sent.some(each => each.method === 'PUT' && each.path === '/projects/2')).toBe(true)
+		expect(wrapper.find('h1').text()).toBe('Corner market')
+	})
+
 	it('keeps the way to its departments when nothing is left to get', async () => {
 		byDepartment()
 		const world = shop()

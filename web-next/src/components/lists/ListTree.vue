@@ -164,6 +164,7 @@ import ListDialog from '@/components/lists/ListDialog.vue'
 import ShareListDialog from '@/components/lists/ShareListDialog.vue'
 import {sayProblem} from '@/client/problem'
 import {CAN_ADMIN, CAN_WRITE, placed, type Save, takesTasks, useLists, useSaveList} from '@/client/queries/lists'
+import {useArchiveList} from '@/lists/archive'
 import {cssColour} from '@/lists/colours'
 import {useFolded} from '@/lists/folded'
 import {useSession} from '@/auth/session'
@@ -388,18 +389,12 @@ watch(rows, async () => {
 	root.value?.querySelector<HTMLElement>(`[data-list="${moving.id}"] button[aria-haspopup="menu"]`)?.focus()
 }, {flush: 'post'})
 
+const archiveList = useArchiveList()
+
 async function archive(node: ListNode): Promise<void> {
-	const list = node.list
-	if (!await saved({list: {...list, is_archived: true}}, `“${list.title ?? ''}” couldn't be archived.`)) {
-		return
+	if (await archiveList(node.list)) {
+		leaveIfOpen(node)
 	}
-	leaveIfOpen(node)
-	show(`“${list.title ?? ''}” is archived.`, {
-		action: {
-			label: 'Undo',
-			run: () => void saved({list: {...list, is_archived: false}}, 'The list couldn\'t be brought back.'),
-		},
-	})
 }
 
 /** A list that is gone can't stay open: on to all the lists. */

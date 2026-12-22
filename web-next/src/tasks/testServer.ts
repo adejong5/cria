@@ -468,6 +468,16 @@ export function server(world: World) {
 			// As the server does: the saved filters are listed too, each under an id below -1.
 			return json({items: [...world.lists, ...filters.map(each => ({id: -each.id - 1, title: each.title, max_permission: 2, views: each.noView ? [] : [{id: each.id + 500, view_kind: 'list'}]}))], page: 1, total_pages: 1})
 		}
+		if (input.method === 'PUT' && parts[0] === 'projects' && parts.length === 2) {
+			// A list is changed: kept, so that it is listed as it is now.
+			const at = world.lists.findIndex(each => each.id === id)
+			if (at < 0) {
+				return problem(404, 'Not Found')
+			}
+			sent.push({method: input.method, path, body})
+			world.lists[at] = {...world.lists[at]!, ...(body as object), id}
+			return json(world.lists[at])
+		}
 		if (parts[0] === 'projects' && parts[2] === 'departments') {
 			const departments = (world.departments ??= [])
 			const within = (world.inDepartment ??= {})

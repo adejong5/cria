@@ -130,12 +130,22 @@
 			class="flex flex-col gap-1"
 		>
 			<!-- In a store what is checked off stays in sight, at the bottom: a slip is put right there. -->
-			<h2
+			<div
 				v-if="store"
-				class="border-b border-border-strong px-1 pb-1 font-semibold"
+				class="flex items-center justify-between gap-2 border-b border-border-strong px-1"
 			>
-				Checked off
-			</h2>
+				<h2 class="font-semibold">
+					Checked off
+				</h2>
+				<CButton
+					look="plain"
+					:aria-expanded="!checkedOff.hidden.value"
+					data-checked-off-toggle
+					@click="checkedOff.set(!checkedOff.hidden.value)"
+				>
+					{{ checkedOff.hidden.value ? 'Show' : 'Hide' }}
+				</CButton>
+			</div>
 			<CButton
 				v-else
 				look="plain"
@@ -227,7 +237,7 @@ import {fieldsOf, keeps, type Narrow, narrowedBy, narrowFilter, notNarrowed, sav
 import type {List} from '@/lists/tree'
 import type {Task} from '@/tasks/task'
 import {useChecking} from '@/tasks/checking'
-import {useDoneShown} from '@/tasks/doneShown'
+import {useCheckedOffHidden, useDoneShown} from '@/tasks/doneShown'
 import {isBelow, namedParent, parentsOf, treeOf} from '@/tasks/nest'
 import {useNesting} from '@/tasks/nesting'
 import {useNow} from '@/tasks/now'
@@ -294,7 +304,8 @@ const within = (rows: Row[]) => narrow.value.due === null ? rows : rows.filter(r
 
 const open = useListTasks(listId, sort, view, asked)
 const doneShown = useDoneShown()
-const doneWanted = computed(() => doneShown.shown.value || store.value)
+const checkedOff = useCheckedOffHidden()
+const doneWanted = computed(() => store.value ? !checkedOff.hidden.value : doneShown.shown.value)
 const done = useDoneTasks(listId, doneWanted, asked)
 
 // A store is shown whole: the next page is asked for as soon as one has come. Up to this many
