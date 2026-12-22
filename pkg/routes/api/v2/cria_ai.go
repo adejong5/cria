@@ -197,28 +197,21 @@ func criaAITranscribe(ctx context.Context, in *criaAITranscribeInput) (*singleBo
 	return &singleBody[criaTranscript]{Body: &criaTranscript{Text: text}}, nil
 }
 
-// criaMaxListNames is how many lists are read for their names: more than
-// the speech model is told of.
-const criaMaxListNames = 50
-
 // criaListNames are the names of the lists a user sees, for the speech
 // model to write them as they are written: their titles and nothing else
-// of them. Without them the clip is written down all the same: that they
-// couldn't be read is logged, and nothing fails.
+// of them, as many as a prompt can hold. Without them the clip is written
+// down all the same: that they couldn't be read is logged, and nothing
+// fails. The lists are read for as long as the clip's sender is there.
 func criaListNames(ctx context.Context, u *user.User) []string {
-	// Not for a clip whose sender has left: it isn't written down.
-	if ctx.Err() != nil {
-		return nil
-	}
 	s := db.NewReadSession()
 	defer s.Close()
-	names, err := models.CriaProjectTitles(s, u.ID, criaMaxListNames)
+	db.SetSessionContext(ctx, s)
+	names, err := models.CriaProjectTitles(s, u.ID, speech.MaxPromptNames)
 	if err != nil {
-		// One who left meanwhile is no error of the server's.
-		if ctx.Err() != nil {
-			return nil
+		// A sender who left is no error of the server's.
+		if ctx.Err() == nil {
+			log.Errorf("[Cria speech] The lists of user %d couldn't be read for their names: %s", u.ID, err)
 		}
-		log.Errorf("[Cria speech] The lists of user %d couldn't be read for their names: %s", u.ID, err)
 		return nil
 	}
 	return names

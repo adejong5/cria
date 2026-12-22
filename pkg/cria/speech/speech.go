@@ -204,6 +204,10 @@ const (
 	maxPromptName = 50
 )
 
+// MaxPromptNames is how many names a prompt can hold at the most: each
+// takes three characters at the least, with its comma and space.
+const MaxPromptNames = maxPrompt / 3
+
 // Prompt is what the speech model is told beforehand so that it writes
 // names as they are written: the names in one short sentence, each once,
 // as many of the first as fit. Empty without names. It is a nudge, and no
