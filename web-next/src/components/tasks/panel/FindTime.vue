@@ -105,6 +105,8 @@ const props = defineProps<{
 	/** The time zone the person is in: their night and their hours go by it. */
 	here: string
 	today: Day
+	/** How long the task takes, where it says: the times found are that long. */
+	minutes?: number
 }>()
 
 // Taken: when the time starts and when it ends, so that all of it is the task's.
@@ -142,7 +144,7 @@ async function look(): Promise<void> {
 	problem.value = ''
 	found.value = null
 	try {
-		const times = await findTimes(props.task, props.here, mine.signal)
+		const times = await findTimes(props.task, props.here, props.minutes, mine.signal)
 		if (asking === mine) {
 			found.value = times
 		}

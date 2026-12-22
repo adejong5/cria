@@ -1306,6 +1306,15 @@ describe('finding a time for a task', () => {
 		expect(changes(sent)).toEqual(['POST /ai/schedule {"task_id":5,"timezone":"America/Chicago"}'])
 	})
 
+	it('asks for times as long as the task takes, where it says', async () => {
+		const world = finding(() => times)
+		world.tasks = [{...world.tasks![0]!, due_date: '2026-12-24T15:00:00Z', end_date: '2026-12-24T18:00:00Z'}]
+		world.schedules = {5: {has_time: true, timezone: 'America/Chicago'}}
+		const {wrapper, sent} = await open(world)
+		await look(wrapper)
+		expect(changes(sent)).toEqual(['POST /ai/schedule {"task_id":5,"timezone":"America/Chicago","minutes":180}'])
+	})
+
 	it('sets when the task is due, and when it ends, to the time that is taken', async () => {
 		const {wrapper, sent} = await open(finding(() => times))
 		await look(wrapper)

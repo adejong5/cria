@@ -413,8 +413,8 @@ export function server(world: World) {
 			if (world.refuses?.(path, input.method)) {
 				return problem(502, 'the language model gave no answer, try again later', 90061)
 			}
-			const asked = body as {task_id: number, timezone?: string}
-			return json({calendars_missing: [], not_sharing: [], until_due: false, timezone: asked.timezone ?? 'UTC', minutes: 60, ...world.ai?.finds?.(asked.task_id, asked.timezone)})
+			const asked = body as {task_id: number, timezone?: string, minutes?: number}
+			return json({calendars_missing: [], not_sharing: [], until_due: false, timezone: asked.timezone ?? 'UTC', minutes: asked.minutes ?? 60, ...world.ai?.finds?.(asked.task_id, asked.timezone)})
 		}
 		if (path === '/ai/schedule/hours' && (input.method === 'GET' || input.method === 'PUT')) {
 			const hours = {sleep_from: 1320, sleep_to: 420, work_from: 540, work_to: 1020, work_days: [], timezone: '', shared_with: [], ...world.ai?.hours}

@@ -23,6 +23,18 @@ export function useTaskDates(
 	const due = computed(() => whenOf(task.value?.due_date, hasTime.value, zone.value))
 	const start = computed(() => whenOf(task.value?.start_date, hasTime.value, zone.value))
 	const end = computed(() => whenOf(task.value?.end_date, hasTime.value, zone.value))
+	/**
+	 * How long the task takes, in minutes: from when it is due until it ends,
+	 * for one with a time of day that ends later. Between a quarter of an hour
+	 * and eight hours, which is what a time can be found for.
+	 */
+	const length = computed(() => {
+		const from = instantOf(task.value?.due_date), to = instantOf(task.value?.end_date)
+		if (!hasTime.value || !from || !to || to <= from) {
+			return undefined
+		}
+		return Math.min(480, Math.max(15, Math.round((to.getTime() - from.getTime()) / 60000)))
+	})
 	/** The dates the task has: a reminder can count from these. */
 	const dated = computed<Anchor[]>(() => (['due_date', 'start_date', 'end_date'] as const).filter(field => instantOf(task.value?.[field]) !== null))
 
@@ -81,5 +93,5 @@ export function useTaskDates(
 			: `A day in ${there}.`
 	})
 
-	return {zone, hasTime, due, start, end, dated, setDue, setStretch, setOther, setZone, zones, dueHint}
+	return {zone, hasTime, due, start, end, length, dated, setDue, setStretch, setOther, setZone, zones, dueHint}
 }

@@ -120,6 +120,7 @@
 						:zone="zone"
 						:here="mine"
 						:today="today"
+						:minutes="length"
 						@take="setStretch"
 					/>
 				</div>
@@ -533,7 +534,7 @@ function checkSubtask(subtask: Task, done: boolean): void {
 
 // Its dates, in the task's own time zone.
 
-const {zone, hasTime, due, start, end, dated, setDue, setStretch, setOther, setZone, zones, dueHint} = useTaskDates(task, schedule, mine, today,
+const {zone, hasTime, due, start, end, length, dated, setDue, setStretch, setOther, setZone, zones, dueHint} = useTaskDates(task, schedule, mine, today,
 	(fields, timing) => void save(() => changes.set(props.id, fields, timing)))
 /** Whether "Start, end and time zone" is folded out. */
 const more = ref(false)

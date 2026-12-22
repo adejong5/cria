@@ -66,6 +66,8 @@ It answers 422 (code 90070) for a question of nothing but spaces, 503 (90060) wi
 {"task_id": 12, "minutes": 60, "timezone": "Europe/Berlin"}
 ```
 
+`minutes` is how long the time should be, an hour when it isn't named. The app names it for a task that says how long it takes: one with a time of day that ends after it is due.
+
 The answer is `slots` (each with `start`, `end` and the model's `reason`), `timezone`, `minutes`, `until_due` (whether times were looked for only until the task is due), `calendars_missing` (the usernames of those whose Google calendar couldn't be looked at) and `not_sharing` (those who haven't named the user as someone who may find a time for them).
 
 How it works (`pkg/cria/findtime`):

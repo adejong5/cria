@@ -147,8 +147,8 @@ export interface FoundTimes {
  * is free, of which the model picks up to three. Nothing is changed.
  * It takes a while: calendars are read, and the model is asked.
  */
-export async function findTimes(task: number, zone: string, signal?: AbortSignal): Promise<FoundTimes> {
-	const found = (await criaAiSchedule({body: {task_id: task, timezone: zone}, signal})).data
+export async function findTimes(task: number, zone: string, minutes?: number, signal?: AbortSignal): Promise<FoundTimes> {
+	const found = (await criaAiSchedule({body: {task_id: task, timezone: zone, ...(minutes === undefined ? {} : {minutes})}, signal})).data
 	return {
 		times: (found.slots ?? []).flatMap(each => {
 			const start = new Date(each.start ?? ''), end = new Date(each.end ?? '')
