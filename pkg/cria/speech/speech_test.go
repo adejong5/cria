@@ -74,7 +74,7 @@ func TestTranscribe(t *testing.T) {
 		assert.Equal(t, "Take the bins out every Tuesday.", text)
 		assert.Equal(t, []speechtest.Clip{{
 			Path: "/v1/audio/transcriptions", Model: speechtest.Model, Format: "json",
-			Name: "clip.webm", Kind: "audio/webm", Audio: []byte(webm + " and so on"),
+			Name: "clip.webm", Kind: "audio/webm", Audio: []byte(webm + " and so on"), Whole: true,
 		}}, f.Got())
 	})
 

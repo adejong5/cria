@@ -161,32 +161,32 @@ func Kind(contentType string) string {
 }
 
 // looked is what is wrong with a clip of a kind, by its size and by what
-// it starts with: nil for one that can be passed on. It leaves the clip
-// at its start.
-func looked(clip io.ReadSeeker, kind string) error {
+// it starts with: no error for one that can be passed on, and its size.
+// It leaves the clip at its start.
+func looked(clip io.ReadSeeker, kind string) (int64, error) {
 	size, err := clip.Seek(0, io.SeekEnd)
 	if err != nil {
-		return fmt.Errorf("speech: measure the clip: %w", err)
+		return 0, fmt.Errorf("speech: measure the clip: %w", err)
 	}
 	if size > MaxClip {
-		return &ErrTooLong{}
+		return 0, &ErrTooLong{}
 	}
 	if _, err := clip.Seek(0, io.SeekStart); err != nil {
-		return fmt.Errorf("speech: go to the start of the clip: %w", err)
+		return 0, fmt.Errorf("speech: go to the start of the clip: %w", err)
 	}
 	// What is passed on to the speech server's decoder is audio by more than its label.
 	head := make([]byte, 16)
 	n, err := io.ReadFull(clip, head)
 	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
-		return fmt.Errorf("speech: read the start of the clip: %w", err)
+		return 0, fmt.Errorf("speech: read the start of the clip: %w", err)
 	}
 	if !startsLike(kind, head[:n]) {
-		return &ErrNotAudio{}
+		return 0, &ErrNotAudio{}
 	}
 	if _, err := clip.Seek(0, io.SeekStart); err != nil {
-		return fmt.Errorf("speech: go to the start of the clip: %w", err)
+		return 0, fmt.Errorf("speech: go to the start of the clip: %w", err)
 	}
-	return nil
+	return size, nil
 }
 
 // startsLike is whether a clip starts the way audio of its kind does. It
@@ -256,7 +256,8 @@ func Transcribe(ctx context.Context, user int64, clip io.ReadSeeker, contentType
 	// What can be said of a clip without the speech server is said before
 	// it waits: one that is refused holds up nobody, and is refused for
 	// what it is however long the line.
-	if err := looked(clip, kind); err != nil {
+	size, err := looked(clip, kind)
+	if err != nil {
 		place.Leave()
 		return "", err
 	}
@@ -266,38 +267,38 @@ func Transcribe(ctx context.Context, user int64, clip io.ReadSeeker, contentType
 	}
 	defer leave()
 
-	// The form is made only now that it is this clip's turn: a clip that
-	// waits is not held a second time by this package.
-	var form bytes.Buffer
-	writer := multipart.NewWriter(&form)
-	part, err := writer.CreatePart(textproto.MIMEHeader{
-		"Content-Disposition": {fmt.Sprintf(`form-data; name="file"; filename=%q`, names[kind])},
-		"Content-Type":        {kind},
-	})
-	if err != nil {
-		return "", fmt.Errorf("speech: start the form for the clip: %w", err)
-	}
-	// Its size was looked at before it waited (looked): no more than a clip may be is copied.
-	if _, err := io.Copy(part, io.LimitReader(clip, MaxClip)); err != nil {
-		return "", fmt.Errorf("speech: read the clip: %w", err)
-	}
+	// The clip is sent as it is read, between the form's start and its end:
+	// it is in memory once, where the request that brought it has it.
 	fields := map[string]string{"model": model, "response_format": "json"}
 	if language != "" {
 		fields["language"] = language
 	}
+	var form bytes.Buffer
+	writer := multipart.NewWriter(&form)
 	for name, value := range fields {
 		if err := writer.WriteField(name, value); err != nil {
 			return "", fmt.Errorf("speech: write the form's %s: %w", name, err)
 		}
 	}
+	if _, err := writer.CreatePart(textproto.MIMEHeader{
+		"Content-Disposition": {fmt.Sprintf(`form-data; name="file"; filename=%q`, names[kind])},
+		"Content-Type":        {kind},
+	}); err != nil {
+		return "", fmt.Errorf("speech: start the form for the clip: %w", err)
+	}
+	start := form.Len()
 	if err := writer.Close(); err != nil {
 		return "", fmt.Errorf("speech: end the form for the clip: %w", err)
 	}
+	written := form.Bytes()
+	body := io.MultiReader(bytes.NewReader(written[:start]), io.LimitReader(clip, size), bytes.NewReader(written[start:]))
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/v1/audio/transcriptions", &form)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/v1/audio/transcriptions", body)
 	if err != nil {
 		return failed("The speech-to-text server's address is no address")
 	}
+	// Its length is known, so it is sent as one body and not in chunks.
+	req.ContentLength = int64(len(written)) + size
 	req.Header.Set("Content-Type", writer.FormDataContentType())
 	resp, err := httpClient().Do(req)
 	if err != nil {
