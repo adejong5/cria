@@ -62,7 +62,7 @@
 					{{ name }}
 				</p>
 				<RouterLink
-					v-for="link in secondaryNavigation"
+					v-for="link in secondary"
 					:key="link.name"
 					:to="{name: link.name}"
 					class="flex items-center gap-2 hover:text-text"
@@ -150,7 +150,7 @@ import QuickAddBar from '@/components/tasks/QuickAddBar.vue'
 import TaskPanelFailed from '@/components/tasks/TaskPanelFailed.vue'
 import CButton from '@/components/ui/CButton.vue'
 import CToasts from '@/components/ui/CToasts.vue'
-import {navigation, phoneNavigation, secondaryNavigation} from '@/layouts/navigation'
+import {navigation, phoneNavigation, useSecondaryNavigation} from '@/layouts/navigation'
 import SignOutButton from '@/components/SignOutButton.vue'
 import FilterNav from '@/components/filters/FilterNav.vue'
 import ListTree from '@/components/lists/ListTree.vue'
@@ -158,6 +158,8 @@ import {useSession} from '@/auth/session'
 import {CLASSIC_HOME} from '@/router/classic'
 import {provideScreen} from '@/layouts/screen'
 import {useWide} from '@/layouts/wide'
+
+const secondary = useSecondaryNavigation()
 
 // The panel's code is loaded when a task is first opened: its editor is
 // the largest part of the app. When that fails (an update took the file

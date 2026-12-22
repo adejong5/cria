@@ -9,9 +9,10 @@ Cria's AI features call a language model through [Ollama](https://ollama.com). Y
 - **Reading a task:** turn a sentence into a task, as structured JSON that Cria checks field by field before showing a preview.
 - **Grocery departments:** pick a department from a store's list, when Cria doesn't already remember one for that item.
 
+- **Questions:** answer questions about your tasks by calling read-only search tools. The model only sees tasks the person asking can see. This needs a model that takes tools: `ollama show <model>` lists `tools` among its capabilities.
+
 Planned, and built on the same setup:
 
-- **Questions:** answer questions about your tasks by calling read-only search tools. The model only sees tasks the person asking can see.
 - **Finding a time:** rank free slots that Cria's own code has already worked out from calendars and tasks.
 
 ## Choosing a model
@@ -19,7 +20,7 @@ Planned, and built on the same setup:
 Cria is built for one consumer graphics card with around 12 to 16 GB of memory. Pick a model that:
 
 - does **JSON schema output** and **tool calling** (Ollama lists these as a model's capabilities),
-- fits in your card's memory together with a context of about 32k tokens.
+- fits in your card's memory together with a context of at least 8k tokens. What Cria asks is made to fit in that; a larger context does no harm.
 
 Mid-size models of the common families, such as Qwen and Gemma, in the 8B to 14B range are a good place to start. Cria turns off the model's "thinking" for speed and asks at temperature 0.
 
@@ -33,6 +34,8 @@ Cria's repository has tests that run against a real model. Each AI feature bring
 CRIA_AI_LIVE_URL=http://127.0.0.1:11434 CRIA_AI_LIVE_MODEL=<model> go test ./pkg/cria/... -run Live -v
 ```
 
+Add `CRIA_AI_LIVE_CONTEXT=<tokens>` to run them with the context size your server will use.
+
 Each test ends with a `SCORE` line that says how much the model got right, and a `WRONG` line for each miss.
 
 ## Connecting Cria
@@ -43,7 +46,7 @@ The settings, see [Cria settings](/self-hosting/cria-settings):
 | --- | --- | --- |
 | `cria.ai.url` | `VIKUNJA_CRIA_AI_URL` | Ollama's address, like `http://ollama:11434` |
 | `cria.ai.model` | `VIKUNJA_CRIA_AI_MODEL` | The model's name, as `ollama list` shows it |
-| `cria.ai.contextsize` | `VIKUNJA_CRIA_AI_CONTEXTSIZE` | Optional: the context to ask for, in tokens, when the model's own is too small |
+| `cria.ai.contextsize` | `VIKUNJA_CRIA_AI_CONTEXTSIZE` | Optional: the context to ask for, in tokens, 8192 unless set. Cria always asks for one, since what Ollama gives by itself can be too small. Set it when something else uses the same model with a size of its own: asking for the same size keeps the model from being loaded again each time. |
 | `cria.ai.timeout` | `VIKUNJA_CRIA_AI_TIMEOUT` | Optional: how many seconds one answer may take, waiting its turn included. 120 unless set |
 
 Keep Ollama on your local network: only the Cria server needs to reach it. The app asks `GET /api/v2/ai` whether the model is there, and shows the AI features only when it is.

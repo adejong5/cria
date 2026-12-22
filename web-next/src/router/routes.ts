@@ -28,6 +28,7 @@ export const routes: RouteRecordRaw[] = [
 	{path: '/settings/notifications', name: 'notification-settings', component: () => import('@/pages/NotificationSettingsPage.vue'), meta: {title: 'Notification settings', needsPerson: true}},
 	{path: '/lists', name: 'lists', component: () => import('@/pages/ListsPage.vue'), meta: {title: 'Lists'}},
 	{path: '/lists/:id(\\d+)', name: 'list', component: () => import('@/pages/ListPage.vue'), meta: {title: 'List', needsPerson: true}},
+	{path: '/ask', name: 'ask', component: () => import('@/pages/AskPage.vue'), meta: {title: 'Ask', needsPerson: true}},
 	{path: '/labels', name: 'labels', component: () => import('@/pages/LabelsPage.vue'), meta: {title: 'Labels', needsPerson: true}},
 	{path: '/labels/:id(\\d+)', name: 'label', component: () => import('@/pages/LabelPage.vue'), meta: {title: 'Label', needsPerson: true}},
 	{path: '/filters/:id(\\d+)', name: 'filter', component: () => import('@/pages/FilterPage.vue'), meta: {title: 'Filter', needsPerson: true}},

@@ -23,6 +23,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"reflect"
+	"strconv"
 	"sync"
 	"testing"
 
@@ -150,6 +151,10 @@ func writeJSON(w http.ResponseWriter, v any) {
 const (
 	LiveURL   = "CRIA_AI_LIVE_URL"
 	LiveModel = "CRIA_AI_LIVE_MODEL"
+	// Optional: the context to ask the model for, in tokens. On a model
+	// server that others use too, name the size they ask for: another
+	// size has the model loaded anew.
+	LiveContext = "CRIA_AI_LIVE_CONTEXT"
 )
 
 // Live points the server at a real model server and model for the test,
@@ -157,6 +162,8 @@ const (
 // model is chosen by: they run by hand, never in CI.
 //
 //	CRIA_AI_LIVE_URL=http://127.0.0.1:11434 CRIA_AI_LIVE_MODEL=<model> go test ./pkg/cria/... -run Live -v
+//
+// CRIA_AI_LIVE_CONTEXT=<tokens> also names the context to ask for.
 func Live(t testing.TB) {
 	t.Helper()
 	base, model := os.Getenv(LiveURL), os.Getenv(LiveModel)
@@ -164,6 +171,21 @@ func Live(t testing.TB) {
 		t.Skipf("no real model: set %s and %s to run this", LiveURL, LiveModel)
 	}
 	t.Cleanup(ai.StandIn(base, model, nil))
+	if size, err := strconv.Atoi(os.Getenv(LiveContext)); err == nil && size > 0 {
+		ContextSize(t, size)
+	}
+}
+
+// ContextSize has the model's context be of a size, in tokens, for the test.
+func ContextSize(t testing.TB, tokens int) {
+	t.Helper()
+	t.Cleanup(ai.StandInContextSize(tokens))
+}
+
+// Timeout has an answer take at most so many seconds, for the test.
+func Timeout(t testing.TB, seconds int) {
+	t.Helper()
+	t.Cleanup(ai.StandInTimeout(seconds))
 }
 
 // Score counts how much of a test set a model got right, and says it at
