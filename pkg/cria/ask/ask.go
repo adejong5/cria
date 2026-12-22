@@ -108,12 +108,15 @@ type Asked struct {
 	// Now is the moment "today" is counted from, and Zone where the person is.
 	Now  time.Time
 	Zone *time.Location
-	// MostGiven is the most the tools give the model for the question, in
+}
+
+// options are what a test changes about a question.
+type options struct {
+	// mostGiven is the most the tools give the model for the question, in
 	// characters, or 0 for as much as the model's context has room for.
-	MostGiven int
-	// Looked is told of every tool call the model makes, when it is set:
-	// a way to see what a model looked up.
-	Looked func(name, arguments string)
+	mostGiven int
+	// looked is told of every tool call the model makes, when it is set.
+	looked func(name, arguments string)
 }
 
 // Answer is what the model said, and the tasks it is about.
@@ -312,6 +315,7 @@ var priorities = map[int64]string{4: "p1", 3: "p2", 2: "p3"}
 // looking is one question being answered: who asks, what they have, and
 // the tasks the tools gave the model so far.
 type looking struct {
+	with  options
 	asked Asked
 	known *has
 	seen  map[int64]AnswerTask
@@ -565,8 +569,8 @@ func (l *looking) get(id int64) any {
 
 // use runs one tool the model asked for, and returns what it is told.
 func (l *looking) use(call ai.ToolCall) string {
-	if l.asked.Looked != nil {
-		l.asked.Looked(call.Function.Name, string(call.Function.Arguments))
+	if l.with.looked != nil {
+		l.with.looked(call.Function.Name, string(call.Function.Arguments))
 	}
 	l.found = map[int64]AnswerTask{}
 	var result any
@@ -627,6 +631,10 @@ func (l *looking) use(call ai.ToolCall) string {
 // more than is answered, and with the errors of package ai when the model
 // gives no answer.
 func Question(ctx context.Context, asked Asked) (*Answer, error) {
+	return question(ctx, asked, options{})
+}
+
+func question(ctx context.Context, asked Asked, with options) (*Answer, error) {
 	text := strings.Join(strings.Fields(asked.Text), " ")
 	if text == "" || utf8.RuneCountInString(text) > MaxQuestion {
 		return nil, &ErrNoQuestion{}
@@ -643,7 +651,7 @@ func Question(ctx context.Context, asked Asked) (*Answer, error) {
 	if err != nil {
 		return nil, err
 	}
-	l := &looking{asked: asked, known: known, seen: map[int64]AnswerTask{}}
+	l := &looking{asked: asked, with: with, known: known, seen: map[int64]AnswerTask{}}
 	// The lists and labels are in the tools, as the only ones that can be named.
 	document, err := json.Marshal(struct {
 		Question string `json:"question"`
@@ -666,8 +674,8 @@ func Question(ctx context.Context, asked Asked) (*Answer, error) {
 		return nil, err
 	}
 	l.room = room(len(messages[0].Content) + len(messages[1].Content) + len(described))
-	if l.asked.MostGiven > 0 {
-		l.room = l.asked.MostGiven
+	if with.mostGiven > 0 {
+		l.room = with.mostGiven
 	}
 	for turn := 1; turn <= maxTurns; turn++ {
 		req := ai.Request{Messages: messages, User: asked.User.ID, Limit: turnTime}

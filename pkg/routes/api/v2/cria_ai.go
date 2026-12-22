@@ -228,9 +228,6 @@ func criaAIAsk(ctx context.Context, in *criaAIAskInput) (*singleBody[criaAnswer]
 	if !ai.Enabled() {
 		return nil, translateDomainError(&ai.ErrNotConfigured{})
 	}
-	if strings.TrimSpace(in.Body.Question) == "" {
-		return nil, translateDomainError(&ask.ErrNoQuestion{})
-	}
 	zone, err := criaZoneNamed(in.Body.Timezone)
 	if err != nil {
 		return nil, translateDomainError(err)
