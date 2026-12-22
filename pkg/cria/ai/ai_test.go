@@ -1,0 +1,240 @@
+// Cria: Built on Vikunja.
+// Copyright 2026-present Cria contributors. All rights reserved.
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU Affero General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+package ai_test
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"os"
+	"sync"
+	"testing"
+	"time"
+
+	"code.vikunja.io/api/pkg/config"
+	"code.vikunja.io/api/pkg/cria/ai"
+	"code.vikunja.io/api/pkg/cria/ai/aitest"
+	"code.vikunja.io/api/pkg/log"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func TestMain(m *testing.M) {
+	log.InitLogger()
+	config.InitDefaultConfig()
+	os.Exit(m.Run())
+}
+
+var ctx = context.Background()
+
+func set(t *testing.T, key config.Key, value any) {
+	t.Helper()
+	old := key.Get()
+	key.Set(value)
+	t.Cleanup(func() { key.Set(old) })
+}
+
+func TestEnabled(t *testing.T) {
+	assert.False(t, ai.Enabled(), "off without an address")
+	assert.Equal(t, ai.Status{}, ai.CurrentStatus(ctx))
+	_, err := ai.Chat(ctx, ai.Request{})
+	require.ErrorAs(t, err, new(*ai.ErrNotConfigured))
+
+	set(t, "cria.ai.url", "ftp://example.com")
+	assert.False(t, ai.Enabled(), "off with an address that is no http address")
+	set(t, "cria.ai.url", " http://ollama.example.com:11434/ ")
+	assert.Equal(t, "http://ollama.example.com:11434", ai.BaseURL())
+	assert.False(t, ai.Enabled(), "off without the name of a model: none is asked by default")
+	set(t, "cria.ai.model", " other:7b ")
+	assert.True(t, ai.Enabled())
+	assert.Equal(t, "other:7b", ai.Model())
+	assert.Zero(t, ai.ContextSize())
+	set(t, "cria.ai.contextsize", 32768)
+	assert.Equal(t, 32768, ai.ContextSize())
+	assert.Equal(t, ai.DefaultTimeout, ai.Timeout())
+	set(t, "cria.ai.timeout", 20)
+	assert.Equal(t, 20*time.Second, ai.Timeout())
+}
+
+func TestChat(t *testing.T) {
+	f := aitest.Start(t)
+	schema := map[string]any{"type": "object", "properties": map[string]any{"n": map[string]any{"type": "integer"}}}
+
+	t.Run("asks without thinking, at temperature 0, with the schema and the tools", func(t *testing.T) {
+		f.Set(func(f *aitest.Fake) { f.Answer = func(aitest.Asked) ai.Message { return aitest.Text(`{"n":3}`) } })
+		answer, err := ai.Chat(ctx, ai.Request{
+			Messages: []ai.Message{{Role: "system", Content: "Count."}, {Role: "user", Content: "one two three"}},
+			Schema:   schema,
+			Tools:    []ai.Tool{{Name: "look", Description: "Looks.", Parameters: schema}},
+		})
+		require.NoError(t, err)
+		assert.Equal(t, `{"n":3}`, answer.Content)
+
+		var asked aitest.Asked
+		f.Set(func(f *aitest.Fake) { asked = f.Asked[len(f.Asked)-1] })
+		assert.Equal(t, aitest.Model, asked.Model)
+		assert.Equal(t, []ai.Message{{Role: "system", Content: "Count."}, {Role: "user", Content: "one two three"}}, asked.Messages)
+		require.NotNil(t, asked.Think)
+		assert.False(t, *asked.Think)
+		require.NotNil(t, asked.Stream)
+		assert.False(t, *asked.Stream)
+		assert.InDelta(t, 0, asked.Options["temperature"], 0)
+		assert.NotContains(t, asked.Options, "num_ctx", "the model server's own context, unless one is set")
+		assert.JSONEq(t, `{"type":"object","properties":{"n":{"type":"integer"}}}`, string(asked.Format))
+		require.Len(t, asked.Tools, 1)
+		assert.JSONEq(t, `{"type":"function","function":{"name":"look","description":"Looks.","parameters":{"type":"object","properties":{"n":{"type":"integer"}}}}}`, string(asked.Tools[0]))
+	})
+
+	t.Run("returns the tools the model asks for", func(t *testing.T) {
+		f.Set(func(f *aitest.Fake) {
+			f.Answer = func(aitest.Asked) ai.Message {
+				call := ai.ToolCall{}
+				call.Function.Name = "look"
+				call.Function.Arguments = json.RawMessage(`{"n":1}`)
+				return ai.Message{Role: "assistant", ToolCalls: []ai.ToolCall{call}}
+			}
+		})
+		answer, err := ai.Chat(ctx, ai.Request{Messages: []ai.Message{{Role: "user", Content: "look"}}})
+		require.NoError(t, err)
+		require.Len(t, answer.ToolCalls, 1)
+		assert.Equal(t, "look", answer.ToolCalls[0].Function.Name)
+		assert.JSONEq(t, `{"n":1}`, string(answer.ToolCalls[0].Function.Arguments))
+	})
+
+	t.Run("a server that refuses, or answers no JSON, is the model being unavailable", func(t *testing.T) {
+		f.Set(func(f *aitest.Fake) { f.Status = http.StatusInternalServerError })
+		_, err := ai.Chat(ctx, ai.Request{})
+		require.ErrorAs(t, err, new(*ai.ErrUnavailable))
+		f.Set(func(f *aitest.Fake) { f.Status = 0 })
+	})
+
+	t.Run("questions go one after another", func(t *testing.T) {
+		var mu sync.Mutex
+		running, most := 0, 0
+		f.Set(func(f *aitest.Fake) {
+			f.Answer = func(aitest.Asked) ai.Message {
+				mu.Lock()
+				defer mu.Unlock()
+				return aitest.Text("{}")
+			}
+		})
+		// The stand-in answers one request at a time itself, so what is
+		// counted is how many calls are past the queue at once.
+		restore := ai.OnTurn(func(begins bool) {
+			mu.Lock()
+			defer mu.Unlock()
+			if begins {
+				running++
+				most = max(most, running)
+			} else {
+				running--
+			}
+		})
+		defer restore()
+		var wait sync.WaitGroup
+		for range 5 {
+			wait.Add(1)
+			go func() {
+				defer wait.Done()
+				_, err := ai.Chat(ctx, ai.Request{})
+				assert.NoError(t, err)
+			}()
+		}
+		wait.Wait()
+		assert.Equal(t, 1, most)
+	})
+
+	t.Run("a question that waits past the time limit fails", func(t *testing.T) {
+		set(t, "cria.ai.timeout", 1)
+		release := ai.HoldTurn()
+		defer release()
+		started := time.Now()
+		_, err := ai.Chat(ctx, ai.Request{})
+		require.ErrorAs(t, err, new(*ai.ErrUnavailable))
+		assert.Less(t, time.Since(started), 5*time.Second)
+	})
+}
+
+func TestStatus(t *testing.T) {
+	f := aitest.Start(t)
+	assert.Equal(t, ai.Status{Enabled: true, Ready: true, Model: aitest.Model}, ai.CurrentStatus(ctx))
+
+	t.Run("a server without the model is not ready", func(t *testing.T) {
+		defer ai.SetModel("missing:1b")()
+		assert.Equal(t, ai.Status{Enabled: true, Ready: false, Model: "missing:1b"}, ai.CurrentStatus(ctx))
+	})
+	t.Run("a name without a tag is its latest", func(t *testing.T) {
+		f.Set(func(f *aitest.Fake) { f.Models = []string{"plain:latest"} })
+		defer ai.SetModel("plain")()
+		assert.True(t, ai.CurrentStatus(ctx).Ready)
+	})
+	t.Run("what the server said is believed for a while", func(t *testing.T) {
+		defer ai.SetModel("kept:1b")()
+		f.Set(func(f *aitest.Fake) { f.Models = []string{"kept:1b"} })
+		require.True(t, ai.CurrentStatus(ctx).Ready)
+		f.Set(func(f *aitest.Fake) { f.Status = http.StatusBadGateway })
+		assert.True(t, ai.CurrentStatus(ctx).Ready, "not asked again so soon")
+		f.Set(func(f *aitest.Fake) { f.Status = 0 })
+	})
+	t.Run("a server that doesn't answer is not ready", func(t *testing.T) {
+		defer ai.SetModel("away:1b")()
+		f.Set(func(f *aitest.Fake) { f.Status = http.StatusBadGateway })
+		assert.Equal(t, ai.Status{Enabled: true, Ready: false, Model: "away:1b"}, ai.CurrentStatus(ctx))
+	})
+}
+
+// TestLiveModel asks a real model for what every feature needs of it: an
+// answer that follows a schema, and a call of a tool. See aitest.Live.
+func TestLiveModel(t *testing.T) {
+	aitest.Live(t)
+	score := aitest.NewScore(t)
+	require.True(t, ai.CurrentStatus(ctx).Ready, "the model server has the model")
+
+	answer, err := ai.Chat(ctx, ai.Request{
+		Messages: []ai.Message{
+			{Role: "system", Content: "Answer with the number of words in what the user says."},
+			{Role: "user", Content: "buy oat milk tomorrow"},
+		},
+		Schema: map[string]any{"type": "object", "properties": map[string]any{"words": map[string]any{"type": "integer"}}, "required": []string{"words"}},
+	})
+	require.NoError(t, err)
+	var counted struct {
+		Words *int `json:"words"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(answer.Content), &counted), "the answer follows the schema")
+	require.NotNil(t, counted.Words)
+	score.Check("the words counted", 4, *counted.Words)
+
+	answer, err = ai.Chat(ctx, ai.Request{
+		Messages: []ai.Message{
+			{Role: "system", Content: "Use the tools to answer."},
+			{Role: "user", Content: "How many tasks are in the list House?"},
+		},
+		Tools: []ai.Tool{{
+			Name: "count_tasks", Description: "Counts the tasks in a list.",
+			Parameters: map[string]any{"type": "object", "properties": map[string]any{"list": map[string]any{"type": "string"}}, "required": []string{"list"}},
+		}},
+	})
+	require.NoError(t, err)
+	require.Len(t, answer.ToolCalls, 1, "the model asks for the tool")
+	score.Check("the tool asked for", "count_tasks", answer.ToolCalls[0].Function.Name)
+	var args struct {
+		List string `json:"list"`
+	}
+	require.NoError(t, json.Unmarshal(answer.ToolCalls[0].Function.Arguments, &args))
+	score.Check("the list asked about", "House", args.List)
+}

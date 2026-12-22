@@ -1,0 +1,182 @@
+// Cria: Built on Vikunja.
+// Copyright 2026-present Cria contributors. All rights reserved.
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU Affero General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+// Package aitest is a stand-in model server for tests: it answers as an
+// Ollama server does, with what the test tells it to.
+package aitest
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"reflect"
+	"sync"
+	"testing"
+
+	"code.vikunja.io/api/pkg/cria/ai"
+)
+
+// Model is the model the stand-in has, and the one the server asks for.
+const Model = "stand-in:1b"
+
+// Asked is one question the stand-in got, as it was sent.
+type Asked struct {
+	Model    string            `json:"model"`
+	Messages []ai.Message      `json:"messages"`
+	Format   json.RawMessage   `json:"format"`
+	Tools    []json.RawMessage `json:"tools"`
+	Think    *bool             `json:"think"`
+	Stream   *bool             `json:"stream"`
+	Options  map[string]any    `json:"options"`
+}
+
+// Fake is the stand-in. Change its fields through Set while it runs.
+type Fake struct {
+	Server *httptest.Server
+
+	mu sync.Mutex
+	// Answer makes the model's turn for a question. Without one the model
+	// answers "{}".
+	Answer func(asked Asked) ai.Message
+	// Models are the models the server says it has.
+	Models []string
+	// Status, when set, is what every request is answered with instead.
+	Status int
+	// Asked holds every question, in order.
+	Asked []Asked
+}
+
+// Start runs a stand-in model server for the test and points the server at it.
+func Start(t testing.TB) *Fake {
+	t.Helper()
+	f := &Fake{Models: []string{Model}}
+	f.Server = httptest.NewServer(http.HandlerFunc(f.serve))
+	t.Cleanup(f.Server.Close)
+	t.Cleanup(ai.StandIn(f.Server.URL, Model, f.Server.Client()))
+	return f
+}
+
+// Set changes the stand-in while it runs.
+func (f *Fake) Set(change func(f *Fake)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	change(f)
+}
+
+// Questions is how many questions the stand-in got.
+func (f *Fake) Questions() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.Asked)
+}
+
+// Text is a model's turn that says this.
+func Text(content string) ai.Message { return ai.Message{Role: "assistant", Content: content} }
+
+// JSON is a model's turn that says this value, as JSON.
+func JSON(t testing.TB, value any) ai.Message {
+	t.Helper()
+	content, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return Text(string(content))
+}
+
+func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.Status != 0 {
+		http.Error(w, `{"error":"no"}`, f.Status)
+		return
+	}
+	switch r.URL.Path {
+	case "/api/tags":
+		models := make([]map[string]string, 0, len(f.Models))
+		for _, name := range f.Models {
+			models = append(models, map[string]string{"name": name})
+		}
+		writeJSON(w, map[string]any{"models": models})
+	case "/api/chat":
+		var asked Asked
+		if err := json.NewDecoder(r.Body).Decode(&asked); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		f.Asked = append(f.Asked, asked)
+		answer := Text("{}")
+		if f.Answer != nil {
+			answer = f.Answer(asked)
+		}
+		writeJSON(w, map[string]any{"model": asked.Model, "message": answer, "done": true})
+	default:
+		http.NotFound(w, r)
+	}
+}
+
+func writeJSON(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(v); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+	}
+}
+
+// The variables a test against a real model server goes by.
+const (
+	LiveURL   = "CRIA_AI_LIVE_URL"
+	LiveModel = "CRIA_AI_LIVE_MODEL"
+)
+
+// Live points the server at a real model server and model for the test,
+// and skips the test when they aren't named. Such tests are the test set a
+// model is chosen by: they run by hand, never in CI.
+//
+//	CRIA_AI_LIVE_URL=http://127.0.0.1:11434 CRIA_AI_LIVE_MODEL=<model> go test ./pkg/cria/... -run Live -v
+func Live(t testing.TB) {
+	t.Helper()
+	base, model := os.Getenv(LiveURL), os.Getenv(LiveModel)
+	if base == "" || model == "" {
+		t.Skipf("no real model: set %s and %s to run this", LiveURL, LiveModel)
+	}
+	t.Cleanup(ai.StandIn(base, model, nil))
+}
+
+// Score counts how much of a test set a model got right, and says it at
+// the end of the test: the number a model is chosen by.
+type Score struct {
+	t     testing.TB
+	right int
+	all   int
+}
+
+// NewScore starts counting for the test.
+func NewScore(t testing.TB) *Score {
+	s := &Score{t: t}
+	t.Cleanup(func() { t.Logf("SCORE %s with %s: %d of %d right", t.Name(), ai.Model(), s.right, s.all) })
+	return s
+}
+
+// Check counts one thing the model was to get right, and says what it got
+// when it didn't. A wrong answer doesn't fail the test: the score says it.
+func (s *Score) Check(what string, want, got any) {
+	s.t.Helper()
+	s.all++
+	if reflect.DeepEqual(want, got) {
+		s.right++
+		return
+	}
+	s.t.Logf("WRONG %s: wanted %v, got %v", what, want, got)
+}

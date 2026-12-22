@@ -13,10 +13,35 @@ Cria's AI features call a language model through [Ollama](https://ollama.com). Y
 
 ## Choosing a model
 
-Pick a model that handles **JSON schema output** and **tool calling** well, and that fits in your GPU's memory with room for a context of around 32k tokens. A mid-size model in the 8B to 14B range is a good starting point for a household. Cria turns off the model's "thinking" mode for speed.
+Cria is built for one consumer graphics card with around 12 to 16 GB of memory. Pick a model that:
+
+- does **JSON schema output** and **tool calling** (Ollama lists these as a model's capabilities),
+- fits in your card's memory together with a context of about 32k tokens.
+
+Mid-size models of the common families, such as Qwen and Gemma, in the 8B to 14B range are a good place to start. Cria turns off the model's "thinking" for speed and asks at temperature 0.
+
+There is no default model. Cria asks one question at a time, so several people asking at once wait their turn instead of slowing each other down.
+
+### Comparing models
+
+Cria's repository has a test set: real sentences and what each should become. Run it against your Ollama to see how a model does, and to compare two:
+
+```sh
+CRIA_AI_LIVE_URL=http://127.0.0.1:11434 CRIA_AI_LIVE_MODEL=<model> go test ./pkg/cria/... -run Live -v
+```
+
+Each test ends with a `SCORE` line that says how much the model got right, and a `WRONG` line for each miss.
 
 ## Connecting Cria
 
-Set Ollama's URL and the model name in [Cria settings](/self-hosting/cria-settings). Keep Ollama on your local network: only the Cria server needs to reach it.
+Three settings, see [Cria configuration](/self-hosting/configuration):
 
-If Ollama is down, everything except the AI features keeps working, including the quick-add bar.
+| Setting | Environment variable | What |
+| --- | --- | --- |
+| `cria.ai.url` | `VIKUNJA_CRIA_AI_URL` | Ollama's address, like `http://ollama:11434` |
+| `cria.ai.model` | `VIKUNJA_CRIA_AI_MODEL` | The model's name, as `ollama list` shows it |
+| `cria.ai.contextsize` | `VIKUNJA_CRIA_AI_CONTEXTSIZE` | Optional: the context to ask for, in tokens, when the model's own is too small |
+
+Keep Ollama on your local network: only the Cria server needs to reach it. The app asks `GET /api/v2/ai` whether the model is there, and shows the AI features only when it is.
+
+If Ollama is down, everything except the AI features keeps working, including the quick-add bar. Nothing you type or say, and nothing the model answers, is written to Cria's log.

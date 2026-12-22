@@ -19,6 +19,10 @@ Each option is added to this table by the change that introduces it.
 
 | Key | Default | What |
 | --- | --- | --- |
+| `cria.ai.url` | empty | The address of your [Ollama](self-hosting/ollama.md) server, like `http://ollama:11434`. The AI features are on once this and the model are set. Keep it on your local network: only the Cria server calls it. |
+| `cria.ai.model` | empty | The name of the model to ask, as Ollama lists it. There is no default: which model fits is up to your hardware. |
+| `cria.ai.contextsize` | the model's own | How many tokens of context to ask the model for (`num_ctx`). Leave it unset when the model already has the context you want. |
+| `cria.ai.timeout` | `120` | How many seconds one answer may take, waiting its turn included. A model that isn't in memory has to be loaded first. |
 | `cria.google.clientid` | empty | The ID of your Google OAuth client, see [Google Calendar setup](google.md). Linking Google accounts is on once this, the secret, the encryption key and `service.publicurl` are set. |
 | `cria.google.clientsecret` | empty | The OAuth client's secret. Pass it as `VIKUNJA_CRIA_GOOGLE_CLIENTSECRET` from the deployment. |
 | `cria.google.encryptionkey` | empty | The key stored Google tokens are encrypted with: 32 random bytes as base64 (`openssl rand -base64 32`). A secret, and one to keep: tokens stored with it can't be read with another. |
