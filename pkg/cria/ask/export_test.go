@@ -16,7 +16,12 @@
 
 package ask
 
-import "context"
+import (
+	"context"
+	"encoding/json"
+
+	"code.vikunja.io/api/pkg/models"
+)
 
 // Room is how much the tools may give for a question of a size.
 func Room(said int) int { return room(said) }
@@ -26,4 +31,19 @@ func Room(said int) int { return room(said) }
 // every tool call the model makes.
 func QuestionWith(ctx context.Context, asked Asked, mostGiven int, looked func(name, arguments string)) (*Answer, error) {
 	return question(ctx, asked, options{mostGiven: mostGiven, looked: looked})
+}
+
+// Offered is how long what the model is told of its tools is, for someone
+// with these lists and labels, and the lists it is told of.
+func Offered(lists []*models.Project, labels []*models.Label) (size int, told []string) {
+	offered := tools(&has{lists: lists, labels: labels})
+	described, err := json.Marshal(offered)
+	if err != nil {
+		panic(err)
+	}
+	parameters, _ := offered[0].Parameters.(map[string]any)
+	properties, _ := parameters["properties"].(map[string]any)
+	list, _ := properties["list"].(map[string]any)
+	told, _ = list["enum"].([]string)
+	return len(described), told
 }

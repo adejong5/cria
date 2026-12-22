@@ -94,11 +94,36 @@ const (
 // that all of it fits in the model's context. JSON comes to a token every
 // two and a half characters, or fewer tokens than that.
 func room(said int) int {
+	return min(maxGiven, max(minGiven, holds()-said))
+}
+
+// holds is how many characters the model's context has for what it is
+// told and given.
+func holds() int {
 	tokens := ai.ContextSize()
 	if tokens == 0 {
 		tokens = assumedContext
 	}
-	return min(maxGiven, max(minGiven, (tokens-keptFree)*5/2-said))
+	return (tokens - keptFree) * 5 / 2
+}
+
+// told is the name of a list or a label as the model is told it: no
+// longer than a task's title is.
+func told(title string) string { return cut(strings.TrimSpace(title), maxTitle) }
+
+// fitting are the first of the names that are no longer than most
+// characters together, as JSON writes them. Someone with very many lists
+// of long names has the model told the first of them: what it is told has
+// to leave the context room for what it finds, and for its instructions,
+// which a context that is too full drops without a word.
+func fitting(names []string, most int) []string {
+	for i, name := range names {
+		// The name, its quotes and its comma.
+		if most -= len(name) + 3; most < 0 {
+			return names[:i]
+		}
+	}
+	return names
 }
 
 // Asked is a question, and who asks it when and where.
@@ -216,7 +241,7 @@ func gather(s *xorm.Session, u *user.User) (*has, error) {
 func idsNamed[T any](all []T, name string, of func(T) (int64, string)) string {
 	var ids []string
 	for _, each := range all {
-		if id, title := of(each); strings.EqualFold(strings.TrimSpace(title), name) {
+		if id, title := of(each); strings.EqualFold(told(title), name) {
 			ids = append(ids, strconv.FormatInt(id, 10))
 		}
 	}
@@ -257,10 +282,11 @@ func tools(known *has) []ai.Tool {
 		"done_from":  day("Only for a question that names when tasks were finished (\"last week\"): finished on this day or later"),
 		"done_to":    day("Only for a question that names when tasks were finished: finished on this day or earlier"),
 	}
-	if lists := ai.Names(known.lists, func(p *models.Project) string { return strings.TrimSpace(p.Title) }); len(lists) > 0 {
+	// A third of the context for the lists at the most, and a sixth for the labels.
+	if lists := fitting(ai.Names(known.lists, func(p *models.Project) string { return told(p.Title) }), holds()/3); len(lists) > 0 {
 		properties["list"] = oneOf("Only tasks in this list.", lists)
 	}
-	if labels := ai.Names(known.labels, func(l *models.Label) string { return strings.TrimSpace(l.Title) }); len(labels) > 0 {
+	if labels := fitting(ai.Names(known.labels, func(l *models.Label) string { return told(l.Title) }), holds()/6); len(labels) > 0 {
 		properties["label"] = oneOf("Only tasks with this label.", labels)
 	}
 	return []ai.Tool{
@@ -497,6 +523,8 @@ func (l *looking) lookUp(q *search) any {
 	}
 	perPage := maxFound
 	if q.Count {
+		// The collection has no way to count alone: one task is read with
+		// all that belongs to it, and not used. That is what a count costs.
 		perPage = 1
 	}
 	result, _, total, err := tasks.ReadAll(s, l.asked.User, cut(strings.TrimSpace(q.Text), maxTitle), 1, perPage)
@@ -702,7 +730,9 @@ func question(ctx context.Context, asked Asked, with options) (*Answer, error) {
 
 var (
 	// The line an answer ends with, and an id as it is written there.
-	tasksLine = regexp.MustCompile(`(?im)^\s*TASKS:.*$`)
+	// It is the last line, and has nothing but ids in it: a line of the
+	// answer's own words that begins "Tasks:" is none.
+	tasksLine = regexp.MustCompile(`(?i)(?:^|\n)[ \t]*TASKS:[ \t]*(?:none|(?:#?\d+[ \t,;]*)*)\.?\s*$`)
 	taskID    = regexp.MustCompile(`#(\d{1,18})`)
 	// Ids in the words all the same: brackets with nothing but ids in them.
 	strayIDs = regexp.MustCompile(`\s*[(\[](?:\s*#\d+\s*(?:,|;|and|&)?)+\s*[)\]]`)
@@ -716,8 +746,10 @@ func (l *looking) answer(said string) (*Answer, error) {
 	// The tasks are the ones of the line the answer ends with. A "#12" in
 	// the words is left alone: it can be part of a title. Only a model that
 	// left the line out has its ids in brackets taken for it.
-	text := tasksLine.ReplaceAllString(said, "")
-	listed := strings.Join(tasksLine.FindAllString(said, -1), " ")
+	text, listed := said, tasksLine.FindString(said)
+	if listed != "" {
+		text = said[:len(said)-len(listed)]
+	}
 	if listed == "" {
 		listed = strings.Join(strayIDs.FindAllString(text, -1), " ")
 	}
