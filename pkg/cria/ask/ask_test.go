@@ -61,6 +61,9 @@ func uses(calls ...string) ai.Message {
 // talk has the model say its turns in order (the last one again when it
 // is asked more often), and returns the answer and what the model was
 // given in its last turn.
+// most is how much the tools give in the questions talk asks, or 0 for what there is room for.
+var most int
+
 func talk(t *testing.T, f *aitest.Fake, u *user.User, question string, turns ...ai.Message) (*ask.Answer, *aitest.Asked, error) {
 	t.Helper()
 	from := f.Questions()
@@ -68,7 +71,7 @@ func talk(t *testing.T, f *aitest.Fake, u *user.User, question string, turns ...
 		f.Status = 0
 		f.Answer = func(aitest.Asked) ai.Message { return turns[min(f.Questions()-from, len(turns))-1] }
 	})
-	got, err := ask.Question(context.Background(), ask.Asked{Text: question, User: u, Now: now, Zone: time.UTC})
+	got, err := ask.Question(context.Background(), ask.Asked{Text: question, User: u, Now: now, Zone: time.UTC, MostGiven: most})
 	var last *aitest.Asked
 	f.Set(func(f *aitest.Fake) {
 		if len(f.Asked) > from {
@@ -362,7 +365,8 @@ func TestQuestion(t *testing.T) {
 		require.NoError(t, err)
 		one := len(results(asked)[0])
 		// Room for one such result, and a little.
-		defer ask.GiveAtMost(one + 20)()
+		most = one + 20
+		defer func() { most = 0 }()
 
 		got, asked, err := talk(t, f, me, "x",
 			uses(all, all, `search_tasks {"assignee":"me","status":"any"}`, `search_tasks {"count_only":true}`),
@@ -387,7 +391,8 @@ func TestQuestion(t *testing.T) {
 		whole := results(asked)[0]
 		first := ids(t, whole)
 		require.Len(t, first, 20)
-		defer ask.GiveAtMost(len(whole) / 2)()
+		most = len(whole) / 2
+		defer func() { most = 0 }()
 
 		got, asked, err := talk(t, f, me, "x", uses(all), aitest.Text(fmt.Sprintf("These.\nTASKS: #%d #%d", first[0], first[19])))
 		require.NoError(t, err)
@@ -435,7 +440,7 @@ func TestQuestion(t *testing.T) {
 		got, _, err = talk(t, f, me, "x", uses(`search_tasks {"status":"any"}`),
 			aitest.Text("\"task #5 higher due date\" is the oldest (#6), before invoice #4521 [#1, #2].\nTASKS: #6"))
 		require.NoError(t, err)
-		assert.Equal(t, "\"task #5 higher due date\" is the oldest, before invoice #4521.", got.Text)
+		assert.Equal(t, "\"task #5 higher due date\" is the oldest, before invoice #4521 [#1, #2].", got.Text)
 		require.Len(t, got.Tasks, 1)
 		assert.Equal(t, int64(6), got.Tasks[0].ID)
 		// Without the line, the ids it put in brackets are the tasks.
@@ -529,9 +534,8 @@ func TestLiveQuestions(t *testing.T) {
 	} {
 		started := time.Now()
 		var looked []string
-		restore := ask.Watch(func(name, arguments string) { looked = append(looked, name+" "+arguments) })
-		got, err := ask.Question(context.Background(), ask.Asked{Text: each.question, User: me, Now: now, Zone: time.UTC})
-		restore()
+		got, err := ask.Question(context.Background(), ask.Asked{Text: each.question, User: me, Now: now, Zone: time.UTC,
+			Looked: func(name, arguments string) { looked = append(looked, name+" "+arguments) }})
 		if err != nil {
 			score.Check(each.question, "an answer", err.Error())
 			continue
