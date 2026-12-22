@@ -42,7 +42,7 @@ The settings, see [Cria settings](/self-hosting/cria-settings):
 | --- | --- | --- |
 | `cria.ai.url` | `VIKUNJA_CRIA_AI_URL` | Ollama's address, like `http://ollama:11434` |
 | `cria.ai.model` | `VIKUNJA_CRIA_AI_MODEL` | The model's name, as `ollama list` shows it |
-| `cria.ai.contextsize` | `VIKUNJA_CRIA_AI_CONTEXTSIZE` | Optional: the context to ask for, in tokens. Set it when the model's own is smaller than 8192. Set it too when something else uses the same model with a size of its own: asking for the same size keeps the model from being loaded again each time. |
+| `cria.ai.contextsize` | `VIKUNJA_CRIA_AI_CONTEXTSIZE` | Optional: the context to ask for, in tokens, 8192 unless set. Cria always asks for one, since what Ollama gives by itself can be too small. Set it when something else uses the same model with a size of its own: asking for the same size keeps the model from being loaded again each time. |
 | `cria.ai.timeout` | `VIKUNJA_CRIA_AI_TIMEOUT` | Optional: how many seconds one answer may take, waiting its turn included. 120 unless set |
 
 Keep Ollama on your local network: only the Cria server needs to reach it. The app asks `GET /api/v2/ai` whether the model is there, and shows the AI features only when it is.
