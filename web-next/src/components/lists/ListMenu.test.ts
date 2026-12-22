@@ -117,6 +117,18 @@ describe('ListMenu', () => {
 		toasts.unmount()
 	})
 
+	it('takes nobody off another page who went there while the list was being archived', async () => {
+		const {wrapper, sent, router} = await menuOf(some(), 2)
+		mounted = wrapper
+		await entries(wrapper)
+		await wrapper.findAll('[role="menuitem"]').find(each => each.text() === 'Archive')!.trigger('click')
+		// Gone to another list before the server has answered.
+		await router.push('/lists/3')
+		await flushPromises()
+		expect(sent[0]).toMatchObject({method: 'PUT', path: '/projects/2', body: {is_archived: true}})
+		expect(router.currentRoute.value.fullPath).toBe('/lists/3')
+	})
+
 	it('stays on the list when the server won\'t archive it, and says so', async () => {
 		const {wrapper, router} = await menuOf(some(), 2)
 		mounted = wrapper

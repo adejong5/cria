@@ -41,6 +41,7 @@ import DeleteListDialog from '@/components/lists/DeleteListDialog.vue'
 import ListDialog from '@/components/lists/ListDialog.vue'
 import ShareListDialog from '@/components/lists/ShareListDialog.vue'
 import CMenu from '@/components/ui/CMenu.vue'
+import {useScreen} from '@/layouts/screen'
 import {useArchiveList} from '@/lists/saving'
 import {type ListAction, menuEntries} from '@/lists/menu'
 import {buildTree, findNode, type List, type ListNode, withoutInbox} from '@/lists/tree'
@@ -56,6 +57,8 @@ const props = defineProps<{
 }>()
 
 const router = useRouter()
+// The page that is looked at, also behind a task's panel.
+const screen = useScreen()
 const ever = reactive({edit: false, share: false, departments: false, delete: false})
 const {user} = useSession()
 const lists = useLists()
@@ -84,9 +87,15 @@ const storing = ref(false)
 const deleting = ref(false)
 const archive = useArchiveList()
 
-/** A list that is gone can't stay open: on to all the lists. */
-function leave(): void {
-	void router.replace({name: 'lists'})
+/**
+ * A list that is gone can't stay open: on to all the lists. Not for
+ * someone who has gone elsewhere while the server was asked: the answer
+ * comes after this menu is gone, and takes nobody off another page.
+ */
+function leave(id: number): void {
+	if (screen.value.name === 'list' && Number(screen.value.params.id) === id) {
+		void router.replace({name: 'lists'})
+	}
 }
 
 /** Makes a dialog, and opens it once it is there: it fills itself in when it is opened. */
@@ -111,7 +120,8 @@ function act(action: ListAction): void {
 			// Left once the server has taken it: a list it won't archive
 			// is put back, and whoever asked is still on its page.
 			if (list.value) {
-				void archive(list.value).then(done => done && leave())
+				const {id} = list.value
+				void archive(list.value).then(done => done && leave(id))
 			}
 			break
 		case 'delete':
