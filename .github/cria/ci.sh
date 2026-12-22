@@ -205,7 +205,7 @@ release_tag() {
 # Env: TAG, plus GH_TOKEN and REPO. Run after the image is pushed: reads the live
 # list of release tags on main, so a newer tag pushed meanwhile wins. Sets latest and
 # minor (true|false): whether TAG is the highest release, and the highest patch
-# of its X.Y.
+# of its X.Y; and beta, whether TAG is a beta, which is neither.
 release_rank() {
 	local all t status latest=true minor=true
 	# A beta moves neither, whatever else is released.
@@ -213,8 +213,10 @@ release_rank() {
 		echo "::notice::$TAG is a beta; X.Y and latest stay where they are."
 		out latest false
 		out minor false
+		out beta true
 		return 0
 	fi
+	out beta false
 	all=$(gh api --paginate "repos/$REPO/git/matching-refs/tags/cria-v" --jq '.[].ref | ltrimstr("refs/tags/")')
 	if ! grep -qxF "$TAG" <<<"$all"; then
 		echo "::error::$TAG isn't among the repo's tags; leaving X.Y and latest alone."

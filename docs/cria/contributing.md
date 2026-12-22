@@ -171,7 +171,7 @@ against it:
 It goes through the API: a recurring task, snooze, a store with departments, the AI, and
 what the server reports about push and Google. On an instance with a language model it has
 a sentence read, a question answered and a time found, which takes the model some seconds each;
-on one without, it checks only that a sentence is refused as it should be. Speech is not covered: it needs a clip of someone speaking. With `--push` it also opens the
+on one without, it checks only that a sentence is refused as it should be. That the model answers is a check; what it answered is shown for you to read, marked `LOOK` where it isn't what a good model says. Speech is not covered: it needs a clip of someone speaking. With `--push` it also opens the
 instance's own app in a headless Firefox, subscribes it through the app's service
 worker, and waits for that worker to show a test push and the push of an assigned
 task; that needs Firefox, geckodriver and Python's `selenium`, push keys on the

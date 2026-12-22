@@ -10,7 +10,8 @@ Python's standard library; --push also needs Firefox, geckodriver and the
 selenium package, and the instance needs its push keys set.
 
 The AI part asks the instance's language model, when it has one, and checks
-only that it is refused properly when it has none. Not covered: speech, which
+only that it is refused properly when it has none. That the model answers
+is checked; what it answered is shown, with LOOK where it isn't as expected. Not covered: speech, which
 needs a clip of someone speaking, and Google, where linking needs a person in
 a browser.
 See "Releases" in docs/cria/contributing.md.
@@ -42,6 +43,12 @@ def check(what, ok, detail=''):
     if not ok:
         failed.append(what)
     return bool(ok)
+
+
+def look(what, ok, detail=''):
+    """What a language model answered: for a person to read, and no failure.
+    A smaller model can answer otherwise on a server that works."""
+    print(('ok    ' if ok else 'LOOK  ') + what + (': ' + str(detail) if detail and not ok else ''))
 
 
 def need(what, ok, detail=''):
@@ -208,20 +215,21 @@ def ai(api, project_id):
     need('the model server answers and has the model', state.get('ready'), state)
 
     # A model takes its seconds, the first time more: it has to be loaded.
-    tomorrow = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=1)).strftime('%Y-%m-%d')
+    # That it answers is checked; what the model made of it is only shown.
     status, read = api.call('POST', '/ai/parse-task', sentence, timeout=180)
     if check('a sentence is read as a task', status == 200 and has(read, 'title'), read):
-        check('with its day and time', read.get('due_date') == tomorrow and read.get('due_time') == '09:00', read)
-        check('and no day or time left in its title', 'tomorrow' not in read['title'].lower() and '9' not in read['title'], read)
+        look('with a day, and its time', read.get('due_date') and read.get('due_time') == '09:00', read)
+        look('and no day or time left in its title', 'tomorrow' not in read['title'].lower() and '9' not in read['title'], read)
 
     status, task = api.call('POST', f'/projects/{project_id}/tasks', {'title': 'Descale the kettle'})
     need('a task to ask about is created', status == 201 and has(task, 'id'), task)
     status, answer = api.call('POST', '/ai/ask', {'question': 'What is in Smoke test store?', 'timezone': 'UTC'}, timeout=180)
     if check('a question is answered', status == 200 and has(answer, 'answer'), answer):
-        check('from the tasks themselves', task['id'] in [each.get('id') for each in answer.get('tasks') or []], answer)
+        look('from the tasks themselves', task['id'] in [each.get('id') for each in answer.get('tasks') or []], answer)
 
     status, times = api.call('POST', '/ai/schedule', {'task_id': task['id'], 'timezone': 'UTC'}, timeout=180)
-    check('times are found for a task', status == 200 and len(times.get('slots') or []) > 0, times)
+    if check('times are looked for', status == 200 and isinstance(times.get('slots'), list), times):
+        look('and some are found', len(times['slots']) > 0, times)
 
 
 def api_checks(api):
