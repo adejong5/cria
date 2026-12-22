@@ -113,7 +113,7 @@ func criaAITranscribe(ctx context.Context, in *criaAITranscribeInput) (*singleBo
 	}
 	clip := in.RawBody.Data().Clip
 	defer func() { _ = clip.Close() }()
-	text, err := speech.TranscribeWith(ctx, u.ID, clip, clip.ContentType, func() []string { return criaListNames(u) })
+	text, err := speech.TranscribeWith(ctx, u.ID, clip, clip.ContentType, func() []string { return criaListNames(ctx, u) })
 	if err != nil {
 		return nil, translateDomainError(err)
 	}
@@ -128,11 +128,19 @@ const criaMaxListNames = 50
 // model to write them as they are written: their titles and nothing else
 // of them. Without them the clip is written down all the same: that they
 // couldn't be read is logged, and nothing fails.
-func criaListNames(u *user.User) []string {
+func criaListNames(ctx context.Context, u *user.User) []string {
+	// Not for a clip whose sender has left: it isn't written down.
+	if ctx.Err() != nil {
+		return nil
+	}
 	s := db.NewReadSession()
 	defer s.Close()
 	names, err := models.CriaProjectTitles(s, u.ID, criaMaxListNames)
 	if err != nil {
+		// One who left meanwhile is no error of the server's.
+		if ctx.Err() != nil {
+			return nil
+		}
 		log.Errorf("[Cria speech] The lists of user %d couldn't be read for their names: %s", u.ID, err)
 		return nil
 	}

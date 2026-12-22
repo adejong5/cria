@@ -28,7 +28,6 @@ import (
 	"xorm.io/builder"
 )
 
-// User 1 owns project 1 and has no access to project 2 (fixtures).
 func TestCriaProjectTitles(t *testing.T) {
 	db.LoadAndAssertFixtures(t)
 	s := db.NewSession()
@@ -58,6 +57,7 @@ func TestCriaProjectTitles(t *testing.T) {
 	assert.NotContains(t, other, "Test1")
 }
 
+// User 1 owns project 1 and has no access to project 2 (fixtures).
 func TestCriaReadableProjects(t *testing.T) {
 	db.LoadAndAssertFixtures(t)
 	s := db.NewSession()

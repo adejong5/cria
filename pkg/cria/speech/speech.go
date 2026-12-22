@@ -210,7 +210,7 @@ const (
 // promise: what was heard is still to be matched against the real names.
 func Prompt(names []string) string {
 	var said []string
-	length := len("Lists: .")
+	length := utf8.RuneCountInString("Lists: .")
 	for _, name := range names {
 		// On one line, and no longer than a name needs to be.
 		name = strings.Join(strings.Fields(name), " ")
@@ -220,10 +220,15 @@ func Prompt(names []string) string {
 		if name == "" || slices.ContainsFunc(said, func(other string) bool { return strings.EqualFold(other, name) }) {
 			continue
 		}
-		// The name, and the comma and space before it.
-		if length += utf8.RuneCountInString(name) + 2; length > maxPrompt {
+		// The name, and after the first the comma and space before it.
+		more := utf8.RuneCountInString(name)
+		if len(said) > 0 {
+			more += 2
+		}
+		if length+more > maxPrompt {
 			break
 		}
+		length += more
 		said = append(said, name)
 	}
 	if len(said) == 0 {

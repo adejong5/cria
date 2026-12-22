@@ -107,6 +107,9 @@ func TestTranscribe(t *testing.T) {
 		}
 		prompt := speech.Prompt(many)
 		assert.LessOrEqual(t, utf8.RuneCountInString(prompt), 400)
+		// Seven names of fifty and one of twenty-eight, with their commas: four hundred to the character.
+		full := speech.Prompt([]string{strings.Repeat("a", 50), strings.Repeat("b", 50), strings.Repeat("c", 50), strings.Repeat("d", 50), strings.Repeat("e", 50), strings.Repeat("f", 50), strings.Repeat("g", 50), strings.Repeat("h", 28)})
+		assert.Equal(t, 400, utf8.RuneCountInString(full), "all four hundred are used")
 		assert.True(t, strings.HasPrefix(prompt, "Lists: List 000 of things, List 001 of things, "), "the first of them")
 		assert.True(t, strings.HasSuffix(prompt, " of things."), "whole names only")
 		long := speech.Prompt([]string{strings.Repeat("ä", 300), "Short"})
