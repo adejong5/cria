@@ -38,6 +38,10 @@ const (
 	// ending in .txt: what is said in it. Numbers are best written in
 	// figures there ("at 3", "the 15th"), as speech models write them.
 	liveClips = "CRIA_SPEECH_LIVE_CLIPS"
+	// Optional: names the speech model is told beforehand, as the lists of
+	// who speaks are, with commas between them. Run with and without to
+	// see what they change.
+	liveNames = "CRIA_SPEECH_LIVE_NAMES"
 )
 
 // The kinds of clip the folder may hold.
@@ -77,6 +81,10 @@ func TestLiveClips(t *testing.T) {
 	found, err := os.ReadDir(folder)
 	require.NoError(t, err)
 
+	var names func() []string
+	if told := os.Getenv(liveNames); told != "" {
+		names = func() []string { return strings.Split(told, ",") }
+	}
 	var heard, all, whole, clips int
 	var took time.Duration
 	for _, each := range found {
@@ -94,7 +102,7 @@ func TestLiveClips(t *testing.T) {
 		start := time.Now()
 		// One clip at a time, each as another person: the speech server
 		// has a processor to share.
-		text, err := speech.Transcribe(context.Background(), int64(clips+1), clip, kind)
+		text, err := speech.TranscribeWith(context.Background(), int64(clips+1), clip, kind, names)
 		spent := time.Since(start)
 		_ = clip.Close()
 		require.NoError(t, err, each.Name())

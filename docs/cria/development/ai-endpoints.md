@@ -100,6 +100,7 @@ It answers 403 for a task the user may not change, 422 for a length under 15 or 
 How it works (`pkg/cria/speech`):
 
 - The clip is passed on to the [speech-to-text server](/self-hosting/whisper) as `POST /v1/audio/transcriptions`, with the model's name and, when set, the language.
+- The names of the lists the user sees go with it as the API's `prompt` (`speech.Prompt`: one short sentence, 400 characters at the most, left out without lists), so that a list is written the way it is spelled and not the way it sounds. That is a nudge and no promise: the task reader still matches what was heard against the real lists.
 - Taken: the kinds of audio a browser's recorder makes (webm, ogg, mp4, aac, mp3, wav, flac), up to 10 MB. The request is refused before it is read whole when it is larger.
 - Clips go one at a time, and a person can have one in the line (`ai.Line.Hold`): a second at once is refused with 429 (code 90069). That keeps one person's clips from piling up while they wait. It doesn't keep an upload from being received: the request is read, up to its size limit, before the route runs. One whose sender has left is dropped while it waits. A clip waits its turn for two minutes at the most, and the speech server then has a minute for it: the app records no more than a minute.
 - A clip has to start the way audio of its kind does, so a file with another content isn't passed on to the speech server's decoder under an audio's name. That and its size are checked before it waits, so a clip that is refused holds up nobody.
@@ -115,7 +116,7 @@ Tests use the stand-in in `pkg/cria/speech/speechtest`.
 CRIA_SPEECH_LIVE_URL=http://127.0.0.1:8000 CRIA_SPEECH_LIVE_MODEL=<model> CRIA_SPEECH_LIVE_CLIPS=<folder> go test ./pkg/cria/speech/ -run Live -v
 ```
 
-Write numbers in figures in the `.txt` files ("at 3", "the 15th"): speech models do. Names of shops and people are what such models most often get wrong, so say some.
+Add `CRIA_SPEECH_LIVE_NAMES="Groceries,House"` to tell the model names beforehand, as the route does with the speaker's lists, and compare. Write numbers in figures in the `.txt` files ("at 3", "the 15th"): speech models do. Names of shops and people are what such models most often get wrong, so say some.
 
 ## Department tagging
 

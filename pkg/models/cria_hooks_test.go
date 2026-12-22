@@ -28,6 +28,35 @@ import (
 	"xorm.io/builder"
 )
 
+func TestCriaProjectTitles(t *testing.T) {
+	db.LoadAndAssertFixtures(t)
+	s := db.NewSession()
+	defer s.Close()
+
+	titles, err := CriaProjectTitles(s, 1, 500)
+	require.NoError(t, err)
+	// The same projects the project list gives, without its pseudo projects.
+	listed, _, err := getAllProjectsForUser(s, 1, &projectOptions{page: 1, perPage: 500})
+	require.NoError(t, err)
+	want := make([]string, 0, len(listed))
+	for _, project := range listed {
+		want = append(want, project.Title)
+	}
+	assert.Equal(t, want, titles)
+	assert.Contains(t, titles, "Test1")
+	assert.NotContains(t, titles, "Test22 archived individually")
+	assert.NotContains(t, titles, "testfilter1", "a saved filter is no project")
+
+	few, err := CriaProjectTitles(s, 1, 2)
+	require.NoError(t, err)
+	assert.Equal(t, want[:2], few)
+
+	// Someone else's projects are not theirs to hear of.
+	other, err := CriaProjectTitles(s, 13, 500)
+	require.NoError(t, err)
+	assert.NotContains(t, other, "Test1")
+}
+
 // User 1 owns project 1 and has no access to project 2 (fixtures).
 func TestCriaReadableProjects(t *testing.T) {
 	db.LoadAndAssertFixtures(t)
