@@ -382,9 +382,13 @@ describe('ListTree', () => {
 	})
 
 	it('names a group as one when it is changed or deleted', async () => {
-		server({lists: [...some(), group(7, 'Empty', 400)]})
+		server({lists: [...some(), {...group(7, 'Empty', 400), hex_color: '2f6f4e'}]})
 		await startSession()
 		mounted = await tree()
+
+		// A group shows the colour it was given.
+		expect(mounted.find('li[data-list="7"] button[data-group] [style*="background"]').exists()).toBe(true)
+		expect(mounted.find('li[data-list="3"] button[data-group] [style*="background"]').exists()).toBe(false)
 
 		await choose(mounted, 'Work', 'Edit…')
 		expect(mounted.find('dialog[open] h2').text()).toBe('Edit group')

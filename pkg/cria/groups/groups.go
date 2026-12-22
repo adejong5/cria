@@ -142,8 +142,11 @@ func isNow(s *xorm.Session, projectID int64) (bool, error) {
 // refuseTasks keeps tasks out of groups: where tasks are created, where one
 // is moved, and where a project becomes someone's default project. It holds
 // the project's row, as Make does, so that a task can't arrive while the
-// project becomes a group. Creating a task writes the project's task counter
-// anyway, so this makes no more changes wait than did before.
+// project becomes a group. No change waits that didn't before: creating a
+// task and moving one both end by writing the project's row (its time of
+// last change, updateProjectLastUpdated), so each holds that row anyway,
+// only from a little earlier now. A shared lock here would have two of them
+// wait for each other at that write.
 func refuseTasks(s *xorm.Session, projectID int64) error {
 	if err := cria.LockProject(s, projectID); err != nil {
 		return err

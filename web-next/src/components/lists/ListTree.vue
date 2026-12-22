@@ -45,6 +45,13 @@
 					<span class="inline-flex h-tap w-7 shrink-0 items-center justify-center text-muted">
 						<FoldArrow :folded="row.folded" />
 					</span>
+					<!-- A group without a colour has no mark: its weight tells it from a list. -->
+					<span
+						v-if="cssColour(row.node.list.hex_color)"
+						class="ml-2 size-2.5 shrink-0 rounded-full"
+						:style="{background: cssColour(row.node.list.hex_color)}"
+						aria-hidden="true"
+					/>
 					<span class="truncate px-2">{{ row.node.list.title }}</span>
 					<SharedMark
 						v-if="row.node.list.is_shared"
