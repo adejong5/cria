@@ -482,8 +482,9 @@ async function mic(): Promise<void> {
 	problem.value = ''
 	try {
 		const started = await record(() => void heard())
-		// The line is gone since the browser asked whether it may listen.
-		if (gone) {
+		// Since the browser asked whether it may listen, the line is gone,
+		// or a task is being added: nobody would take what is said.
+		if (gone || busy.value) {
 			started.cancel()
 			return
 		}
