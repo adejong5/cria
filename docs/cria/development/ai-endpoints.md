@@ -44,4 +44,8 @@ Takes an audio clip, forwards it to the [speech-to-text server](/self-hosting/wh
 
 ## Department tagging
 
-For a grocery item, returns the remembered department if there is one. Only when there isn't does it ask the model to choose from that store's departments.
+`GET /api/v2/projects/{project}/departments/suggest?title=…` returns the department the store remembers for the item's name, if there is one (`source: remembered`). Only when there isn't, and the server has a model, does it ask the model (`source: model`): the answer's schema is an enum of that store's department titles and the empty string, so the model can name no other. An answer that is anything else, and a model that doesn't answer, give no suggestion and no error.
+
+Nothing is saved by asking. The app puts the new task in the suggested department with the same request a person's choice makes, which is what the store then remembers, and it leaves a task alone that the person has placed meanwhile.
+
+`TestLiveGuess` in `pkg/cria/departments` is the test set: grocery items and the department each belongs in, and two tasks that are no groceries.

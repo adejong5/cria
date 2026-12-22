@@ -104,6 +104,8 @@ export interface World {
 	inDepartment?: Record<number, number>
 	/** The department an item name was last put in, by "list:item". */
 	remembered?: Record<string, number>
+	/** What the server's language model picks for an item name the list remembers nothing for: a department's id. */
+	guesses?: Record<string, number>
 	/** The state of each task's calendar event, by the task's id. */
 	events?: Record<number, {state: string, link?: string, user_id?: number}>
 	/** The person's Google account, as the server has it. Left out: this server can't link any. */
@@ -390,7 +392,8 @@ export function server(world: World) {
 			if (get && parts[3] === 'suggest') {
 				const item = itemOf(url.searchParams.get('title') ?? '')
 				const department = ofList().find(each => each.id === remembered[`${id}:${item}`])
-				return json({item, ...(department ? {department} : {})})
+				const guessed = department ? undefined : ofList().find(each => each.id === world.guesses?.[item])
+				return json({item, ...(department ? {department, source: 'remembered'} : guessed ? {department: guessed, source: 'model'} : {})})
 			}
 			if (get && parts[3] === 'tasks') {
 				const open = tasks().filter(task => task.project_id === id && (!task.done || url.searchParams.get('done') === 'true') && within[task.id])

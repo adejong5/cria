@@ -22,6 +22,9 @@ import (
 	"net/http"
 	"testing"
 
+	"code.vikunja.io/api/pkg/cria/ai"
+	"code.vikunja.io/api/pkg/cria/ai/aitest"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -171,6 +174,34 @@ func TestCriaDepartments(t *testing.T) {
 		do(t, http.MethodGet, path, "", owner, http.StatusOK, &got)
 		assert.Zero(t, got.DepartmentID)
 		do(t, http.MethodPut, path, fmt.Sprintf(`{"department_id":%d}`, dairy.ID), owner, http.StatusOK, nil)
+	})
+
+	t.Run("the model is asked for a name the project remembers nothing for", func(t *testing.T) {
+		f := aitest.Start(t)
+		f.Set(func(f *aitest.Fake) {
+			f.Answer = func(aitest.Asked) ai.Message { return aitest.JSON(t, map[string]string{"department": "Dairy"}) }
+		})
+		rec := humaRequest(t, e, http.MethodGet, base+"/suggest?title=oat%20milk", "", owner, "")
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		assert.Contains(t, rec.Body.String(), `"title":"Dairy"`)
+		assert.Contains(t, rec.Body.String(), `"source":"model"`)
+		assert.Equal(t, 1, f.Questions())
+
+		// What the project remembers needs no model.
+		rec = humaRequest(t, e, http.MethodGet, base+"/suggest?title=task%20%231", "", owner, "")
+		assert.Contains(t, rec.Body.String(), `"source":"remembered"`)
+		assert.Equal(t, 1, f.Questions())
+
+		// Nothing was saved by asking: the same name is asked about again.
+		humaRequest(t, e, http.MethodGet, base+"/suggest?title=oat%20milk", "", owner, "")
+		assert.Equal(t, 2, f.Questions())
+
+		// A model that doesn't answer leaves the suggestion out, and is no error.
+		f.Set(func(f *aitest.Fake) { f.Status = http.StatusBadGateway })
+		rec = humaRequest(t, e, http.MethodGet, base+"/suggest?title=oat%20milk", "", owner, "")
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		assert.NotContains(t, rec.Body.String(), "department")
+		assert.NotContains(t, rec.Body.String(), "source")
 	})
 
 	t.Run("deleting a department", func(t *testing.T) {

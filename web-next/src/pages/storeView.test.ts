@@ -240,6 +240,34 @@ describe('a store', () => {
 		expect(walk(wrapper).at(-1)).toBe('No department: Candles, Shoelaces')
 	})
 
+	it('puts a name the store hasn\'t seen where the server\'s language model says', async () => {
+		byDepartment()
+		const {wrapper, sent, add} = await open({...shop(), guesses: {'oat milk': 11}})
+		await add.mutateAsync({list: 2, title: 'Oat milk'})
+		await flushPromises()
+		expect(changes(sent)).toEqual(['POST /projects/2/tasks {"title":"Oat milk"}', 'PUT /tasks/8/department {"department_id":11}'])
+		expect(walk(wrapper)[1]).toBe('Dairy: Milk, Oat milk')
+	})
+
+	it('leaves an item where the person put it while the model was still picking', async () => {
+		byDepartment()
+		const world: World = {...shop(), guesses: {'oat milk': 11}}
+		let letGo = () => {}
+		const waits = new Promise<void>(resolve => {
+			letGo = resolve
+		})
+		world.holds = path => path === '/projects/2/departments/suggest' ? waits : undefined
+		const {wrapper, sent, add} = await open(world)
+		await add.mutateAsync({list: 2, title: 'Oat milk'})
+		await flushPromises()
+		expect(walk(wrapper).at(-1)).toBe('No department: Candles, Oat milk')
+		await place(wrapper, 'Oat milk', 12)
+		letGo()
+		await flushPromises()
+		expect(changes(sent)).toEqual(['POST /projects/2/tasks {"title":"Oat milk"}', 'PUT /tasks/8/department {"department_id":12}'])
+		expect(walk(wrapper).slice(2)).toEqual(['Frozen: Ice, Oat milk', 'No department: Candles'])
+	})
+
 	it('asks nothing about departments when a task is added to a list that is no store, after the first time', async () => {
 		const {sent, add} = await open(shop(), '/lists/3')
 		await add.mutateAsync({list: 3, title: 'File it'})

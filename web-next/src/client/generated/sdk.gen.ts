@@ -1990,7 +1990,7 @@ export const criaDepartmentsOrder = <ThrowOnError extends boolean = true>(option
 /**
  * Suggest a department for a task title
  *
- * The department a task with the same item name was last put in, in this project: set a task's department once, and the next "milk" is suggested the same one. Titles are compared as item names, so "Eggs", "eggs " and "egg" are one. Nothing is changed: the client sets the department it accepts. Needs read access to the project.
+ * The department a task with the same item name was last put in, in this project: set a task's department once, and the next "milk" is suggested the same one. Titles are compared as item names, so "Eggs", "eggs " and "egg" are one. For a name the project remembers nothing for, a server with a language model asks it to pick one of the project's departments, which can take some seconds; `source` says which of the two it was. Without an answer from the model there is no suggestion, and no error. Nothing is changed: the client sets the department it accepts, which is then remembered. Needs read access to the project.
  */
 export const criaDepartmentsSuggest = <ThrowOnError extends boolean = true>(options: Options<CriaDepartmentsSuggestData, ThrowOnError>): RequestResult<CriaDepartmentsSuggestResponses, CriaDepartmentsSuggestErrors, ThrowOnError> => (options.client ?? client).get<CriaDepartmentsSuggestResponses, CriaDepartmentsSuggestErrors, ThrowOnError>({
     security: [{

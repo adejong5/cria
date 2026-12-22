@@ -36,6 +36,12 @@ Got one wrong? Move the item to the right department once, and Cria keeps your c
 
 Each store remembers on its own, and the way you write an item doesn't matter: "Eggs", "eggs" and "egg" are the same item. Deleting a department also forgets the items that were in it. A store remembers its last 2,000 items.
 
+## Items the store hasn't seen
+
 <Status milestone="ai" />
 
-Later, Cria will also guess the department of an item it hasn't seen, by typing or by voice.
+On a server with a [language model](/guide/voice-and-ai), an item the store hasn't seen doesn't wait for you: the model picks one of that store's departments for it. The item shows at once under **No department** and moves to its department a few seconds later.
+
+- The model can only pick a department the store has. When none fits, or the item is no grocery, it stays in **No department**.
+- What you choose always wins. Move an item yourself, also while the model is still picking, and it stays where you put it. The store remembers your choice for the next time.
+- Without a language model, or when it doesn't answer, nothing changes: the item waits in **No department** for you to place it.
