@@ -65,6 +65,10 @@ type Hours struct {
 type Share struct {
 	Name  string    `json:"name"`
 	Since time.Time `json:"since"`
+	// UserID is whose the name was found to be, the first time someone
+	// with it asked: from then on it is that account and no other, also
+	// when another takes the name. 0 until then.
+	UserID int64 `json:"user_id,omitempty"`
 }
 
 // TableName is the table's name.
@@ -176,13 +180,13 @@ func saveHours(hours *Hours) (added bool, err error) {
 	now := time.Now()
 	hours.Shared = make([]Share, 0, len(hours.SharedWith))
 	for _, name := range hours.SharedWith {
-		since := now
+		share := Share{Name: name, Since: now}
 		for _, was := range before.Shared {
 			if was.Name == name {
-				since = was.Since
+				share = was
 			}
 		}
-		hours.Shared = append(hours.Shared, Share{Name: name, Since: since})
+		hours.Shared = append(hours.Shared, share)
 	}
 	if has {
 		_, err = s.Where("user_id = ?", hours.UserID).
@@ -296,14 +300,52 @@ func (h *Hours) taken(from, to time.Time, zone *time.Location) []span {
 // sharesWith says whether the hours' person lets someone find a time for
 // them: they wrote that person's username, and it was that person's when
 // they first did. An account made since, with a name that came free,
-// is not who they meant.
-func (h *Hours) sharesWith(asker *user.User) bool {
+// is not who they meant. first says that this is the first time someone
+// with the name asks: who it is is to be kept (bind), so that an account
+// that takes the name later is not them either.
+func (h *Hours) sharesWith(asker *user.User) (shares, first bool) {
 	for _, share := range h.Shared {
-		if share.Name == asker.Username {
-			return !asker.Created.After(share.Since)
+		if share.Name != asker.Username {
+			continue
+		}
+		if share.UserID != 0 {
+			return share.UserID == asker.ID, false
+		}
+		return !asker.Created.After(share.Since), !asker.Created.After(share.Since)
+	}
+	return false, false
+}
+
+// bind keeps whose a name a person shares with was found to be.
+func bind(ownerID int64, asker *user.User) error {
+	s, err := db.NewWriteSession()
+	if err != nil {
+		return fmt.Errorf("the people user %d shares their time with: %w", ownerID, err)
+	}
+	defer s.Close()
+	hours := &Hours{}
+	has, err := s.Where("user_id = ?", ownerID).Get(hours)
+	if err != nil || !has {
+		_ = s.Rollback()
+		if err != nil {
+			return fmt.Errorf("the people user %d shares their time with: %w", ownerID, err)
+		}
+		return nil
+	}
+	for i, share := range hours.Shared {
+		if share.Name == asker.Username && share.UserID == 0 {
+			hours.Shared[i].UserID = asker.ID
 		}
 	}
-	return false
+	// The hours are as they were: when they were last saved is too.
+	if _, err := s.Where("user_id = ?", ownerID).Cols("shared_with").NoAutoTime().Update(hours); err != nil {
+		_ = s.Rollback()
+		return fmt.Errorf("the people user %d shares their time with: %w", ownerID, err)
+	}
+	if err := s.Commit(); err != nil {
+		return fmt.Errorf("the people user %d shares their time with: %w", ownerID, err)
+	}
+	return nil
 }
 
 // named fills the names the API has from what is kept.

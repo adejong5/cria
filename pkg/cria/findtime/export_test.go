@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"code.vikunja.io/api/pkg/cria/google"
+	"code.vikunja.io/api/pkg/user"
 )
 
 // Calendars has people's calendars read by read, and returns the way back.
@@ -54,3 +55,9 @@ func ForgetAsks() {
 
 // MaxAsks is how often a person may have times found in a few minutes.
 const MaxAsks = maxAsks
+
+// SharesWith says whether hours share their person's time with someone.
+func SharesWith(h *Hours, asker *user.User) bool {
+	shares, _ := h.sharesWith(asker)
+	return shares
+}

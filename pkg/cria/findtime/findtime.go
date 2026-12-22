@@ -194,6 +194,11 @@ func Find(ctx context.Context, asked Asked) (*Times, error) {
 	if err != nil {
 		return nil, err
 	}
+	for _, owner := range about.met {
+		if err := bind(owner, about.asker); err != nil {
+			return nil, err
+		}
+	}
 	out := &Times{Slots: []Slot{}, Timezone: asked.Zone.String(), Minutes: asked.Minutes, CalendarsMissing: []string{}, NotSharing: about.private, UntilDue: about.untilDue}
 	if !about.to.After(about.from) {
 		return out, nil
@@ -252,6 +257,11 @@ type about struct {
 	busy     []span
 	// untilDue says that the stretch ends when the task is due.
 	untilDue bool
+	// asker is who asks, as the database has them, and met those who
+	// share their time with the asker's name and are asked for the first
+	// time by someone with it.
+	asker *user.User
+	met   []int64
 }
 
 // gather reads the task, who it is given to, their hours and the tasks
@@ -294,6 +304,7 @@ func gather(s *xorm.Session, asked Asked, length time.Duration) (*about, error) 
 	if err != nil {
 		return nil, fmt.Errorf("user %d: %w", asked.User.ID, err)
 	}
+	out.asker = asker
 	out.from, out.to, out.untilDue = window(asked.Now, asked.Zone, task.DueDate, sch.HasTime, length)
 
 	ids := make([]int64, 0, len(given))
@@ -303,7 +314,14 @@ func gather(s *xorm.Session, asked Asked, length time.Duration) (*about, error) 
 		// people they named: for anyone else such a person sleeps when most
 		// do, and that is all. That someone can give them a task is no say
 		// of theirs.
-		if person.ID != asked.User.ID && (hours == nil || !hours.sharesWith(asker)) {
+		shares, first := person.ID == asked.User.ID, false
+		if !shares && hours != nil {
+			shares, first = hours.sharesWith(asker)
+		}
+		if first {
+			out.met = append(out.met, person.ID)
+		}
+		if !shares {
 			out.private = append(out.private, person.Username)
 			hours = nil
 		} else {

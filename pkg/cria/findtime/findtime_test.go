@@ -403,6 +403,18 @@ func TestFind(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, db1.Commit())
 		db1.Close()
+		// Who first asks with the name is who it is from then on: another account that takes the name is not.
+		got = find(t, me, 30, 0)
+		assert.Empty(t, got.NotSharing)
+		// User 2's hours now say whose the name was found to be: someone else with the name is not them.
+		kept := hoursOf(t, 2)
+		other := person(t, 3)
+		other.Username = "user1"
+		assert.False(t, findtime.SharesWith(kept, other), "another account that took the name")
+		assert.True(t, findtime.SharesWith(kept, person(t, 1)))
+		// Saving the hours again keeps whose it is.
+		require.NoError(t, saveHours(t, 2, theirs))
+		assert.False(t, findtime.SharesWith(hoursOf(t, 2), other))
 		require.NoError(t, saveHours(t, 2, theirs))
 		got = find(t, me, 30, 0)
 		starts, _ = offered(t, f)
