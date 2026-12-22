@@ -160,10 +160,11 @@ func Kind(contentType string) string {
 	return kind
 }
 
-// looked is what is wrong with a clip of a kind, by its size and by what
-// it starts with: no error for one that can be passed on, and its size.
+// checkClip measures a clip of a kind and looks at what it starts with:
+// its size for one that can be passed on, and what is wrong with it
+// otherwise.
 // It leaves the clip at its start.
-func looked(clip io.ReadSeeker, kind string) (int64, error) {
+func checkClip(clip io.ReadSeeker, kind string) (int64, error) {
 	size, err := clip.Seek(0, io.SeekEnd)
 	if err != nil {
 		return 0, fmt.Errorf("speech: measure the clip: %w", err)
@@ -256,7 +257,7 @@ func Transcribe(ctx context.Context, user int64, clip io.ReadSeeker, contentType
 	// What can be said of a clip without the speech server is said before
 	// it waits: one that is refused holds up nobody, and is refused for
 	// what it is however long the line.
-	size, err := looked(clip, kind)
+	size, err := checkClip(clip, kind)
 	if err != nil {
 		place.Leave()
 		return "", err
@@ -267,39 +268,59 @@ func Transcribe(ctx context.Context, user int64, clip io.ReadSeeker, contentType
 	}
 	defer leave()
 
-	// The clip is sent as it is read, between the form's start and its end:
-	// it is in memory once, where the request that brought it has it.
+	body, contentType, length, err := form(clip, size, kind, model, language)
+	if err != nil {
+		return "", err
+	}
+	text, why := send(ctx, base, body, contentType, length)
+	if why != "" {
+		return failed(why)
+	}
+	return text, nil
+}
+
+// form is the request the speech server takes for a clip of a size: its
+// body, what kind of body it is, and how long. The clip is sent as it is
+// read, between the form's start and its end: it is in memory once, where
+// the request that brought it has it.
+func form(clip io.Reader, size int64, kind, model, language string) (body io.Reader, contentType string, length int64, err error) {
 	fields := map[string]string{"model": model, "response_format": "json"}
 	if language != "" {
 		fields["language"] = language
 	}
-	var form bytes.Buffer
-	writer := multipart.NewWriter(&form)
+	var around bytes.Buffer
+	writer := multipart.NewWriter(&around)
 	for name, value := range fields {
 		if err := writer.WriteField(name, value); err != nil {
-			return "", fmt.Errorf("speech: write the form's %s: %w", name, err)
+			return nil, "", 0, fmt.Errorf("speech: write the form's %s: %w", name, err)
 		}
 	}
 	if _, err := writer.CreatePart(textproto.MIMEHeader{
 		"Content-Disposition": {fmt.Sprintf(`form-data; name="file"; filename=%q`, names[kind])},
 		"Content-Type":        {kind},
 	}); err != nil {
-		return "", fmt.Errorf("speech: start the form for the clip: %w", err)
+		return nil, "", 0, fmt.Errorf("speech: start the form for the clip: %w", err)
 	}
-	start := form.Len()
+	start := around.Len()
 	if err := writer.Close(); err != nil {
-		return "", fmt.Errorf("speech: end the form for the clip: %w", err)
+		return nil, "", 0, fmt.Errorf("speech: end the form for the clip: %w", err)
 	}
-	written := form.Bytes()
-	body := io.MultiReader(bytes.NewReader(written[:start]), io.LimitReader(clip, size), bytes.NewReader(written[start:]))
+	written := around.Bytes()
+	body = io.MultiReader(bytes.NewReader(written[:start]), io.LimitReader(clip, size), bytes.NewReader(written[start:]))
+	return body, writer.FormDataContentType(), int64(len(written)) + size, nil
+}
 
+// send has the speech server write down a clip, and returns what it heard,
+// cut to what is kept. why says, for the server's log, what went wrong
+// when nothing came of it: never anything of the clip or of what was heard.
+func send(ctx context.Context, base string, body io.Reader, contentType string, length int64) (text, why string) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/v1/audio/transcriptions", body)
 	if err != nil {
-		return failed("The speech-to-text server's address is no address")
+		return "", "The speech-to-text server's address is no address"
 	}
 	// Its length is known, so it is sent as one body and not in chunks.
-	req.ContentLength = int64(len(written)) + size
-	req.Header.Set("Content-Type", writer.FormDataContentType())
+	req.ContentLength = length
+	req.Header.Set("Content-Type", contentType)
 	resp, err := httpClient().Do(req)
 	if err != nil {
 		// The error of a request names its address, and nothing of its body.
@@ -307,21 +328,21 @@ func Transcribe(ctx context.Context, user int64, clip io.ReadSeeker, contentType
 		if errors.As(err, &of) {
 			err = of.Err
 		}
-		return failed(fmt.Sprintf("Sending a clip to the speech-to-text server: no answer: %s", err))
+		return "", fmt.Sprintf("Sending a clip to the speech-to-text server: no answer: %s", err)
 	}
 	defer resp.Body.Close()
 	defer func() { _, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxAnswer)) }()
 	if resp.StatusCode != http.StatusOK {
-		return failed(fmt.Sprintf("Sending a clip to the speech-to-text server: status %d", resp.StatusCode))
+		return "", fmt.Sprintf("Sending a clip to the speech-to-text server: status %d", resp.StatusCode)
 	}
 	var answer struct {
 		Text *string `json:"text"`
 	}
 	// Why it couldn't be read is not said: a JSON error can hold some of what was heard.
 	if err := json.NewDecoder(io.LimitReader(resp.Body, maxAnswer)).Decode(&answer); err != nil || answer.Text == nil {
-		return failed("The speech-to-text server's answer is not the JSON with a text that was asked for")
+		return "", "The speech-to-text server's answer is not the JSON with a text that was asked for"
 	}
-	return short(strings.TrimSpace(*answer.Text)), nil
+	return short(strings.TrimSpace(*answer.Text)), ""
 }
 
 // short cuts what was heard to MaxText characters.
