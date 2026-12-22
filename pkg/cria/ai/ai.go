@@ -43,10 +43,12 @@ import (
 
 // Config keys, see docs/cria/config.md.
 const (
-	keyURL     = config.Key("cria.ai.url")
-	keyModel   = config.Key("cria.ai.model")
-	keyContext = config.Key("cria.ai.contextsize")
-	keyTimeout = config.Key("cria.ai.timeout")
+	keyURL   = config.Key("cria.ai.url")
+	keyModel = config.Key("cria.ai.model")
+	// KeyContextSize is exported for the tests that run with a size of their own.
+	KeyContextSize = config.Key("cria.ai.contextsize")
+	// KeyTimeout is exported for the same.
+	KeyTimeout = config.Key("cria.ai.timeout")
 )
 
 const (
@@ -93,11 +95,11 @@ func Model() string { return strings.TrimSpace(keyModel.GetString()) }
 
 // ContextSize is how many tokens of context the model is asked to keep, or
 // 0 for what the model server gives it.
-func ContextSize() int { return max(keyContext.GetInt(), 0) }
+func ContextSize() int { return max(KeyContextSize.GetInt(), 0) }
 
 // Timeout is how long one answer may take.
 func Timeout() time.Duration {
-	if seconds := keyTimeout.GetInt(); seconds > 0 {
+	if seconds := KeyTimeout.GetInt(); seconds > 0 {
 		return time.Duration(seconds) * time.Second
 	}
 	return DefaultTimeout

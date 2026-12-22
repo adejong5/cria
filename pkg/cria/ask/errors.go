@@ -17,16 +17,20 @@
 package ask
 
 import (
+	"fmt"
 	"net/http"
 
 	"code.vikunja.io/api/pkg/cria/ai"
 	"code.vikunja.io/api/pkg/web"
 )
 
-// ErrNoQuestion means there was nothing to answer: no question, or only spaces.
+// ErrNoQuestion means there was nothing to answer (no question, or only
+// spaces), or more than is answered.
 type ErrNoQuestion struct{}
 
-func (*ErrNoQuestion) Error() string { return "there is no question to answer" }
+func (*ErrNoQuestion) Error() string {
+	return fmt.Sprintf("there is no question to answer, or it is longer than %d characters", MaxQuestion)
+}
 
 // HTTPError holds the http error description
 func (err *ErrNoQuestion) HTTPError() web.HTTPError {

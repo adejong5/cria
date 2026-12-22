@@ -25,7 +25,6 @@ import (
 	"testing"
 	"time"
 
-	"code.vikunja.io/api/pkg/config"
 	"code.vikunja.io/api/pkg/cria/ai"
 	"code.vikunja.io/api/pkg/cria/ai/aitest"
 	"code.vikunja.io/api/pkg/cria/ask"
@@ -336,14 +335,14 @@ func TestQuestion(t *testing.T) {
 	})
 
 	t.Run("how much the tools give follows the model's context", func(t *testing.T) {
-		defer config.Key("cria.ai.contextsize").Set(config.Key("cria.ai.contextsize").Get())
-		config.Key("cria.ai.contextsize").Set(0)
+		defer ai.KeyContextSize.Set(ai.KeyContextSize.Get())
+		ai.KeyContextSize.Set(0)
 		assert.Equal(t, 12000, ask.Room(3000), "none set: a small one is assumed, and a question of a usual size has all there is")
 		assert.Equal(t, 7980, ask.Room(10000), "many lists leave less")
-		config.Key("cria.ai.contextsize").Set(4096)
+		ai.KeyContextSize.Set(4096)
 		assert.Equal(t, 4740, ask.Room(3000))
 		assert.Equal(t, 2000, ask.Room(10000), "a search's worth at the least")
-		config.Key("cria.ai.contextsize").Set(32000)
+		ai.KeyContextSize.Set(32000)
 		assert.Equal(t, 12000, ask.Room(10000), "and never more than a question needs")
 	})
 
@@ -375,6 +374,25 @@ func TestQuestion(t *testing.T) {
 		found := results(asked)
 		assert.NotContains(t, ids(t, found[0]), int64(1))
 		assert.JSONEq(t, `{"error":"there is no such task"}`, found[1])
+	})
+
+	t.Run("a question has the time of one answer, however often the model is asked", func(t *testing.T) {
+		old := ai.KeyTimeout.GetInt()
+		defer ai.KeyTimeout.Set(old)
+		ai.KeyTimeout.Set(1)
+		from := f.Questions()
+		f.Set(func(f *aitest.Fake) {
+			f.Status = 0
+			f.Answer = func(aitest.Asked) ai.Message {
+				time.Sleep(400 * time.Millisecond)
+				return uses(`search_tasks {"count_only":true}`)
+			}
+		})
+		started := time.Now()
+		_, err := ask.Question(context.Background(), ask.Asked{Text: "x", User: me, Now: now, Zone: time.UTC})
+		require.ErrorAs(t, err, new(*ai.ErrUnavailable))
+		assert.Less(t, time.Since(started), 1900*time.Millisecond, "five turns of it would take two seconds")
+		assert.Less(t, f.Questions()-from, 5)
 	})
 
 	t.Run("nothing to answer, and a model that gives no answer", func(t *testing.T) {

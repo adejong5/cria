@@ -27,6 +27,7 @@ package ask
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -97,11 +98,11 @@ const (
 // that all of it fits in the model's context. JSON comes to a token every
 // two and a half characters, or fewer tokens than that.
 func room(said int) int {
-	context := ai.ContextSize()
-	if context == 0 {
-		context = assumedContext
+	tokens := ai.ContextSize()
+	if tokens == 0 {
+		tokens = assumedContext
 	}
-	return min(maxGiven, max(minGiven, (context-keptFree)*5/2-said))
+	return min(maxGiven, max(minGiven, (tokens-keptFree)*5/2-said))
 }
 
 // Asked is a question, and who asks it when and where.
@@ -430,7 +431,7 @@ func (l *looking) filter(q *search) (filter, sort, order string, problem string)
 
 // lookUp runs a search as the person, and gives the tasks that match
 // (none when only the count is wanted) and how many there are.
-func (l *looking) lookUp(q *search, count bool) any {
+func (l *looking) lookUp(q *search) any {
 	filter, sort, order, problem := l.filter(q)
 	if problem != "" {
 		return map[string]string{"error": problem}
@@ -444,7 +445,7 @@ func (l *looking) lookUp(q *search, count bool) any {
 		OrderBy:        []string{order, "asc"},
 	}
 	perPage := maxFound
-	if count {
+	if q.Count {
 		perPage = 1
 	}
 	result, _, total, err := tasks.ReadAll(s, l.asked.User, cut(strings.TrimSpace(q.Text), maxTitle), 1, perPage)
@@ -453,7 +454,7 @@ func (l *looking) lookUp(q *search, count bool) any {
 		log.Errorf("[Cria AI] A search for a question failed: %s", err)
 		return map[string]string{"error": "the search failed"}
 	}
-	if count {
+	if q.Count {
 		return map[string]int64{"total": total}
 	}
 	matched, ok := result.([]*models.Task)
@@ -505,7 +506,7 @@ func (l *looking) use(call ai.ToolCall) string {
 			result = map[string]string{"error": "the arguments are not as the tool takes them"}
 			break
 		}
-		result = l.lookUp(&q, q.Count)
+		result = l.lookUp(&q)
 	case "get_task":
 		var of struct {
 			ID int64 `json:"id"`
@@ -536,8 +537,10 @@ func (l *looking) use(call ai.ToolCall) string {
 
 // Question answers a question as the person who asks. The model is asked
 // a few times at most, using its tools in between; the last time it has
-// none left. It fails with ErrNoQuestion for nothing to answer, and with
-// the errors of package ai when the model gives no answer.
+// none left, and all of it within the time one answer may take
+// (cria.ai.timeout). It fails with ErrNoQuestion for nothing to answer or
+// more than is answered, and with the errors of package ai when the model
+// gives no answer.
 func Question(ctx context.Context, asked Asked) (*Answer, error) {
 	text := strings.Join(strings.Fields(asked.Text), " ")
 	if text == "" || utf8.RuneCountInString(text) > MaxQuestion {
@@ -568,6 +571,10 @@ func Question(ctx context.Context, asked Asked) (*Answer, error) {
 		{Role: "system", Content: say(asked.Now.In(asked.Zone))},
 		{Role: "user", Content: string(document)},
 	}
+	// One answer's time for the whole question, however often the model is asked.
+	sender := ctx
+	ctx, cancel := context.WithTimeout(ctx, ai.Timeout())
+	defer cancel()
 	offered := tools(known)
 	described, err := json.Marshal(offered)
 	if err != nil {
@@ -581,6 +588,11 @@ func Question(ctx context.Context, asked Asked) (*Answer, error) {
 		}
 		said, err := ai.Chat(ctx, req)
 		if err != nil {
+			// The question's own time is up, and who asked is still there: the model took too long.
+			if errors.Is(err, context.DeadlineExceeded) && sender.Err() == nil {
+				log.Errorf("[Cria AI] A question took longer than one answer may, at turn %d", turn)
+				return nil, &ai.ErrUnavailable{}
+			}
 			return nil, err
 		}
 		if len(said.ToolCalls) == 0 || turn == maxTurns {

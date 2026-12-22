@@ -132,7 +132,7 @@ describe('asking about one\'s tasks', () => {
 
 	it('says that it is looking, takes no second question meanwhile, and replaces the answer before', async () => {
 		let letGo = () => {}
-		let waits: Promise<void> | undefined
+		let waits: Promise<void> | undefined = undefined
 		const says = ['The first answer.', 'The second answer.']
 		const {wrapper, sent} = await open('/ask', {...home({ready: true, answers: () => ({answer: says.shift() ?? ''})}), holdsChange: () => waits})
 		await ask(wrapper, 'one?')

@@ -27,7 +27,6 @@ import (
 	"sync"
 	"testing"
 
-	"code.vikunja.io/api/pkg/config"
 	"code.vikunja.io/api/pkg/cria/ai"
 )
 
@@ -173,10 +172,9 @@ func Live(t testing.TB) {
 	}
 	t.Cleanup(ai.StandIn(base, model, nil))
 	if size, err := strconv.Atoi(os.Getenv(LiveContext)); err == nil && size > 0 {
-		key := config.Key("cria.ai.contextsize")
-		old := key.GetInt()
-		key.Set(size)
-		t.Cleanup(func() { key.Set(old) })
+		old := ai.KeyContextSize.GetInt()
+		ai.KeyContextSize.Set(size)
+		t.Cleanup(func() { ai.KeyContextSize.Set(old) })
 	}
 }
 
