@@ -1,8 +1,8 @@
 # AI endpoints
 
-<Status milestone="ai" />
+<Status />
 
-The AI features are endpoints in Cria's Go backend, on `/api/v2` like every Cria route. They run as the calling user, so Vikunja's permissions apply to everything the model sees. A section without a path describes the plan for a part that isn't built yet.
+The AI features are endpoints in Cria's Go backend, on `/api/v2` like every Cria route. They run as the calling user, so Vikunja's permissions apply to everything the model sees.
 
 ## The model
 

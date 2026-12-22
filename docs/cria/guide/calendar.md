@@ -49,7 +49,7 @@ For now this only goes one way: moving the event in Google doesn't move the task
 
 ## Finding a time
 
-<Status milestone="ai" />
+<Status />
 
 Not sure when to fit something in? Ask Cria to find a time. It checks everyone's free and busy times and the tasks already planned, then suggests two or three good slots and says why. See [Voice and AI](/guide/voice-and-ai).
 

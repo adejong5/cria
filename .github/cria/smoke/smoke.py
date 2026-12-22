@@ -9,7 +9,11 @@ It registers throwaway users, so the instance needs registration enabled
 Python's standard library; --push also needs Firefox, geckodriver and the
 selenium package, and the instance needs its push keys set.
 
-Not covered: Google. Linking needs a person in a browser.
+The AI part asks the instance's language model, when it has one, and checks
+only that it is refused properly when it has none. That the model answers
+is checked; what it answered is shown, with LOOK where it isn't as expected. Not covered: speech, which
+needs a clip of someone speaking, and Google, where linking needs a person in
+a browser.
 See "Releases" in docs/cria/contributing.md.
 """
 import argparse
@@ -41,6 +45,12 @@ def check(what, ok, detail=''):
     return bool(ok)
 
 
+def look(what, ok, detail=''):
+    """What a language model answered: for a person to read, and no failure.
+    A smaller model can answer otherwise on a server that works."""
+    print(('ok    ' if ok else 'LOOK  ') + what + (': ' + str(detail) if detail and not ok else ''))
+
+
 def need(what, ok, detail=''):
     """A check the following steps build on: they are skipped when it fails."""
     if not check(what, ok, detail):
@@ -69,7 +79,7 @@ class API:
         self.base = base.rstrip('/') + '/api'
         self.token = None
 
-    def call(self, method, path, body=None, version='v2'):
+    def call(self, method, path, body=None, version='v2', timeout=30):
         request = urllib.request.Request(
             f'{self.base}/{version}{path}', method=method,
             data=json.dumps(body).encode() if body is not None else None)
@@ -78,7 +88,7 @@ class API:
         if self.token:
             request.add_header('Authorization', 'Bearer ' + self.token)
         try:
-            with urllib.request.urlopen(request, timeout=30) as response:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
                 text = response.read()
                 return response.status, (json.loads(text) if text else None)
         except urllib.error.HTTPError as error:
@@ -161,13 +171,16 @@ def store(api, project_id):
     status, eggs = api.call('POST', f'/projects/{project_id}/tasks', {'title': 'Eggs'})
     need('an item is added', status == 201 and has(eggs, 'id'), eggs)
     status, before = api.call('GET', f'/projects/{project_id}/departments/suggest?title=eggs')
-    check('an item not seen before has no suggestion',
-          status == 200 and before.get('item') == 'egg' and 'department' not in before, before)
+    # A server with a language model has it guess, for a list that has departments.
+    guessed = before.get('source') == 'model' and has(before.get('department'), 'id')
+    check("an item not seen before has no suggestion, or the model's guess",
+          status == 200 and before.get('item') == 'egg' and ('department' not in before or guessed), before)
     status, _ = api.call('PUT', f'/tasks/{eggs["id"]}/department', {'department_id': ids[1]})
     check('a task is put in a department', status == 200, status)
     status, suggestion = api.call('GET', f'/projects/{project_id}/departments/suggest?title=egg')
     check('the next "egg" is suggested the same department',
-          status == 200 and (suggestion.get('department') or {}).get('title') == 'Dairy', suggestion)
+          status == 200 and (suggestion.get('department') or {}).get('title') == 'Dairy'
+          and suggestion.get('source') == 'remembered', suggestion)
     status, of_tasks = api.call('GET', f'/projects/{project_id}/departments/tasks')
     check("a list's departments are read at once", status == 200 and of_tasks.get('total') == 1, of_tasks)
 
@@ -189,12 +202,43 @@ def reported(api):
         check('without an OAuth client, events answer 503', status == 503, status)
 
 
+def ai(api, project_id):
+    status, state = api.call('GET', '/ai')
+    need('the server says whether it has AI', status == 200 and isinstance(state, dict) and 'enabled' in state, state)
+    sentence = {'text': 'water the plants tomorrow at 9am', 'list_id': project_id, 'timezone': 'UTC'}
+    if not state['enabled']:
+        print('      AI is not set up on this instance (no model server)')
+        status, refused = api.call('POST', '/ai/parse-task', sentence)
+        check('without a model, a sentence answers 503', status == 503 and refused.get('code') == 90060, refused)
+        return
+    print('      AI answers with', state.get('model'), '(speech set up)' if state.get('speech') else '(no speech)')
+    need('the model server answers and has the model', state.get('ready'), state)
+
+    # A model takes its seconds, the first time more: it has to be loaded.
+    # That it answers is checked; what the model made of it is only shown.
+    status, read = api.call('POST', '/ai/parse-task', sentence, timeout=180)
+    if check('a sentence is read as a task', status == 200 and has(read, 'title'), read):
+        look('with a day, and its time', read.get('due_date') and read.get('due_time') == '09:00', read)
+        look('and no day or time left in its title', 'tomorrow' not in read['title'].lower() and '9' not in read['title'], read)
+
+    status, task = api.call('POST', f'/projects/{project_id}/tasks', {'title': 'Descale the kettle'})
+    need('a task to ask about is created', status == 201 and has(task, 'id'), task)
+    status, answer = api.call('POST', '/ai/ask', {'question': 'What is in Smoke test store?', 'timezone': 'UTC'}, timeout=180)
+    if check('a question is answered', status == 200 and has(answer, 'answer'), answer):
+        look('from the tasks themselves', task['id'] in [each.get('id') for each in answer.get('tasks') or []], answer)
+
+    status, times = api.call('POST', '/ai/schedule', {'task_id': task['id'], 'timezone': 'UTC'}, timeout=180)
+    if check('times are looked for', status == 200 and isinstance(times.get('slots'), list), times):
+        look('and some are found', len(times['slots']) > 0, times)
+
+
 def api_checks(api):
     part('about', about, api)
     status, project = api.call('POST', '/projects', {'title': 'Smoke test store'})
     if check('a project is created', status == 201 and has(project, 'id'), project):
         part('a recurring task', recurring, api, project['id'])
         part('a store', store, api, project['id'])
+        part('AI', ai, api, project['id'])
     part('what the server reports', reported, api)
 
 
