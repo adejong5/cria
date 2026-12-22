@@ -12,8 +12,8 @@ Cria is one server plus a couple of optional helpers on your network.
    Cria server ──────────► Database (SQLite, PostgreSQL or MySQL)
      │    │    │
      │    │    └─────────► Google Calendar     (optional)
-     │    └──────────────► Speech-to-text      (optional, Step 4)
-     └───────────────────► Ollama              (optional, Step 4)
+     │    └──────────────► Speech-to-text      (optional)
+     └───────────────────► Ollama              (optional)
 ```
 
 ## The Cria server
@@ -30,13 +30,13 @@ SQLite is fine for a household. PostgreSQL and MySQL work too.
 
 ## Ollama
 
-<Status milestone="ai" />
+<Status />
 
 Runs the language model for dictating tasks, answering questions and finding times. It needs a machine with a decent GPU. Cria reaches it by a URL in its config, and it can stay on your local network. See [Ollama](/self-hosting/ollama).
 
 ## Speech-to-text
 
-<Status milestone="ai" />
+<Status />
 
 A Whisper server turns voice clips into text. It's light enough to run on a CPU, so it can sit on a different machine from Ollama and leave the GPU to the language model. See [Speech-to-text](/self-hosting/whisper).
 

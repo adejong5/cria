@@ -3,7 +3,9 @@
 #   tag cria-vX.Y.Z   -> tag X.Y.Z, plus a GitHub release;
 #                        X.Y and latest only when it is the highest of each
 #                        (decided after the push, from the live tag list)
-# A tag must be cria-vX.Y.Z on a commit that is on main, or nothing is published.
+#   tag cria-vX.Y.Z-beta.N -> tag X.Y.Z-beta.N, plus a GitHub pre-release;
+#                        never X.Y or latest
+# A tag must be one of the two on a commit that is on main, or nothing is published.
 # See "Releases" in docs/cria/contributing.md.
 # Upstream Vikunja's own workflows are kept in this folder for easy merging but
 # are disabled in the GitHub repo settings (gh workflow disable).
@@ -34,6 +36,7 @@ jobs:
       packages: write
     outputs:
       latest: ${{ steps.rank.outputs.latest || 'false' }}
+      beta: ${{ steps.rank.outputs.beta || 'false' }}
 
     steps:
       # The xgo build image (Go cross-compilers, osxcross) doesn't fit in a
@@ -62,6 +65,9 @@ jobs:
       - name: Version
         id: version
         # Upstream's version plus Cria's as build metadata; see ci.sh image-version.
+        env:
+          # A beta is named by its tag; see ci.sh image-version.
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
         run: |
           .github/cria/ci.sh fetch-upstream-tags
           v=$(.github/cria/ci.sh image-version)
@@ -81,7 +87,7 @@ jobs:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           flavor: latest=false
           tags: |
-            type=match,pattern=cria-v(\d+\.\d+\.\d+)$,group=1
+            type=match,pattern=cria-v(\d+\.\d+\.\d+(-beta\.\d+)?)$,group=1
             type=raw,value=main,enable={{is_default_branch}}
             type=sha,prefix=sha-,enable=${{ github.ref_type == 'branch' }}
 
@@ -145,6 +151,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
           LATEST: ${{ needs.build.outputs.latest }}
+          BETA: ${{ needs.build.outputs.beta }}
         run: |
           .github/cria/ci.sh fetch-upstream-tags
           prev=$(.github/cria/ci.sh cria-version "$TAG^" --abbrev=0 2>/dev/null || true)
@@ -158,5 +165,9 @@ jobs:
             echo
             echo "Image: \`$REGISTRY/${IMAGE_NAME,,}:${TAG#cria-v}\`"
           } > notes.md
+          # A beta is a pre-release, and never the latest. Its notes start
+          # from the last release, as the release's own will.
+          kind=(--latest="$LATEST")
+          [ "$BETA" = true ] && kind=(--prerelease --latest=false)
           gh release create "$TAG" --verify-tag --title "Cria ${TAG#cria-v}" \
-            --latest="$LATEST" --notes-file notes.md --generate-notes "${start[@]}"
+            "${kind[@]}" --notes-file notes.md --generate-notes "${start[@]}"

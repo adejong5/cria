@@ -4,9 +4,11 @@
 #   ci.sh site-data       fail if site-specific terms appear in Cria's changes
 #   ci.sh secrets         gitleaks over Cria's own commits
 #   ci.sh upstream-sync   upstream may only arrive through a proper sync PR
-#   ci.sh release-tag     a pushed tag must be cria-vX.Y.Z on a commit on main
+#   ci.sh release-tag     a pushed tag must be cria-vX.Y.Z or cria-vX.Y.Z-beta.N,
+#                         on a commit on main
 #   ci.sh release-rank    is the tag the highest release / highest of its X.Y?
-#   ci.sh image-version   print the version built into the image
+#   ci.sh image-version   print the version built into the image (TAG: the tag
+#                         it is built from, if any)
 #   ci.sh upstream-version <commit> [--abbrev=0]   upstream's describe of a commit
 #   ci.sh fetch-upstream-tags   fetch upstream's v* tags (run before the two above)
 #   ci.sh cria-version <commit> [--abbrev=0]       Cria's describe, release tags only
@@ -21,6 +23,8 @@ set -euo pipefail
 
 UPSTREAM_URL=https://github.com/go-vikunja/vikunja
 RELEASE_TAG_RE='^cria-v[0-9]+\.[0-9]+\.[0-9]+$'
+# A beta of a release to come: published, and never latest or its X.Y.
+BETA_TAG_RE='^cria-v[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$'
 
 fetch_upstream() {
 	git show-ref --quiet refs/upstream/heads/main && return 0
@@ -184,8 +188,8 @@ upstream_sync() {
 
 # Env: TAG (the tag name). Needs a full clone with origin/main.
 release_tag() {
-	if ! [[ "$TAG" =~ $RELEASE_TAG_RE ]]; then
-		echo "::error::Release tags must be cria-vX.Y.Z; got '$TAG'. Nothing is published."
+	if ! [[ "$TAG" =~ $RELEASE_TAG_RE || "$TAG" =~ $BETA_TAG_RE ]]; then
+		echo "::error::Release tags must be cria-vX.Y.Z or cria-vX.Y.Z-beta.N; got '$TAG'. Nothing is published."
 		exit 1
 	fi
 	git show-ref --quiet refs/remotes/origin/main || {
@@ -201,9 +205,18 @@ release_tag() {
 # Env: TAG, plus GH_TOKEN and REPO. Run after the image is pushed: reads the live
 # list of release tags on main, so a newer tag pushed meanwhile wins. Sets latest and
 # minor (true|false): whether TAG is the highest release, and the highest patch
-# of its X.Y.
+# of its X.Y; and beta, whether TAG is a beta, which is neither.
 release_rank() {
 	local all t status latest=true minor=true
+	# A beta moves neither, whatever else is released.
+	if [[ "$TAG" =~ $BETA_TAG_RE ]]; then
+		echo "::notice::$TAG is a beta; X.Y and latest stay where they are."
+		out latest false
+		out minor false
+		out beta true
+		return 0
+	fi
+	out beta false
 	all=$(gh api --paginate "repos/$REPO/git/matching-refs/tags/cria-v" --jq '.[].ref | ltrimstr("refs/tags/")')
 	if ! grep -qxF "$TAG" <<<"$all"; then
 		echo "::error::$TAG isn't among the repo's tags; leaving X.Y and latest alone."
@@ -255,11 +268,17 @@ cria_version() {
 #   v2.8.0-604-g379529bc30+cria.0.1.0         a release
 #   v2.8.0-607-gabcdef1234+cria.0.1.0-3-gab…  main, after a release
 #   v2.8.0-604-g379529bc30+cria               before the first release
+#   v2.8.0-650-g91b7fbe14a+cria.0.4.0-beta.1  a beta, built from its tag (TAG)
 # Upstream's checks parse this as a version (dump restore, Vikunja-file import
 # needs >= 0.20.1), which a bare Cria version like 0.1.0 would fail.
 image_version() {
 	local up cria
 	up=$(upstream_version HEAD)
+	# cria_version knows releases only: a beta is named by the tag it is built from.
+	if [[ "${TAG:-}" =~ $BETA_TAG_RE ]]; then
+		echo "$up+cria.${TAG#cria-v}"
+		return 0
+	fi
 	if cria=$(cria_version HEAD 2>/dev/null); then
 		echo "$up+cria.${cria#cria-v}"
 	else

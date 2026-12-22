@@ -36,6 +36,7 @@ import (
 	"net/http"
 	"net/textproto"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -191,6 +192,59 @@ func startsLike(kind string, head []byte) bool {
 // ErrUnavailable. When who sent it goes away meanwhile (ctx is done), the
 // error is ctx's own, and nothing is logged.
 func Transcribe(ctx context.Context, user int64, clip io.ReadSeeker, contentType string) (string, error) {
+	return TranscribeWith(ctx, user, clip, contentType, nil)
+}
+
+const (
+	// maxPrompt is the most of names the speech model is given, in
+	// characters: such a model reads only the end of a long prompt, so a
+	// longer one would lose its beginning.
+	maxPrompt = 400
+	// maxPromptName is the most of one name, in characters.
+	maxPromptName = 50
+)
+
+// MaxPromptNames is how many names a prompt can hold at the most: each
+// takes three characters at the least, with its comma and space.
+const MaxPromptNames = maxPrompt / 3
+
+// Prompt is what the speech model is told beforehand so that it writes
+// names as they are written: the names in one short sentence, each once,
+// as many of the first as fit. Empty without names. It is a nudge, and no
+// promise: what was heard is still to be matched against the real names.
+func Prompt(names []string) string {
+	var said []string
+	length := utf8.RuneCountInString("Lists: .")
+	for _, name := range names {
+		// On one line, and no longer than a name needs to be.
+		name = strings.Join(strings.Fields(name), " ")
+		if utf8.RuneCountInString(name) > maxPromptName {
+			name = strings.TrimSpace(string([]rune(name)[:maxPromptName]))
+		}
+		if name == "" || slices.ContainsFunc(said, func(other string) bool { return strings.EqualFold(other, name) }) {
+			continue
+		}
+		// The name, and after the first the comma and space before it.
+		more := utf8.RuneCountInString(name)
+		if len(said) > 0 {
+			more += 2
+		}
+		if length+more > maxPrompt {
+			break
+		}
+		length += more
+		said = append(said, name)
+	}
+	if len(said) == 0 {
+		return ""
+	}
+	return "Lists: " + strings.Join(said, ", ") + "."
+}
+
+// TranscribeWith is Transcribe for a person whose names the speech model
+// is told beforehand (see Prompt): names is asked for them once the clip
+// is known to be one, and not while it waits its turn. Nil: none.
+func TranscribeWith(ctx context.Context, user int64, clip io.ReadSeeker, contentType string, names func() []string) (string, error) {
 	if !Enabled() {
 		return "", &ErrNotConfigured{}
 	}
@@ -223,6 +277,10 @@ func Transcribe(ctx context.Context, user int64, clip io.ReadSeeker, contentType
 		place.Leave()
 		return "", err
 	}
+	prompt := ""
+	if names != nil {
+		prompt = Prompt(names())
+	}
 	// The wait has its own time: a clip that waited behind another's still
 	// has all of its own once its turn comes.
 	waiting, waited := context.WithTimeout(sender, waitFor)
@@ -235,7 +293,7 @@ func Transcribe(ctx context.Context, user int64, clip io.ReadSeeker, contentType
 	ctx, cancel := context.WithTimeout(sender, timeout)
 	defer cancel()
 
-	body, formType, length, err := form(clip, size, kind, model, language)
+	body, formType, length, err := form(clip, size, kind, model, language, prompt)
 	if err != nil {
 		return failed("The clip couldn't be made ready for the speech-to-text server: " + err.Error())
 	}
@@ -252,10 +310,13 @@ func Transcribe(ctx context.Context, user int64, clip io.ReadSeeker, contentType
 // (Where the request that brought it has it is the web server's doing: a
 // clip of more than a few kilobytes waits in a temporary file, which is
 // removed when the request ends.)
-func form(clip io.Reader, size int64, kind, model, language string) (body io.Reader, contentType string, length int64, err error) {
+func form(clip io.Reader, size int64, kind, model, language, prompt string) (body io.Reader, contentType string, length int64, err error) {
 	fields := map[string]string{"model": model, "response_format": "json"}
 	if language != "" {
 		fields["language"] = language
+	}
+	if prompt != "" {
+		fields["prompt"] = prompt
 	}
 	var around bytes.Buffer
 	writer := multipart.NewWriter(&around)

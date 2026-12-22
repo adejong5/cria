@@ -32,6 +32,6 @@ Cria is being built in stages. Every page in these docs starts with a small tag:
 
 means you can use it today.
 
-<Status milestone="ai" />
+<Status milestone="android" />
 
 means it's on the way, and names the [roadmap](/getting-started/roadmap) stage it arrives in.

@@ -130,6 +130,7 @@ from upstream's `v*` tags, which are in the same history.
 | --- | --- |
 | Merge to `main` | `main`, `sha-<commit>` |
 | Push of tag `cria-vX.Y.Z` | `X.Y.Z`, plus `X.Y` and `latest` when it's the highest |
+| Push of tag `cria-vX.Y.Z-beta.N` | `X.Y.Z-beta.N` only |
 
 `latest` always means the highest release, never an unreleased `main` build, and
 `X.Y` the highest patch of that minor version. Both are decided after the image is
@@ -138,7 +139,7 @@ tag gets its own `X.Y.Z` and moves neither, and its GitHub release isn't marked
 Latest. A newer merge to `main` cancels an older `main` build still running, so
 `main` never moves back; that merge's `sha-` image is then skipped.
 
-A tag publishes nothing unless it is exactly `cria-vX.Y.Z` and points to a commit
+A tag publishes nothing unless it is exactly `cria-vX.Y.Z` or `cria-vX.Y.Z-beta.N` and points to a commit
 that is on `main` (`ci.sh release-tag`). This catches mistakes, not abuse: a tag push
 runs the workflow from the tagged commit, which could change the check. Only people
 with write access can push tags, and on the current GitHub plan nothing narrower
@@ -167,14 +168,23 @@ against it:
 .github/cria/smoke/smoke.py http://127.0.0.1:3456 --push
 ```
 
-It goes through the API: a recurring task, snooze, a store with departments, and
-what the server reports about push and Google. With `--push` it also opens the
+It goes through the API: a recurring task, snooze, a store with departments, the AI, and
+what the server reports about push and Google. On an instance with a language model it has
+a sentence read, a question answered and a time found, which takes the model some seconds each;
+on one without, it checks only that a sentence is refused as it should be. That the model answers is a check; what it answered is shown for you to read, marked `LOOK` where it isn't what a good model says. Speech is not covered: it needs a clip of someone speaking. With `--push` it also opens the
 instance's own app in a headless Firefox, subscribes it through the app's service
 worker, and waits for that worker to show a test push and the push of an assigned
 task; that needs Firefox, geckodriver and Python's `selenium`, push keys on the
 instance, and the instance at an `https` or `localhost` address. The script registers a throwaway user (two with `--push`), so the
 instance needs registration turned on. Linking a Google account is not covered: it needs a person
 in a browser.
+
+A beta is a release to come that is out to be tried: `cria-v0.4.0-beta.1`, then
+`-beta.2`, tagged and pushed the same way. It gets its own image tag and a GitHub
+release marked as a pre-release, and moves neither `latest` nor `X.Y`, so nobody
+gets one who didn't ask for it by name. The image says which beta it is
+(`…+cria.0.4.0-beta.1`). Release notes list the PRs since the last release, for
+a beta and for the release after it alike.
 
 Before 1.0, bump the minor version for features and the patch version for
 fixes. An upstream sync on its own is a minor bump.
