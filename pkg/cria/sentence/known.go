@@ -77,7 +77,7 @@ func Gather(s *xorm.Session, u *user.User, defaultList int64, text string) (*Kno
 	slices.SortStableFunc(named, func(a, b *models.Project) int {
 		return cmp.Compare(utf8.RuneCountInString(strings.TrimSpace(b.Title)), utf8.RuneCountInString(strings.TrimSpace(a.Title)))
 	})
-	asked := append(first, named...)
+	asked := slices.Concat(first, named)
 
 	labels, _, _, err := models.GetLabelsForUser(s, u, nil, 1, maxLabels)
 	if err != nil {
