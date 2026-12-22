@@ -376,7 +376,7 @@ export const adminUsersPatchStatus = <ThrowOnError extends boolean = true>(optio
 /**
  * Get how the AI stands
  *
- * Whether this server has a language model set up, and whether the model server answers and has the model. Clients show the AI features only while `ready` is true. Everything else works without it.
+ * Whether this server has a language model set up, and whether the model server answers and has the model. Clients show the AI features only while `ready` is true. Everything else works without it. For users: a link share gets an error.
  */
 export const criaAiStatus = <ThrowOnError extends boolean = true>(options?: Options<CriaAiStatusData, ThrowOnError>): RequestResult<CriaAiStatusResponses, CriaAiStatusErrors, ThrowOnError> => (options?.client ?? client).get<CriaAiStatusResponses, CriaAiStatusErrors, ThrowOnError>({
     security: [{

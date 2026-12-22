@@ -37,6 +37,8 @@ import (
 	"code.vikunja.io/api/pkg/config"
 	"code.vikunja.io/api/pkg/log"
 	"code.vikunja.io/api/pkg/utils"
+
+	"golang.org/x/sync/singleflight"
 )
 
 // Config keys, see docs/cria/config.md.
@@ -173,12 +175,15 @@ var onTurn func(begins bool)
 
 // Chat asks the model and returns its answer: text (JSON, with a schema)
 // or the tools it asks for. Questions wait their turn; one that waits or
-// takes longer than the time limit fails with ErrUnavailable.
+// takes longer than the time limit fails with ErrUnavailable. When who
+// asked goes away meanwhile (ctx is done), the error is ctx's own, and
+// nothing is logged.
 func Chat(ctx context.Context, req Request) (*Message, error) {
 	if !Enabled() {
 		return nil, &ErrNotConfigured{}
 	}
 	base := BaseURL()
+	asker := ctx
 	ctx, cancel := context.WithTimeout(ctx, Timeout())
 	defer cancel()
 	select {
@@ -189,6 +194,10 @@ func Chat(ctx context.Context, req Request) (*Message, error) {
 			defer onTurn(false)
 		}
 	case <-ctx.Done():
+		// Who asked has gone: that is not the model's doing, and no error of the server's.
+		if err := asker.Err(); err != nil {
+			return nil, err
+		}
 		log.Errorf("[Cria AI] The model was busy for too long")
 		return nil, &ErrUnavailable{}
 	}
@@ -221,6 +230,9 @@ func Chat(ctx context.Context, req Request) (*Message, error) {
 		Message Message `json:"message"`
 	}
 	if err := call(ctx, http.MethodPost, base+"/api/chat", body, &answer); err != nil {
+		if gone := asker.Err(); gone != nil {
+			return nil, gone
+		}
 		log.Errorf("[Cria AI] Asking the model: %s", err)
 		return nil, &ErrUnavailable{}
 	}
@@ -276,27 +288,47 @@ type Status struct {
 }
 
 var (
+	// statusMu guards what was last heard, and is not held while asking.
 	statusMu   sync.Mutex
 	lastStatus Status
+	lastBase   string
 	statusAt   time.Time
+	// asking makes one question of many that come at once.
+	asking singleflight.Group
 )
 
 // CurrentStatus says whether AI is set up, and whether the model server
-// answers and has the model. The server is asked at most every half minute.
+// answers and has the model. The server is asked at most every half
+// minute, once for everyone who asks at the same time. What it says is
+// kept for everyone, so it is asked apart from the request that came
+// first: someone who hangs up doesn't make the model look gone.
 func CurrentStatus(ctx context.Context) Status {
 	if !Enabled() {
 		return Status{}
 	}
-	base := BaseURL()
+	base, model := BaseURL(), Model()
 	statusMu.Lock()
-	defer statusMu.Unlock()
-	model := Model()
-	if time.Since(statusAt) < statusFor && lastStatus.Model == model {
+	if time.Since(statusAt) < statusFor && lastStatus.Model == model && lastBase == base {
+		defer statusMu.Unlock()
 		return lastStatus
 	}
-	lastStatus = Status{Enabled: true, Model: model, Ready: hasModel(ctx, base, model)}
-	statusAt = time.Now()
-	return lastStatus
+	statusMu.Unlock()
+
+	asked := asking.DoChan(base+" "+model, func() (any, error) {
+		status := Status{Enabled: true, Model: model, Ready: hasModel(context.WithoutCancel(ctx), base, model)}
+		statusMu.Lock()
+		lastStatus, lastBase, statusAt = status, base, time.Now()
+		statusMu.Unlock()
+		return status, nil
+	})
+	select {
+	case result := <-asked:
+		status, _ := result.Val.(Status)
+		return status
+	case <-ctx.Done():
+		// Nobody is there to hear it. The question goes on for the others.
+		return Status{Enabled: true, Model: model}
+	}
 }
 
 // statusTime is how long the model server may take to say which models it has.
@@ -324,8 +356,9 @@ func hasModel(ctx context.Context, base, model string) bool {
 	return false
 }
 
-// StandIn points the package at a model server and a model for a test, and
-// returns the way back.
+// StandIn points the package at a model server and a model, and returns
+// the way back. For tests only, see package aitest: it changes the
+// server's settings and the client every call uses.
 func StandIn(base, model string, c *http.Client) (restore func()) {
 	oldURL := keyURL.GetString()
 	keyURL.Set(base)
@@ -345,7 +378,8 @@ func StandIn(base, model string, c *http.Client) (restore func()) {
 	}
 }
 
-// SetModel names another model for a test, and returns the way back.
+// SetModel names another model, and returns the way back. For tests only:
+// it changes the server's settings.
 func SetModel(model string) (restore func()) {
 	old := keyModel.GetString()
 	keyModel.Set(model)

@@ -20,6 +20,8 @@ import (
 	"testing"
 
 	"code.vikunja.io/api/pkg/cria/ai/aitest"
+	"code.vikunja.io/api/pkg/models"
+	"code.vikunja.io/api/pkg/modules/auth"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -33,6 +35,14 @@ func TestCriaAIStatus(t *testing.T) {
 	t.Run("needs a login", func(t *testing.T) {
 		rec := humaRequest(t, e, http.MethodGet, "/api/v2/ai", "", "", "")
 		assert.Equal(t, http.StatusUnauthorized, rec.Code, rec.Body.String())
+	})
+	t.Run("is for users: a link share isn't told how the server is set up", func(t *testing.T) {
+		aitest.Start(t)
+		share, err := auth.NewLinkShareJWTAuthtoken(&models.LinkSharing{ID: 1, Hash: "test", ProjectID: 1, Permission: models.PermissionRead, SharingType: models.SharingTypeWithoutPassword, SharedByID: 1})
+		require.NoError(t, err)
+		rec := humaRequest(t, e, http.MethodGet, "/api/v2/ai", "", share, "")
+		assert.GreaterOrEqual(t, rec.Code, http.StatusBadRequest, rec.Body.String())
+		assert.NotContains(t, rec.Body.String(), aitest.Model)
 	})
 	t.Run("off while the server has no model set up", func(t *testing.T) {
 		rec := humaRequest(t, e, http.MethodGet, "/api/v2/ai", "", me, "")

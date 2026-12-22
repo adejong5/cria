@@ -40,7 +40,7 @@ func RegisterCriaAIRoutes(api huma.API) {
 	Register(api, huma.Operation{
 		OperationID: "cria-ai-status",
 		Summary:     "Get how the AI stands",
-		Description: "Whether this server has a language model set up, and whether the model server answers and has the model. Clients show the AI features only while `ready` is true. Everything else works without it.",
+		Description: "Whether this server has a language model set up, and whether the model server answers and has the model. Clients show the AI features only while `ready` is true. Everything else works without it. For users: a link share gets an error.",
 		Method:      http.MethodGet,
 		Path:        "/ai",
 		Tags:        tags,
@@ -50,7 +50,8 @@ func RegisterCriaAIRoutes(api huma.API) {
 func init() { AddRouteRegistrar(RegisterCriaAIRoutes) }
 
 func criaAIStatus(ctx context.Context, _ *struct{}) (*criaAIStatusBody, error) {
-	if _, err := authFromCtx(ctx); err != nil {
+	// For users: a link share isn't told how the server is set up.
+	if _, err := criaUser(ctx); err != nil {
 		return nil, err
 	}
 	return &criaAIStatusBody{Body: criaAI{Status: ai.CurrentStatus(ctx)}}, nil
