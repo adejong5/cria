@@ -54,7 +54,18 @@ Accepting a slot sets the task's time, which creates its [calendar event](/guide
 
 ## Speech-to-text
 
-Takes an audio clip, forwards it to the [speech-to-text server](/self-hosting/whisper) and returns the text, which the app then sends to the parser.
+`POST /api/v2/ai/transcribe` takes a short clip of someone speaking, as multipart form data under `clip`, and returns `{"text": "..."}`: what was said, at most 1000 characters, empty when nothing was heard. The client shows the text or sends it to the parser. `speech` of `GET /api/v2/ai` says whether the server has it set up; it doesn't need the language model.
+
+How it works (`pkg/cria/speech`):
+
+- The clip is passed on to the [speech-to-text server](/self-hosting/whisper) as `POST /v1/audio/transcriptions`, with the model's name and, when set, the language.
+- Taken: the kinds of audio a browser's recorder makes (webm, ogg, mp4, aac, mp3, wav, flac), up to 10 MB. The request is refused before it is read whole when it is larger.
+- Clips go one at a time, and a person has one place in the line (`ai.Line`, as for the model). One whose sender has left is dropped while it waits. A clip may take a minute, waiting included.
+- Nothing is kept: not the clip, and neither it nor the text is logged.
+
+It answers 415 (code 90067) for a clip that is empty or of a kind that isn't taken, 413 for one that is too large, 503 (90065) without a speech-to-text server, and 502 (90066) when that server gave no answer.
+
+Tests use the stand-in in `pkg/cria/speech/speechtest`.
 
 ## Department tagging
 

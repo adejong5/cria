@@ -1,0 +1,168 @@
+// Cria: Built on Vikunja.
+// Copyright 2026-present Cria contributors. All rights reserved.
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU Affero General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+package speech_test
+
+import (
+	"bytes"
+	"context"
+	"net/http"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"code.vikunja.io/api/pkg/config"
+	"code.vikunja.io/api/pkg/cria/speech"
+	"code.vikunja.io/api/pkg/cria/speech/speechtest"
+	"code.vikunja.io/api/pkg/log"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func TestMain(m *testing.M) {
+	log.InitLogger()
+	config.InitDefaultConfig()
+	os.Exit(m.Run())
+}
+
+func clip() *bytes.Reader { return bytes.NewReader([]byte("not really audio")) }
+
+func TestTranscribe(t *testing.T) {
+	t.Run("sends the clip as the transcription API takes it", func(t *testing.T) {
+		f := speechtest.Start(t)
+		f.Set(func(f *speechtest.Fake) {
+			f.Hears = func(speechtest.Clip) string { return "  Take the bins out every Tuesday.\n" }
+		})
+		text, err := speech.Transcribe(context.Background(), 1, clip(), "audio/webm;codecs=opus")
+		require.NoError(t, err)
+		assert.Equal(t, "Take the bins out every Tuesday.", text)
+		assert.Equal(t, []speechtest.Clip{{
+			Path: "/v1/audio/transcriptions", Model: speechtest.Model, Format: "json",
+			Name: "clip.webm", Kind: "audio/webm", Audio: []byte("not really audio"),
+		}}, f.Got())
+	})
+
+	t.Run("names the language when one is set, and the file by its kind", func(t *testing.T) {
+		f := speechtest.Start(t)
+		t.Cleanup(speech.SetLanguage("en"))
+		_, err := speech.Transcribe(context.Background(), 1, clip(), "audio/mp4")
+		require.NoError(t, err)
+		got := f.Got()
+		require.Len(t, got, 1)
+		assert.Equal(t, "en", got[0].Language)
+		assert.Equal(t, "clip.m4a", got[0].Name)
+	})
+
+	t.Run("is off without an address or a model", func(t *testing.T) {
+		speechtest.Start(t)
+		restore := speech.SetModel("")
+		assert.False(t, speech.Enabled())
+		_, err := speech.Transcribe(context.Background(), 1, clip(), "audio/webm")
+		require.ErrorAs(t, err, new(*speech.ErrNotConfigured))
+		restore()
+		assert.True(t, speech.Enabled())
+
+		t.Cleanup(speech.SetURL("ftp://example.com"))
+		assert.False(t, speech.Enabled())
+		speech.SetURL("")
+		assert.False(t, speech.Enabled())
+	})
+
+	t.Run("takes only audio a recorder makes, with something in it, and not too much", func(t *testing.T) {
+		f := speechtest.Start(t)
+		for _, kind := range []string{"", "text/plain", "video/webm", "audio/*", "audio/webm; codecs"} {
+			_, err := speech.Transcribe(context.Background(), 1, clip(), kind)
+			require.ErrorAs(t, err, new(*speech.ErrNotAudio), kind)
+		}
+		_, err := speech.Transcribe(context.Background(), 1, bytes.NewReader(nil), "audio/webm")
+		require.ErrorAs(t, err, new(*speech.ErrNotAudio))
+		_, err = speech.Transcribe(context.Background(), 1, bytes.NewReader(make([]byte, speech.MaxClip+1)), "audio/webm")
+		require.ErrorAs(t, err, new(*speech.ErrTooLong))
+		assert.Empty(t, f.Got())
+		_, err = speech.Transcribe(context.Background(), 1, bytes.NewReader(make([]byte, speech.MaxClip)), "audio/webm")
+		require.NoError(t, err)
+	})
+
+	t.Run("gives back nothing when nothing was heard, and no more than the task reader takes", func(t *testing.T) {
+		f := speechtest.Start(t)
+		f.Set(func(f *speechtest.Fake) { f.Hears = func(speechtest.Clip) string { return " \n" } })
+		text, err := speech.Transcribe(context.Background(), 1, clip(), "audio/ogg")
+		require.NoError(t, err)
+		assert.Empty(t, text)
+
+		f.Set(func(f *speechtest.Fake) {
+			f.Hears = func(speechtest.Clip) string { return strings.Repeat("ö", speech.MaxText+50) }
+		})
+		text, err = speech.Transcribe(context.Background(), 1, clip(), "audio/ogg")
+		require.NoError(t, err)
+		assert.Equal(t, strings.Repeat("ö", speech.MaxText), text)
+	})
+
+	t.Run("fails as unavailable when the speech server doesn't do it", func(t *testing.T) {
+		f := speechtest.Start(t)
+		f.Set(func(f *speechtest.Fake) { f.Status = http.StatusInternalServerError })
+		_, err := speech.Transcribe(context.Background(), 1, clip(), "audio/webm")
+		require.ErrorAs(t, err, new(*speech.ErrUnavailable))
+
+		for _, raw := range []string{"<html>no</html>", `{"words": []}`, `{"text": 5}`} {
+			f.Set(func(f *speechtest.Fake) { f.Status, f.Raw = 0, raw })
+			_, err = speech.Transcribe(context.Background(), 1, clip(), "audio/webm")
+			require.ErrorAs(t, err, new(*speech.ErrUnavailable), raw)
+		}
+
+		f.Server.Close()
+		_, err = speech.Transcribe(context.Background(), 1, clip(), "audio/webm")
+		require.ErrorAs(t, err, new(*speech.ErrUnavailable))
+	})
+
+	t.Run("takes one clip at a time, and drops one whose sender left", func(t *testing.T) {
+		f := speechtest.Start(t)
+		letGo := make(chan struct{})
+		var once sync.Once
+		release := func() { once.Do(func() { close(letGo) }) }
+		t.Cleanup(release)
+		f.Set(func(f *speechtest.Fake) {
+			f.Hears = func(clip speechtest.Clip) string {
+				<-letGo
+				return string(clip.Audio)
+			}
+		})
+		first := make(chan string, 1)
+		go func() {
+			text, _ := speech.Transcribe(context.Background(), 1, bytes.NewReader([]byte("first")), "audio/webm")
+			first <- text
+		}()
+		require.Eventually(t, func() bool { return len(f.Got()) == 1 }, time.Second, time.Millisecond)
+
+		// Another person's clip waits, and its sender hangs up: that is the sender's own error.
+		ctx, cancel := context.WithCancel(context.Background())
+		second := make(chan error, 1)
+		go func() {
+			_, err := speech.Transcribe(ctx, 2, bytes.NewReader([]byte("second")), "audio/webm")
+			second <- err
+		}()
+		cancel()
+		require.ErrorIs(t, <-second, context.Canceled)
+		// It never got to the speech server.
+		assert.Len(t, f.Got(), 1)
+
+		release()
+		assert.Equal(t, "first", <-first)
+	})
+}

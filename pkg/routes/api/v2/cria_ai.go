@@ -24,6 +24,7 @@ import (
 	"code.vikunja.io/api/pkg/cria/ai"
 	"code.vikunja.io/api/pkg/cria/schedule"
 	"code.vikunja.io/api/pkg/cria/sentence"
+	"code.vikunja.io/api/pkg/cria/speech"
 	"code.vikunja.io/api/pkg/db"
 	"code.vikunja.io/api/pkg/user"
 
@@ -33,6 +34,17 @@ import (
 // A name of its own in the API's schemas: upstream has a "Status" already.
 type criaAI struct {
 	ai.Status
+	Speech bool `json:"speech" readOnly:"true" doc:"Whether this server has speech-to-text set up: whether a clip of someone speaking can be sent to be written down. It doesn't need the language model."`
+}
+
+type criaAITranscribeInput struct {
+	RawBody huma.MultipartFormFiles[struct {
+		Clip huma.FormFile `form:"clip" contentType:"audio/*" required:"true" doc:"A short clip of someone speaking, as a browser's recorder makes it: webm, ogg, mp4, aac, mp3, wav or flac. At most 10 MB."`
+	}]
+}
+
+type criaTranscript struct {
+	Text string `json:"text" readOnly:"true" doc:"What was said in the clip, at most 1000 characters. Empty when nothing was heard."`
 }
 
 type criaAIParseTaskInput struct {
@@ -55,7 +67,7 @@ func RegisterCriaAIRoutes(api huma.API) {
 	Register(api, huma.Operation{
 		OperationID: "cria-ai-status",
 		Summary:     "Get how the AI stands",
-		Description: "Whether this server has a language model set up, and whether the model server answers and has the model. Clients show the AI features only while `ready` is true. Everything else works without it. For users: a link share gets an error.",
+		Description: "Whether this server has a language model set up, whether the model server answers and has the model, and whether it has speech-to-text set up. Clients show the AI features only while `ready` is true, and the microphone only while `speech` is. Everything else works without them. For users: a link share gets an error.",
 		Method:      http.MethodGet,
 		Path:        "/ai",
 		Tags:        tags,
@@ -71,9 +83,39 @@ func RegisterCriaAIRoutes(api huma.API) {
 		// Nothing is made.
 		DefaultStatus: http.StatusOK,
 	}, criaAIParseTask)
+
+	transcribe := huma.Operation{
+		OperationID: "cria-ai-transcribe",
+		Summary:     "Write down what is said in a clip",
+		Description: "Passes a short clip of someone speaking on to the server's speech-to-text server and returns what was said, for the client to show or to have read as a task. The clip is sent as multipart/form-data under the \"clip\" field. Nothing is saved: the clip is not kept, and neither it nor the text is logged. Clips are written down one at a time, so an answer can take a while. Fails with 415 and code 90067 for a clip that is empty or no audio of a kind that is taken, with 413 for one over 10 MB, with 503 and code 90065 when the server has no speech-to-text set up (see `speech` of `GET /ai`), and with 502 and code 90066 when the speech-to-text server gave no answer. For users: a link share gets an error.",
+		Method:      http.MethodPost,
+		Path:        "/ai/transcribe",
+		Tags:        tags,
+		// Nothing is made.
+		DefaultStatus: http.StatusOK,
+		// A clip and the form around it. Over that, the request is refused before it is read whole.
+		MaxBodyBytes: speech.MaxClip + 64<<10,
+		// A clip is small: slow enough for a phone on a bad line, and no way to hold a connection for long.
+		BodyReadTimeout: time.Minute,
+	}
+	Register(api, transcribe, criaAITranscribe)
 }
 
 func init() { AddRouteRegistrar(RegisterCriaAIRoutes) }
+
+func criaAITranscribe(ctx context.Context, in *criaAITranscribeInput) (*singleBody[criaTranscript], error) {
+	u, err := criaUser(ctx)
+	if err != nil {
+		return nil, err
+	}
+	clip := in.RawBody.Data().Clip
+	defer func() { _ = clip.Close() }()
+	text, err := speech.Transcribe(ctx, u.ID, clip, clip.ContentType)
+	if err != nil {
+		return nil, translateDomainError(err)
+	}
+	return &singleBody[criaTranscript]{Body: &criaTranscript{Text: text}}, nil
+}
 
 func criaAIParseTask(ctx context.Context, in *criaAIParseTaskInput) (*singleBody[criaTaskPreview], error) {
 	u, err := criaUser(ctx)
@@ -126,5 +168,5 @@ func criaAIStatus(ctx context.Context, _ *struct{}) (*singleBody[criaAI], error)
 	if _, err := criaUser(ctx); err != nil {
 		return nil, err
 	}
-	return &singleBody[criaAI]{Body: &criaAI{Status: ai.CurrentStatus(ctx)}}, nil
+	return &singleBody[criaAI]{Body: &criaAI{Status: ai.CurrentStatus(ctx), Speech: speech.Enabled()}}, nil
 }

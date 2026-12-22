@@ -24,9 +24,15 @@ The AI button is for whole sentences. For a short line, the quick reader is inst
 
 ## Say a task
 
-<Status milestone="ai" />
+<Status />
 
-Tap the mic and just say it. Cria writes down what you said and has the AI read it, as above.
+On a server with [speech-to-text](/self-hosting/whisper), a mic shows in the add bar. Tap it, say the task, and tap it again when you are done. The first time, your browser asks whether Cria may use the microphone.
+
+Cria writes down what you said and has the AI read it, as above: you see the chips, and nothing is saved until you press **Add**. **Back to what I typed** gives you the words as they were heard, to fix by hand.
+
+- A clip ends by itself after a minute.
+- What you say is added after anything the line already has.
+- On a server without a language model, the words go in the line and are read the quick way.
 
 ## Ask about your tasks
 

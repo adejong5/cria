@@ -611,6 +611,141 @@ describe('the quick-add line, read by the server\'s language model', () => {
 	})
 })
 
+describe('the quick-add line, said aloud', () => {
+	/** Stands in for the browser's microphone and recorder. `refused` is the person saying no. */
+	function microphone(refused = false) {
+		const tracks = [{stop: vi.fn()}]
+		class Recorder {
+			static isTypeSupported = (kind: string) => kind === 'audio/webm;codecs=opus'
+			state = 'inactive'
+			mimeType: string
+			ondataavailable: ((event: {data: Blob}) => void) | null = null
+			onstop: (() => void) | null = null
+			constructor(_stream: unknown, options?: {mimeType?: string}) {
+				this.mimeType = options?.mimeType ?? ''
+			}
+			start() {
+				this.state = 'recording'
+			}
+			stop() {
+				this.state = 'inactive'
+				this.ondataavailable?.({data: new Blob(['some audio'], {type: this.mimeType})})
+				this.onstop?.()
+			}
+		}
+		vi.stubGlobal('MediaRecorder', Recorder)
+		vi.stubGlobal('navigator', {
+			...navigator,
+			mediaDevices: {
+				getUserMedia: refused
+					? () => Promise.reject(new DOMException('no', 'NotAllowedError'))
+					: () => Promise.resolve({getTracks: () => tracks}),
+			},
+		})
+		return tracks[0]!.stop
+	}
+	const hearing = (hears: string, ready = true): World => ({...home(), ai: {ready, hears, reads: () => ({title: 'Take the bins out', due_date: '2026-12-22', due_time: '20:00'})}})
+	const tap = async (wrapper: VueWrapper) => {
+		await wrapper.find('[data-ai="mic"]').trigger('click')
+		await flushPromises()
+	}
+	const value = (wrapper: VueWrapper) => (wrapper.find('form input').element as HTMLInputElement).value
+
+	it('has a microphone only where the server writes down what is said and the browser can record', async () => {
+		// A browser that can't record.
+		const cannot = await line(hearing('milk'))
+		expect(cannot.wrapper.find('[data-ai="mic"]').exists()).toBe(false)
+		cannot.wrapper.unmount()
+
+		microphone()
+		resetSession()
+		const noSpeech = await line({...home(), ai: {ready: true}})
+		expect(noSpeech.wrapper.find('[data-ai="mic"]').exists()).toBe(false)
+		expect(noSpeech.wrapper.find('[data-ai="ask"]').exists()).toBe(true)
+		noSpeech.wrapper.unmount()
+
+		resetSession()
+		const {wrapper} = await line(hearing('milk'))
+		expect(wrapper.find('[data-ai="mic"]').attributes('aria-label')).toBe('Say it')
+	})
+
+	it('listens, has the server write it down, and has the model read it', async () => {
+		const stopped = microphone()
+		const {wrapper, sent} = await line(hearing('take the bins out tuesday night at 8'))
+		await tap(wrapper)
+		expect(wrapper.find('[data-ai="mic"]').attributes('aria-label')).toBe('Stop, I\'m done')
+		expect(wrapper.find('[data-ai="mic"]').attributes('aria-pressed')).toBe('true')
+		expect(wrapper.find('[data-ai="listening"]').text()).toBe('Listening. Tap the microphone again when you are done.')
+		// Nothing is added while it listens.
+		expect(wrapper.find('button[type="submit"]').attributes('disabled')).toBeDefined()
+		expect(sent).toEqual([])
+
+		await tap(wrapper)
+		expect(stopped).toHaveBeenCalled()
+		expect(sent).toEqual([
+			{method: 'POST', path: '/ai/transcribe', body: {clip: {kind: 'audio/webm;codecs=opus', size: 10}}},
+			{method: 'POST', path: '/ai/parse-task', body: {text: 'take the bins out tuesday night at 8', list_id: 2, timezone: 'America/Chicago'}},
+		])
+		expect(value(wrapper)).toBe('Take the bins out')
+		expect(chips(wrapper)).toEqual(['due: Tuesday 8:00 PM'])
+		expect(wrapper.find('[data-ai="listening"]').exists()).toBe(false)
+		// Going back gives what was heard, to change by hand.
+		await wrapper.find('[data-ai="back"]').trigger('click')
+		expect(value(wrapper)).toBe('take the bins out tuesday night at 8')
+	})
+
+	it('puts what was heard after what the line has, read the quick way where there is no model', async () => {
+		microphone()
+		const {wrapper, sent} = await line(hearing('tomorrow', false))
+		expect(wrapper.find('[data-ai="ask"]').exists()).toBe(false)
+		await type(wrapper, 'Milk')
+		await tap(wrapper)
+		await tap(wrapper)
+		expect(sent.map(each => each.path)).toEqual(['/ai/transcribe'])
+		expect(value(wrapper)).toBe('Milk tomorrow')
+		expect(chips(wrapper)).toEqual(['due: Tomorrow'])
+	})
+
+	it('says so when the microphone may not be used', async () => {
+		microphone(true)
+		const {wrapper, sent} = await line(hearing('milk'))
+		await tap(wrapper)
+		expect(wrapper.find('[role="alert"]').text()).toBe('The microphone is blocked for this site. Allow it in the browser\'s settings, then try again.')
+		expect(wrapper.find('[data-ai="mic"]').attributes('aria-pressed')).toBe('false')
+		expect(sent).toEqual([])
+	})
+
+	it('says so when nothing was heard, and when it couldn\'t be written down', async () => {
+		microphone()
+		const silent = await line(hearing(''))
+		await tap(silent.wrapper)
+		await tap(silent.wrapper)
+		expect(silent.wrapper.find('[role="alert"]').text()).toBe('Nothing was heard. Try again, a little closer to the microphone.')
+		expect(silent.sent.map(each => each.path)).toEqual(['/ai/transcribe'])
+		silent.wrapper.unmount()
+
+		resetSession()
+		const {wrapper, sent} = await line({...hearing('milk'), refuses: path => path === '/ai/transcribe'})
+		await type(wrapper, 'Eggs')
+		await tap(wrapper)
+		await tap(wrapper)
+		expect(wrapper.find('[role="alert"]').text()).toBe('The server has a problem. Try again in a moment. You can type it instead.')
+		expect(value(wrapper)).toBe('Eggs')
+		expect(sent.map(each => each.path)).toEqual(['/ai/transcribe'])
+	})
+
+	it('lets the microphone go when the line goes away while it listens', async () => {
+		const stopped = microphone()
+		const {wrapper, sent} = await line(hearing('milk'))
+		await tap(wrapper)
+		expect(stopped).not.toHaveBeenCalled()
+		wrapper.unmount()
+		expect(stopped).toHaveBeenCalled()
+		await flushPromises()
+		expect(sent).toEqual([])
+	})
+})
+
 describe('quick add from every screen', () => {
 	beforeEach(() => {
 		// happy-dom has no modal dialogs.

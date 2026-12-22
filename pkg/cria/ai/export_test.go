@@ -15,11 +15,11 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package ai
 
-// HoldTurn takes the turn, as a question that doesn't end, and returns what
-// gives it back.
+// HoldTurn takes the model's turn, as a question that doesn't end, and
+// returns what gives it back.
 func HoldTurn() (release func()) {
-	turn <- struct{}{}
-	return func() { <-turn }
+	modelLine.turn <- struct{}{}
+	return func() { <-modelLine.turn }
 }
 
 // SetModel names another model, and returns the way back.
@@ -35,9 +35,9 @@ func SetModel(model string) (restore func()) {
 
 // Waiting is how many questions a person has waiting or asked.
 func Waiting(user int64) int {
-	linesMu.Lock()
-	defer linesMu.Unlock()
-	if own, ok := lines[user]; ok {
+	modelLine.mu.Lock()
+	defer modelLine.mu.Unlock()
+	if own, ok := modelLine.own[user]; ok {
 		return own.waiting
 	}
 	return 0
@@ -45,7 +45,7 @@ func Waiting(user int64) int {
 
 // Lines is how many people have a question waiting or asked.
 func Lines() int {
-	linesMu.Lock()
-	defer linesMu.Unlock()
-	return len(lines)
+	modelLine.mu.Lock()
+	defer modelLine.mu.Unlock()
+	return len(modelLine.own)
 }

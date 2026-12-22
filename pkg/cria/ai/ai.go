@@ -180,52 +180,9 @@ type Request struct {
 	Finish bool
 }
 
-// The one call at a time: a model answers one question after another, and
-// a second question at once only makes both slow.
-var turn = make(chan struct{}, 1)
-
-// A person's own line: the questions of one person wait here for each
-// other before one of them waits its turn with everyone else's.
-type line struct {
-	turn    chan struct{}
-	waiting int
-}
-
-var (
-	linesMu sync.Mutex
-	lines   = map[int64]*line{}
-)
-
-// enter waits in a person's own line until their question before this one
-// is through, and returns what lets the next one go.
-func enter(ctx context.Context, user int64) (leave func(), err error) {
-	linesMu.Lock()
-	own, ok := lines[user]
-	if !ok {
-		own = &line{turn: make(chan struct{}, 1)}
-		lines[user] = own
-	}
-	own.waiting++
-	linesMu.Unlock()
-	left := func() {
-		linesMu.Lock()
-		own.waiting--
-		if own.waiting == 0 {
-			delete(lines, user)
-		}
-		linesMu.Unlock()
-	}
-	select {
-	case own.turn <- struct{}{}:
-		return func() {
-			<-own.turn
-			left()
-		}, nil
-	case <-ctx.Done():
-		left()
-		return nil, ctx.Err()
-	}
-}
+// The line for the model: it answers one question after another, and a
+// second question at once only makes both slow.
+var modelLine = NewLine()
 
 // Chat asks the model and returns its answer: text (JSON, with a schema)
 // or the tools it asks for. Questions wait their turn: first for the
@@ -251,19 +208,11 @@ func Chat(ctx context.Context, req Request) (*Message, error) {
 		log.Errorf("[Cria AI] The model was busy for too long")
 		return nil, &ErrUnavailable{}
 	}
-	if req.User != 0 {
-		leave, err := enter(ctx, req.User)
-		if err != nil {
-			return busy()
-		}
-		defer leave()
-	}
-	select {
-	case turn <- struct{}{}:
-		defer func() { <-turn }()
-	case <-ctx.Done():
+	leave, err := modelLine.Enter(ctx, req.User)
+	if err != nil {
 		return busy()
 	}
+	defer leave()
 	// The model is asked from here on.
 	if req.Finish {
 		asker = context.WithoutCancel(asker)
