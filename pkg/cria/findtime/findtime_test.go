@@ -463,7 +463,7 @@ func TestFind(t *testing.T) {
 		_, err = findtime.Find(context.Background(), findtime.Asked{TaskID: 30, User: person(t, 2), Now: now, Zone: time.UTC})
 		require.ErrorAs(t, err, new(models.ErrGenericForbidden), "not theirs to change, which is all that is in the way")
 		findtime.ForgetAsks()
-		before = f.Questions() - 1
+		before = f.Questions()
 
 		s := db.NewSession()
 		for id := int64(3); id <= 12; id++ {
@@ -475,7 +475,7 @@ func TestFind(t *testing.T) {
 		_, err = findtime.Find(context.Background(), findtime.Asked{TaskID: 30, User: me, Now: now, Zone: time.UTC})
 		var many *findtime.ErrTooManyPeople
 		require.ErrorAs(t, err, &many)
-		assert.Equal(t, before+1, f.Questions())
+		assert.Equal(t, before, f.Questions())
 		s = db.NewSession()
 		_, err = s.Where("task_id = ? AND user_id > 2", 30).Delete(&models.TaskAssginee{})
 		require.NoError(t, err)
