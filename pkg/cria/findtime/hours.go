@@ -51,7 +51,7 @@ type Hours struct {
 	// SharedWith are the usernames of those who may have a time found for
 	// a task that is given to this person, and SharedIDs who they are.
 	SharedWith []string `xorm:"-" json:"shared_with" maxItems:"50" doc:"The usernames of the people who may have a time found for a task that is given to you. For them, your Google calendars, your tasks with a time and these hours count: they learn when you are free, and never why you are not. For anyone else nothing of yours is looked at. Empty, which it is until you name someone: nobody."`
-	SharedIDs  []int64  `xorm:"json not null 'shared_with'" json:"-"`
+	SharedIDs  []int64  `xorm:"json not null 'shared_ids'" json:"-"`
 
 	Created time.Time `xorm:"created not null" json:"-"`
 	Updated time.Time `xorm:"updated not null" json:"-"`
@@ -172,7 +172,7 @@ func saveHours(hours *Hours) (added bool, err error) {
 	}
 	if has {
 		_, err = s.Where("user_id = ?", hours.UserID).
-			Cols("sleep_from", "sleep_to", "work_from", "work_to", "work_days", "timezone", "shared_with").
+			Cols("sleep_from", "sleep_to", "work_from", "work_to", "work_days", "timezone", "shared_ids").
 			Update(hours)
 	} else {
 		_, err = s.Insert(hours)
