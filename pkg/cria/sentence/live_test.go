@@ -62,6 +62,11 @@ type wanted struct {
 var sentences = []wanted{
 	{says: "Take the bins out every Tuesday night at 8, remind me an hour before", titles: []string{"Take the bins out"}, date: "2026-12-22", time: "20:00", repeats: []string{"FREQ=WEEKLY;BYDAY=TU"}, reminders: []int64{3600}},
 	{says: "buy oat milk tomorrow", titles: []string{"Buy oat milk"}, date: "2026-12-23"},
+	// Times as a speech model writes what it heard.
+	{says: "Call the dentist tomorrow at 4.15 pm.", titles: []string{"Call the dentist"}, date: "2026-12-23", time: "16:15"},
+	{says: "Team meeting on Friday at 10.30.", titles: []string{"Team meeting"}, date: "2026-12-25", time: "10:30"},
+	{says: "Pick up the parcel tomorrow at 415 pm.", titles: []string{"Pick up the parcel"}, date: "2026-12-23", time: "16:15"},
+	{says: "Water the plants tomorrow at 1030.", titles: []string{"Water the plants"}, date: "2026-12-23", time: "10:30"},
 	{says: "call the dentist on Friday at 9am", titles: []string{"Call the dentist"}, date: "2026-12-25", time: "09:00"},
 	{says: "pay rent on the first of every month", titles: []string{"Pay rent"}, date: "2027-01-01", repeats: []string{"FREQ=MONTHLY;BYMONTHDAY=1"}},
 	{says: "water the plants every other day", titles: []string{"Water the plants"}, repeats: []string{"FREQ=DAILY;INTERVAL=2"}, anyDate: true},
