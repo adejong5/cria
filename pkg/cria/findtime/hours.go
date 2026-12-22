@@ -149,14 +149,7 @@ func SaveHours(userID int64, hours *Hours) error {
 	if err := hours.share(); err != nil {
 		return err
 	}
-	added, err := saveHours(hours)
-	// The list was written meanwhile, by a name being tied: saved again, from what is there now.
-	for tries := 0; errors.Is(err, errChanged) && tries < 3; tries++ {
-		added, err = saveHours(hours)
-	}
-	if errors.Is(err, errChanged) {
-		return &ErrHoursChanged{}
-	}
+	added, err := saveSurely(hours)
 	if err == nil || !added {
 		return err
 	}
@@ -169,8 +162,22 @@ func SaveHours(userID int64, hours *Hours) error {
 	if existErr != nil || !has {
 		return err
 	}
-	_, err = saveHours(hours)
+	_, err = saveSurely(hours)
 	return err
+}
+
+// saveSurely is saveHours, tried again from what is there when the list
+// was written meanwhile, by a name being tied. One that is written every
+// time fails with ErrHoursChanged.
+func saveSurely(hours *Hours) (added bool, err error) {
+	added, err = saveHours(hours)
+	for tries := 0; errors.Is(err, errChanged) && tries < 3; tries++ {
+		added, err = saveHours(hours)
+	}
+	if errors.Is(err, errChanged) {
+		return false, &ErrHoursChanged{}
+	}
+	return added, err
 }
 
 // errChanged means the hours were written by someone else between their
