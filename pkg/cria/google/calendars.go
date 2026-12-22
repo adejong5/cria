@@ -247,6 +247,9 @@ func reasonOf(body io.Reader) string {
 			} `json:"details"`
 		} `json:"error"`
 	}
+	// The rest of the body is read to its end, whatever it held: only then
+	// is the connection used again.
+	defer func() { _, _ = io.Copy(io.Discard, io.LimitReader(body, 1<<16)) }()
 	// An answer that is no such document names no reason.
 	if err := json.NewDecoder(io.LimitReader(body, 1<<16)).Decode(&answer); err != nil {
 		return ""

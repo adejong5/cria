@@ -114,7 +114,7 @@ func RegisterCriaGoogleRoutes(api huma.API) {
 	Register(api, huma.Operation{
 		OperationID: "cria-google-calendars-list",
 		Summary:     "List your Google calendars",
-		Description: "The calendars of the linked Google account, read from Google now, with whether you chose each for the week view. The primary one comes first. Answers 404 without a link, 409 when the account has to be linked again, and 502 when Google can't be reached.",
+		Description: "The calendars of the linked Google account, read from Google now, with whether you chose each for the week view. The primary one comes first. Answers 404 without a link, 409 when the account has to be linked again, and 502 when Google can't be reached (code 90023), or with code 90028 when the Google Calendar API is not enabled for this server's Google Cloud project.",
 		Method:      http.MethodGet,
 		Path:        "/google/calendars",
 		Tags:        tags,
@@ -122,7 +122,7 @@ func RegisterCriaGoogleRoutes(api huma.API) {
 	Register(api, huma.Operation{
 		OperationID: "cria-google-calendars-show",
 		Summary:     "Choose the calendars to show",
-		Description: "Replaces your choice of calendars for the week view, and returns the whole list as `GET /google/calendars` does. Answers 422 for a calendar the account doesn't have, and for more than " + strconv.Itoa(google.MaxShownCalendars) + " calendars.",
+		Description: "Replaces your choice of calendars for the week view, and returns the whole list as `GET /google/calendars` does. Answers 422 for a calendar the account doesn't have, and for more than " + strconv.Itoa(google.MaxShownCalendars) + " calendars. The list is read from Google, so it also answers 404, 409 and 502 as `GET /google/calendars` does.",
 		Method:      http.MethodPut,
 		Path:        "/google/calendars/shown",
 		Tags:        tags,
