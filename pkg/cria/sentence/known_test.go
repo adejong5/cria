@@ -102,8 +102,12 @@ func TestGather(t *testing.T) {
 	t.Run("a list past the few is asked about afterwards, when the task goes there", func(t *testing.T) {
 		known := gather(t, 1, 19, "test1 test7 test8 test10 test11 test14 test15 test16 test17")
 		assert.NotContains(t, known.PeopleOf, int64(7))
-		assert.Equal(t, map[int64]bool{1: true, 6: true}, known.Later(7))
-		assert.Nil(t, known.Later(2), "a list that is none of theirs")
+		people, err := known.Later(7)
+		require.NoError(t, err)
+		assert.Equal(t, map[int64]bool{1: true, 6: true}, people)
+		people, err = known.Later(2)
+		require.NoError(t, err)
+		assert.Nil(t, people, "a list that is none of theirs")
 	})
 
 	t.Run("the default list is read by itself when the person has more lists than are read", func(t *testing.T) {

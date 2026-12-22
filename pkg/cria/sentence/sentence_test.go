@@ -18,6 +18,7 @@ package sentence_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
@@ -184,9 +185,9 @@ func TestRead(t *testing.T) {
 		// A list that wasn't asked about beforehand is asked when the task goes there.
 		delete(known.PeopleOf, 3)
 		var later []int64
-		known.Later = func(list int64) map[int64]bool {
+		known.Later = func(list int64) (map[int64]bool, error) {
 			later = append(later, list)
-			return map[int64]bool{2: true}
+			return map[int64]bool{2: true}, nil
 		}
 		got = readIn(2, "eggs in groceries for sam and alex", map[string]any{"title": "Eggs", "list": "Groceries", "assignees": []string{"sam", "alex"}})
 		assert.Equal(t, []sentence.PreviewPerson{{ID: 2, Username: "sam", Name: "Sam Lee"}}, got.Assignees)
@@ -195,6 +196,17 @@ func TestRead(t *testing.T) {
 		// Nobody to give it to: nothing is asked.
 		readIn(2, "eggs in groceries", map[string]any{"title": "Eggs", "list": "Groceries"})
 		assert.Len(t, later, 1)
+
+		// The people couldn't be read: that fails, and is no word about who the list is shared with.
+		broken := errors.New("the database is away")
+		known.Later = func(int64) (map[int64]bool, error) { return nil, broken }
+		f.Set(func(f *aitest.Fake) {
+			f.Answer = func(aitest.Asked) ai.Message {
+				return aitest.JSON(t, answer(map[string]any{"title": "Eggs", "list": "Groceries", "assignees": []string{"sam"}}))
+			}
+		})
+		_, err := sentence.Read(ctx, known, sentence.Asked{Text: "eggs in groceries for sam", List: 2, Now: now, Zone: zone})
+		require.ErrorIs(t, err, broken)
 	})
 
 	t.Run("the day and the time", func(t *testing.T) {

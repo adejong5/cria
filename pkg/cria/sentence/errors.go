@@ -19,11 +19,9 @@ import (
 	"fmt"
 	"net/http"
 
+	"code.vikunja.io/api/pkg/cria/ai"
 	"code.vikunja.io/api/pkg/web"
 )
-
-// ErrCodeNoSentence continues the AI's codes (90060 on, see package ai).
-const ErrCodeNoSentence = 90062
 
 // ErrNoSentence means there was nothing to read, or more than is read.
 type ErrNoSentence struct{}
@@ -34,5 +32,5 @@ func (*ErrNoSentence) Error() string {
 
 // HTTPError holds the http error description
 func (err *ErrNoSentence) HTTPError() web.HTTPError {
-	return web.HTTPError{HTTPCode: http.StatusUnprocessableEntity, Code: ErrCodeNoSentence, Message: err.Error()}
+	return web.HTTPError{HTTPCode: http.StatusUnprocessableEntity, Code: ai.ErrCodeNoSentence, Message: err.Error()}
 }

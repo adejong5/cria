@@ -21,10 +21,14 @@ import (
 	"code.vikunja.io/api/pkg/web"
 )
 
-// Cria's error codes start at 90000, clear of upstream's. AI has 90060 on.
+// Cria's error codes start at 90000, clear of upstream's. AI has 90060 on,
+// and every one of them is here, whichever package its error is in: a new
+// one takes the next number.
 const (
 	ErrCodeNotConfigured = 90060
 	ErrCodeUnavailable   = 90061
+	// ErrCodeNoSentence is package sentence's: nothing to read.
+	ErrCodeNoSentence = 90062
 )
 
 // ErrNotConfigured means the server has no language model set up.
