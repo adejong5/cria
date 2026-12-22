@@ -124,7 +124,12 @@ describe('the quick-add line', () => {
 		const {wrapper} = await line({...home(), refuses: path => path.endsWith('/schedule')})
 		await type(wrapper, 'Bins every week')
 		await add(wrapper)
-		expect(toasts()).toEqual(['The task was added, but its repeat couldn\'t be saved. Open the task to set it.'])
+		await type(wrapper, 'Standup every weekday at 9am')
+		await add(wrapper)
+		expect(toasts()).toEqual([
+			'The task was added, but its repeat couldn\'t be saved. Open the task to set it.',
+			'The task was added, but its repeat and its time couldn\'t be saved. Open the task to set them.',
+		])
 	})
 
 	it('takes back what a chip says: the words stay in the title', async () => {

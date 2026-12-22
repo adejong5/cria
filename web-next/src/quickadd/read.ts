@@ -74,6 +74,13 @@ const times = (said: RegExp, text: string) => text.match(said)?.length ?? 0
 
 const two = (number: number) => String(number).padStart(2, '0')
 
+/** The day a date is on, by this device's clock. */
+const dayOn = (date: Date): Day => `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`
+
+// Stands in the line for words the date's reader is not to see. From the
+// private use area: nobody types it, and no reader takes it for a word.
+const HELD = '\uE000'
+
 function dueFrom(text: string, now: Date): {due: ReadDue, rest: string} | null {
 	// A copy: upstream's parser changes the date it is given.
 	const {date, newText} = parseDate(text, new Date(now))
@@ -91,7 +98,7 @@ function dueFrom(text: string, now: Date): {due: ReadDue, rest: string} | null {
 	const fromNow = !clock && took(FROM_NOW)
 	return {
 		due: {
-			day: `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`,
+			day: dayOn(date),
 			minutes: clock || fromNow ? date.getHours() * 60 + date.getMinutes() : null,
 			instant: fromNow ? date : null,
 		},
@@ -104,7 +111,7 @@ function dueFrom(text: string, now: Date): {due: ReadDue, rest: string} | null {
  * from the day the line says, or from today. The time the line says stays.
  */
 function firstDue(rule: Rule, said: ReadDue | null, now: Date): ReadDue {
-	const from = said?.day ?? `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`
+	const from = said?.day ?? dayOn(now)
 	const day = firstOn(rule, from)
 	// "In two hours" is a moment of one day: on another day it is that time of day.
 	return {day, minutes: said?.minutes ?? null, instant: day === from ? said?.instant ?? null : null}
@@ -169,15 +176,20 @@ export function read(line: string, style: Style, known: Known, skipped: Skipped 
 	// Before the date: "every 17th" is a repeat, and not the 17th alone.
 	// Without a date there is nothing to repeat from, so a date that was
 	// taken back takes the repeat with it.
-	const repeated = skipped.repeat || skipped.due ? null : repeatFrom(text)
-	if (repeated !== null) {
-		text = repeated.rest
+	const repeat = skipped.due ? null : repeatFrom(text)
+	// A repeat that was taken back is words of the title, all of them: they
+	// are kept from the date's reader, which would take "17th" for a date.
+	const held = repeat === null ? '' : text.slice(repeat.at, repeat.at + repeat.length)
+	if (repeat !== null) {
+		text = text.slice(0, repeat.at) + (skipped.repeat ? HELD : '') + text.slice(repeat.at + repeat.length)
 	}
+	const repeated = skipped.repeat ? null : repeat
 
 	const dated = skipped.due ? null : dueFrom(text, now)
 	if (dated !== null) {
 		text = dated.rest
 	}
+	text = text.replace(HELD, held)
 	const due = repeated === null ? dated?.due ?? null : firstDue(repeated.rule, dated?.due ?? null, now)
 
 	// Upstream's parser leaves the spaces around what it takes out.

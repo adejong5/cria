@@ -319,7 +319,10 @@ async function submit(): Promise<void> {
 		line.value = ''
 		if (missed.includes('day')) {
 			toasts.show(read.repeat
-				? 'The task was added, but its repeat couldn\'t be saved. Open the task to set it.'
+				// The repeat goes with the time: one request holds both.
+				? due?.minutes === null
+					? 'The task was added, but its repeat couldn\'t be saved. Open the task to set it.'
+					: 'The task was added, but its repeat and its time couldn\'t be saved. Open the task to set them.'
 				: due?.minutes === null
 					? 'The task was added, but its day couldn\'t be saved for your time zone. It may show a day off somewhere else.'
 					: 'The task was added, but its time couldn\'t be saved. It shows as due that day, without a time.', {problem: true})

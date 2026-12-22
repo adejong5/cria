@@ -1,5 +1,5 @@
 import {addDays, type Day} from '@/tasks/days'
-import {type Rule, ruleWith, type Unit, WEEK, type Weekday, weekdayOf} from '@/tasks/repeat'
+import {MONTH_DAYS, parted, type Rule, ruleWith, type Unit, WEEK, type Weekday, weekdayOf} from '@/tasks/repeat'
 
 // The words of a line that say how the task repeats: "every 17th",
 // "every Monday and Thursday", "every other week". They are read here
@@ -11,8 +11,6 @@ const MONTH = '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|jul
 const DATE = '([0-9]{1,2})(?:st|nd|rd|th)?'
 const NTH = '(first|1st|second|2nd|third|3rd|fourth|4th|last)'
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
-// The most days each month has: February's 29th is in some years.
-const MONTH_DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
 const UNITS: Record<string, Unit> = {day: 'DAILY', week: 'WEEKLY', month: 'MONTHLY', year: 'YEARLY'}
 const WORDS: Record<string, Unit> = {daily: 'DAILY', weekly: 'WEEKLY', monthly: 'MONTHLY', yearly: 'YEARLY', annually: 'YEARLY'}
 
@@ -24,56 +22,45 @@ function yearly(month: number, date: number): Rule | null {
 	return date >= 1 && date <= MONTH_DAYS[month - 1]! ? ruleWith('YEARLY', {inYear: {month, date}}) : null
 }
 
-// Each way to say a repeat, the ones that say more first: "every 3 days"
-// is not the 3rd of a month, and "every 3rd Friday" not a Friday a week.
-const WAYS: readonly {words: string, rule: (found: string[]) => Rule | null}[] = [
-	{
-		words: '(other |[0-9]{1,3} )?(day|week|month|year)s?',
-		rule: ([count, unit]) => {
-			const every = count === undefined ? 1 : /^other /i.test(count) ? 2 : Number(count)
-			return every >= 1 ? ruleWith(UNITS[unit!.toLowerCase()]!, {every}) : null
-		},
-	},
-	{words: '(?:weekday|workday)s?', rule: () => ruleWith('WEEKLY', {days: ['MO', 'TU', 'WE', 'TH', 'FR']})},
-	{words: `${NTH} (${DAY})`, rule: ([nth, day]) => ruleWith('MONTHLY', {inMonth: {kind: 'weekday', nth: nthOf(nth!), day: dayOf(day!)}})},
-	{words: 'last day(?: of the month)?', rule: () => ruleWith('MONTHLY', {inMonth: {kind: 'date', date: -1}})},
-	{words: `(${MONTH}) ${DATE}`, rule: ([month, date]) => yearly(monthOf(month!), Number(date))},
-	{words: `${DATE} (?:of )?(${MONTH})`, rule: ([date, month]) => yearly(monthOf(month!), Number(date))},
-	{
-		words: `(other )?(${DAY}(?:(?:, ?| and | & | )${DAY})*)`,
-		rule: ([other, days]) => {
-			const named = days!.split(/, ?| and | & | /i).map(dayOf)
-			return ruleWith('WEEKLY', {every: other ? 2 : 1, days: WEEK.filter(day => named.includes(day))})
-		},
-	},
-	{
-		// "Every 5 minutes" is no day of a month: nothing here repeats within a day.
-		words: `${DATE}(?! (?:sec|min|hour|hr))`,
-		rule: ([date]) => Number(date) >= 1 && Number(date) <= 31 ? ruleWith('MONTHLY', {inMonth: {kind: 'date', date: Number(date)}}) : null,
-	},
-]
-
 // "Every week starting 5 Jan": the day it starts is the day it is due, and is read as that.
 const said = (words: string) => new RegExp(`(^| )(?:every|each) ${words}(?: starting| from)?(?=$| )`, 'i')
+const way = (words: string, rule: (found: string[]) => Rule | null) => ({said: said(words), rule})
+
+// Each way to say a repeat, the ones that say more first: "every 3 days"
+// is not the 3rd of a month, and "every 3rd Friday" not a Friday a week.
+// Made once: a line is read at every key.
+const WAYS: readonly {said: RegExp, rule: (found: string[]) => Rule | null}[] = [
+	way('(other |[0-9]{1,3} )?(day|week|month|year)s?', ([count, unit]) => {
+		const every = count === undefined ? 1 : /^other /i.test(count) ? 2 : Number(count)
+		return every >= 1 ? ruleWith(UNITS[unit!.toLowerCase()]!, {every}) : null
+	}),
+	way('(?:weekday|workday)s?', () => ruleWith('WEEKLY', {days: ['MO', 'TU', 'WE', 'TH', 'FR']})),
+	way(`${NTH} (${DAY})`, ([nth, day]) => ruleWith('MONTHLY', {inMonth: {kind: 'weekday', nth: nthOf(nth!), day: dayOf(day!)}})),
+	way('last day(?: of the month)?', () => ruleWith('MONTHLY', {inMonth: {kind: 'date', date: -1}})),
+	way(`(${MONTH}) ${DATE}`, ([month, date]) => yearly(monthOf(month!), Number(date))),
+	way(`${DATE} (?:of )?(${MONTH})`, ([date, month]) => yearly(monthOf(month!), Number(date))),
+	way(`(other )?(${DAY}(?:(?:, ?| and | & | )${DAY})*)`, ([other, days]) => {
+		const named = days!.split(/, ?| and | & | /i).map(dayOf)
+		return ruleWith('WEEKLY', {every: other ? 2 : 1, days: WEEK.filter(day => named.includes(day))})
+	}),
+	// "Every 5 minutes" is no day of a month: nothing here repeats within a day.
+	// Nor is "every 5th Friday": no month is sure to have one.
+	way(`${DATE}(?! (?:sec|min|hour|hr|${DAY}(?:$| )))`, ([date]) => Number(date) >= 1 && Number(date) <= 31 ? ruleWith('MONTHLY', {inMonth: {kind: 'date', date: Number(date)}}) : null),
+]
+
 const ONE_WORD = /(^| )(daily|weekly|monthly|yearly|annually)(?=$| )/i
 
-/** The repeat a line says, and the line without the words that said it. */
-export function repeatFrom(text: string): {rule: Rule, rest: string} | null {
-	const without = (found: RegExpExecArray) => text.slice(0, found.index) + text.slice(found.index + found[0].length)
-	for (const way of WAYS) {
-		const found = said(way.words).exec(text)
+/** The repeat a line says, and where in the line the words that said it are: from `at`, so many characters. */
+export function repeatFrom(text: string): {rule: Rule, at: number, length: number} | null {
+	for (const each of WAYS) {
+		const found = each.said.exec(text)
 		if (found) {
-			const rule = way.rule(found.slice(2))
-			return rule && {rule, rest: without(found)}
+			const rule = each.rule(found.slice(2))
+			return rule && {rule, at: found.index, length: found[0].length}
 		}
 	}
 	const word = ONE_WORD.exec(text)
-	return word && {rule: ruleWith(WORDS[word[2]!.toLowerCase()]!), rest: without(word)}
-}
-
-function parted(day: Day): {month: number, date: number} {
-	const [, month, date] = day.split('-').map(Number)
-	return {month: month!, date: date!}
+	return word && {rule: ruleWith(WORDS[word[2]!.toLowerCase()]!), at: word.index, length: word[0].length}
 }
 
 /** Whether a rule that names its days has a day among them. One that names none has every day. */

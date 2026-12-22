@@ -26,7 +26,7 @@ export interface InYear {
 }
 
 // The most days each month has: February's 29th is in some years.
-const MONTH_DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+export const MONTH_DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
 
 export type Ends = {kind: 'never'} | {kind: 'on', day: Day} | {kind: 'after', times: number}
 
@@ -207,7 +207,8 @@ export function sameRule(one: Rule | null, other: Rule | null): boolean {
 	return one !== null && other !== null && rruleOf(one) === rruleOf(other)
 }
 
-function parted(day: Day): {year: number, month: number, date: number} {
+/** The year, the month (1 to 12) and the date of a day. */
+export function parted(day: Day): {year: number, month: number, date: number} {
 	const [year, month, date] = day.split('-').map(Number)
 	return {year: year!, month: month!, date: date!}
 }

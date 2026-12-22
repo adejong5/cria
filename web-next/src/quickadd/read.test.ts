@@ -131,11 +131,16 @@ describe('reading a line', () => {
 		expect(due('Party every 31 feb')).toMatchObject({repeat: null})
 		expect(due('Thank everyone')).toMatchObject({title: 'Thank everyone', due: null, repeat: null})
 		expect(due('Enjoy every sunny day')).toMatchObject({title: 'Enjoy every sunny day', repeat: null})
+		// No month is sure to have a fifth Friday: "Friday" is read as the day, and nothing repeats.
+		expect(due('Review every 5th friday')).toMatchObject({title: 'Review every 5th', due: {day: '2026-12-18'}, repeat: null})
 	})
 
 	it('reads a repeat that was taken back, or whose date was, as words', () => {
 		expect(read('Pay rent every week', 'todoist', known, skip({repeat: true}), NOW)).toMatchObject({title: 'Pay rent every week', due: null, repeat: null})
 		expect(read('Pay rent every week', 'todoist', known, skip({due: true}), NOW)).toMatchObject({title: 'Pay rent every week', due: null, repeat: null})
+		// "17th" alone would be a date: as words of a repeat taken back it is none.
+		expect(read('Pay rent every 17th', 'todoist', known, skip({repeat: true}), NOW)).toMatchObject({title: 'Pay rent every 17th', due: null, repeat: null})
+		expect(read('Pay rent every 17th tomorrow', 'todoist', known, skip({repeat: true}), NOW)).toMatchObject({title: 'Pay rent every 17th', due: {day: '2026-12-19'}, repeat: null})
 	})
 
 	it('doesn\'t take a number in the title for a date', () => {
