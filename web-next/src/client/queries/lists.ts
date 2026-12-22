@@ -130,6 +130,9 @@ export interface Save {
 	regroups?: boolean
 }
 
+/** The key of what changes a list or takes it away, for asking whether one is on its way. */
+export const CHANGING_LIST = ['lists', 'changing'] as const
+
 /**
  * Saves a changed list. The change shows at once and is taken back if the
  * server refuses it: a list that is dragged shouldn't jump back and forth.
@@ -137,6 +140,7 @@ export interface Save {
 export function useSaveList() {
 	const queries = useQueryClient()
 	return useMutation({
+		mutationKey: CHANGING_LIST,
 		mutationFn: async ({list, regroups}: Save) => (await projectsUpdate({path: {id: list.id}, body: writable(list, regroups === true)})).data,
 		onMutate: async ({list}: Save) => {
 			changes.began(queries)
@@ -192,6 +196,7 @@ export function placed(list: List, place: Place): Save {
 export function useDeleteList() {
 	const queries = useQueryClient()
 	return useMutation({
+		mutationKey: CHANGING_LIST,
 		mutationFn: async (id: number) => {
 			await projectsDelete({path: {id}})
 		},

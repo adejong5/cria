@@ -23,7 +23,7 @@ Open a store's list and sort it by **Department**. The first department you add 
 
 - Items gather under their department in the order you saved. Items in no department come last.
 - A department with nothing to get isn't shown.
-- Checked items drop to the bottom, under **Checked off**, where a slip is put right by unchecking it.
+- Checked items drop to the bottom, under **Checked off**, where a slip is put right by unchecking it. **Hide**, beside that heading, puts them out of sight, and **Show** brings them back; your choice is kept on this device, for every store.
 - The whole list is loaded, and the rows are large, to tap with one hand.
 
 Each item has its department beside it. Choose another one there to move the item. A task's panel has the same choice, under **Department**.

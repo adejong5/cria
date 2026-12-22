@@ -13,7 +13,7 @@ import {useToasts} from '@/components/ui/toasts'
 import {standInDialogs} from '@/lists/testServer'
 import ListPage from '@/pages/ListPage.vue'
 import TodayPage from '@/pages/TodayPage.vue'
-import {resetDoneShown} from '@/tasks/doneShown'
+import {resetDoneChoices} from '@/tasks/doneShown'
 import {resetFolded} from '@/tasks/folded'
 import {setNow} from '@/tasks/now'
 import {resetSorts, SORTS_KEY} from '@/tasks/sorts'
@@ -24,6 +24,7 @@ enableAutoUnmount(afterEach)
 const routes = [
 	{path: '/today', name: 'today', component: TodayPage},
 	{path: '/lists/:id', name: 'list', component: ListPage},
+	{path: '/inbox', name: 'inbox', component: ListPage},
 	{path: '/tasks/:id', name: 'task', component: TodayPage},
 ]
 
@@ -109,7 +110,7 @@ beforeEach(() => {
 	standInDialogs()
 	localStorage.clear()
 	resetSorts()
-	resetDoneShown()
+	resetDoneChoices()
 	resetFolded()
 	resetSession()
 	setupClient()
@@ -436,6 +437,49 @@ describe('a store', () => {
 		const failed = await open({...shop(), fails: path => path === '/projects/2/departments/tasks'})
 		expect(failed.wrapper.find('[role="alert"]').text()).toContain('The server has a problem.')
 		expect(failed.wrapper.find('section[data-department]').exists()).toBe(false)
+	})
+
+	it('hides what is checked off, and shows it again, from a button beside its heading: kept for the next visit', async () => {
+		byDepartment()
+		const {wrapper} = await open(shop())
+		const toggle = () => wrapper.find('[data-checked-off-toggle]')
+		expect(toggle().text()).toBe('Hide')
+		expect(toggle().attributes('aria-expanded')).toBe('true')
+		await toggle().trigger('click')
+		await flushPromises()
+		expect(checkedOff(wrapper)).toEqual([])
+		expect(wrapper.text()).toContain('Checked off')
+		expect(toggle().text()).toBe('Show')
+		expect(toggle().attributes('aria-expanded')).toBe('false')
+		// What is still to get stays as it was.
+		expect(walk(wrapper)[0]).toBe('Produce: Apples, Bananas')
+		wrapper.unmount()
+
+		resetDoneChoices()
+		const again = await open(shop())
+		expect(checkedOff(again.wrapper)).toEqual([])
+		// What is hidden isn't asked for either.
+		const done = () => again.sent.asked.filter(path => decodeURIComponent(path).replace(/\+/g, ' ').includes('done = true'))
+		expect(done()).toEqual([])
+		await again.wrapper.find('[data-checked-off-toggle]').trigger('click')
+		await flushPromises()
+		expect(checkedOff(again.wrapper)).toEqual(['Bread'])
+		expect(done()).toHaveLength(1)
+	})
+
+	it('has a menu beside its name, and the inbox has none', async () => {
+		byDepartment()
+		const {wrapper} = await open(shop())
+		expect(wrapper.find('button[aria-haspopup="menu"][aria-label="More for Corner shop"]').exists()).toBe(true)
+		wrapper.unmount()
+		const inbox = await open(shop(), '/inbox')
+		expect(inbox.wrapper.find('h1').text()).toBe('Inbox')
+		expect(inbox.wrapper.find('button[aria-haspopup="menu"][aria-label^="More for"]').exists()).toBe(false)
+		inbox.wrapper.unmount()
+		// Nor when it is opened by its id, as a link to a list does.
+		const byId = await open(shop(), '/lists/1')
+		expect(byId.wrapper.find('h1').text()).toBe('Inbox')
+		expect(byId.wrapper.find('button[aria-haspopup="menu"][aria-label^="More for"]').exists()).toBe(false)
 	})
 
 	it('keeps the way to its departments when nothing is left to get', async () => {
