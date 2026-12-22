@@ -473,9 +473,13 @@ func NameSize(name string) int {
 // no longer than limit characters. What the model answers is trimmed
 // before it is looked up, so no name is told with a space at its end.
 func Told(name string, limit int) string {
-	name = strings.TrimSpace(name)
-	if utf8.RuneCountInString(name) <= limit {
-		return name
+	return strings.TrimSpace(Cut(strings.TrimSpace(name), limit))
+}
+
+// Cut is a text of at most limit characters.
+func Cut(text string, limit int) string {
+	if utf8.RuneCountInString(text) <= limit {
+		return text
 	}
-	return strings.TrimSpace(string([]rune(name)[:limit]))
+	return string([]rune(text)[:limit])
 }

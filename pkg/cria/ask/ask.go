@@ -367,7 +367,7 @@ func (l *looking) rows(s *xorm.Session, tasks []*models.Task, notes bool) ([]fou
 	out := make([]found, 0, len(tasks))
 	for _, task := range tasks {
 		row := AnswerTask{ID: task.ID, Title: strings.TrimSpace(task.Title), ListID: task.ProjectID, List: titles[task.ProjectID], Done: task.Done}
-		each := found{ID: task.ID, Title: cut(row.Title, maxTitle), List: row.List, Done: task.Done, Priority: priorities[task.Priority], Repeats: repeats[task.ID]}
+		each := found{ID: task.ID, Title: ai.Cut(row.Title, maxTitle), List: row.List, Done: task.Done, Priority: priorities[task.Priority], Repeats: repeats[task.ID]}
 		if !task.DueDate.IsZero() {
 			due := task.DueDate.In(l.asked.Zone)
 			row.DueDate, each.Due = due.Format(time.DateOnly), due.Format(time.DateOnly)
@@ -384,10 +384,10 @@ func (l *looking) rows(s *xorm.Session, tasks []*models.Task, notes bool) ([]fou
 			each.Assignees = append(each.Assignees, person.Username)
 		}
 		for _, label := range task.Labels {
-			each.Labels = append(each.Labels, cut(strings.TrimSpace(label.Title), maxTitle))
+			each.Labels = append(each.Labels, ai.Cut(strings.TrimSpace(label.Title), maxTitle))
 		}
 		if notes {
-			each.Notes = cut(cria.PlainText(task.Description), maxNotes)
+			each.Notes = ai.Cut(cria.PlainText(task.Description), maxNotes)
 		}
 		l.pending[task.ID] = row
 		out = append(out, each)
@@ -456,14 +456,14 @@ func (l *looking) filter(q *search) (filter, sort, order string, problem string)
 	if name := strings.TrimSpace(q.List); name != "" {
 		ids := idsNamed(l.known.lists, name, func(p *models.Project) (int64, string) { return p.ID, p.Title })
 		if ids == "" {
-			return "", "", "", fmt.Sprintf("there is no list %q", cut(name, maxTitle))
+			return "", "", "", fmt.Sprintf("there is no list %q", ai.Cut(name, maxTitle))
 		}
 		parts = append(parts, "project in "+ids)
 	}
 	if name := strings.TrimSpace(q.Label); name != "" {
 		ids := idsNamed(l.known.labels, name, func(each *models.Label) (int64, string) { return each.ID, each.Title })
 		if ids == "" {
-			return "", "", "", fmt.Sprintf("there is no label %q", cut(name, maxTitle))
+			return "", "", "", fmt.Sprintf("there is no label %q", ai.Cut(name, maxTitle))
 		}
 		parts = append(parts, "labels in "+ids)
 	}
@@ -500,7 +500,7 @@ func (l *looking) lookUp(q *search) any {
 		// all that belongs to it, and not used. That is what a count costs.
 		perPage = 1
 	}
-	result, _, total, err := tasks.ReadAll(s, l.asked.User, cut(strings.TrimSpace(q.Text), maxTitle), 1, perPage)
+	result, _, total, err := tasks.ReadAll(s, l.asked.User, ai.Cut(strings.TrimSpace(q.Text), maxTitle), 1, perPage)
 	if err != nil {
 		// The kind of error only: its words can hold what the model wrote, and that is from the question.
 		log.Errorf("[Cria AI] A search for a question failed (%T)", err)
@@ -749,7 +749,7 @@ func (l *looking) answer(said string) (*Answer, error) {
 		}
 		return ""
 	})
-	out.Text = cut(strings.Join(strings.Fields(text), " "), maxAnswer)
+	out.Text = ai.Cut(strings.Join(strings.Fields(text), " "), maxAnswer)
 	if out.Text == "" {
 		if len(out.Tasks) == 0 {
 			log.Errorf("[Cria AI] The model's answer to a question was empty")
@@ -758,12 +758,4 @@ func (l *looking) answer(said string) (*Answer, error) {
 		out.Text = "Here is what I found."
 	}
 	return out, nil
-}
-
-// cut is text, no longer than limit characters.
-func cut(text string, limit int) string {
-	if utf8.RuneCountInString(text) <= limit {
-		return text
-	}
-	return string([]rune(text)[:limit])
 }

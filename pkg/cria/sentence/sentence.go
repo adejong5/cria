@@ -412,7 +412,7 @@ func Read(ctx context.Context, known *Known, asked Asked) (*Preview, error) {
 // check couldn't be read: that is no fault of a field's.
 func check(known *Known, defaultList int64, text string, model *said, now time.Time) (*Preview, error) {
 	out := &Preview{
-		Notes:     cut(strings.TrimSpace(model.Notes), maxNotes),
+		Notes:     ai.Cut(strings.TrimSpace(model.Notes), maxNotes),
 		Timezone:  now.Location().String(),
 		Priority:  priorities[strings.ToLower(strings.TrimSpace(model.Priority))],
 		Reminders: []int64{},
@@ -427,9 +427,9 @@ func check(known *Known, defaultList int64, text string, model *said, now time.T
 	}
 
 	// A task has a title: without one from the model it is the sentence.
-	out.Title = cut(strings.Join(strings.Fields(model.Title), " "), maxTitle)
+	out.Title = ai.Cut(strings.Join(strings.Fields(model.Title), " "), maxTitle)
 	if out.Title == "" {
-		out.Title = cut(strings.Join(strings.Fields(text), " "), maxTitle)
+		out.Title = ai.Cut(strings.Join(strings.Fields(text), " "), maxTitle)
 		leaveOut(FieldTitle)
 	}
 
@@ -636,12 +636,4 @@ func says(text, name string) bool {
 // between words.
 func unspaced(r rune) bool {
 	return unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Thai, unicode.Lao, unicode.Khmer, unicode.Myanmar)
-}
-
-// cut is text, no longer than limit characters.
-func cut(text string, limit int) string {
-	if utf8.RuneCountInString(text) <= limit {
-		return text
-	}
-	return string([]rune(text)[:limit])
 }
