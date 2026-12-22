@@ -181,6 +181,10 @@ func criaAIAsk(ctx context.Context, in *criaAIAskInput) (*singleBody[criaAnswer]
 	if err != nil {
 		return nil, translateDomainError(err)
 	}
+	// Before anything is looked up for it: a question of nothing but spaces is none.
+	if strings.TrimSpace(in.Body.Question) == "" {
+		return nil, translateDomainError(&ask.ErrNoQuestion{})
+	}
 	if zone == nil {
 		s := db.NewReadSession()
 		zone, err = criaZoneOf(s, u)
