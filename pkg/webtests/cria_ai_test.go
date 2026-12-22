@@ -128,6 +128,10 @@ func TestCriaAITranscribe(t *testing.T) {
 		require.Len(t, got, 1)
 		assert.Equal(t, "audio/webm", got[0].Kind)
 		assert.Equal(t, []byte("\x1A\x45\xDF\xA3some audio"), got[0].Audio)
+		// The names of the lists the user sees, for the speech model to write them as they are written.
+		assert.True(t, strings.HasPrefix(got[0].Prompt, "Lists: "), got[0].Prompt)
+		assert.Contains(t, got[0].Prompt, "Test1")
+		assert.LessOrEqual(t, len(got[0].Prompt), 400)
 	})
 	t.Run("refuses what is no clip", func(t *testing.T) {
 		f := speechtest.Start(t)

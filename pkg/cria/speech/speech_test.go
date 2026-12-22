@@ -19,6 +19,7 @@ package speech_test
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -26,6 +27,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"code.vikunja.io/api/pkg/config"
 	"code.vikunja.io/api/pkg/cria/speech"
@@ -76,6 +78,39 @@ func TestTranscribe(t *testing.T) {
 			Path: "/v1/audio/transcriptions", Model: speechtest.Model, Format: "json",
 			Name: "clip.webm", Kind: "audio/webm", Audio: []byte(webm + " and so on"), Whole: true,
 		}}, f.Got())
+	})
+
+	t.Run("tells the speech model the person's names beforehand, where there are any", func(t *testing.T) {
+		f := speechtest.Start(t)
+		_, err := speech.TranscribeWith(context.Background(), 1, clip(), "audio/webm", func() []string { return []string{"Groceries", " Corner  shop\n", "groceries", ""} })
+		require.NoError(t, err)
+		_, err = speech.TranscribeWith(context.Background(), 1, clip(), "audio/webm", func() []string { return nil })
+		require.NoError(t, err)
+		// Not asked for the names of what is no clip.
+		_, err = speech.TranscribeWith(context.Background(), 1, bytes.NewReader([]byte("<html>")), "audio/webm", func() []string {
+			t.Error("names were asked for a clip that is refused")
+			return nil
+		})
+		require.Error(t, err)
+		got := f.Got()
+		require.Len(t, got, 2)
+		assert.Equal(t, "Lists: Groceries, Corner shop.", got[0].Prompt, "each once, on one line")
+		assert.Empty(t, got[1].Prompt, "the field is left out without names")
+	})
+
+	t.Run("a prompt is short, whatever the names", func(t *testing.T) {
+		assert.Empty(t, speech.Prompt(nil))
+		assert.Empty(t, speech.Prompt([]string{" ", ""}))
+		var many []string
+		for i := range 200 {
+			many = append(many, fmt.Sprintf("List %03d of things", i))
+		}
+		prompt := speech.Prompt(many)
+		assert.LessOrEqual(t, utf8.RuneCountInString(prompt), 400)
+		assert.True(t, strings.HasPrefix(prompt, "Lists: List 000 of things, List 001 of things, "), "the first of them")
+		assert.True(t, strings.HasSuffix(prompt, " of things."), "whole names only")
+		long := speech.Prompt([]string{strings.Repeat("ä", 300), "Short"})
+		assert.Equal(t, "Lists: "+strings.Repeat("ä", 50)+", Short.", long, "a long name is cut")
 	})
 
 	t.Run("names the language when one is set, and the file by its kind", func(t *testing.T) {

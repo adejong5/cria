@@ -27,6 +27,8 @@ import (
 	"code.vikunja.io/api/pkg/cria/sentence"
 	"code.vikunja.io/api/pkg/cria/speech"
 	"code.vikunja.io/api/pkg/db"
+	"code.vikunja.io/api/pkg/log"
+	"code.vikunja.io/api/pkg/models"
 	"code.vikunja.io/api/pkg/user"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -88,7 +90,7 @@ func RegisterCriaAIRoutes(api huma.API) {
 	transcribe := huma.Operation{
 		OperationID: "cria-ai-transcribe",
 		Summary:     "Write down what is said in a clip",
-		Description: "Passes a short clip of someone speaking on to the server's speech-to-text server and returns what was said, for the client to show or to have read as a task. The clip is sent as multipart/form-data under the \"clip\" field. Nothing is kept: the clip waits in a temporary file on this server while it is written down, which is removed when the request ends, and neither it nor the text is logged. Clips are written down one at a time, so an answer can take a while. A person can have one clip under way: a second at once fails with 429 and code 90069, once it is received. Fails with 415 and code 90067 for a clip that is empty, no audio of a kind that is taken, or that doesn't start the way its kind does, with 413 and code 90068 for one over 10 MB (a request much larger than that is refused before it is read, without a code), with 503 and code 90065 when the server has no speech-to-text set up (see `speech` of `GET /ai`), and with 502 and code 90066 when the speech-to-text server gave no answer. For users: a link share gets an error.",
+		Description: "Passes a short clip of someone speaking on to the server's speech-to-text server and returns what was said, for the client to show or to have read as a task. The clip is sent as multipart/form-data under the \"clip\" field. The names of the user's lists are sent with it, so that the speech-to-text server writes them as they are written. Nothing is kept: the clip waits in a temporary file on this server while it is written down, which is removed when the request ends, and neither it nor the text is logged. Clips are written down one at a time, so an answer can take a while. A person can have one clip under way: a second at once fails with 429 and code 90069, once it is received. Fails with 415 and code 90067 for a clip that is empty, no audio of a kind that is taken, or that doesn't start the way its kind does, with 413 and code 90068 for one over 10 MB (a request much larger than that is refused before it is read, without a code), with 503 and code 90065 when the server has no speech-to-text set up (see `speech` of `GET /ai`), and with 502 and code 90066 when the speech-to-text server gave no answer. For users: a link share gets an error.",
 		Method:      http.MethodPost,
 		Path:        "/ai/transcribe",
 		Tags:        tags,
@@ -111,11 +113,38 @@ func criaAITranscribe(ctx context.Context, in *criaAITranscribeInput) (*singleBo
 	}
 	clip := in.RawBody.Data().Clip
 	defer func() { _ = clip.Close() }()
-	text, err := speech.Transcribe(ctx, u.ID, clip, clip.ContentType)
+	text, err := speech.TranscribeWith(ctx, u.ID, clip, clip.ContentType, func() []string { return criaListNames(u) })
 	if err != nil {
 		return nil, translateDomainError(err)
 	}
 	return &singleBody[criaTranscript]{Body: &criaTranscript{Text: text}}, nil
+}
+
+// criaMaxListNames is how many lists are read for their names: more than
+// the speech model is told of.
+const criaMaxListNames = 50
+
+// criaListNames are the names of the lists a user sees, for the speech
+// model to write them as they are written. Without them the clip is
+// written down all the same: that they couldn't be read is logged, and
+// nothing fails.
+func criaListNames(u *user.User) []string {
+	s := db.NewReadSession()
+	defer s.Close()
+	read, _, _, err := (&models.Project{}).ReadAll(s, u, "", 1, criaMaxListNames)
+	if err != nil {
+		log.Errorf("[Cria speech] The lists of user %d couldn't be read for their names: %s", u.ID, err)
+		return nil
+	}
+	lists, _ := read.([]*models.Project)
+	names := make([]string, 0, len(lists))
+	for _, list := range lists {
+		// A saved filter has an id below zero, and is no list.
+		if list.ID > 0 && !list.IsArchived {
+			names = append(names, list.Title)
+		}
+	}
+	return names
 }
 
 func criaAIParseTask(ctx context.Context, in *criaAIParseTaskInput) (*singleBody[criaTaskPreview], error) {

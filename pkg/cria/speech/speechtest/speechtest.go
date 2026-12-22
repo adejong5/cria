@@ -39,6 +39,8 @@ type Clip struct {
 	Model    string
 	Language string
 	Format   string
+	// Prompt is what the speech model was told beforehand: empty when the field wasn't sent.
+	Prompt string
 	// The file's name and kind, and what was in it.
 	Name  string
 	Kind  string
@@ -92,7 +94,7 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	status, raw, hears := f.Status, f.Raw, f.Hears
 	f.mu.Unlock()
-	clip := Clip{Path: r.URL.Path, Whole: r.ContentLength > 0, Model: r.FormValue("model"), Language: r.FormValue("language"), Format: r.FormValue("response_format")}
+	clip := Clip{Path: r.URL.Path, Whole: r.ContentLength > 0, Model: r.FormValue("model"), Language: r.FormValue("language"), Format: r.FormValue("response_format"), Prompt: r.FormValue("prompt")}
 	if file, header, err := r.FormFile("file"); err == nil {
 		clip.Name, clip.Kind = header.Filename, header.Header.Get("Content-Type")
 		clip.Audio, _ = io.ReadAll(file)
