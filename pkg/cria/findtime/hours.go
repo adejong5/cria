@@ -21,6 +21,7 @@
 package findtime
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -56,6 +57,10 @@ type Hours struct {
 	// there then, not for one made since.
 	SharedWith []string `xorm:"-" json:"shared_with" maxItems:"50" doc:"The usernames of the people who may have a time found for a task that is given to you, exactly as they are written. For them, your Google calendars, your tasks with a time and these hours count: they learn when you are free, and never why you are not. For anyone else nothing of yours is looked at. Empty, which it is until you name someone: nobody. The names are kept as sent and not checked: the answer doesn't say whether a name is someone's. A name counts for an account that was there when you first sent the name, not for one made later, however often the hours are saved since."`
 	Shared     []Share  `xorm:"json not null 'shared_with'" json:"-"`
+	// Version counts the writes of Shared: one is made only of the list
+	// that was read, so that a save and a tying of a name at once don't
+	// write over one another.
+	Version int64 `xorm:"bigint not null default 0 'shared_version'" json:"-"`
 
 	Created time.Time `xorm:"created not null" json:"-"`
 	Updated time.Time `xorm:"updated not null" json:"-"`
@@ -145,6 +150,10 @@ func SaveHours(userID int64, hours *Hours) error {
 		return err
 	}
 	added, err := saveHours(hours)
+	// The list was written meanwhile, by a name being tied: saved again, from what is there now.
+	for tries := 0; errors.Is(err, errChanged) && tries < 3; tries++ {
+		added, err = saveHours(hours)
+	}
 	if err == nil || !added {
 		return err
 	}
@@ -160,6 +169,10 @@ func SaveHours(userID int64, hours *Hours) error {
 	_, err = saveHours(hours)
 	return err
 }
+
+// errChanged means the hours were written by someone else between their
+// reading and their writing.
+var errChanged = errors.New("the hours were changed meanwhile")
 
 // saveHours writes hours, each try in a transaction of its own: one that
 // failed can't be gone on with. added says that it was a row of its own
@@ -189,10 +202,17 @@ func saveHours(hours *Hours) (added bool, err error) {
 		hours.Shared = append(hours.Shared, share)
 	}
 	if has {
-		_, err = s.Where("user_id = ?", hours.UserID).
-			Cols("sleep_from", "sleep_to", "work_from", "work_to", "work_days", "timezone", "shared_with").
+		var written int64
+		hours.Version = before.Version + 1
+		written, err = s.Where("user_id = ? AND shared_version = ?", hours.UserID, before.Version).
+			Cols("sleep_from", "sleep_to", "work_from", "work_to", "work_days", "timezone", "shared_with", "shared_version").
 			Update(hours)
+		if err == nil && written == 0 {
+			_ = s.Rollback()
+			return false, errChanged
+		}
 	} else {
+		hours.Version = 0
 		_, err = s.Insert(hours)
 	}
 	if err != nil {
@@ -318,32 +338,51 @@ func (h *Hours) sharesWith(asker *user.User) (shares, first bool) {
 
 // bind keeps whose a name a person shares with was found to be.
 func bind(ownerID int64, asker *user.User) error {
-	s, err := db.NewWriteSession()
-	if err != nil {
+	return bindWith(ownerID, asker, nil)
+}
+
+// bindWith is bind, with something a test does between the reading of
+// the hours and their writing.
+func bindWith(ownerID int64, asker *user.User, between func()) error {
+	failed := func(err error) error {
 		return fmt.Errorf("the people user %d shares their time with: %w", ownerID, err)
 	}
-	defer s.Close()
+	r := db.NewReadSession()
 	hours := &Hours{}
-	has, err := s.Where("user_id = ?", ownerID).Get(hours)
-	if err != nil || !has {
-		_ = s.Rollback()
-		if err != nil {
-			return fmt.Errorf("the people user %d shares their time with: %w", ownerID, err)
-		}
-		return nil
+	has, err := r.Where("user_id = ?", ownerID).Get(hours)
+	r.Close()
+	if err != nil {
+		return failed(err)
 	}
+	found := false
 	for i, share := range hours.Shared {
 		if share.Name == asker.Username && share.UserID == 0 {
 			hours.Shared[i].UserID = asker.ID
+			found = true
 		}
 	}
-	// The hours are as they were: when they were last saved is too.
-	if _, err := s.Where("user_id = ?", ownerID).Cols("shared_with").NoAutoTime().Update(hours); err != nil {
+	if !has || !found {
+		return nil
+	}
+	if between != nil {
+		between()
+	}
+	s, err := db.NewWriteSession()
+	if err != nil {
+		return failed(err)
+	}
+	defer s.Close()
+	// Only the list that was read: one that was saved or tied meanwhile is
+	// left as it is, and the name is tied the next time its person asks.
+	// When the hours were last saved stays what it was.
+	read := hours.Version
+	hours.Version++
+	if _, err := s.Where("user_id = ? AND shared_version = ?", ownerID, read).Cols("shared_with", "shared_version").NoAutoTime().Update(hours); err != nil {
 		_ = s.Rollback()
-		return fmt.Errorf("the people user %d shares their time with: %w", ownerID, err)
+		return failed(err)
 	}
 	if err := s.Commit(); err != nil {
-		return fmt.Errorf("the people user %d shares their time with: %w", ownerID, err)
+		return failed(err)
 	}
 	return nil
 }

@@ -514,6 +514,39 @@ func repeat(r rune, n int) []rune {
 	return out
 }
 
+func TestSharedAtOnce(t *testing.T) {
+	db.LoadAndAssertFixtures(t)
+	me, other := person(t, 1), person(t, 3)
+	names := func() []string { return hoursOf(t, 2).SharedWith }
+
+	// A name is taken off the list while it is being tied to its account: it stays off.
+	require.NoError(t, saveHours(t, 2, &findtime.Hours{SharedWith: []string{"user1", "user3"}}))
+	require.NoError(t, findtime.BindWith(2, me, func() {
+		require.NoError(t, saveHours(t, 2, &findtime.Hours{SharedWith: []string{"user3"}}))
+	}))
+	assert.Equal(t, []string{"user3"}, names())
+	assert.False(t, findtime.SharesWith(hoursOf(t, 2), me))
+
+	// Two names are tied at once: both are.
+	require.NoError(t, saveHours(t, 2, &findtime.Hours{SharedWith: []string{"user1", "user3"}}))
+	require.NoError(t, findtime.BindWith(2, me, func() {
+		require.NoError(t, findtime.BindWith(2, other, nil))
+	}))
+	// The one that lost is tied when asked for again.
+	require.NoError(t, findtime.BindWith(2, me, nil))
+	taken := person(t, 4)
+	for _, name := range []string{"user1", "user3"} {
+		taken.Username = name
+		assert.False(t, findtime.SharesWith(hoursOf(t, 2), taken), "%s is tied to its account", name)
+	}
+	assert.True(t, findtime.SharesWith(hoursOf(t, 2), me))
+	assert.True(t, findtime.SharesWith(hoursOf(t, 2), other))
+	// And a save after a tying keeps it.
+	require.NoError(t, saveHours(t, 2, &findtime.Hours{SharedWith: []string{"user1", "user3"}, SleepFrom: 60}))
+	taken.Username = "user1"
+	assert.False(t, findtime.SharesWith(hoursOf(t, 2), taken))
+}
+
 func TestFindWithCalendars(t *testing.T) {
 	db.LoadAndAssertFixtures(t)
 	f := aitest.Start(t)

@@ -61,3 +61,9 @@ func SharesWith(h *Hours, asker *user.User) bool {
 	shares, _ := h.sharesWith(asker)
 	return shares
 }
+
+// BindWith ties a name an owner shares with to who asks, doing between
+// after the owner's hours were read and before they are written.
+func BindWith(ownerID int64, asker *user.User, between func()) error {
+	return bindWith(ownerID, asker, between)
+}
