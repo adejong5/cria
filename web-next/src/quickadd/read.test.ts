@@ -189,6 +189,11 @@ describe('reading a line', () => {
 		// One word is a repeat at the end of the line or before its day or time, and a word of the title anywhere else.
 		expect(due('Write the weekly report')).toMatchObject({title: 'Write the weekly report', due: null, repeat: null})
 		// A word that only begins like a day or a month is neither.
+		expect(due('Send the weekly next steps')).toMatchObject({title: 'Send the weekly next steps', due: null, repeat: null})
+		expect(due('Discuss the weekly at risk items')).toMatchObject({title: 'Discuss the weekly at risk items', due: null, repeat: null})
+		expect(due('Backup weekly next monday')).toMatchObject({title: 'Backup', due: {day: '2026-12-21'}, repeat: {unit: 'WEEKLY'}})
+		// "Each" is a word of the title: only "every" says a repeat.
+		expect(due('Plan meals for each day')).toMatchObject({title: 'Plan meals for each day', due: null, repeat: null})
 		// Nor is a number a day or a time for being a number.
 		expect(due('Prep weekly 1:1 notes')).toMatchObject({title: 'Prep weekly 1:1 notes', due: null, repeat: null})
 		expect(due('Send the weekly 2 reports')).toMatchObject({title: 'Send the weekly 2 reports', repeat: null})

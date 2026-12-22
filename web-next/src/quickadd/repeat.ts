@@ -31,11 +31,11 @@ function yearly(month: number, date: number): Rule | null {
 // "the weekly 2 reports" and "1:1" it is neither.
 const NUMBERED = `(?:[0-9]{1,2}(?::[0-9]{2})? ?(?:am|pm)|[0-9]{1,2}:[0-9]{2}|[0-9]{1,2}/[0-9]{1,2}(?:/[0-9]{2,4})?|[0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{1,2}(?:st|nd|rd|th)?(?: of)? ${MONTH})`
 // Whole words: "monitor" is no Monday.
-const DATED = `(?:${NUMBERED}|today|tomorrow|tonight|next|${MONTH}|${DAY})(?=$| )`
+const DATED = `(?:${NUMBERED}|today|tomorrow|tonight|next (?:week|month|year|${DAY})|${MONTH}|${DAY})(?=$| )`
 // "Every week starting 5 Jan": the day it starts is the day it is due, and is read as that.
 // Only before a day: in "every Monday from home", "from" is a word of the title.
 const STARTING = `(?: (?:starting|from)(?= ${DATED}))?`
-const said = (words: string) => new RegExp(`(^| )(?:every|each) ${words}${STARTING}(?=$| )`, 'i')
+const said = (words: string) => new RegExp(`(^| )every ${words}${STARTING}(?=$| )`, 'i')
 const way = (words: string, rule: (found: string[]) => Rule | null) => ({said: said(words), rule})
 
 // Each way to say a repeat, the ones that say more first: "every 3 days"
@@ -66,7 +66,7 @@ const WAYS: readonly {said: RegExp, rule: (found: string[]) => Rule | null}[] = 
 
 // One word says it at the end of the line, or before its day or time: in
 // "Write the weekly report" it is a word of the title.
-const ONE_WORD = new RegExp(`(^| )(daily|weekly|monthly|yearly|annually)${STARTING}(?=$| (?:at |@ |${DATED}))`, 'i')
+const ONE_WORD = new RegExp(`(^| )(daily|weekly|monthly|yearly|annually)${STARTING}(?=$| (?:(?:at|@) [0-9]|${DATED}))`, 'i')
 
 // Longer than any line that is typed: a line past this is not read for a repeat.
 const LONGEST = 1000
