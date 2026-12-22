@@ -681,6 +681,10 @@ export type CriaAi = {
      * Whether the model server answers and has the model. Asked at most every 30 seconds.
      */
     readonly ready?: boolean;
+    /**
+     * Whether this server has speech-to-text set up: whether a clip of someone speaking can be sent to be written down. It doesn't need the language model.
+     */
+    readonly speech?: boolean;
 };
 
 export type CriaAiParseTaskInputBody = {
@@ -1152,6 +1156,17 @@ export type CriaTaskPreview = {
      * What is to be done, without the parts that became other fields.
      */
     readonly title?: string;
+};
+
+export type CriaTranscript = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    /**
+     * What was said in the clip, at most 1000 characters. Empty when nothing was heard.
+     */
+    readonly text?: string;
 };
 
 export type DatabaseNotification = {
@@ -7458,6 +7473,36 @@ export type CriaAiParseTaskResponses = {
 };
 
 export type CriaAiParseTaskResponse = CriaAiParseTaskResponses[keyof CriaAiParseTaskResponses];
+
+export type CriaAiTranscribeData = {
+    body: {
+        /**
+         * A short clip of someone speaking, as a browser's recorder makes it: webm, ogg, mp4, aac, mp3, wav or flac. At most 10 MB.
+         */
+        clip: Blob | File;
+    };
+    path?: never;
+    query?: never;
+    url: '/ai/transcribe';
+};
+
+export type CriaAiTranscribeErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type CriaAiTranscribeError = CriaAiTranscribeErrors[keyof CriaAiTranscribeErrors];
+
+export type CriaAiTranscribeResponses = {
+    /**
+     * OK
+     */
+    200: CriaTranscript;
+};
+
+export type CriaAiTranscribeResponse = CriaAiTranscribeResponses[keyof CriaAiTranscribeResponses];
 
 export type AuthOpenidCallbackData = {
     /**

@@ -1,16 +1,17 @@
 import {computed, type ComputedRef, type MaybeRefOrGetter, toValue} from 'vue'
 import {useQuery} from '@tanstack/vue-query'
-import {criaAiParseTask, criaAiStatus} from '@/client/generated/sdk.gen'
+import {criaAiParseTask, criaAiStatus, criaAiTranscribe} from '@/client/generated/sdk.gen'
 import {type Day, isDay} from '@/tasks/days'
 import {minutesOf} from '@/tasks/edit'
 import {type Rule, ruleOf} from '@/tasks/repeat'
 
 /**
- * Whether the server has a language model that answers: what the AI
- * features are shown by. Asked once it is `wanted`, and then once in a
- * while. A server that can't be asked has none.
+ * What the server has of AI, which its features are shown by: `ready`, a
+ * language model that answers, and `speech`, a way to write down what
+ * someone says. Asked once it is `wanted`, and then once in a while. A
+ * server that can't be asked has neither.
  */
-export function useAiReady(wanted: MaybeRefOrGetter<boolean> = true): ComputedRef<boolean> {
+export function useAi(wanted: MaybeRefOrGetter<boolean> = true): {ready: ComputedRef<boolean>, speech: ComputedRef<boolean>} {
 	const status = useQuery({
 		queryKey: ['ai'],
 		queryFn: async () => (await criaAiStatus()).data,
@@ -18,7 +19,15 @@ export function useAiReady(wanted: MaybeRefOrGetter<boolean> = true): ComputedRe
 		staleTime: 60_000,
 		retry: false,
 	})
-	return computed(() => status.data.value?.ready === true)
+	return {
+		ready: computed(() => status.data.value?.ready === true),
+		speech: computed(() => status.data.value?.speech === true),
+	}
+}
+
+/** Has the server write down what is said in a clip. Empty when nothing was heard. Takes some seconds. */
+export async function transcribe(clip: Blob): Promise<string> {
+	return (await criaAiTranscribe({body: {clip}})).data.text ?? ''
 }
 
 /** A task a sentence was read as by the language model: to look at, not saved. */

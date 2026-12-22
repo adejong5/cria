@@ -355,3 +355,60 @@ func TestLiveModel(t *testing.T) {
 	require.NoError(t, json.Unmarshal(answer.ToolCalls[0].Function.Arguments, &args))
 	score.Check("the list asked about", "House", args.List)
 }
+
+func TestLineHold(t *testing.T) {
+	line := ai.NewLine()
+	first, err := line.Hold(1)
+	require.NoError(t, err)
+
+	// The same person's second is refused at once: while the first only holds its place, and when it is through.
+	_, err = line.Hold(1)
+	require.ErrorIs(t, err, ai.ErrOneAtATime)
+	leave, err := first.Enter(ctx)
+	require.NoError(t, err)
+	_, err = line.Hold(1)
+	require.ErrorIs(t, err, ai.ErrOneAtATime)
+
+	// Another person's holds a place at once, waits its turn, and is dropped when they leave.
+	second, err := line.Hold(2)
+	require.NoError(t, err)
+	gone, cancel := context.WithCancel(ctx)
+	cancel()
+	_, err = second.Enter(gone)
+	require.ErrorIs(t, err, context.Canceled)
+	// Having left, they can come again: and wait for the first to be through.
+	second, err = line.Hold(2)
+	require.NoError(t, err)
+	entered := make(chan func(), 1)
+	go func() {
+		leave, err := second.Enter(ctx)
+		assert.NoError(t, err)
+		entered <- leave
+	}()
+	select {
+	case <-entered:
+		t.Fatal("two were let through at once")
+	case <-time.After(20 * time.Millisecond):
+	}
+	leave()
+	(<-entered)()
+
+	// A place that is given up without its turn is free again: given up once, however often.
+	third, err := line.Hold(1)
+	require.NoError(t, err)
+	third.Leave()
+	third.Leave()
+	third, err = line.Hold(1)
+	require.NoError(t, err)
+	leave, err = third.Enter(ctx)
+	require.NoError(t, err)
+	leave()
+	// Leaving after the turn is through takes nobody else's place away.
+	third.Leave()
+	other, err := line.Hold(1)
+	require.NoError(t, err)
+	third.Leave()
+	_, err = line.Hold(1)
+	require.ErrorIs(t, err, ai.ErrOneAtATime)
+	other.Leave()
+}

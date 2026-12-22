@@ -30,13 +30,11 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"strings"
 	"sync"
 	"time"
 
 	"code.vikunja.io/api/pkg/config"
 	"code.vikunja.io/api/pkg/log"
-	"code.vikunja.io/api/pkg/utils"
 
 	"golang.org/x/sync/singleflight"
 )
@@ -59,37 +57,20 @@ const (
 	statusFor = 30 * time.Second
 )
 
+// server is the model server, as the settings name it.
+var server = &Server{URL: keyURL, Model: keyModel, Log: "[Cria AI]", What: "AI"}
+
 // BaseURL is the Ollama server's address without a trailing slash, or empty
 // when none is set or it is no http address.
-func BaseURL() string {
-	raw := strings.TrimSuffix(strings.TrimSpace(keyURL.GetString()), "/")
-	if raw == "" {
-		return ""
-	}
-	u, err := url.Parse(raw)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		warnOnce("url", "[Cria AI] AI stays off: %s is not an http address", keyURL)
-		return ""
-	}
-	return raw
-}
+func BaseURL() string { return server.BaseURL() }
 
 // Enabled is true when the server has the address of a model server and
 // the name of a model. There is no model that is asked by default: which
 // one fits is the server's to say.
-func Enabled() bool {
-	if BaseURL() == "" {
-		return false
-	}
-	if Model() == "" {
-		warnOnce("model", "[Cria AI] AI stays off: %s is set and %s is not", keyURL, keyModel)
-		return false
-	}
-	return true
-}
+func Enabled() bool { return server.Enabled() }
 
 // Model is the name of the model that is asked, or empty when none is set.
-func Model() string { return strings.TrimSpace(keyModel.GetString()) }
+func Model() string { return server.ModelName() }
 
 // ContextSize is how many tokens of context the model is asked to keep, or
 // 0 for what the model server gives it.
@@ -103,32 +84,7 @@ func Timeout() time.Duration {
 	return DefaultTimeout
 }
 
-var warned sync.Map
-
-func warnOnce(what, format string, args ...any) {
-	if _, again := warned.LoadOrStore(what, true); !again {
-		log.Errorf(format, args...)
-	}
-}
-
-var (
-	clientMu sync.Mutex
-	client   *http.Client
-)
-
-// httpClient is shared by all calls. The address is the administrator's,
-// and is meant to be on the local network: it needs no guard against
-// private addresses. It has no time limit of its own: each call has one.
-func httpClient() *http.Client {
-	clientMu.Lock()
-	defer clientMu.Unlock()
-	if client == nil {
-		client = utils.NewUnguardedHTTPClient()
-		// A model that has to be loaded first takes longer than a web request may.
-		client.Timeout = 0
-	}
-	return client
-}
+func httpClient() *http.Client { return server.Client() }
 
 // Message is one turn of a conversation with the model.
 type Message struct {
@@ -180,52 +136,9 @@ type Request struct {
 	Finish bool
 }
 
-// The one call at a time: a model answers one question after another, and
-// a second question at once only makes both slow.
-var turn = make(chan struct{}, 1)
-
-// A person's own line: the questions of one person wait here for each
-// other before one of them waits its turn with everyone else's.
-type line struct {
-	turn    chan struct{}
-	waiting int
-}
-
-var (
-	linesMu sync.Mutex
-	lines   = map[int64]*line{}
-)
-
-// enter waits in a person's own line until their question before this one
-// is through, and returns what lets the next one go.
-func enter(ctx context.Context, user int64) (leave func(), err error) {
-	linesMu.Lock()
-	own, ok := lines[user]
-	if !ok {
-		own = &line{turn: make(chan struct{}, 1)}
-		lines[user] = own
-	}
-	own.waiting++
-	linesMu.Unlock()
-	left := func() {
-		linesMu.Lock()
-		own.waiting--
-		if own.waiting == 0 {
-			delete(lines, user)
-		}
-		linesMu.Unlock()
-	}
-	select {
-	case own.turn <- struct{}{}:
-		return func() {
-			<-own.turn
-			left()
-		}, nil
-	case <-ctx.Done():
-		left()
-		return nil, ctx.Err()
-	}
-}
+// The line for the model: it answers one question after another, and a
+// second question at once only makes both slow.
+var modelLine = NewLine()
 
 // Chat asks the model and returns its answer: text (JSON, with a schema)
 // or the tools it asks for. Questions wait their turn: first for the
@@ -251,19 +164,11 @@ func Chat(ctx context.Context, req Request) (*Message, error) {
 		log.Errorf("[Cria AI] The model was busy for too long")
 		return nil, &ErrUnavailable{}
 	}
-	if req.User != 0 {
-		leave, err := enter(ctx, req.User)
-		if err != nil {
-			return busy()
-		}
-		defer leave()
-	}
-	select {
-	case turn <- struct{}{}:
-		defer func() { <-turn }()
-	case <-ctx.Done():
+	leave, err := modelLine.Enter(ctx, req.User)
+	if err != nil {
 		return busy()
 	}
+	defer leave()
 	// The model is asked from here on.
 	if req.Finish {
 		asker = context.WithoutCancel(asker)
@@ -464,20 +369,10 @@ func whyNotReady(ctx context.Context, base, model string) string {
 // the way back. For tests only, see package aitest: it changes the
 // server's settings and the client every call uses.
 func StandIn(base, model string, c *http.Client) (restore func()) {
-	oldURL, oldModel := keyURL.GetString(), keyModel.GetString()
-	keyURL.Set(base)
-	keyModel.Set(model)
-	clientMu.Lock()
-	oldClient := client
-	client = c
-	clientMu.Unlock()
+	back := server.StandIn(base, model, c)
 	forgetStatus()
 	return func() {
-		keyURL.Set(oldURL)
-		keyModel.Set(oldModel)
-		clientMu.Lock()
-		client = oldClient
-		clientMu.Unlock()
+		back()
 		forgetStatus()
 	}
 }

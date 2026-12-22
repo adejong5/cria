@@ -22,13 +22,21 @@ import (
 )
 
 // Cria's error codes start at 90000, clear of upstream's. AI has 90060 on,
-// and every one of them is here, whichever package its error is in: a new
-// one takes the next number.
+// and every one of them is here, whichever package its error is in. Each
+// part has a few numbers of its own, so that its codes stay together: the
+// model 90060 and 90061, the task reader 90062 to 90064, speech 90065 to
+// 90069.
 const (
 	ErrCodeNotConfigured = 90060
 	ErrCodeUnavailable   = 90061
 	// ErrCodeNoSentence is package sentence's: nothing to read.
 	ErrCodeNoSentence = 90062
+	// Package speech's, for what is said aloud.
+	ErrCodeSpeechNotConfigured = 90065
+	ErrCodeSpeechUnavailable   = 90066
+	ErrCodeNotAudio            = 90067
+	ErrCodeClipTooLarge        = 90068
+	ErrCodeSpeechBusy          = 90069
 )
 
 // ErrNotConfigured means the server has no language model set up.

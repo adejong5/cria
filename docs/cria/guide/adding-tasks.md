@@ -91,4 +91,4 @@ The new app shows priorities the Todoist way:
 
 On a server with a language model, an **AI** button shows beside **Add**. It reads a whole sentence, with a repeat, reminders and who the task is for, and shows you what it read before anything is saved. See [Voice and AI](/guide/voice-and-ai).
 
-Saying a task instead of typing it is planned.
+On a server with speech-to-text there is a mic too: tap it and say the task instead of typing it.

@@ -16,15 +16,20 @@
 package webtests
 
 import (
+	"bytes"
 	"encoding/json"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"net/textproto"
 	"strings"
 	"testing"
 
 	"code.vikunja.io/api/pkg/config"
 	"code.vikunja.io/api/pkg/cria/ai"
 	"code.vikunja.io/api/pkg/cria/ai/aitest"
+	"code.vikunja.io/api/pkg/cria/speech"
+	"code.vikunja.io/api/pkg/cria/speech/speechtest"
 	"code.vikunja.io/api/pkg/db"
 	"code.vikunja.io/api/pkg/models"
 	"code.vikunja.io/api/pkg/modules/auth"
@@ -53,13 +58,103 @@ func TestCriaAIStatus(t *testing.T) {
 	t.Run("off while the server has no model set up", func(t *testing.T) {
 		rec := humaRequest(t, e, http.MethodGet, "/api/v2/ai", "", me, "")
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-		assert.Contains(t, rec.Body.String(), `"enabled":false,"ready":false,"model":""`)
+		assert.Contains(t, rec.Body.String(), `"enabled":false,"ready":false,"model":"","speech":false`)
 	})
 	t.Run("ready once the model server has the model", func(t *testing.T) {
 		aitest.Start(t)
 		rec := humaRequest(t, e, http.MethodGet, "/api/v2/ai", "", me, "")
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-		assert.Contains(t, rec.Body.String(), `"enabled":true,"ready":true,"model":"`+aitest.Model+`"`)
+		assert.Contains(t, rec.Body.String(), `"enabled":true,"ready":true,"model":"`+aitest.Model+`","speech":false`)
+	})
+}
+
+func clipBody(t *testing.T, field, kind string, audio []byte) (string, string) {
+	t.Helper()
+	buf := &bytes.Buffer{}
+	w := multipart.NewWriter(buf)
+	header := textproto.MIMEHeader{"Content-Disposition": {`form-data; name="` + field + `"; filename="blob"`}}
+	if kind != "" {
+		header.Set("Content-Type", kind)
+	}
+	part, err := w.CreatePart(header)
+	require.NoError(t, err)
+	_, err = part.Write(audio)
+	require.NoError(t, err)
+	require.NoError(t, w.Close())
+	return buf.String(), w.FormDataContentType()
+}
+
+func TestCriaAITranscribe(t *testing.T) {
+	e, err := setupTestEnv()
+	require.NoError(t, err)
+	me := humaTokenFor(t, &testuser1)
+	const path = "/api/v2/ai/transcribe"
+	send := func(t *testing.T, token, field, kind string, audio []byte) *httptest.ResponseRecorder {
+		body, contentType := clipBody(t, field, kind, audio)
+		return humaRequest(t, e, http.MethodPost, path, body, token, contentType)
+	}
+
+	t.Run("needs a login, and a user", func(t *testing.T) {
+		f := speechtest.Start(t)
+		rec := send(t, "", "clip", "audio/webm", []byte("\x1A\x45\xDF\xA3audio"))
+		assert.Equal(t, http.StatusUnauthorized, rec.Code, rec.Body.String())
+		share, err := auth.NewLinkShareJWTAuthtoken(&models.LinkSharing{ID: 1, Hash: "test", ProjectID: 1, Permission: models.PermissionRead, SharingType: models.SharingTypeWithoutPassword, SharedByID: 1})
+		require.NoError(t, err)
+		rec = send(t, share, "clip", "audio/webm", []byte("\x1A\x45\xDF\xA3audio"))
+		assert.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
+		assert.Empty(t, f.Got())
+	})
+	t.Run("says so while the server has no speech-to-text", func(t *testing.T) {
+		rec := send(t, me, "clip", "audio/webm", []byte("\x1A\x45\xDF\xA3audio"))
+		assert.Equal(t, http.StatusServiceUnavailable, rec.Code, rec.Body.String())
+		assert.Contains(t, rec.Body.String(), `"code":90065`)
+	})
+	t.Run("the status says that it is set up, without a model too", func(t *testing.T) {
+		speechtest.Start(t)
+		rec := humaRequest(t, e, http.MethodGet, "/api/v2/ai", "", me, "")
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		assert.Contains(t, rec.Body.String(), `"enabled":false,"ready":false,"model":"","speech":true`)
+	})
+	t.Run("passes the clip on and returns what was said", func(t *testing.T) {
+		f := speechtest.Start(t)
+		f.Set(func(f *speechtest.Fake) {
+			f.Hears = func(speechtest.Clip) string { return " Take the bins out every Tuesday. " }
+		})
+		// As a browser's recorder names what it made.
+		rec := send(t, me, "clip", "audio/webm;codecs=opus", []byte("\x1A\x45\xDF\xA3some audio"))
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		assert.Contains(t, rec.Body.String(), `"text":"Take the bins out every Tuesday."`)
+		got := f.Got()
+		require.Len(t, got, 1)
+		assert.Equal(t, "audio/webm", got[0].Kind)
+		assert.Equal(t, []byte("\x1A\x45\xDF\xA3some audio"), got[0].Audio)
+	})
+	t.Run("refuses what is no clip", func(t *testing.T) {
+		f := speechtest.Start(t)
+		for name, rec := range map[string]*httptest.ResponseRecorder{
+			"another field": send(t, me, "file", "audio/webm", []byte("\x1A\x45\xDF\xA3audio")),
+			"no audio":      send(t, me, "clip", "image/png", []byte("\x1A\x45\xDF\xA3audio")),
+		} {
+			assert.Equal(t, http.StatusUnprocessableEntity, rec.Code, name+": "+rec.Body.String())
+		}
+		for name, rec := range map[string]*httptest.ResponseRecorder{
+			"audio that isn't taken":  send(t, me, "clip", "audio/midi", []byte("\x1A\x45\xDF\xA3audio")),
+			"empty":                   send(t, me, "clip", "audio/webm", nil),
+			"no audio under its name": send(t, me, "clip", "audio/webm", []byte("<html>")),
+		} {
+			assert.Equal(t, http.StatusUnsupportedMediaType, rec.Code, name+": "+rec.Body.String())
+			assert.Contains(t, rec.Body.String(), `"code":90067`, name)
+		}
+		rec := send(t, me, "clip", "audio/webm", make([]byte, speech.MaxClip+100<<10))
+		assert.Equal(t, http.StatusRequestEntityTooLarge, rec.Code, rec.Body.String()[:min(200, rec.Body.Len())])
+		assert.Empty(t, f.Got())
+	})
+	t.Run("says so when the speech server gives no answer", func(t *testing.T) {
+		f := speechtest.Start(t)
+		f.Set(func(f *speechtest.Fake) { f.Status = http.StatusInternalServerError })
+		rec := send(t, me, "clip", "audio/webm", []byte("\x1A\x45\xDF\xA3audio"))
+		assert.Equal(t, http.StatusBadGateway, rec.Code, rec.Body.String())
+		assert.Contains(t, rec.Body.String(), `"code":90066`)
 	})
 }
 

@@ -109,9 +109,11 @@ export interface World {
 	/**
 	 * The server's language model: whether it answers, and what it reads a
 	 * sentence as (the fields it names; the rest are as if nothing was said).
+	 * `hears` is what its speech-to-text writes down of any clip: without it
+	 * the server has none.
 	 * Without one the server has no AI, and being asked about it isn't noted in `asked`.
 	 */
-	ai?: {ready: boolean, reads?: (text: string, list: number | undefined, zone: string | undefined) => Record<string, unknown>}
+	ai?: {ready: boolean, reads?: (text: string, list: number | undefined, zone: string | undefined) => Record<string, unknown>, hears?: string}
 	/** The state of each task's calendar event, by the task's id. */
 	events?: Record<number, {state: string, link?: string, user_id?: number}>
 	/** The person's Google account, as the server has it. Left out: this server can't link any. */
@@ -360,7 +362,7 @@ export function server(world: World) {
 		const path = url.pathname.replace('/api/v2', '')
 		if (path === '/ai' && !world.ai) {
 			// Every add bar asks, and on most of these servers there is nothing to say.
-			return json({enabled: false, ready: false, model: ''})
+			return json({enabled: false, ready: false, model: '', speech: false})
 		}
 		asked.push(path + url.search)
 		const files = carried.get(input)
@@ -385,7 +387,18 @@ export function server(world: World) {
 			return problem(500, 'Internal server error')
 		}
 		if (get && path === '/ai') {
-			return json({enabled: true, ready: world.ai?.ready === true, model: 'stand-in:1b'})
+			return json({enabled: true, ready: world.ai?.ready === true, model: 'stand-in:1b', speech: world.ai?.hears !== undefined})
+		}
+		if (input.method === 'POST' && path === '/ai/transcribe') {
+			// What is noted of a clip is its kind and how much there is of it.
+			const clip = (await input.clone().formData()).get('clip')
+			const noted = clip instanceof Blob ? {clip: {kind: clip.type, size: clip.size}} : {}
+			await world.holdsChange?.(path, noted)
+			sent.push({method: input.method, path, body: noted})
+			if (world.refuses?.(path, input.method)) {
+				return problem(502, 'the speech-to-text server gave no answer, try again later', 90066)
+			}
+			return json({text: world.ai?.hears ?? ''})
 		}
 		if (input.method === 'POST' && path === '/ai/parse-task') {
 			await world.holdsChange?.(path, body)

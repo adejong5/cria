@@ -54,7 +54,27 @@ Accepting a slot sets the task's time, which creates its [calendar event](/guide
 
 ## Speech-to-text
 
-Takes an audio clip, forwards it to the [speech-to-text server](/self-hosting/whisper) and returns the text, which the app then sends to the parser.
+`POST /api/v2/ai/transcribe` takes a short clip of someone speaking, as multipart form data under `clip`, and returns `{"text": "..."}`: what was said, at most 1000 characters, empty when nothing was heard. The client shows the text or sends it to the parser. `speech` of `GET /api/v2/ai` says whether the server has it set up; it doesn't need the language model.
+
+How it works (`pkg/cria/speech`):
+
+- The clip is passed on to the [speech-to-text server](/self-hosting/whisper) as `POST /v1/audio/transcriptions`, with the model's name and, when set, the language.
+- Taken: the kinds of audio a browser's recorder makes (webm, ogg, mp4, aac, mp3, wav, flac), up to 10 MB. The request is refused before it is read whole when it is larger.
+- Clips go one at a time, and a person can have one in the line (`ai.Line.Hold`): a second at once is refused with 429 (code 90069). That keeps one person's clips from piling up while they wait. It doesn't keep an upload from being received: the request is read, up to its size limit, before the route runs. One whose sender has left is dropped while it waits. A clip waits its turn for two minutes at the most, and the speech server then has a minute for it: the app records no more than a minute.
+- A clip has to start the way audio of its kind does, so a file with another content isn't passed on to the speech server's decoder under an audio's name. That and its size are checked before it waits, so a clip that is refused holds up nobody.
+- Nothing is kept. While it is written down, the clip waits in a temporary file on the Cria server (the web server puts an upload of more than a few kilobytes there), which is removed when the request ends. Neither the clip nor the text is logged.
+
+It answers 415 (code 90067) for a clip that is empty, of a kind that isn't taken or that doesn't start as its kind does, 413 (code 90068) for one that is too large, 503 (90065) without a speech-to-text server, and 502 (90066) when that server gave no answer.
+
+Tests use the stand-in in `pkg/cria/speech/speechtest`.
+
+`TestLiveClips` in `pkg/cria/speech` is the test set a speech model is chosen by, and it is your own: a folder of clips of your household saying tasks into its own microphones, each next to a `.txt` file of the same name with what is said in it. It counts the words the model heard and how long a clip took, and is skipped unless the three variables are set. No clip is kept in the repository.
+
+```sh
+CRIA_SPEECH_LIVE_URL=http://127.0.0.1:8000 CRIA_SPEECH_LIVE_MODEL=<model> CRIA_SPEECH_LIVE_CLIPS=<folder> go test ./pkg/cria/speech/ -run Live -v
+```
+
+Write numbers in figures in the `.txt` files ("at 3", "the 15th"): speech models do. Names of shops and people are what such models most often get wrong, so say some.
 
 ## Department tagging
 
