@@ -6,7 +6,9 @@ import {MONTH_DAYS, parted, type Rule, ruleWith, type Unit, WEEK, type Weekday, 
 // and not by upstream's parser, which knows "every 2 weeks" and no day:
 // the rules here name days, as the task's panel does.
 
-const DAY = '(?:mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:r(?:s(?:day)?)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)s?'
+// Each spelling is matched one way and no other: a word that could be read two ways
+// ("tues" as "tue" and an "s") makes a long list of them slow to refuse.
+const DAY = '(?:mon(?:days?)?|tue(?:s(?:days?)?)?|wed(?:nesdays?)?|thu(?:r(?:s(?:days?)?)?)?|fri(?:days?)?|sat(?:urdays?)?|sun(?:days?)?)'
 const MONTH = '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)'
 const DATE = '([0-9]{1,2})(?:st|nd|rd|th)?'
 const NTH = '(first|1st|second|2nd|third|3rd|fourth|4th|last)'
@@ -22,8 +24,12 @@ function yearly(month: number, date: number): Rule | null {
 	return date >= 1 && date <= MONTH_DAYS[month - 1]! ? ruleWith('YEARLY', {inYear: {month, date}}) : null
 }
 
+// How words for a day begin: what the date's reader may take after these.
+const DATED = `(?:[0-9]|today|tomorrow|tonight|next |${MONTH}|${DAY})`
 // "Every week starting 5 Jan": the day it starts is the day it is due, and is read as that.
-const said = (words: string) => new RegExp(`(^| )(?:every|each) ${words}(?: starting| from)?(?=$| )`, 'i')
+// Only before a day: in "every Monday from home", "from" is a word of the title.
+const STARTING = `(?: (?:starting|from)(?= ${DATED}))?`
+const said = (words: string) => new RegExp(`(^| )(?:every|each) ${words}${STARTING}(?=$| )`, 'i')
 const way = (words: string, rule: (found: string[]) => Rule | null) => ({said: said(words), rule})
 
 // Each way to say a repeat, the ones that say more first: "every 3 days"
@@ -48,10 +54,18 @@ const WAYS: readonly {said: RegExp, rule: (found: string[]) => Rule | null}[] = 
 	way(`${DATE}(?! (?:sec|min|hour|hr|${DAY}(?:$| )))`, ([date]) => Number(date) >= 1 && Number(date) <= 31 ? ruleWith('MONTHLY', {inMonth: {kind: 'date', date: Number(date)}}) : null),
 ]
 
-const ONE_WORD = /(^| )(daily|weekly|monthly|yearly|annually)(?=$| )/i
+// One word says it at the end of the line, or before its day or time: in
+// "Write the weekly report" it is a word of the title.
+const ONE_WORD = new RegExp(`(^| )(daily|weekly|monthly|yearly|annually)${STARTING}(?=$| (?:at |@ |${DATED}))`, 'i')
+
+// Longer than any line that is typed: a line past this is not read for a repeat.
+const LONGEST = 1000
 
 /** The repeat a line says, and where in the line the words that said it are: from `at`, so many characters. */
 export function repeatFrom(text: string): {rule: Rule, at: number, length: number} | null {
+	if (text.length > LONGEST) {
+		return null
+	}
 	for (const each of WAYS) {
 		const found = each.said.exec(text)
 		if (found) {

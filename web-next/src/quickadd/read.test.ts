@@ -131,6 +131,17 @@ describe('reading a line', () => {
 		expect(due('Party every 31 feb')).toMatchObject({repeat: null})
 		expect(due('Thank everyone')).toMatchObject({title: 'Thank everyone', due: null, repeat: null})
 		expect(due('Enjoy every sunny day')).toMatchObject({title: 'Enjoy every sunny day', repeat: null})
+		// "From" and "starting" are taken only before a day.
+		expect(due('Work every monday from home')).toMatchObject({title: 'Work from home', due: {day: '2026-12-21'}})
+		expect(due('Yoga every week starting slowly')).toMatchObject({title: 'Yoga starting slowly'})
+		// One word is a repeat at the end of the line or before its day or time, and a word of the title anywhere else.
+		expect(due('Write the weekly report')).toMatchObject({title: 'Write the weekly report', due: null, repeat: null})
+		expect(due('Check the monthly budget tomorrow')).toMatchObject({title: 'Check the monthly budget', due: {day: '2026-12-19'}, repeat: null})
+		expect(due('Stretch daily at 7am')).toMatchObject({title: 'Stretch', due: {day: '2026-12-18', minutes: 7 * 60}, repeat: {unit: 'DAILY'}})
+		expect(due('Backup weekly starting monday')).toMatchObject({title: 'Backup', due: {day: '2026-12-21'}, repeat: {unit: 'WEEKLY'}})
+		// A long list of days that ends in none is refused at once, and a line longer than any typed isn't read.
+		expect(due(`Bins every ${'tues,'.repeat(60)}`)).toMatchObject({repeat: null})
+		expect(due(`Bins every week ${'x'.repeat(1000)}`)).toMatchObject({repeat: null})
 		// No month is sure to have a fifth Friday: "Friday" is read as the day, and nothing repeats.
 		expect(due('Review every 5th friday')).toMatchObject({title: 'Review every 5th', due: {day: '2026-12-18'}, repeat: null})
 	})
