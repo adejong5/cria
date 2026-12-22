@@ -765,6 +765,33 @@ describe('the quick-add line, said aloud', () => {
 		expect(sent.map(each => each.path)).toEqual(['/ai/transcribe'])
 	})
 
+	it('doesn\'t listen when a task is being added by the time the browser lets it', async () => {
+		const stopped = microphone()
+		// The browser asks the person, and waits for them.
+		let allow = () => {}
+		const asked = new Promise<void>(resolve => {
+			allow = resolve
+		})
+		const tracks = {getTracks: () => [{stop: stopped}]}
+		vi.stubGlobal('navigator', {...navigator, mediaDevices: {getUserMedia: () => asked.then(() => tracks)}})
+		let letGo = () => {}
+		const waits = new Promise<void>(resolve => {
+			letGo = resolve
+		})
+		const {wrapper} = await line({...hearing('milk', false), holdsChange: path => path === '/projects/2/tasks' ? waits : undefined})
+		await type(wrapper, 'Milk')
+		await tap(wrapper)
+		await wrapper.find('form').trigger('submit')
+		await flushPromises()
+		allow()
+		await flushPromises()
+		expect(stopped).toHaveBeenCalledOnce()
+		expect(wrapper.find('[data-ai="mic"]').attributes('aria-pressed')).toBe('false')
+		expect(wrapper.find('[data-ai="listening"]').exists()).toBe(false)
+		letGo()
+		await flushPromises()
+	})
+
 	it('lets the microphone go when the line goes away while it listens', async () => {
 		const stopped = microphone()
 		const {wrapper, sent} = await line(hearing('milk'))
