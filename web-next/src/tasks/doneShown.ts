@@ -1,34 +1,39 @@
-import {ref} from 'vue'
+import {type Ref, ref} from 'vue'
+
+/** A yes or no that is kept in this browser under a key: yes is stored, no is the key's absence. */
+function storedFlag(key: string): {value: Ref<boolean>, set: (to: boolean) => void, reset: () => void} {
+	function read(): boolean {
+		try {
+			return localStorage.getItem(key) === 'yes'
+		} catch {
+			return false
+		}
+	}
+	const value = ref(read())
+	function set(to: boolean): void {
+		value.value = to
+		try {
+			if (to) {
+				localStorage.setItem(key, 'yes')
+			} else {
+				localStorage.removeItem(key)
+			}
+		} catch {
+			// Kept for this visit only.
+		}
+	}
+	return {value, set, reset: () => { value.value = read() }}
+}
 
 // Whether lists show their finished tasks below the open ones. One choice
 // for every list, kept in this browser.
 
 export const DONE_SHOWN_KEY = 'cria.tasks.doneShown'
 
-function read(): boolean {
-	try {
-		return localStorage.getItem(DONE_SHOWN_KEY) === 'yes'
-	} catch {
-		return false
-	}
-}
-
-const shown = ref(read())
+const doneShown = storedFlag(DONE_SHOWN_KEY)
 
 export function useDoneShown() {
-	function set(to: boolean): void {
-		shown.value = to
-		try {
-			if (to) {
-				localStorage.setItem(DONE_SHOWN_KEY, 'yes')
-			} else {
-				localStorage.removeItem(DONE_SHOWN_KEY)
-			}
-		} catch {
-			// Kept for this visit only.
-		}
-	}
-	return {shown, set}
+	return {shown: doneShown.value, set: doneShown.set}
 }
 
 // In a store what is checked off is in sight unless it is hidden: a slip
@@ -36,34 +41,14 @@ export function useDoneShown() {
 
 export const CHECKED_OFF_HIDDEN_KEY = 'cria.tasks.checkedOffHidden'
 
-function readHidden(): boolean {
-	try {
-		return localStorage.getItem(CHECKED_OFF_HIDDEN_KEY) === 'yes'
-	} catch {
-		return false
-	}
-}
-
-const hidden = ref(readHidden())
+const checkedOffHidden = storedFlag(CHECKED_OFF_HIDDEN_KEY)
 
 export function useCheckedOffHidden() {
-	function set(to: boolean): void {
-		hidden.value = to
-		try {
-			if (to) {
-				localStorage.setItem(CHECKED_OFF_HIDDEN_KEY, 'yes')
-			} else {
-				localStorage.removeItem(CHECKED_OFF_HIDDEN_KEY)
-			}
-		} catch {
-			// Kept for this visit only.
-		}
-	}
-	return {hidden, set}
+	return {hidden: checkedOffHidden.value, set: checkedOffHidden.set}
 }
 
-/** For tests: as it is read from storage now. */
+/** For tests: as they are read from storage now. */
 export function resetDoneShown(): void {
-	shown.value = read()
-	hidden.value = readHidden()
+	doneShown.reset()
+	checkedOffHidden.reset()
 }

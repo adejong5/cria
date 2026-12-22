@@ -158,13 +158,13 @@ import {computed, nextTick, ref, shallowRef, useTemplateRef, watch} from 'vue'
 import {RouterLink, useRouter} from 'vue-router'
 import CMenu from '@/components/ui/CMenu.vue'
 import DepartmentsDialog from '@/components/departments/DepartmentsDialog.vue'
-import {useToasts} from '@/components/ui/toasts'
 import DeleteListDialog from '@/components/lists/DeleteListDialog.vue'
 import ListDialog from '@/components/lists/ListDialog.vue'
 import ShareListDialog from '@/components/lists/ShareListDialog.vue'
 import {sayProblem} from '@/client/problem'
-import {CAN_ADMIN, CAN_WRITE, placed, type Save, takesTasks, useLists, useSaveList} from '@/client/queries/lists'
-import {useArchiveList} from '@/lists/archive'
+import {CAN_ADMIN, placed, useLists} from '@/client/queries/lists'
+import {useArchiveList, useSavedList} from '@/lists/archive'
+import {type ListAction, type MenuEntry, menuEntries} from '@/lists/menu'
 import {cssColour} from '@/lists/colours'
 import {useFolded} from '@/lists/folded'
 import {useSession} from '@/auth/session'
@@ -181,9 +181,8 @@ const screen = useScreen()
 const looked = computed(() => screen.value.name === 'list' ? Number(screen.value.params.id) : undefined)
 const router = useRouter()
 const lists = useLists()
-const save = useSaveList()
+const saved = useSavedList()
 const {folded, setFolded} = useFolded()
-const {show} = useToasts()
 
 const {user} = useSession()
 const tree = computed(() => withoutInbox(buildTree(lists.data.value ?? []), user.value?.settings?.default_project_id))
@@ -194,7 +193,7 @@ function canMove(list: List): boolean {
 	return (list.max_permission ?? 0) >= CAN_ADMIN
 }
 
-type Action = 'edit' | 'inside' | 'departments' | 'share' | Step | 'archive' | 'delete'
+type Action = ListAction | 'inside' | Step
 
 const stepLabels: Record<Step, (into: ListNode | null) => string> = {
 	up: () => 'Move up',
@@ -213,45 +212,23 @@ function mayPutInto(group: ListNode | null | undefined): boolean {
 	return group === null || (group?.list.max_permission ?? 0) >= CAN_ADMIN
 }
 
-interface Entry {
-	id: Action
-	label: string
-	danger?: boolean
-}
-
 /** Every list's menu, worked out in one pass for the tree as it is, not with every row drawn. */
 const menus = computed(() => {
 	const where = whereAll(tree.value)
-	const all = new Map<number, Entry[]>()
+	const all = new Map<number, MenuEntry<Action>[]>()
 	for (const [id, here] of where) {
 		const list = here.among[here.index]!.list
-		const may = list.max_permission ?? 0
-		const items: Entry[] = []
-		if (may >= CAN_WRITE) {
-			items.push({id: 'edit', label: 'Edit…'}, {id: 'inside', label: 'New list inside…'})
-			if (takesTasks(list)) {
-				items.push({id: 'departments', label: 'Departments…'})
-			}
-		}
+		const moves: MenuEntry<Action>[] = []
 		if (canMove(list)) {
 			for (const {step, into} of stepsFrom(here, where)) {
 				// Only where the server will have it: it asks about the
 				// group when a list comes into it, not when one moves within it.
 				if (step === 'up' || step === 'down' || mayPutInto(into)) {
-					items.push({id: step, label: stepLabels[step](into)})
+					moves.push({id: step, label: stepLabels[step](into)})
 				}
 			}
 		}
-		// Whoever sees a list may see who else does; sharing it takes the say over it.
-		if (may >= CAN_ADMIN) {
-			items.push({id: 'share', label: 'Share…'})
-		} else if (list.is_shared) {
-			items.push({id: 'share', label: 'Shared with…'})
-		}
-		if (may >= CAN_ADMIN) {
-			items.push({id: 'archive', label: 'Archive'}, {id: 'delete', label: 'Delete…', danger: true})
-		}
-		all.set(id, items)
+		all.set(id, menuEntries<Action>(list, {afterEdit: [{id: 'inside', label: 'New list inside…'}], moves}))
 	}
 	return all
 })
@@ -315,20 +292,6 @@ function moveTo(list: List, place: Place): Promise<boolean> {
 		setFolded(place.parent, false)
 	}
 	return saved(placed(list, place), `“${list.title ?? ''}” couldn't be moved.`)
-}
-
-/**
- * Saves a list and says so when that fails. Each call waits for its own
- * answer: of two moves one after the other, each hears whether it worked.
- */
-async function saved(change: Save, failed: string): Promise<boolean> {
-	try {
-		await save.mutateAsync(change)
-		return true
-	} catch (error) {
-		show(sayProblem(error, failed), {problem: true})
-		return false
-	}
 }
 
 function step(list: List, by: Step): void {
