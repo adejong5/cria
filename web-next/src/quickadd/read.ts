@@ -1,10 +1,12 @@
 import {parseDate} from '@upstream/modules/quickAddMagic/dateParser'
 import {getItemsFromPrefix} from '@upstream/modules/quickAddMagic/prefixParser'
 import {cleanupItemText} from '@upstream/modules/quickAddMagic/textCleanup'
+import {firstOn, repeatFrom, withDay} from '@/quickadd/repeat'
 import {prefixesOf, type Style} from '@/quickadd/style'
 import {priorityOf} from '@/tasks/edit'
 import type {Level} from '@/tasks/task'
 import type {Day} from '@/tasks/days'
+import type {Rule} from '@/tasks/repeat'
 
 // What a line of text says about the task it is to become: "Milk tomorrow
 // at 5pm #Groceries" is a task called Milk, due tomorrow at five, in
@@ -13,8 +15,8 @@ import type {Day} from '@/tasks/days'
 // here and not there, because each part can be left as plain words: one
 // that the person took back, a list that doesn't exist.
 //
-// Upstream's words for repeating ("every week") are left for the repeat
-// rules: here they stay in the title.
+// The words for repeating ("every week") are read here, not by upstream's
+// parser: a repeat here names its days, as the task's panel does.
 
 /**
  * A day, and a time on it when one was said: minutes after midnight. Both
@@ -37,6 +39,8 @@ export interface Read {
 	priority: number | null
 	labels: string[]
 	people: string[]
+	/** How it repeats. A task that repeats is always due: on the day said, or on the rule's first day from today. */
+	repeat: Rule | null
 }
 
 /** The parts that were found and taken back: they stay words of the title. */
@@ -44,11 +48,12 @@ export interface Skipped {
 	due: boolean
 	list: boolean
 	priority: boolean
+	repeat: boolean
 	labels: readonly string[]
 	people: readonly string[]
 }
 
-export const NOTHING_SKIPPED: Skipped = {due: false, list: false, priority: false, labels: [], people: []}
+export const NOTHING_SKIPPED: Skipped = {due: false, list: false, priority: false, repeat: false, labels: [], people: []}
 
 /** What there is to point at: a list or a person that isn't there stays words. */
 export interface Known {
@@ -70,7 +75,31 @@ const times = (said: RegExp, text: string) => text.match(said)?.length ?? 0
 
 const two = (number: number) => String(number).padStart(2, '0')
 
-function dueFrom(text: string, now: Date): {due: ReadDue, rest: string} | null {
+/** The day a date is on, by this device's clock. */
+const dayOn = (date: Date): Day => `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`
+
+// Stands in the line for words the date's reader is not to see. From the
+// private use area: nobody types it, and no reader takes it for a word.
+const HELD = '\uE000'
+
+// What the parser takes for a time of day and nothing else: "at 9am".
+const TIME_ALONE = /^\s*(?:at|@) [0-9][0-9:.]*\s?(?:am|pm|a\.m\.|p\.m\.)?\s*$/i
+
+/** What was taken out of a line to make another of it: the part between what both begin and end with. */
+function taken(from: string, left: string): string {
+	let start = 0
+	while (start < left.length && from[start] === left[start]) {
+		start++
+	}
+	let end = 0
+	while (end < left.length - start && from[from.length - 1 - end] === left[left.length - 1 - end]) {
+		end++
+	}
+	return from.slice(start, from.length - end)
+}
+
+/** The date a line says, and whether it said a time of day and no day (`timeAlone`): the day is then today's. */
+function dueFrom(text: string, now: Date): {due: ReadDue, rest: string, timeAlone: boolean} | null {
 	// A copy: upstream's parser changes the date it is given.
 	const {date, newText} = parseDate(text, new Date(now))
 	if (date === null || Number.isNaN(date.getTime())) {
@@ -87,15 +116,40 @@ function dueFrom(text: string, now: Date): {due: ReadDue, rest: string} | null {
 	const fromNow = !clock && took(FROM_NOW)
 	return {
 		due: {
-			day: `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`,
+			day: dayOn(date),
 			minutes: clock || fromNow ? date.getHours() * 60 + date.getMinutes() : null,
 			instant: fromNow ? date : null,
 		},
 		rest: newText,
+		timeAlone: TIME_ALONE.test(taken(text, newText)),
 	}
 }
 
-const NOTHING: Omit<Read, 'title'> = {due: null, list: null, priority: null, labels: [], people: []}
+/** Whether the date's reader takes a day or a time from the very start of some words: "at 9am", and not "at risk" or "report tomorrow". */
+function datedFirst(words: string, now: Date): boolean {
+	const {date, newText} = parseDate(words, new Date(now))
+	if (date === null || Number.isNaN(date.getTime())) {
+		return false
+	}
+	// It took the first of the words when what it left begins with another.
+	const first = (text: string) => text.trim().split(/\s+/)[0]
+	return first(words) !== first(newText)
+}
+
+/**
+ * When a task that repeats is first due: the rule's first day, counted
+ * from the day the line says, or from the day a line without one is for.
+ * The time the line says stays.
+ */
+function firstDue(rule: Rule, said: ReadDue | null, timeAlone: boolean, otherwise: Day): ReadDue {
+	// "At 9am" says a time, on whatever day it is: the day is not the line's to say.
+	const from = said && !timeAlone ? said.day : otherwise
+	const day = firstOn(rule, from)
+	// "In two hours" is a moment of one day: on another day it is that time of day.
+	return {day, minutes: said?.minutes ?? null, instant: day === from ? said?.instant ?? null : null}
+}
+
+const NOTHING: Omit<Read, 'title'> = {due: null, list: null, priority: null, labels: [], people: [], repeat: null}
 
 /** The level a number after "!" says: one of 1 to 4, written as that and nothing more. */
 function levelSaid(written: string): Level | null {
@@ -134,11 +188,18 @@ export function listOf(line: string, style: Style, knownList: Known['list'], ski
 	return quoted(whole) ? null : labelsAndList(whole, style, knownList, skipped).list
 }
 
-/**
- * Reads a line. `now` is the moment "today" and "in two hours" count
- * from, by this device's clock.
- */
-export function read(line: string, style: Style, known: Known, skipped: Skipped = NOTHING_SKIPPED, now: Date = new Date()): Read {
+/** When and where a line is read. */
+export interface Reading {
+	/** The moment "today" and "in two hours" count from, by this device's clock. Now, when it is left out. */
+	now?: Date
+	/** The day a repeat counts from when the line says no day: the day the line is for, or today where the person is. The device's today, when it is left out. */
+	from?: Day
+	/** The day and the time of day a moment ("in two hours") is at where the person is. This device's, when it is left out. */
+	zoned?: (instant: Date) => {day: Day, minutes: number}
+}
+
+/** Reads a line. */
+export function read(line: string, style: Style, known: Known, skipped: Skipped = NOTHING_SKIPPED, {now = new Date(), from = dayOn(now), zoned}: Reading = {}): Read {
 	const whole = line.trim()
 	if (quoted(whole)) {
 		return {...NOTHING, title: whole.slice(1, -1)}
@@ -158,13 +219,30 @@ export function read(line: string, style: Style, known: Known, skipped: Skipped 
 	const people = getItemsFromPrefix(text, prefixes.assignee).filter(kept(skipped.people)).filter(known.person).filter(once)
 	text = cleanupItemText(text, people, prefixes.assignee)
 
+	// Before the date: "every 17th" is a repeat, and not the 17th alone.
+	// Without a date there is nothing to repeat from, so a date that was
+	// taken back takes the repeat with it.
+	const repeat = skipped.due ? null : repeatFrom(text, words => datedFirst(words, now))
+	// A repeat that was taken back is words of the title, all of them: they
+	// are kept from the date's reader, which would take "17th" for a date.
+	const held = repeat === null ? '' : text.slice(repeat.at, repeat.at + repeat.length)
+	if (repeat !== null) {
+		text = text.slice(0, repeat.at) + (skipped.repeat ? HELD : '') + text.slice(repeat.at + repeat.length)
+	}
+	const repeated = skipped.repeat ? null : repeat
+
 	const dated = skipped.due ? null : dueFrom(text, now)
 	if (dated !== null) {
 		text = dated.rest
 	}
+	text = text.replace(HELD, held)
+	// A moment's day is the person's before a repeat is counted from it and named by it.
+	const at = dated?.due.instant
+	const said = at && zoned ? {...zoned(at), instant: at} : dated?.due ?? null
+	const due = repeated === null ? said : firstDue(repeated.rule, said, dated?.timeAlone ?? false, from)
 
 	// Upstream's parser leaves the spaces around what it takes out.
 	const title = text.replace(/\s+/g, ' ').trim()
 	// Nothing left to call it: the line is its own title, with nothing read from it.
-	return title === '' ? {...NOTHING, title: whole} : {title, due: dated?.due ?? null, list, priority, labels, people}
+	return title === '' ? {...NOTHING, title: whole} : {title, due, list, priority, labels, people, repeat: repeated && due ? withDay(repeated.rule, due.day) : null}
 }

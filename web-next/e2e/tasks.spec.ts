@@ -1,5 +1,5 @@
 import {expect, test} from '@playwright/test'
-import {projectTasksList, tasksRead} from '../src/client/generated'
+import {criaTaskScheduleRead, projectTasksList, tasksRead} from '../src/client/generated'
 import {checkOff, days, fillSignIn, inboxOf, newPerson, newTask, saved, signIn} from './support'
 
 test('a task typed into the add bar is understood, shown, and gone once checked off', async ({page}) => {
@@ -106,4 +106,30 @@ test('a task that isn\'t there says so', async ({page}) => {
 	await signIn(page, person)
 	await page.goto('/tasks/99999999')
 	await expect(page.getByRole('dialog', {name: 'Task'})).toContainText('This task does not exist')
+})
+
+test('a repeat typed into the add bar is read and saved with the task', async ({page}) => {
+	const {today} = days()
+	const person = await newPerson()
+	await signIn(page, person)
+
+	await page.getByRole('button', {name: 'Add a task'}).click()
+	const bar = page.getByRole('dialog', {name: 'Add a task'})
+	await bar.getByRole('textbox').fill('Water the plants every 2 days')
+	await expect(bar.locator('[data-chip="due"]')).toContainText('Today')
+	await expect(bar.locator('[data-chip="repeat"]')).toContainText('Every other day')
+	await bar.getByRole('textbox').press('Enter')
+	await expect(bar.getByRole('textbox')).toHaveValue('')
+	await bar.getByRole('button', {name: 'Close'}).click()
+
+	const row = page.locator('li[data-task]', {hasText: 'Water the plants'})
+	await expect(row).toBeVisible()
+	await expect(row).not.toContainText('every')
+
+	// As the server has it: due today, repeating every other day.
+	const inbox = await inboxOf(person)
+	const kept = (await projectTasksList({client: person.client, path: {project: inbox}})).data.items ?? []
+	expect(kept.map(task => [task.title, task.due_date?.slice(0, 10)])).toEqual([['Water the plants', today]])
+	// The schedule is a request of its own, after the task is made.
+	await expect.poll(async () => (await criaTaskScheduleRead({client: person.client, path: {task: kept[0]!.id!}})).data.rrule).toBe('FREQ=DAILY;INTERVAL=2')
 })

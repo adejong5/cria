@@ -97,6 +97,50 @@ describe('the quick-add line', () => {
 		expect(toasts()).toEqual([])
 	})
 
+	it('reads a repeat, shows it and saves it with the task\'s schedule', async () => {
+		const {wrapper, sent} = await line(home())
+		// Today is Friday 18 December.
+		await type(wrapper, 'Pay rent every 17th')
+		expect(chips(wrapper)).toEqual(['due: 17 Jan 2027', 'repeat: Every month on the 17th'])
+		await add(wrapper)
+		expect(sent).toEqual([
+			{method: 'POST', path: '/projects/2/tasks', body: {title: 'Pay rent', due_date: '2027-01-17T06:00:00.000Z'}},
+			{method: 'PUT', path: '/tasks/1/schedule', body: {has_time: false, timezone: 'America/Chicago', rrule: 'FREQ=MONTHLY;BYMONTHDAY=17', repeat_from: 'due'}},
+		])
+		expect(toasts()).toEqual([])
+	})
+
+	it('counts a repeat without a day from the day the line is for', async () => {
+		const {wrapper, sent} = await line(home(), {list: 2, due: '2026-12-25'})
+		await type(wrapper, 'Bins every week')
+		expect(chips(wrapper)).toEqual(['due: Fri 25 Dec', 'repeat: Every Friday'])
+		await type(wrapper, 'Pay rent every 17th')
+		await add(wrapper)
+		expect(sent[0]).toEqual({method: 'POST', path: '/projects/2/tasks', body: {title: 'Pay rent', due_date: '2027-01-17T06:00:00.000Z'}})
+	})
+
+	it('takes a repeat back: its words stay in the title, and the date goes with it', async () => {
+		const {wrapper, sent} = await line(home())
+		await type(wrapper, 'Bins every week')
+		expect(chips(wrapper)).toEqual(['due: Today', 'repeat: Every Friday'])
+		await wrapper.find('[data-chip="repeat"] button').trigger('click')
+		expect(chips(wrapper)).toEqual([])
+		await add(wrapper)
+		expect(sent).toEqual([{method: 'POST', path: '/projects/2/tasks', body: {title: 'Bins every week'}}])
+	})
+
+	it('says that the repeat is missing when it couldn\'t be saved', async () => {
+		const {wrapper} = await line({...home(), refuses: path => path.endsWith('/schedule')})
+		await type(wrapper, 'Bins every week')
+		await add(wrapper)
+		await type(wrapper, 'Standup every weekday at 9am')
+		await add(wrapper)
+		expect(toasts()).toEqual([
+			'The task was added, but its day couldn\'t be saved for your time zone. It may show a day off somewhere else. Its repeat wasn\'t saved either: open the task to set it.',
+			'The task was added, but its time couldn\'t be saved. It shows as due that day, without a time. Its repeat wasn\'t saved either: open the task to set it.',
+		])
+	})
+
 	it('takes back what a chip says: the words stay in the title', async () => {
 		const {wrapper, sent} = await line(home())
 		await type(wrapper, 'Read Tomorrow tomorrow @errands !3')

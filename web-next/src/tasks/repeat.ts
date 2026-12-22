@@ -26,7 +26,7 @@ export interface InYear {
 }
 
 // The most days each month has: February's 29th is in some years.
-const MONTH_DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+export const MONTH_DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
 
 export type Ends = {kind: 'never'} | {kind: 'on', day: Day} | {kind: 'after', times: number}
 
@@ -207,7 +207,8 @@ export function sameRule(one: Rule | null, other: Rule | null): boolean {
 	return one !== null && other !== null && rruleOf(one) === rruleOf(other)
 }
 
-function parted(day: Day): {year: number, month: number, date: number} {
+/** The year, the month (1 to 12) and the date of a day. */
+export function parted(day: Day): {year: number, month: number, date: number} {
 	const [year, month, date] = day.split('-').map(Number)
 	return {year: year!, month: month!, date: date!}
 }
@@ -218,7 +219,8 @@ export function weekdayOf(day: Day): Weekday {
 	return WEEK[(new Date(Date.UTC(year, month - 1, date)).getUTCDay() + 6) % 7]!
 }
 
-function daysInMonth(day: Day): number {
+/** How many days the month of a day has. */
+export function daysInMonth(day: Day): number {
 	const {year, month} = parted(day)
 	return new Date(Date.UTC(year, month, 0)).getUTCDate()
 }
@@ -235,6 +237,11 @@ export interface Preset {
  * December every year then, also after its date is moved by hand.
  */
 export function presetsFor(due: Day): Preset[] {
+	return presetRules(due).map(each => ({...each, label: sayRule(each.rule, due)}))
+}
+
+/** The rules of the repeats offered for a task due on a day, without their words. */
+export function presetRules(due: Day): Pick<Preset, 'id' | 'rule'>[] {
 	const day = weekdayOf(due)
 	const {month, date} = parted(due)
 	// The fifth of a weekday isn't in every month: the last is.
@@ -242,7 +249,7 @@ export function presetsFor(due: Day): Preset[] {
 	// A rule for the 31st skips every month that has none. A task due on
 	// the last day of its month is offered the last day of each.
 	const onDate = date > 28 && date === daysInMonth(due) ? -1 : date
-	const rules: Pick<Preset, 'id' | 'rule'>[] = [
+	return [
 		{id: 'daily', rule: ruleWith('DAILY')},
 		{id: 'weekdays', rule: ruleWith('WEEKLY', {days: ['MO', 'TU', 'WE', 'TH', 'FR']})},
 		{id: 'weekly', rule: ruleWith('WEEKLY', {days: [day]})},
@@ -251,7 +258,6 @@ export function presetsFor(due: Day): Preset[] {
 		// 29 February isn't in every year: the last day of February is.
 		{id: 'yearly', rule: ruleWith('YEARLY', {inYear: {month, date: month === 2 && date === 29 ? -1 : date}})},
 	]
-	return rules.map(each => ({...each, label: sayRule(each.rule, due)}))
 }
 
 function ordinal(date: number): string {

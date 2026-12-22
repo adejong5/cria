@@ -58,7 +58,25 @@ The number after `!` is the priority as Cria shows it: `!1` is P1, the most urge
 In the classic app's quick add, `!1` is the lowest priority and `!5` the highest.
 :::
 
-Words like "every week" aren't read yet. Repeating tasks are set up on the task itself.
+## Repeats
+
+Words that start with `every` make the task repeat:
+
+| You type | The task repeats |
+| --- | --- |
+| `every day`, `daily` | Every day |
+| `every weekday` | Monday to Friday |
+| `every week`, `every 2 weeks`, `every other month`, `yearly` | That often, on the day it is due |
+| `every monday`, `every mon and thu` | On those days of the week |
+| `every other friday` | Every second Friday |
+| `every 17th` | Every month on the 17th |
+| `every last day` | Every month on its last day |
+| `every 3rd friday`, `every last thursday` | Every month on that weekday |
+| `every 3 march`, `every mar 3` | Every year on that date |
+
+A task that repeats is always due. Without a date, it is first due on the rule's first day from today: "every 17th" is due on the next 17th. With a date, it counts from that date: `every monday starting jan 1` is first due on the first Monday from 1 January. A time (`every weekday at 9am`) is kept.
+
+The repeat shows as a chip of its own, next to the date. Take the chip away and the words stay in the title. Repeats that end, and ones counted from the day you finish the task, are set on the task itself: see [Repeating tasks](/guide/repeating-tasks).
 
 ## Priorities
 
