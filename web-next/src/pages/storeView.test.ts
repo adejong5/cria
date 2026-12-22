@@ -13,7 +13,7 @@ import {useToasts} from '@/components/ui/toasts'
 import {standInDialogs} from '@/lists/testServer'
 import ListPage from '@/pages/ListPage.vue'
 import TodayPage from '@/pages/TodayPage.vue'
-import {resetDoneShown} from '@/tasks/doneShown'
+import {resetStoredFlags} from '@/tasks/doneShown'
 import {resetFolded} from '@/tasks/folded'
 import {setNow} from '@/tasks/now'
 import {resetSorts, SORTS_KEY} from '@/tasks/sorts'
@@ -110,7 +110,7 @@ beforeEach(() => {
 	standInDialogs()
 	localStorage.clear()
 	resetSorts()
-	resetDoneShown()
+	resetStoredFlags()
 	resetFolded()
 	resetSession()
 	setupClient()
@@ -455,7 +455,7 @@ describe('a store', () => {
 		expect(walk(wrapper)[0]).toBe('Produce: Apples, Bananas')
 		wrapper.unmount()
 
-		resetDoneShown()
+		resetStoredFlags()
 		const again = await open(shop())
 		expect(checkedOff(again.wrapper)).toEqual([])
 		await again.wrapper.find('[data-checked-off-toggle]').trigger('click')

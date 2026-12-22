@@ -46,7 +46,7 @@ import {useIsMutating} from '@tanstack/vue-query'
 import {useRoute} from 'vue-router'
 import {useSession} from '@/auth/session'
 import {sayProblem} from '@/client/problem'
-import {useLists} from '@/client/queries/lists'
+import {CHANGING_LIST, useLists} from '@/client/queries/lists'
 import ListMenu from '@/components/lists/ListMenu.vue'
 import ListTasks from '@/components/tasks/ListTasks.vue'
 import {cssColour} from '@/lists/colours'
@@ -62,7 +62,8 @@ const inbox = computed(() => route.name === 'inbox')
 const wanted = computed(() => inbox.value ? user.value?.settings?.default_project_id : Number(route.params.id))
 const list = computed(() => lists.data.value?.find(each => each.id === wanted.value))
 const colour = computed(() => cssColour(list.value?.hex_color))
-const changing = useIsMutating()
+// Only what changes a list: a task checked meanwhile says nothing about whether the list is there.
+const changing = useIsMutating({mutationKey: CHANGING_LIST})
 const heading = computed(() => inbox.value ? 'Inbox' : list.value?.title ?? (lists.isSuccess.value && !changing.value ? 'This list isn\'t here' : ''))
 
 // The tab says the list's name; the inbox's is the screen's own.

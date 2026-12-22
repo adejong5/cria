@@ -48,7 +48,7 @@ export function useCheckedOffHidden() {
 }
 
 /** For tests: as they are read from storage now. */
-export function resetDoneShown(): void {
+export function resetStoredFlags(): void {
 	doneShown.reset()
 	checkedOffHidden.reset()
 }

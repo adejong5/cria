@@ -1,7 +1,7 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {flushPromises, mount} from '@vue/test-utils'
 import {QueryClient, VueQueryPlugin} from '@tanstack/vue-query'
-import {createMemoryHistory, createRouter} from 'vue-router'
+import {createMemoryHistory, createRouter, RouterView} from 'vue-router'
 import {setupClient} from '@/client/http'
 import {resetSession, startSession} from '@/auth/session'
 import {makeToken} from '@/auth/testToken'
@@ -18,13 +18,14 @@ async function menuOf(stored: Stored[], id: number) {
 	await startSession()
 	const router = createRouter({
 		history: createMemoryHistory(),
-		routes: [{path: '/lists', name: 'lists', component: page}, {path: '/lists/:id', name: 'list', component: page}],
+		routes: [{path: '/lists', name: 'lists', component: page}, {path: '/lists/:id', name: 'list', component: ListMenu, props: route => ({id: Number(route.params.id)})}],
 	})
 	await router.push(`/lists/${id}`)
 	const queryClient = new QueryClient({defaultOptions: {queries: {retry: false}}})
-	const wrapper = mount(ListMenu, {props: {id}, global: {plugins: [router, [VueQueryPlugin, {queryClient}]]}, attachTo: document.body})
+	// As on the list's page: the menu is gone with the page when it is left.
+	const wrapper = mount(RouterView, {global: {plugins: [router, [VueQueryPlugin, {queryClient}]]}, attachTo: document.body})
 	await flushPromises()
-	return {wrapper, sent, router}
+	return {wrapper, sent, router, queryClient}
 }
 
 type Menu = Awaited<ReturnType<typeof menuOf>>['wrapper']
@@ -107,6 +108,8 @@ describe('ListMenu', () => {
 		await choose(wrapper, 'Archive')
 		expect(sent[0]).toMatchObject({method: 'PUT', path: '/projects/2', body: {is_archived: true}})
 		expect(router.currentRoute.value.name).toBe('lists')
+		// The menu went with the page: Undo works all the same.
+		expect(wrapper.find('button[aria-haspopup="menu"]').exists()).toBe(false)
 		expect(toasts.text()).toContain('“Planning” is archived.')
 		await toasts.findAll('button').find(each => each.text() === 'Undo')!.trigger('click')
 		await flushPromises()
@@ -139,5 +142,15 @@ describe('ListMenu', () => {
 		await flushPromises()
 		expect(sent[0]).toMatchObject({method: 'DELETE', path: '/projects/3'})
 		expect(router.currentRoute.value.name).toBe('lists')
+	})
+	it('offers nothing for a list that is gone from the lists, deleted elsewhere', async () => {
+		const stored = some()
+		const {wrapper, queryClient} = await menuOf(stored, 2)
+		mounted = wrapper
+		expect(wrapper.find('button[aria-haspopup="menu"]').exists()).toBe(true)
+		stored.splice(stored.findIndex(each => each.id === 2), 1)
+		await queryClient.invalidateQueries()
+		await flushPromises()
+		expect(wrapper.find('button[aria-haspopup="menu"]').exists()).toBe(false)
 	})
 })

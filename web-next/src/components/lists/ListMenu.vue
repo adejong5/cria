@@ -32,7 +32,7 @@
 </template>
 
 <script setup lang="ts">
-import {computed, nextTick, reactive, ref, shallowRef, watch} from 'vue'
+import {computed, nextTick, reactive, type Ref, ref, shallowRef, watch} from 'vue'
 import {useRouter} from 'vue-router'
 import {useSession} from '@/auth/session'
 import {useLists} from '@/client/queries/lists'
@@ -41,7 +41,7 @@ import DeleteListDialog from '@/components/lists/DeleteListDialog.vue'
 import ListDialog from '@/components/lists/ListDialog.vue'
 import ShareListDialog from '@/components/lists/ShareListDialog.vue'
 import CMenu from '@/components/ui/CMenu.vue'
-import {useArchiveList} from '@/lists/archive'
+import {useArchiveList} from '@/lists/saving'
 import {type ListAction, menuEntries} from '@/lists/menu'
 import {buildTree, findNode, type List, type ListNode, withoutInbox} from '@/lists/tree'
 
@@ -63,7 +63,8 @@ const lists = useLists()
 // lists at once, and the menu has still to say what came of it and to
 // leave the page: so it is there for as long as the page asks for this id.
 const last = shallowRef<List>()
-const list = computed(() => lists.data.value?.find(each => each.id === props.id) ?? last.value)
+const live = computed(() => lists.data.value?.find(each => each.id === props.id))
+const list = computed(() => live.value ?? last.value)
 watch(list, now => {
 	last.value = now
 }, {immediate: true})
@@ -74,7 +75,8 @@ const tree = computed(() => ever.edit || ever.delete ? withoutInbox(buildTree(li
 // A list that was just deleted is no longer in the tree: the dialog keeps what it was opened with.
 const node = shallowRef<ListNode>()
 
-const items = computed(() => list.value ? menuEntries(list.value) : [])
+// Offered for the list as it is now: one that is gone (deleted elsewhere) has nothing to choose.
+const items = computed(() => live.value ? menuEntries(live.value) : [])
 
 const editing = ref(false)
 const sharing = ref(false)
@@ -88,7 +90,7 @@ function leave(): void {
 }
 
 /** Makes a dialog, and opens it once it is there: it fills itself in when it is opened. */
-async function show(which: keyof typeof ever, open: {value: boolean}): Promise<void> {
+async function show(which: keyof typeof ever, open: Ref<boolean>): Promise<void> {
 	ever[which] = true
 	await nextTick()
 	open.value = true
