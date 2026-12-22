@@ -1,5 +1,6 @@
 import {computed, type ComputedRef, type Ref} from 'vue'
 import type {Schedule} from '@/client/generated/types.gen'
+import {MAX_MINUTES, MIN_MINUTES} from '@/client/queries/ai'
 import type {Fields, Timing} from '@/client/queries/task'
 import {type Day, dayLabel, knownZone} from '@/tasks/days'
 import {type Anchor, dateOf, type When, whenOf} from '@/tasks/edit'
@@ -33,7 +34,7 @@ export function useTaskDates(
 		if (!hasTime.value || !from || !to || to <= from) {
 			return undefined
 		}
-		return Math.min(480, Math.max(15, Math.round((to.getTime() - from.getTime()) / 60000)))
+		return Math.min(MAX_MINUTES, Math.max(MIN_MINUTES, Math.round((to.getTime() - from.getTime()) / 60000)))
 	})
 	/** The dates the task has: a reminder can count from these. */
 	const dated = computed<Anchor[]>(() => (['due_date', 'start_date', 'end_date'] as const).filter(field => instantOf(task.value?.[field]) !== null))

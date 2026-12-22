@@ -2,6 +2,7 @@ import {computed, type ComputedRef, type MaybeRefOrGetter, toValue} from 'vue'
 import {useMutation, useQuery, useQueryClient} from '@tanstack/vue-query'
 import {criaAiAsk, criaAiHoursRead, criaAiHoursUpdate, criaAiParseTask, criaAiSchedule, criaAiStatus, criaAiTranscribe} from '@/client/generated/sdk.gen'
 import type {CriaHours} from '@/client/generated/types.gen'
+import {ApiProblem} from '@/client/problem'
 import {type Day, isDay} from '@/tasks/days'
 import {minutesOf} from '@/tasks/edit'
 import {type Rule, ruleOf} from '@/tasks/repeat'
@@ -147,8 +148,25 @@ export interface FoundTimes {
  * is free, of which the model picks up to three. Nothing is changed.
  * It takes a while: calendars are read, and the model is asked.
  */
+/** The shortest and the longest a time is found for, in minutes: findtime.MinMinutes and findtime.MaxMinutes on the server. */
+export const MIN_MINUTES = 15
+export const MAX_MINUTES = 480
+
+/** The server's code for "a time is being found for you already", and how long until it is asked again. */
+const FIND_BUSY = 90077
+const AGAIN_AFTER = 400
+
 export async function findTimes(task: number, zone: string, minutes?: number, signal?: AbortSignal): Promise<FoundTimes> {
-	const found = (await criaAiSchedule({body: {task_id: task, timezone: zone, ...(minutes === undefined ? {} : {minutes})}, signal})).data
+	const ask = async () => (await criaAiSchedule({body: {task_id: task, timezone: zone, ...(minutes === undefined ? {} : {minutes})}, signal})).data
+	const found = await ask().catch(async (error: unknown) => {
+		// A search that was given up a moment ago (for another task) can
+		// still be ending on the server: asked once more, a moment later.
+		if (!(error instanceof ApiProblem) || error.code !== FIND_BUSY || signal?.aborted) {
+			throw error
+		}
+		await new Promise(resolve => setTimeout(resolve, AGAIN_AFTER))
+		return ask()
+	})
 	return {
 		times: (found.slots ?? []).flatMap(each => {
 			const start = new Date(each.start ?? ''), end = new Date(each.end ?? '')

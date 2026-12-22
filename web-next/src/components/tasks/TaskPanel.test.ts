@@ -1306,6 +1306,27 @@ describe('finding a time for a task', () => {
 		expect(changes(sent)).toEqual(['POST /ai/schedule {"task_id":5,"timezone":"America/Chicago"}'])
 	})
 
+	it('asks once more when a search that was given up is still ending on the server', async () => {
+		const world = finding(() => times)
+		world.ai!.busy = 1
+		const {wrapper, sent} = await open(world)
+		await look(wrapper)
+		await new Promise(resolve => setTimeout(resolve, 450))
+		await flushPromises()
+		expect(offered(wrapper)).toHaveLength(2)
+		expect(changes(sent)).toHaveLength(2)
+
+		// Twice busy is someone's other search: said, not asked for ever.
+		const other = finding(() => times)
+		other.ai!.busy = 2
+		const again = await open(other)
+		await look(again.wrapper)
+		await new Promise(resolve => setTimeout(resolve, 450))
+		await flushPromises()
+		expect(offered(again.wrapper)).toHaveLength(0)
+		expect(again.wrapper.find('[data-find]').exists()).toBe(true)
+	})
+
 	it('asks for times as long as the task takes, where it says', async () => {
 		const world = finding(() => times)
 		world.tasks = [{...world.tasks![0]!, due_date: '2026-12-24T15:00:00Z', end_date: '2026-12-24T18:00:00Z'}]
