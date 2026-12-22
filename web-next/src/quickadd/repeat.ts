@@ -1,5 +1,5 @@
 import {addDays, type Day} from '@/tasks/days'
-import {type InMonth, MONTH_DAYS, parted, presetsFor, type Rule, ruleWith, type Unit, WEEK, type Weekday, weekdayOf} from '@/tasks/repeat'
+import {daysInMonth, type InMonth, MONTH_DAYS, parted, presetRules, type Rule, ruleWith, type Unit, WEEK, type Weekday, weekdayOf} from '@/tasks/repeat'
 
 // The words of a line that say how the task repeats: "every 17th",
 // "every Monday and Thursday", "every other week". They are read here
@@ -27,7 +27,8 @@ function yearly(month: number, date: number): Rule | null {
 }
 
 // How words for a day begin: what the date's reader may take after these.
-const DATED = `(?:[0-9]|today|tomorrow|tonight|next |${MONTH}|${DAY})`
+// Whole words: "monitor" is no Monday.
+const DATED = `(?:[0-9]|(?:today|tomorrow|tonight|next|${MONTH}|${DAY})(?=$| ))`
 // "Every week starting 5 Jan": the day it starts is the day it is due, and is read as that.
 // Only before a day: in "every Monday from home", "from" is a word of the title.
 const STARTING = `(?: (?:starting|from)(?= ${DATED}))?`
@@ -83,12 +84,11 @@ export function repeatFrom(text: string): {rule: Rule, at: number, length: numbe
 	return word && {rule: ruleWith(WORDS[word[2]!.toLowerCase()]!), at: word.index, length: word[0].length}
 }
 
-const two = (number: number) => String(number).padStart(2, '0')
-
 /** The day of a month a rule that names one falls on, or null in a month that has none. */
-function dayIn(year: number, month: number, wanted: InMonth): Day | null {
-	const length = new Date(Date.UTC(year, month, 0)).getUTCDate()
-	const on = (date: number): Day => `${String(year).padStart(4, '0')}-${two(month)}-${two(date)}`
+function dayInMonth(year: number, month: number, wanted: InMonth): Day | null {
+	const start = new Date(Date.UTC(year, month - 1, 1)).toISOString().slice(0, 10)
+	const on = (date: number): Day => addDays(start, date - 1)
+	const length = daysInMonth(start)
 	if (wanted.kind === 'date') {
 		const date = wanted.date === -1 ? length : wanted.date
 		return date <= length ? on(date) : null
@@ -118,7 +118,7 @@ export function firstOn(rule: Rule, from: Day): Day {
 	// Month by month: a year's rule has one month in each.
 	let {year, month} = parted(from)
 	for (let tried = 0; tried < FAR; tried++) {
-		const day = rule.unit === 'YEARLY' && rule.inYear?.month !== month ? null : dayIn(year, month, wanted)
+		const day = rule.unit === 'YEARLY' && rule.inYear?.month !== month ? null : dayInMonth(year, month, wanted)
 		if (day !== null && day >= from) {
 			return day
 		}
@@ -136,6 +136,6 @@ export function firstOn(rule: Rule, from: Day): Day {
 export function withDay(rule: Rule, first: Day): Rule {
 	const named = rule.unit === 'DAILY' || rule.days.length > 0 || rule.inMonth !== null || rule.inYear !== null
 	const preset = {DAILY: null, WEEKLY: 'weekly', MONTHLY: 'monthly-date', YEARLY: 'yearly'}[rule.unit]
-	const like = named ? undefined : presetsFor(first).find(each => each.id === preset)
+	const like = named ? undefined : presetRules(first).find(each => each.id === preset)
 	return like ? {...like.rule, every: rule.every} : rule
 }
