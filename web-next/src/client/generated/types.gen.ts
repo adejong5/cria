@@ -773,13 +773,17 @@ export type CriaDepartmentSuggestion = {
      */
     readonly $schema?: string;
     /**
-     * The department a task with this item name was last put in, in this project. Left out when there is none: ask a model, or the user.
+     * The department suggested for the item: the one a task with this item name was last put in, in this project, or else the language model's pick. Left out when there is none: ask the user.
      */
     department?: CriaStoreDepartment;
     /**
      * The item name the title was read as: lower case, without spaces or punctuation around its words, and without common English plural endings, so "Eggs" and "egg" are one item. A key, not a word to show: "cookies" reads as "cooky". Empty for a title that is no item name: nothing but punctuation, or over 100 characters.
      */
     item?: string;
+    /**
+     * Where the suggestion is from: remembered by the project, or picked by the language model. Left out without a suggestion.
+     */
+    source?: 'remembered' | 'model';
 };
 
 export type CriaGoogleAuthUrlBodyBody = {
@@ -5029,13 +5033,17 @@ export type CriaDepartmentOrderWritable = {
 
 export type CriaDepartmentSuggestionWritable = {
     /**
-     * The department a task with this item name was last put in, in this project. Left out when there is none: ask a model, or the user.
+     * The department suggested for the item: the one a task with this item name was last put in, in this project, or else the language model's pick. Left out when there is none: ask the user.
      */
     department?: CriaStoreDepartmentWritable;
     /**
      * The item name the title was read as: lower case, without spaces or punctuation around its words, and without common English plural endings, so "Eggs" and "egg" are one item. A key, not a word to show: "cookies" reads as "cooky". Empty for a title that is no item name: nothing but punctuation, or over 100 characters.
      */
     item?: string;
+    /**
+     * Where the suggestion is from: remembered by the project, or picked by the language model. Left out without a suggestion.
+     */
+    source?: 'remembered' | 'model';
 };
 
 export type CriaGoogleAuthUrlBodyBodyWritable = {

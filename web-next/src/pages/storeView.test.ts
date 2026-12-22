@@ -240,6 +240,141 @@ describe('a store', () => {
 		expect(walk(wrapper).at(-1)).toBe('No department: Candles, Shoelaces')
 	})
 
+	it('puts a name the store hasn\'t seen where the server\'s language model says', async () => {
+		byDepartment()
+		const {wrapper, sent, add} = await open({...shop(), guesses: {'oat milk': 11}})
+		await add.mutateAsync({list: 2, title: 'Oat milk'})
+		await flushPromises()
+		expect(changes(sent)).toEqual(['POST /projects/2/tasks {"title":"Oat milk"}', 'PUT /tasks/8/department {"department_id":11}'])
+		expect(walk(wrapper)[1]).toBe('Dairy: Milk, Oat milk')
+	})
+
+	it('leaves an item where the person put it while the model was still picking', async () => {
+		byDepartment()
+		const world: World = {...shop(), guesses: {'oat milk': 11}}
+		let letGo = () => {}
+		const waits = new Promise<void>(resolve => {
+			letGo = resolve
+		})
+		world.holds = path => path === '/projects/2/departments/suggest' ? waits : undefined
+		const {wrapper, sent, add} = await open(world)
+		await add.mutateAsync({list: 2, title: 'Oat milk'})
+		await flushPromises()
+		expect(walk(wrapper).at(-1)).toBe('No department: Candles, Oat milk')
+		await place(wrapper, 'Oat milk', 12)
+		letGo()
+		await flushPromises()
+		expect(changes(sent)).toEqual(['POST /projects/2/tasks {"title":"Oat milk"}', 'PUT /tasks/8/department {"department_id":12}'])
+		expect(walk(wrapper).slice(2)).toEqual(['Frozen: Ice, Oat milk', 'No department: Candles'])
+	})
+
+	it('shows the model\'s pick in the task\'s open panel too, and there keeps what the person picked meanwhile', async () => {
+		byDepartment()
+		const world: World = {...shop(), guesses: {'oat milk': 11, 'rye bread': 13}}
+		let letGo = () => {}
+		let waits = new Promise<void>(resolve => {
+			letGo = resolve
+		})
+		world.holds = path => path === '/projects/2/departments/suggest' ? waits : undefined
+		const {sent, add, global} = await open(world)
+		const chosen = (panel: VueWrapper) => (panel.find('select').element as HTMLSelectElement).value
+
+		// The panel is open, on no department, while the model picks: the pick shows in it.
+		await add.mutateAsync({list: 2, title: 'Oat milk'})
+		await flushPromises()
+		const panel = mount(DepartmentField, {props: {task: 8, list: 2}, global, attachTo: document.body})
+		await flushPromises()
+		expect(chosen(panel)).toBe('0')
+		letGo()
+		await flushPromises()
+		expect(chosen(panel)).toBe('11')
+		panel.unmount()
+
+		// Picked by hand in the panel while the model picks: that stands, and the model's pick is not sent.
+		waits = new Promise<void>(resolve => {
+			letGo = resolve
+		})
+		await add.mutateAsync({list: 2, title: 'Rye bread'})
+		await flushPromises()
+		const second = mount(DepartmentField, {props: {task: 9, list: 2}, global, attachTo: document.body})
+		await flushPromises()
+		await second.find('select').setValue('12')
+		await flushPromises()
+		letGo()
+		await flushPromises()
+		expect(chosen(second)).toBe('12')
+		expect(changes(sent).filter(each => each.includes('/tasks/9/'))).toEqual(['PUT /tasks/9/department {"department_id":12}'])
+	})
+
+	it('sends what the person chose after the model\'s pick that was already on its way, so theirs is the last word', async () => {
+		byDepartment()
+		const world: World = {...shop(), guesses: {'oat milk': 11}}
+		let letGo = () => {}
+		const waits = new Promise<void>(resolve => {
+			letGo = resolve
+		})
+		// The model's pick is held on its way to the server.
+		let held = 0
+		world.holdsChange = path => path === '/tasks/8/department' && held++ === 0 ? waits : undefined
+		const {wrapper, sent, add} = await open(world)
+		await add.mutateAsync({list: 2, title: 'Oat milk'})
+		await flushPromises()
+		await place(wrapper, 'Oat milk', 12)
+		// It shows where the person put it at once, and nothing of theirs is sent before the pick has arrived.
+		expect(walk(wrapper).slice(2)).toEqual(['Frozen: Ice, Oat milk', 'No department: Candles'])
+		expect(changes(sent)).toEqual(['POST /projects/2/tasks {"title":"Oat milk"}'])
+		letGo()
+		await flushPromises()
+		expect(changes(sent)).toEqual([
+			'POST /projects/2/tasks {"title":"Oat milk"}',
+			'PUT /tasks/8/department {"department_id":11}',
+			'PUT /tasks/8/department {"department_id":12}',
+		])
+		expect(walk(wrapper).slice(2)).toEqual(['Frozen: Ice, Oat milk', 'No department: Candles'])
+	})
+
+	it('keeps to what the person chose last when an earlier choice of theirs fails while the model is still picking', async () => {
+		byDepartment()
+		const world: World = {...shop(), guesses: {'oat milk': 11}}
+		let letModelGo = () => {}
+		const modelWaits = new Promise<void>(resolve => {
+			letModelGo = resolve
+		})
+		world.holds = path => path === '/projects/2/departments/suggest' ? modelWaits : undefined
+		// The person's first move (to Frozen) is held on its way, and refused when it arrives.
+		let letFirstGo = () => {}
+		const firstWaits = new Promise<void>(resolve => {
+			letFirstGo = resolve
+		})
+		let failing = false
+		world.holdsChange = (path, body) => path === '/tasks/8/department' && (body as {department_id?: number}).department_id === 12
+			? firstWaits.then(() => {
+				failing = true
+			})
+			: undefined
+		world.refuses = () => {
+			const now = failing
+			failing = false
+			return now
+		}
+		const {wrapper, sent, add} = await open(world)
+		await add.mutateAsync({list: 2, title: 'Oat milk'})
+		await flushPromises()
+		await place(wrapper, 'Oat milk', 12)
+		await place(wrapper, 'Oat milk', 10)
+		letFirstGo()
+		await flushPromises()
+		letModelGo()
+		await flushPromises()
+		// The second move stands: the model's pick (Dairy) is never sent over it.
+		expect(changes(sent)).toEqual([
+			'POST /projects/2/tasks {"title":"Oat milk"}',
+			'PUT /tasks/8/department {"department_id":10}',
+			'PUT /tasks/8/department {"department_id":12}',
+		])
+		expect(walk(wrapper)[0]).toBe('Produce: Apples, Bananas, Oat milk')
+	})
+
 	it('asks nothing about departments when a task is added to a list that is no store, after the first time', async () => {
 		const {sent, add} = await open(shop(), '/lists/3')
 		await add.mutateAsync({list: 3, title: 'File it'})

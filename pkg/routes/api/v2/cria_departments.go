@@ -18,11 +18,15 @@ package apiv2
 
 import (
 	"context"
+	"errors"
 	"net/http"
 
+	"code.vikunja.io/api/pkg/cria/ai"
 	"code.vikunja.io/api/pkg/cria/departments"
 	"code.vikunja.io/api/pkg/db"
+	"code.vikunja.io/api/pkg/log"
 	"code.vikunja.io/api/pkg/models"
+	"code.vikunja.io/api/pkg/user"
 	"code.vikunja.io/api/pkg/web"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -40,7 +44,8 @@ type criaTaskDepartment struct {
 
 type criaDepartmentSuggestion struct {
 	Item       string               `json:"item" doc:"The item name the title was read as: lower case, without spaces or punctuation around its words, and without common English plural endings, so \"Eggs\" and \"egg\" are one item. A key, not a word to show: \"cookies\" reads as \"cooky\". Empty for a title that is no item name: nothing but punctuation, or over 100 characters."`
-	Department *criaStoreDepartment `json:"department,omitempty" doc:"The department a task with this item name was last put in, in this project. Left out when there is none: ask a model, or the user."`
+	Department *criaStoreDepartment `json:"department,omitempty" doc:"The department suggested for the item: the one a task with this item name was last put in, in this project, or else the language model's pick. Left out when there is none: ask the user."`
+	Source     string               `json:"source,omitempty" enum:"remembered,model" doc:"Where the suggestion is from: remembered by the project, or picked by the language model. Left out without a suggestion."`
 }
 
 type criaDepartmentsInput struct {
@@ -147,7 +152,7 @@ func RegisterCriaDepartmentRoutes(api huma.API) {
 	Register(api, huma.Operation{
 		OperationID: "cria-departments-suggest",
 		Summary:     "Suggest a department for a task title",
-		Description: "The department a task with the same item name was last put in, in this project: set a task's department once, and the next \"milk\" is suggested the same one. Titles are compared as item names, so \"Eggs\", \"eggs \" and \"egg\" are one. Nothing is changed: the client sets the department it accepts. Needs read access to the project.",
+		Description: "The department a task with the same item name was last put in, in this project: set a task's department once, and the next \"milk\" is suggested the same one. Titles are compared as item names, so \"Eggs\", \"eggs \" and \"egg\" are one. For a name the project remembers nothing for, a server with a language model asks it to pick one of the project's departments, for a user who can write to the project. That takes some seconds, and longer while the model is busy with other questions; the answer is kept for ten minutes, so asking again is quick. `source` says which of the two it was. Without an answer from the model there is no suggestion, and no error. Nothing is changed: the client sets the department it accepts, which is then remembered. Needs read access to the project.",
 		Method:      http.MethodGet,
 		Path:        "/projects/{project}/departments/suggest",
 		Tags:        tags,
@@ -323,6 +328,44 @@ func criaDepartmentsSuggest(ctx context.Context, in *criaDepartmentSuggestInput)
 	out := &criaDepartmentSuggestion{Item: suggestion.Item}
 	if suggestion.Department != nil {
 		out.Department = &criaStoreDepartment{Department: *suggestion.Department}
+		out.Source = "remembered"
+		return &singleBody[criaDepartmentSuggestion]{Body: out}, nil
+	}
+	if suggestion.Item == "" || !ai.Enabled() {
+		return &singleBody[criaDepartmentSuggestion]{Body: out}, nil
+	}
+	// The model is asked for a user who can put the task there: it answers
+	// one question at a time, for everyone.
+	who, isUser := a.(*user.User)
+	if !isUser {
+		return &singleBody[criaDepartmentSuggestion]{Body: out}, nil
+	}
+	// An archived project takes no tasks, which upstream says as an error:
+	// that is no error of asking for a suggestion, and there is none.
+	can, err := (&models.Project{ID: in.ProjectID}).CanWrite(s, a)
+	if err != nil && !models.IsErrProjectIsArchived(err) {
+		return nil, translateDomainError(err)
+	}
+	if !can || err != nil {
+		return &singleBody[criaDepartmentSuggestion]{Body: out}, nil
+	}
+	all, err := departments.List(s, in.ProjectID)
+	if err != nil {
+		return nil, translateDomainError(err)
+	}
+	// The model can take its time: the database is let go of first.
+	s.Close()
+	// Without the model's answer there is no suggestion, as without a model.
+	guessed, err := departments.GuessOnce(ctx, who.ID, in.ProjectID, all, in.Title)
+	switch {
+	case err == nil && guessed != nil:
+		out.Department = &criaStoreDepartment{Department: *guessed}
+		out.Source = "model"
+	case err == nil, ctx.Err() != nil, errors.As(err, new(*ai.ErrUnavailable)), errors.As(err, new(*ai.ErrNotConfigured)):
+		// No answer, which package ai has said why, or nobody left to hear one.
+	default:
+		// Something else went wrong: said here, so that it doesn't pass for "no suggestion".
+		log.Errorf("[Cria AI] Guessing a department in project %d failed: %s", in.ProjectID, err)
 	}
 	return &singleBody[criaDepartmentSuggestion]{Body: out}, nil
 }
