@@ -31,7 +31,7 @@ How it is read (`pkg/cria/sentence`):
 
 The answer: `title`, `notes`, `list_id` (0: none named), `due_date` (`YYYY-MM-DD`) and `due_time` (`HH:MM`, empty for a day without a time) in `timezone`, `repeat` (an RRULE), `reminders` (seconds before it is due), `assignees`, `priority`, `labels` and `left_out`.
 
-It answers 503 (code 90060) without a language model, and 502 (90061) when the model gave no answer that can be used. The sentence is never logged.
+It answers 422 for a sentence that is missing or longer than 1,000 characters, 422 with code 90062 for one of only spaces, 503 (code 90060) without a language model, and 502 (90061) when the model gave no answer that can be used. The sentence is never logged.
 
 `TestLiveSentences` in `pkg/cria/sentence` is the test set: sentences as a household would say them, and the fields each should become.
 

@@ -23,7 +23,6 @@ import (
 	"unicode/utf8"
 
 	"code.vikunja.io/api/pkg/db"
-	"code.vikunja.io/api/pkg/log"
 	"code.vikunja.io/api/pkg/models"
 	"code.vikunja.io/api/pkg/user"
 
@@ -124,7 +123,7 @@ func Gather(s *xorm.Session, u *user.User, defaultList int64, text string) (*Kno
 		}
 		known.PeopleOf[project.ID] = of
 	}
-	known.Later = func(list int64) map[int64]bool { return peopleLater(u, writable[list]) }
+	known.Later = func(list int64) (map[int64]bool, error) { return peopleLater(u, writable[list]) }
 	return known, nil
 }
 
@@ -172,20 +171,19 @@ func labelsOf(s *xorm.Session, u *user.User) ([]PreviewLabel, error) {
 // peopleLater asks whom a list's tasks can be given to when the model's
 // answer is there, and so in a session of its own: the one the rest was
 // read in is closed by then. Nil for a list that is none of the person's.
-func peopleLater(u *user.User, project *models.Project) map[int64]bool {
+func peopleLater(u *user.User, project *models.Project) (map[int64]bool, error) {
 	if project == nil {
-		return nil
+		return nil, nil
 	}
 	s := db.NewReadSession()
 	defer s.Close()
 	users, err := models.ListUsersFromProject(s, project, u, "")
 	if err != nil {
-		log.Errorf("[Cria AI] The people of list %d couldn't be read: %s", project.ID, err)
-		return nil
+		return nil, fmt.Errorf("the people of list %d: %w", project.ID, err)
 	}
 	of := make(map[int64]bool, len(users))
 	for _, each := range users {
 		of[each.ID] = true
 	}
-	return of
+	return of, nil
 }

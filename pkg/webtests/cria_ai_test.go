@@ -174,6 +174,8 @@ func TestCriaAIParseTask(t *testing.T) {
 			rec := humaRequest(t, e, http.MethodPost, path, body, me, "")
 			assert.Equal(t, http.StatusUnprocessableEntity, rec.Code, body+": "+rec.Body.String())
 		}
+		// The schema refuses the others; one of only spaces is the sentence's own to refuse.
+		assert.Contains(t, humaRequest(t, e, http.MethodPost, path, `{"text":"   "}`, me, "").Body.String(), "90062")
 		assert.Equal(t, before, f.Questions())
 		var rec *httptest.ResponseRecorder
 

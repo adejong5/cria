@@ -99,8 +99,9 @@ type Known struct {
 	// lists that were asked about beforehand.
 	PeopleOf map[int64]map[int64]bool
 	// Later asks the same of a list that wasn't, when the task turns out
-	// to go there. Nil: there is no asking later.
-	Later func(list int64) map[int64]bool
+	// to go there. Nil: there is no asking later. An error is one of
+	// reading, and no answer about the people.
+	Later func(list int64) (map[int64]bool, error)
 	// Self is the person's own username.
 	Self string
 }
@@ -285,12 +286,13 @@ func Read(ctx context.Context, known *Known, asked Asked) (*Preview, error) {
 		log.Errorf("[Cria AI] The model's answer to a sentence was not the document asked for")
 		return nil, &ai.ErrUnavailable{}
 	}
-	return check(known, asked.List, text, &model, now), nil
+	return check(known, asked.List, text, &model, now)
 }
 
 // check makes a preview of the model's answer: what holds is taken, and
-// what doesn't is left out and named.
-func check(known *Known, defaultList int64, text string, model *said, now time.Time) *Preview {
+// what doesn't is left out and named. It fails only when what is needed to
+// check couldn't be read: that is no fault of a field's.
+func check(known *Known, defaultList int64, text string, model *said, now time.Time) (*Preview, error) {
 	out := &Preview{
 		Notes:     cut(strings.TrimSpace(model.Notes), maxNotes),
 		Timezone:  now.Location().String(),
@@ -377,7 +379,10 @@ func check(known *Known, defaultList int64, text string, model *said, now time.T
 	if list == 0 {
 		list = defaultList
 	}
-	out.Assignees = given(known, list, model.Assignees, func() { leaveOut(FieldAssignees) })
+	var err error
+	if out.Assignees, err = given(known, list, model.Assignees, func() { leaveOut(FieldAssignees) }); err != nil {
+		return nil, err
+	}
 
 	for _, title := range model.Labels {
 		label, ok := named(known.Labels, strings.TrimSpace(title), func(l PreviewLabel) string { return l.Title })
@@ -388,7 +393,7 @@ func check(known *Known, defaultList int64, text string, model *said, now time.T
 			out.Labels = append(out.Labels, label)
 		}
 	}
-	return out
+	return out, nil
 }
 
 // due reads the day and the time the model said. A time without a day is
@@ -457,11 +462,14 @@ func first(rule string, now time.Time) time.Time {
 // given are the people the model named that the tasks of a list can be
 // given to. For one that is nobody, or none of that list's, leaveOut is
 // called. A list that wasn't asked about beforehand is asked now.
-func given(known *Known, list int64, usernames []string, leaveOut func()) []PreviewPerson {
+func given(known *Known, list int64, usernames []string, leaveOut func()) ([]PreviewPerson, error) {
 	out := []PreviewPerson{}
 	allowed, asked := known.PeopleOf[list]
 	if !asked && known.Later != nil && list != 0 && len(usernames) > 0 {
-		allowed = known.Later(list)
+		var err error
+		if allowed, err = known.Later(list); err != nil {
+			return nil, err
+		}
 	}
 	for _, username := range usernames {
 		person, ok := named(known.People, strings.TrimSpace(username), func(p PreviewPerson) string { return p.Username })
@@ -472,7 +480,7 @@ func given(known *Known, list int64, usernames []string, leaveOut func()) []Prev
 			out = append(out, person)
 		}
 	}
-	return out
+	return out, nil
 }
 
 // named finds one of what the person has by the name the model said: as
