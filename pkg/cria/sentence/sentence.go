@@ -213,6 +213,58 @@ func document(known *Known, text string) (string, error) {
 	return string(out), err
 }
 
+// maxName is the most of a list's or a label's name the model is told, in
+// characters.
+const maxName = 120
+
+// fitted is what the person has as the model is told it: names no longer
+// than maxName, and of very many lists, labels and people the first that
+// fit a share of the model's context. Each name is told twice, as data and
+// as what the answer may say, and all of it has to leave the context room
+// for the instructions: a context that is too full drops them without a
+// word. What isn't told can't be named, and is not picked.
+func (k *Known) fitted() *Known {
+	out := *k
+	first := func(sizes []int, most int) int {
+		for i, size := range sizes {
+			if most -= size; most < 0 {
+				return i
+			}
+		}
+		return len(sizes)
+	}
+	holds := ai.Holds()
+
+	out.Lists = make([]List, 0, len(k.Lists))
+	sizes := make([]int, 0, len(k.Lists))
+	for _, list := range k.Lists {
+		list.Title = cut(list.Title, maxName)
+		out.Lists = append(out.Lists, list)
+		sizes = append(sizes, len(list.Title)+3)
+	}
+	out.Lists = out.Lists[:first(sizes, holds/8)]
+
+	out.Labels = make([]PreviewLabel, 0, len(k.Labels))
+	sizes = sizes[:0]
+	for _, label := range k.Labels {
+		label.Title = cut(label.Title, maxName)
+		out.Labels = append(out.Labels, label)
+		sizes = append(sizes, len(label.Title)+3)
+	}
+	out.Labels = out.Labels[:first(sizes, holds/10)]
+
+	out.People = make([]PreviewPerson, 0, len(k.People))
+	sizes = sizes[:0]
+	for _, person := range k.People {
+		person.Name = cut(person.Name, maxName)
+		out.People = append(out.People, person)
+		// The username twice, the name once, and what JSON writes around them.
+		sizes = append(sizes, 2*len(person.Username)+len(person.Name)+30)
+	}
+	out.People = out.People[:first(sizes, holds/6)]
+	return &out
+}
+
 // schema is the form the model's answer has to have. What the person has
 // are enums: the model can name no list, label or person that isn't there.
 func schema(known *Known) map[string]any {
@@ -252,6 +304,7 @@ func Read(ctx context.Context, known *Known, asked Asked) (*Preview, error) {
 		return nil, &ErrNoSentence{}
 	}
 	now := asked.Now.In(asked.Zone)
+	known = known.fitted()
 	given, err := document(known, text)
 	if err != nil {
 		return nil, err

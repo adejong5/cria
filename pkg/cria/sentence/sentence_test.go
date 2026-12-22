@@ -19,6 +19,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -103,6 +104,56 @@ func TestRead(t *testing.T) {
 		assert.Equal(t, []string{"alex", "sam"}, schema.Properties["assignees"].Items.Enum)
 		assert.Equal(t, []string{"", "p1", "p2", "p3"}, schema.Properties["priority"].Enum)
 		assert.Len(t, schema.Required, 10)
+	})
+
+	t.Run("very many lists, labels and people of long names leave the model its context", func(t *testing.T) {
+		aitest.ContextSize(t, 0)
+		many := household()
+		many.Lists, many.Labels, many.People = nil, nil, nil
+		for i := range 200 {
+			many.Lists = append(many.Lists, sentence.List{ID: int64(i + 1), Title: fmt.Sprintf("%03d %s", i, strings.Repeat("a", 240))})
+			many.Labels = append(many.Labels, sentence.PreviewLabel{ID: int64(i + 1), Title: fmt.Sprintf("%03d %s", i, strings.Repeat("o", 240))})
+		}
+		for i := range 60 {
+			many.People = append(many.People, sentence.PreviewPerson{ID: int64(i + 1), Username: fmt.Sprintf("user%03d", i), Name: strings.Repeat("n", 200)})
+		}
+		// The model names the first list by its name as it was told it: cut.
+		first := "000 " + strings.Repeat("a", 116)
+		f.Set(func(f *aitest.Fake) {
+			f.Answer = func(aitest.Asked) ai.Message {
+				return aitest.JSON(t, answer(map[string]any{"title": "X", "list": first}))
+			}
+		})
+		got, err := sentence.Read(ctx, many, sentence.Asked{Text: "x in " + first, Now: now, Zone: zone})
+		require.NoError(t, err)
+		assert.Equal(t, int64(1), got.ListID, "a list is found by its name as the model was told it")
+
+		var asked aitest.Asked
+		f.Set(func(f *aitest.Fake) { asked = f.Asked[len(f.Asked)-1] })
+		told := len(asked.Messages[0].Content) + len(asked.Messages[1].Content) + len(asked.Format)
+		// What a context of the usual size holds, with room for the answer.
+		assert.Less(t, told, (8192-1000)*5/2, "all that the model is told fits")
+		var given struct {
+			Lists  []string `json:"lists"`
+			Labels []string `json:"labels"`
+			People []any    `json:"people"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(asked.Messages[1].Content), &given))
+		assert.NotEmpty(t, given.Lists)
+		assert.Less(t, len(given.Lists), 200, "the first of the lists")
+		small := len(given.Lists)
+		assert.Equal(t, first, given.Lists[0], "each name no longer than it needs to be")
+		assert.NotEmpty(t, given.Labels)
+		assert.NotEmpty(t, given.People)
+		assert.Len(t, many.Lists, 200, "what the person has is left as it is")
+		assert.Len(t, many.Lists[0].Title, 244)
+
+		aitest.ContextSize(t, 32000)
+		_, err = sentence.Read(ctx, many, sentence.Asked{Text: "x", Now: now, Zone: zone})
+		require.NoError(t, err)
+		f.Set(func(f *aitest.Fake) { asked = f.Asked[len(f.Asked)-1] })
+		require.NoError(t, json.Unmarshal([]byte(asked.Messages[1].Content), &given))
+		assert.Greater(t, len(given.Lists), small, "a model with more room is told more of them")
 	})
 
 	t.Run("a person with no labels and nobody to give tasks to is not asked for them", func(t *testing.T) {

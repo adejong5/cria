@@ -421,3 +421,27 @@ func Names[T any](all []T, of func(T) string) []string {
 	}
 	return out
 }
+
+// keptFree is how much of the context, in tokens, is left for the model's
+// own turns and its answer.
+const keptFree = 1000
+
+// Holds is how many characters the model's context has for what it is
+// told and given. JSON comes to a token every two and a half characters,
+// or fewer tokens than that.
+func Holds() int { return (ContextSize() - keptFree) * 5 / 2 }
+
+// Fitting are the first of the names that are no longer than most
+// characters together, as JSON writes them. Someone with very many things
+// of long names has the model told the first of them: what it is told has
+// to leave the context room for the rest, and for its instructions, which
+// a context that is too full drops without a word.
+func Fitting(names []string, most int) []string {
+	for i, name := range names {
+		// The name, its quotes and its comma.
+		if most -= len(name) + 3; most < 0 {
+			return names[:i]
+		}
+	}
+	return names
+}
