@@ -24,7 +24,7 @@ There is no default model. Cria asks one question at a time, so several people a
 
 ### Comparing models
 
-Cria's repository has a test set: real sentences and what each should become. Run it against your Ollama to see how a model does, and to compare two:
+Cria's repository has tests that run against a real model. Each AI feature brings its own set with it: what a person would type or say, and what should come of it. Run them against your Ollama to see how a model does, and to compare two:
 
 ```sh
 CRIA_AI_LIVE_URL=http://127.0.0.1:11434 CRIA_AI_LIVE_MODEL=<model> go test ./pkg/cria/... -run Live -v
@@ -34,13 +34,14 @@ Each test ends with a `SCORE` line that says how much the model got right, and a
 
 ## Connecting Cria
 
-Three settings, see [Cria configuration](/self-hosting/configuration):
+The settings, see [Cria settings](/self-hosting/cria-settings):
 
 | Setting | Environment variable | What |
 | --- | --- | --- |
 | `cria.ai.url` | `VIKUNJA_CRIA_AI_URL` | Ollama's address, like `http://ollama:11434` |
 | `cria.ai.model` | `VIKUNJA_CRIA_AI_MODEL` | The model's name, as `ollama list` shows it |
 | `cria.ai.contextsize` | `VIKUNJA_CRIA_AI_CONTEXTSIZE` | Optional: the context to ask for, in tokens, when the model's own is too small |
+| `cria.ai.timeout` | `VIKUNJA_CRIA_AI_TIMEOUT` | Optional: how many seconds one answer may take, waiting its turn included. 120 unless set |
 
 Keep Ollama on your local network: only the Cria server needs to reach it. The app asks `GET /api/v2/ai` whether the model is there, and shows the AI features only when it is.
 

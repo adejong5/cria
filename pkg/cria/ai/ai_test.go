@@ -158,6 +158,17 @@ func TestChat(t *testing.T) {
 		assert.Equal(t, 1, most)
 	})
 
+	t.Run("someone who hangs up while waiting gets their own error, not the model's", func(t *testing.T) {
+		release := ai.HoldTurn()
+		defer release()
+		gone, hangUp := context.WithCancel(ctx)
+		hangUp()
+		before := f.Questions()
+		_, err := ai.Chat(gone, ai.Request{})
+		require.ErrorIs(t, err, context.Canceled)
+		assert.Equal(t, before, f.Questions())
+	})
+
 	t.Run("a question that waits past the time limit fails", func(t *testing.T) {
 		set(t, "cria.ai.timeout", 1)
 		release := ai.HoldTurn()
@@ -188,6 +199,18 @@ func TestStatus(t *testing.T) {
 		require.True(t, ai.CurrentStatus(ctx).Ready)
 		f.Set(func(f *aitest.Fake) { f.Status = http.StatusBadGateway })
 		assert.True(t, ai.CurrentStatus(ctx).Ready, "not asked again so soon")
+		f.Set(func(f *aitest.Fake) { f.Status = 0 })
+	})
+	t.Run("someone who hangs up doesn't make the model look gone to the others", func(t *testing.T) {
+		defer ai.SetModel("here:1b")()
+		f.Set(func(f *aitest.Fake) { f.Models = []string{"here:1b"} })
+		gone, hangUp := context.WithCancel(ctx)
+		hangUp()
+		ai.CurrentStatus(gone)
+		assert.Eventually(t, func() bool { return ai.CurrentStatus(ctx).Ready }, 5*time.Second, 10*time.Millisecond)
+		// And it is what was heard that is kept, not what the one who left was told.
+		f.Set(func(f *aitest.Fake) { f.Status = http.StatusBadGateway })
+		assert.True(t, ai.CurrentStatus(ctx).Ready)
 		f.Set(func(f *aitest.Fake) { f.Status = 0 })
 	})
 	t.Run("a server that doesn't answer is not ready", func(t *testing.T) {
