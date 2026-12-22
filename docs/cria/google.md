@@ -6,7 +6,7 @@ Cria needs its own Google Cloud OAuth client to read calendars and create events
 
 Once it is set up, people link their account on the app's **Google Calendar** page, choose there which calendars to show, and see them in the week view. See [Calendar and Google](/guide/calendar).
 
-Google changes the console's layout from time to time. These steps follow it as of December 2026; the names in bold are the ones on the page.
+Google changes the console's layout from time to time. These steps follow Google's own documentation as of December 2026; the names in bold are the ones it gives. If a page looks different, the names of the pages (**Audience**, **Clients**, **Data Access**) are the thing to look for.
 
 ## 1. Create a project and enable the Calendar API
 
