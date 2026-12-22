@@ -458,9 +458,13 @@ describe('a store', () => {
 		resetStoredFlags()
 		const again = await open(shop())
 		expect(checkedOff(again.wrapper)).toEqual([])
+		// What is hidden isn't asked for either.
+		const done = () => again.sent.asked.filter(path => decodeURIComponent(path).replace(/\+/g, ' ').includes('done = true'))
+		expect(done()).toEqual([])
 		await again.wrapper.find('[data-checked-off-toggle]').trigger('click')
 		await flushPromises()
 		expect(checkedOff(again.wrapper)).toEqual(['Bread'])
+		expect(done()).toHaveLength(1)
 	})
 
 	it('has a menu beside its name, and the inbox has none', async () => {

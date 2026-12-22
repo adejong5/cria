@@ -33,7 +33,6 @@
 
 <script setup lang="ts">
 import {computed, nextTick, reactive, type Ref, ref, shallowRef, watch} from 'vue'
-import {useRouter} from 'vue-router'
 import {useSession} from '@/auth/session'
 import {useLists} from '@/client/queries/lists'
 import DepartmentsDialog from '@/components/departments/DepartmentsDialog.vue'
@@ -41,8 +40,7 @@ import DeleteListDialog from '@/components/lists/DeleteListDialog.vue'
 import ListDialog from '@/components/lists/ListDialog.vue'
 import ShareListDialog from '@/components/lists/ShareListDialog.vue'
 import CMenu from '@/components/ui/CMenu.vue'
-import {useScreen} from '@/layouts/screen'
-import {useArchiveList} from '@/lists/saving'
+import {useArchiveList, useLeaveLists} from '@/lists/saving'
 import {type ListAction, menuEntries} from '@/lists/menu'
 import {buildTree, findNode, type List, type ListNode, withoutInbox} from '@/lists/tree'
 
@@ -56,9 +54,6 @@ const props = defineProps<{
 	id: number
 }>()
 
-const router = useRouter()
-// The page that is looked at, also behind a task's panel.
-const screen = useScreen()
 const ever = reactive({edit: false, share: false, departments: false, delete: false})
 const {user} = useSession()
 const lists = useLists()
@@ -68,8 +63,10 @@ const lists = useLists()
 const last = shallowRef<List>()
 const live = computed(() => lists.data.value?.find(each => each.id === props.id))
 const list = computed(() => live.value ?? last.value)
-watch(list, now => {
-	last.value = now
+watch(live, now => {
+	if (now) {
+		last.value = now
+	}
 }, {immediate: true})
 
 // Only the dialogs to edit and to delete want the lists as a tree, and
@@ -87,15 +84,12 @@ const storing = ref(false)
 const deleting = ref(false)
 const archive = useArchiveList()
 
-/**
- * A list that is gone can't stay open: on to all the lists. Not for
- * someone who has gone elsewhere while the server was asked: the answer
- * comes after this menu is gone, and takes nobody off another page.
- */
+// A list that is gone can't stay open: on to all the lists, unless its
+// page was left meanwhile. The answer can come after this menu is gone.
+const leaveLists = useLeaveLists()
+
 function leave(id: number): void {
-	if (screen.value.name === 'list' && Number(screen.value.params.id) === id) {
-		void router.replace({name: 'lists'})
-	}
+	leaveLists([id])
 }
 
 /** Makes a dialog, and opens it once it is there: it fills itself in when it is opened. */

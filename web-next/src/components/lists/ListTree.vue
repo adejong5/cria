@@ -163,7 +163,7 @@ import ListDialog from '@/components/lists/ListDialog.vue'
 import ShareListDialog from '@/components/lists/ShareListDialog.vue'
 import {sayProblem} from '@/client/problem'
 import {CAN_ADMIN, placed, useLists} from '@/client/queries/lists'
-import {useArchiveList, useSavedList} from '@/lists/saving'
+import {useArchiveList, useLeaveLists, useSavedList} from '@/lists/saving'
 import {type ListAction, type MenuEntry, menuEntries} from '@/lists/menu'
 import {cssColour} from '@/lists/colours'
 import {useFolded} from '@/lists/folded'
@@ -353,6 +353,7 @@ watch(rows, async () => {
 }, {flush: 'post'})
 
 const archiveList = useArchiveList()
+const leaveLists = useLeaveLists()
 
 async function archive(node: ListNode): Promise<void> {
 	if (await archiveList(node.list)) {
@@ -362,10 +363,7 @@ async function archive(node: ListNode): Promise<void> {
 
 /** A list that is gone can't stay open: on to all the lists. */
 function leaveIfOpen(node: ListNode): void {
-	const gone = [node.list.id, ...inside(node).map(list => list.id)]
-	if (looked.value !== undefined && gone.includes(looked.value)) {
-		void router.replace({name: 'lists'})
-	}
+	leaveLists([node.list.id, ...inside(node).map(list => list.id)])
 }
 
 function onDeleted(): void {

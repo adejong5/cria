@@ -1,6 +1,8 @@
+import {useRouter} from 'vue-router'
 import {sayProblem} from '@/client/problem'
 import {type Save, useSaveList} from '@/client/queries/lists'
 import {useToasts} from '@/components/ui/toasts'
+import {useScreen} from '@/layouts/screen'
 import type {List} from '@/lists/tree'
 
 /**
@@ -39,5 +41,21 @@ export function useArchiveList() {
 			},
 		})
 		return true
+	}
+}
+
+/**
+ * Leaves for all the lists when the list that is looked at is one of
+ * those that are gone: a list that is gone can't stay open. Whoever looks
+ * at something else by now is left where they are.
+ */
+export function useLeaveLists() {
+	const router = useRouter()
+	// The page that is looked at, also behind a task's panel.
+	const screen = useScreen()
+	return function leave(gone: readonly number[]): void {
+		if (screen.value.name === 'list' && gone.includes(Number(screen.value.params.id))) {
+			void router.replace({name: 'lists'})
+		}
 	}
 }

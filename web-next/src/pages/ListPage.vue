@@ -63,6 +63,7 @@ const wanted = computed(() => inbox.value ? user.value?.settings?.default_projec
 const list = computed(() => lists.data.value?.find(each => each.id === wanted.value))
 const colour = computed(() => cssColour(list.value?.hex_color))
 // Only what changes a list: a task checked meanwhile says nothing about whether the list is there.
+// Any list's change, on purpose: a group that is archived or deleted takes the lists inside it along.
 const changing = useIsMutating({mutationKey: CHANGING_LIST})
 const heading = computed(() => inbox.value ? 'Inbox' : list.value?.title ?? (lists.isSuccess.value && !changing.value ? 'This list isn\'t here' : ''))
 
