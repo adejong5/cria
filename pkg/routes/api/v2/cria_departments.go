@@ -338,11 +338,13 @@ func criaDepartmentsSuggest(ctx context.Context, in *criaDepartmentSuggestInput)
 	if !isUser {
 		return &singleBody[criaDepartmentSuggestion]{Body: out}, nil
 	}
+	// An archived project takes no tasks, which upstream says as an error:
+	// that is no error of asking for a suggestion, and there is none.
 	can, err := (&models.Project{ID: in.ProjectID}).CanWrite(s, a)
-	if err != nil {
+	if err != nil && !models.IsErrProjectIsArchived(err) {
 		return nil, translateDomainError(err)
 	}
-	if !can {
+	if !can || err != nil {
 		return &singleBody[criaDepartmentSuggestion]{Body: out}, nil
 	}
 	all, err := departments.List(s, in.ProjectID)

@@ -213,6 +213,18 @@ func TestCriaDepartments(t *testing.T) {
 		assert.NotContains(t, rec.Body.String(), "source")
 		assert.Equal(t, 1, f.Questions())
 
+		// An archived project takes no tasks: no suggestion, and no error, as without a model.
+		// Project 22 is one of user 1's, here with a department of its own.
+		s = db.NewSession()
+		_, err = departments.Create(s, 22, "Dairy")
+		require.NoError(t, err)
+		require.NoError(t, s.Commit())
+		s.Close()
+		rec = humaRequest(t, e, http.MethodGet, "/api/v2/projects/22/departments/suggest?title=yogurt", "", owner, "")
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		assert.NotContains(t, rec.Body.String(), "source")
+		assert.Equal(t, 1, f.Questions())
+
 		// A model that doesn't answer leaves the suggestion out, and is no error.
 		f.Set(func(f *aitest.Fake) { f.Status = http.StatusBadGateway })
 		rec = humaRequest(t, e, http.MethodGet, base+"/suggest?title=rye%20bread", "", owner, "")
