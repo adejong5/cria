@@ -1,0 +1,180 @@
+// Cria: Built on Vikunja.
+// Copyright 2026-present Cria contributors. All rights reserved.
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU Affero General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+// Package findtime finds times for a task: when everyone it is given to
+// is free. Go works out the free times, from people's calendars, the
+// tasks they have planned already and the hours they sleep and work. The
+// language model only says which of those times suit the task best.
+package findtime
+
+import (
+	"slices"
+	"time"
+
+	"code.vikunja.io/api/pkg/cria/schedule"
+	"code.vikunja.io/api/pkg/db"
+	"code.vikunja.io/api/pkg/migration"
+	"code.vikunja.io/api/pkg/models"
+
+	"src.techknowlogick.com/xormigrate"
+	"xorm.io/xorm"
+)
+
+// Hours are the hours of the day a person keeps free of tasks: those they
+// sleep, and those they work. A time is minutes after midnight, where the
+// person is. From and to the same: none. To before from: over midnight.
+type Hours struct {
+	UserID    int64  `xorm:"bigint not null pk" json:"-"`
+	SleepFrom int    `xorm:"int not null" json:"sleep_from" minimum:"0" maximum:"1439" doc:"When you go to sleep, in minutes after midnight. No time for a task is suggested between this and sleep_to. The same as sleep_to: no such hours."`
+	SleepTo   int    `xorm:"int not null" json:"sleep_to" minimum:"0" maximum:"1439" doc:"When you get up, in minutes after midnight. Earlier in the day than sleep_from when you sleep over midnight."`
+	WorkFrom  int    `xorm:"int not null" json:"work_from" minimum:"0" maximum:"1439" doc:"When your work starts on a working day, in minutes after midnight. No time for a task is suggested between this and work_to on the days in work_days."`
+	WorkTo    int    `xorm:"int not null" json:"work_to" minimum:"0" maximum:"1439" doc:"When your work ends, in minutes after midnight. Earlier than work_from for a shift over midnight, which counts for the day it starts on."`
+	WorkDays  []int  `xorm:"json not null" json:"work_days" maxItems:"7" doc:"The days you work, 0 for Sunday to 6 for Saturday. Empty: no working hours are kept free."`
+	Timezone  string `xorm:"varchar(100) not null default ''" json:"timezone" maxLength:"100" doc:"The IANA time zone the hours are in. Empty: the time zone of whoever asks for a time."`
+
+	Created time.Time `xorm:"created not null" json:"-"`
+	Updated time.Time `xorm:"updated not null" json:"-"`
+}
+
+// TableName is the table's name.
+func (*Hours) TableName() string { return "cria_hours" }
+
+func init() {
+	migration.AddPluginMigrations([]*xormigrate.Migration{{
+		ID:          "20261222090000",
+		Description: "Create cria_hours",
+		Migrate: func(tx *xorm.Engine) error {
+			return tx.Sync2(&Hours{}) //nolint:forbidigo // a brand-new table
+		},
+	}})
+	db.AddCriaTestTable((&Hours{}).TableName())
+
+	// A deleted user's hours go with them.
+	models.AddCriaUserDeleted(func(s *xorm.Session, userID int64) error {
+		_, err := s.Where("user_id = ?", userID).Delete(&Hours{})
+		return err
+	})
+}
+
+// DefaultHours are the hours of someone who has said nothing: asleep from
+// ten to seven, and no working hours.
+func DefaultHours() *Hours {
+	return &Hours{SleepFrom: 22 * 60, SleepTo: 7 * 60, WorkFrom: 9 * 60, WorkTo: 17 * 60, WorkDays: []int{}}
+}
+
+// HoursOf are a person's hours: what they saved, or the default.
+func HoursOf(s *xorm.Session, userID int64) (*Hours, error) {
+	hours := &Hours{}
+	has, err := s.Where("user_id = ?", userID).Get(hours)
+	if err != nil {
+		return nil, err
+	}
+	if !has {
+		hours = DefaultHours()
+		hours.UserID = userID
+	}
+	if hours.WorkDays == nil {
+		hours.WorkDays = []int{}
+	}
+	return hours, nil
+}
+
+// SaveHours saves a person's hours, in place of what they had.
+func SaveHours(s *xorm.Session, userID int64, hours *Hours) error {
+	if err := hours.check(); err != nil {
+		return err
+	}
+	hours.UserID = userID
+	slices.Sort(hours.WorkDays)
+	has, err := s.Where("user_id = ?", userID).Exist(&Hours{})
+	if err != nil {
+		return err
+	}
+	if has {
+		_, err = s.Where("user_id = ?", userID).
+			Cols("sleep_from", "sleep_to", "work_from", "work_to", "work_days", "timezone").
+			Update(hours)
+		return err
+	}
+	_, err = s.Insert(hours)
+	return err
+}
+
+// check says what is wrong with hours as they were sent.
+func (h *Hours) check() error {
+	for _, minutes := range []int{h.SleepFrom, h.SleepTo, h.WorkFrom, h.WorkTo} {
+		if minutes < 0 || minutes >= 24*60 {
+			return &ErrInvalidHours{Reason: "a time is 0 to 1439 minutes after midnight"}
+		}
+	}
+	if h.WorkDays == nil {
+		h.WorkDays = []int{}
+	}
+	seen := map[int]bool{}
+	for _, day := range h.WorkDays {
+		if day < 0 || day > 6 || seen[day] {
+			return &ErrInvalidHours{Reason: "a working day is 0 (Sunday) to 6 (Saturday), each once"}
+		}
+		seen[day] = true
+	}
+	if h.Timezone != "" {
+		// "Local" is the server's own, and no place a person is in.
+		if _, err := time.LoadLocation(h.Timezone); err != nil || h.Timezone == "Local" {
+			return &schedule.ErrInvalidTimezone{Name: h.Timezone}
+		}
+	}
+	return nil
+}
+
+// span is a stretch of time: from start up to, not including, end.
+type span struct{ start, end time.Time }
+
+// taken are the stretches between from and to that the hours keep free of
+// tasks, for a person who is in zone unless their hours say where.
+func (h *Hours) taken(from, to time.Time, zone *time.Location) []span {
+	if h.Timezone != "" {
+		if own, err := time.LoadLocation(h.Timezone); err == nil {
+			zone = own
+		}
+	}
+	var out []span
+	// A stretch of the day before can reach into the first day.
+	first := from.In(zone).AddDate(0, 0, -1)
+	for day := time.Date(first.Year(), first.Month(), first.Day(), 0, 0, 0, 0, zone); day.Before(to); day = day.AddDate(0, 0, 1) {
+		// By the wall clock of the day: an hour that a change of the clocks skips or repeats is the day's own.
+		at := func(minutes int, next bool) time.Time {
+			d := day
+			if next {
+				d = day.AddDate(0, 0, 1)
+			}
+			return time.Date(d.Year(), d.Month(), d.Day(), minutes/60, minutes%60, 0, 0, zone)
+		}
+		add := func(start, end int) {
+			if start == end {
+				return
+			}
+			each := span{at(start, false), at(end, end < start)}
+			if each.end.After(from) && each.start.Before(to) {
+				out = append(out, each)
+			}
+		}
+		add(h.SleepFrom, h.SleepTo)
+		if slices.Contains(h.WorkDays, int(day.Weekday())) {
+			add(h.WorkFrom, h.WorkTo)
+		}
+	}
+	return out
+}

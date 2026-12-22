@@ -119,6 +119,10 @@ export interface World {
 		hears?: string
 		/** What it answers to a question: the text, and the tasks that is about. */
 		answers?: (question: string) => {answer: string, tasks?: Record<string, unknown>[]}
+		/** The times it finds for a task, and whose calendar it couldn't look at. */
+		finds?: (task: number, zone: string | undefined) => {slots: {start: string, end: string, reason?: string}[], calendars_missing?: string[]}
+		/** The person's hours, as the server has them. Left out: what someone who saved none has. */
+		hours?: Record<string, unknown>
 	}
 	/** The state of each task's calendar event, by the task's id. */
 	events?: Record<number, {state: string, link?: string, user_id?: number}>
@@ -402,6 +406,30 @@ export function server(world: World) {
 				return problem(502, 'the language model gave no answer, try again later', 90061)
 			}
 			return json({tasks: [], ...world.ai?.answers?.((body as {question: string}).question)})
+		}
+		if (input.method === 'POST' && path === '/ai/schedule') {
+			await world.holdsChange?.(path, body)
+			sent.push({method: input.method, path, body})
+			if (world.refuses?.(path, input.method)) {
+				return problem(502, 'the language model gave no answer, try again later', 90061)
+			}
+			const asked = body as {task_id: number, timezone?: string}
+			return json({calendars_missing: [], timezone: asked.timezone ?? 'UTC', minutes: 60, ...world.ai?.finds?.(asked.task_id, asked.timezone)})
+		}
+		if (path === '/ai/schedule/hours' && (input.method === 'GET' || input.method === 'PUT')) {
+			const hours = {sleep_from: 1320, sleep_to: 420, work_from: 540, work_to: 1020, work_days: [], timezone: '', ...world.ai?.hours}
+			if (input.method === 'GET') {
+				return json(hours)
+			}
+			await world.holdsChange?.(path, body)
+			sent.push({method: input.method, path, body})
+			if (world.refuses?.(path, input.method)) {
+				return problem(500, 'Internal Server Error')
+			}
+			// As the server does: the days in order.
+			const saved = body as {work_days: number[]}
+			world.ai = {ready: false, ...world.ai, hours: {...saved, work_days: [...saved.work_days].sort()}}
+			return json(world.ai.hours)
 		}
 		if (input.method === 'POST' && path === '/ai/transcribe') {
 			// What is noted of a clip is its kind and how much there is of it.

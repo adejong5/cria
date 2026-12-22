@@ -25,7 +25,7 @@ import (
 // and every one of them is here, whichever package its error is in. Each
 // part has a few numbers of its own, so that its codes stay together: the
 // model 90060 and 90061, the task reader 90062 to 90064, speech 90065 to
-// 90069, questions 90070 on.
+// 90069, questions 90070 to 90074, finding a time 90075 on.
 const (
 	ErrCodeNotConfigured = 90060
 	ErrCodeUnavailable   = 90061
@@ -39,6 +39,9 @@ const (
 	ErrCodeSpeechBusy          = 90069
 	// ErrCodeNoQuestion is package ask's: nothing to answer.
 	ErrCodeNoQuestion = 90070
+	// Package findtime's, for finding a time.
+	ErrCodeInvalidHours  = 90075
+	ErrCodeInvalidLength = 90076
 )
 
 // ErrNotConfigured means the server has no language model set up.

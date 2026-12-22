@@ -1,0 +1,108 @@
+<template>
+	<SettingsSection
+		v-if="ready && hours.data.value"
+		name="hours"
+		title="Hours kept free of tasks"
+		:saved="said"
+		:failed="problem"
+	>
+		<p class="text-sm text-muted">
+			"Find a time" on a task suggests no time in these hours, for any task that is given to you.
+		</p>
+		<div class="flex flex-wrap gap-4">
+			<label
+				v-for="each in TIMES"
+				:key="each.field"
+				class="flex flex-col gap-1 text-sm font-medium"
+			>
+				{{ each.label }}
+				<input
+					type="time"
+					class="min-h-tap rounded-control border border-border-strong bg-surface px-3 text-base font-normal text-text"
+					:value="clockOf(hours.data.value[each.field])"
+					:data-hours="each.field"
+					@change="setTime(each.field, $event.target as HTMLInputElement)"
+				>
+			</label>
+		</div>
+		<fieldset class="flex flex-col gap-1">
+			<legend class="mb-1 text-sm font-medium">
+				Days I work
+			</legend>
+			<div class="flex flex-wrap gap-x-4">
+				<label
+					v-for="day in DAYS"
+					:key="day.n"
+					class="flex min-h-tap cursor-pointer items-center gap-2"
+				>
+					<input
+						type="checkbox"
+						class="size-5"
+						:checked="hours.data.value.work_days.includes(day.n)"
+						:data-hours-day="day.n"
+						@change="setDay(day.n, ($event.target as HTMLInputElement).checked)"
+					>
+					{{ day.label }}
+				</label>
+			</div>
+			<p class="text-sm text-muted">
+				With no day chosen, no working hours are kept free. Sleep and wake the same time: no sleeping hours.
+			</p>
+		</fieldset>
+	</SettingsSection>
+</template>
+
+<script setup lang="ts">
+import {type Hours, useAi, useHours, useSaveHours} from '@/client/queries/ai'
+import SettingsSection from '@/components/settings/SettingsSection.vue'
+import {useAttempt} from '@/settings/attempt'
+import {clockOf, minutesOf} from '@/tasks/edit'
+import {useNow} from '@/tasks/now'
+
+// When the person sleeps and works, which "Find a time" keeps free. Each
+// change is saved as it is made. Only where the server finds times: where
+// it has a language model.
+
+type Time = 'sleep_from' | 'sleep_to' | 'work_from' | 'work_to'
+
+const TIMES: readonly {field: Time, label: string}[] = [
+	{field: 'sleep_from', label: 'I go to sleep at'},
+	{field: 'sleep_to', label: 'I get up at'},
+	{field: 'work_from', label: 'Work starts at'},
+	{field: 'work_to', label: 'Work ends at'},
+]
+
+/** Monday first, as the app's weeks are. */
+const DAYS: readonly {n: number, label: string}[] = [
+	{n: 1, label: 'Mon'}, {n: 2, label: 'Tue'}, {n: 3, label: 'Wed'}, {n: 4, label: 'Thu'},
+	{n: 5, label: 'Fri'}, {n: 6, label: 'Sat'}, {n: 0, label: 'Sun'},
+]
+
+const {ready} = useAi()
+const hours = useHours()
+const saving = useSaveHours()
+const {zone} = useNow()
+const {attempt, said, problem} = useAttempt()
+
+/** Saves the hours with a change, as hours in the time zone the person is in now. */
+function save(change: Partial<Hours>): Promise<boolean> {
+	const now = hours.data.value
+	if (!now) {
+		return Promise.resolve(false)
+	}
+	return attempt('Your hours are saved.', 'That couldn\'t be saved. Try again.', () => saving.mutateAsync({...now, ...change, timezone: zone.value}))
+}
+
+async function setTime(field: Time, input: HTMLInputElement): Promise<void> {
+	const minutes = minutesOf(input.value)
+	// A cleared field is not a time, and one that wasn't saved is not in effect: the one before shows again.
+	if (minutes === null || !await save({[field]: minutes})) {
+		input.value = clockOf(hours.data.value?.[field] ?? 0)
+	}
+}
+
+async function setDay(day: number, works: boolean): Promise<void> {
+	const days = (hours.data.value?.work_days ?? []).filter(each => each !== day)
+	await save({work_days: works ? [...days, day] : days})
+}
+</script>

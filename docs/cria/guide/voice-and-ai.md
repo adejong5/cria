@@ -53,9 +53,21 @@ Cria looks up the answer in your tasks, says it in a sentence or two, and lists 
 
 ## Find a time
 
-<Status milestone="ai" />
+<Status />
 
-Ask Cria to find a time for a task. It works out the free slots from your shared Google calendars and the tasks already planned, then suggests two or three and explains why, like "Saturday morning, since it needs daylight". Pick one and the task gets that time, which also puts it on your calendar.
+Open a task and tap **Find a time** under its due date. Cria suggests up to three times when everyone the task is given to is free, each with a few words on why, like "Daylight for work outdoors". Tap one and the task is due then, which also puts it on your [calendar](/guide/calendar).
+
+What counts as taken:
+
+- events in the Google calendars each person has linked and shows in Cria (events for a whole day don't count),
+- tasks that already have a time,
+- the hours each person sleeps and works.
+
+Set your own hours under **Settings**, in **Hours kept free of tasks**. Until you do, Cria takes it that you sleep from 10 pm to 7 am and keeps no working hours free.
+
+- Times are looked for until the task is due. A task with no due date, or one that is overdue, gets the week ahead.
+- If someone hasn't linked a Google account, Cria says so under the times. Their tasks and hours still count.
+- The times themselves come from the calendars, tasks and hours, not from the AI. The AI only chooses which three to show and says why, and it sees nothing of anyone's calendar.
 
 ## Grocery departments
 

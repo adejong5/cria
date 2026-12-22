@@ -229,6 +229,53 @@ describe('reminders by email', () => {
 	})
 })
 
+describe('hours kept free of tasks', () => {
+	const hours = (sent: {method: string, path: string, body: unknown}[]) => sent.filter(each => each.path === '/ai/schedule/hours').map(each => each.body)
+
+	it('are there only where the server finds times', async () => {
+		const {wrapper} = await open(home())
+		expect(wrapper.find('[data-section="hours"], #hours, [data-hours]').exists()).toBe(false)
+		const ready = await open(home({}, {ai: {ready: true}}))
+		expect((ready.wrapper.find('[data-hours="sleep_from"]').element as HTMLInputElement).value).toBe('22:00')
+		expect((ready.wrapper.find('[data-hours="sleep_to"]').element as HTMLInputElement).value).toBe('07:00')
+		expect(ready.wrapper.findAll('[data-hours-day]').filter(each => (each.element as HTMLInputElement).checked)).toHaveLength(0)
+	})
+
+	it('are saved as they are changed, in the time zone the person is in', async () => {
+		const {wrapper, sent} = await open(home({}, {ai: {ready: true}}))
+		await wrapper.find('[data-hours="sleep_from"]').setValue('23:30')
+		await flushPromises()
+		await wrapper.find('[data-hours-day="1"]').setValue(true)
+		await flushPromises()
+		await wrapper.find('[data-hours-day="5"]').setValue(true)
+		await flushPromises()
+		await wrapper.find('[data-hours-day="1"]').setValue(false)
+		await flushPromises()
+		const zone = (hours(sent)[0] as {timezone: string}).timezone
+		expect(zone).not.toBe('')
+		expect(hours(sent)).toEqual([
+			{sleep_from: 1410, sleep_to: 420, work_from: 540, work_to: 1020, work_days: [], timezone: zone},
+			{sleep_from: 1410, sleep_to: 420, work_from: 540, work_to: 1020, work_days: [1], timezone: zone},
+			{sleep_from: 1410, sleep_to: 420, work_from: 540, work_to: 1020, work_days: [1, 5], timezone: zone},
+			{sleep_from: 1410, sleep_to: 420, work_from: 540, work_to: 1020, work_days: [5], timezone: zone},
+		])
+		expect(wrapper.text()).toContain('Your hours are saved.')
+	})
+
+	it('show what was there again when a change isn\'t saved, or is no time', async () => {
+		const {wrapper, sent} = await open(home({}, {ai: {ready: true}, refuses: path => path === '/ai/schedule/hours'}))
+		const field = wrapper.find('[data-hours="work_to"]')
+		await field.setValue('18:00')
+		await flushPromises()
+		expect((field.element as HTMLInputElement).value).toBe('17:00')
+		expect(wrapper.text()).toContain('Try again')
+		await field.setValue('')
+		await flushPromises()
+		expect((field.element as HTMLInputElement).value).toBe('17:00')
+		expect(hours(sent)).toHaveLength(1)
+	})
+})
+
 describe('adding tasks and looks', () => {
 	it('saves the shortcuts where the classic app reads them, and keeps what else is kept there', async () => {
 		const {wrapper, sent} = await open(home({frontend: {color_schema: 'dark'}}))

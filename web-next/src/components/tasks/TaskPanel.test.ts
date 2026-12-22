@@ -1265,3 +1265,94 @@ describe('comments in the panel', () => {
 		expect(none.wrapper.find('[data-comments]').text().replace(/\s+/g, ' ')).toBe('Comments None')
 	})
 })
+
+describe('finding a time for a task', () => {
+	const times = {
+		slots: [
+			{start: '2026-12-23T15:00:00Z', end: '2026-12-23T16:00:00Z', reason: 'A quiet <b>morning</b>.'},
+			{start: '2026-12-24T23:30:00Z', end: '2026-12-25T00:30:00Z', reason: ''},
+		],
+	}
+	const finding = (finds: NonNullable<World['ai']>['finds'], more: Partial<World> = {}): World => ({...home(), ai: {ready: true, finds}, ...more})
+	const look = async (wrapper: VueWrapper) => {
+		await wrapper.find('[data-find="ask"]').trigger('click')
+		await flushPromises()
+	}
+	const offered = (wrapper: VueWrapper) => wrapper.findAll('[data-find="time"]').map(each => each.findAll('span').map(span => span.text()))
+
+	it('isn\'t offered where the server has no language model', async () => {
+		const {wrapper} = await open(home())
+		expect(wrapper.find('[data-find]').exists()).toBe(false)
+		const ready = await open({...home(), ai: {ready: true}})
+		expect(ready.wrapper.find('[data-find="ask"]').text()).toBe('Find a time')
+	})
+
+	it('shows the times that are free, in the task\'s time zone, with the model\'s reason as text', async () => {
+		const asked: unknown[] = []
+		const {wrapper, sent} = await open(finding((task, zone) => {
+			asked.push([task, zone])
+			return times
+		}))
+		await look(wrapper)
+		expect(asked).toEqual([[5, 'America/Chicago']])
+		const shown = offered(wrapper)
+		expect(shown).toHaveLength(2)
+		expect(shown[0]?.[0]).toMatch(/, 9:00 AM to 10:00 AM$/)
+		expect(shown[0]?.[1]).toBe('A quiet <b>morning</b>.')
+		expect(shown[1]).toHaveLength(1)
+		expect(shown[1]?.[0]).toMatch(/, 5:30 PM to 6:30 PM$/)
+		expect(wrapper.find('[data-find="missing"]').exists()).toBe(false)
+		// Looking changes nothing.
+		expect(changes(sent)).toEqual(['POST /ai/schedule {"task_id":5,"timezone":"America/Chicago"}'])
+	})
+
+	it('sets when the task is due to the time that is taken', async () => {
+		const {wrapper, sent} = await open(finding(() => times))
+		await look(wrapper)
+		await wrapper.findAll('[data-find="time"]')[1]!.trigger('click')
+		await flushPromises()
+		expect(changes(sent).slice(1)).toEqual([
+			'PATCH /tasks/5/schedule [{"op":"add","path":"/has_time","value":true},{"op":"add","path":"/timezone","value":"America/Chicago"}]',
+			'PATCH /tasks/5 [{"op":"add","path":"/due_date","value":"2026-12-24T23:30:00.000Z"}]',
+		])
+		expect((wrapper.find('[data-when="day"]').element as HTMLInputElement).value).toBe('2026-12-24')
+		expect((wrapper.find('[data-when="time"]').element as HTMLInputElement).value).toBe('17:30')
+		expect(wrapper.find('[data-find="time"]').exists()).toBe(false)
+	})
+
+	it('says whose calendar couldn\'t be looked at, and when no time is free', async () => {
+		const {wrapper} = await open(finding(() => ({...times, calendars_missing: ['sam']})))
+		await look(wrapper)
+		expect(wrapper.find('[data-find="missing"]').text()).toContain('sam\'s calendar couldn\'t be looked at')
+
+		const two = await open(finding(() => ({slots: [], calendars_missing: ['robin', 'sam']})))
+		await look(two.wrapper)
+		expect(two.wrapper.find('[data-find="none"]').text()).toBe('No time is free in the days ahead.')
+		expect(two.wrapper.find('[data-find="missing"]').text()).toContain('The calendars of robin and sam couldn\'t be looked at')
+
+		const due = await open(finding(() => ({slots: []}), {tasks: [{id: 5, title: 'Water the plants', project_id: 2, due_date: '2026-12-24T06:00:00Z'}]}))
+		await look(due.wrapper)
+		expect(due.wrapper.find('[data-find="none"]').text()).toBe('No time is free before this is due.')
+	})
+
+	it('says that it is looking, and so when it couldn\'t', async () => {
+		let letGo = () => {}
+		const waits = new Promise<void>(resolve => {
+			letGo = resolve
+		})
+		const {wrapper, sent} = await open(finding(() => times, {holdsChange: path => path === '/ai/schedule' ? waits : undefined}))
+		await look(wrapper)
+		expect(wrapper.find('[data-find] [role="status"]').text()).toBe('Looking for a time that is free…')
+		// A second tap meanwhile asks nothing more.
+		await look(wrapper)
+		letGo()
+		await flushPromises()
+		expect(sent.filter(each => each.path === '/ai/schedule')).toHaveLength(1)
+		expect(offered(wrapper)).toHaveLength(2)
+
+		const down = await open(finding(() => times, {refuses: path => path === '/ai/schedule'}))
+		await look(down.wrapper)
+		expect(down.wrapper.find('[data-find] [role="alert"]').text()).toBe('The server has a problem. Try again in a moment.')
+		expect(down.wrapper.find('[data-find="time"]').exists()).toBe(false)
+	})
+})

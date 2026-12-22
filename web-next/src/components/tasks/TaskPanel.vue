@@ -115,6 +115,13 @@
 						:timed="hasTime"
 						:changed="task.updated"
 					/>
+					<FindTime
+						:task="id"
+						:zone="zone"
+						:today="today"
+						:due-day="due.day"
+						@take="setDue"
+					/>
 				</div>
 
 				<RepeatField
@@ -353,6 +360,7 @@ import PickMany, {type Option} from '@/components/tasks/panel/PickMany.vue'
 import RemindersField from '@/components/tasks/panel/RemindersField.vue'
 import RepeatField from '@/components/tasks/panel/RepeatField.vue'
 import SubtasksField from '@/components/tasks/panel/SubtasksField.vue'
+import FindTime from '@/components/tasks/panel/FindTime.vue'
 import WhenField from '@/components/tasks/panel/WhenField.vue'
 import CButton from '@/components/ui/CButton.vue'
 import CloseIcon from '@/components/ui/CloseIcon.vue'

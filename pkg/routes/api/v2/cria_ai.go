@@ -24,6 +24,7 @@ import (
 	"code.vikunja.io/api/pkg/config"
 	"code.vikunja.io/api/pkg/cria/ai"
 	"code.vikunja.io/api/pkg/cria/ask"
+	"code.vikunja.io/api/pkg/cria/findtime"
 	"code.vikunja.io/api/pkg/cria/schedule"
 	"code.vikunja.io/api/pkg/cria/sentence"
 	"code.vikunja.io/api/pkg/cria/speech"
@@ -51,6 +52,27 @@ type criaAIAskInput struct {
 // A name of its own in the API's schemas.
 type criaAnswer struct {
 	ask.Answer
+}
+
+type criaAIScheduleInput struct {
+	Body struct {
+		TaskID   int64  `json:"task_id" required:"true" minimum:"1" doc:"The task to find a time for."`
+		Minutes  int    `json:"minutes,omitempty" minimum:"15" maximum:"480" doc:"How long the time is to be, in minutes. Left out: an hour."`
+		Timezone string `json:"timezone,omitempty" maxLength:"64" doc:"The IANA time zone the user is in, for where a day starts and ends, and for the hours of people who haven't said where theirs are. Left out: the time zone in the user's settings."`
+	}
+}
+
+// Names of their own in the API's schemas.
+type criaTimes struct {
+	findtime.Times
+}
+
+type criaHours struct {
+	findtime.Hours
+}
+
+type criaAIHoursInput struct {
+	Body criaHours
 }
 
 type criaAITranscribeInput struct {
@@ -110,6 +132,35 @@ func RegisterCriaAIRoutes(api huma.API) {
 		// Nothing is made.
 		DefaultStatus: http.StatusOK,
 	}, criaAIAsk)
+
+	Register(api, huma.Operation{
+		OperationID: "cria-ai-schedule",
+		Summary:     "Find a time for a task",
+		Description: "Suggests up to three times for a task: when everyone it is given to is free, or the user when it is given to nobody. The server works out the free times, from the Google calendars those people have linked and show, the tasks with a time they have already, and the hours each of them sleeps and works (see the hours of this API). Times are looked for from now until the task is due, or for a week when it isn't due or is overdue, two weeks at the most. The language model only picks among the free times and says why: it can name no other time, and sees nothing of anyone's calendar. Nothing is changed: to take a time, set the task's due date and the schedule's has_time. calendars_missing names the people whose calendar couldn't be looked at. Only for a task the user may change: 403 otherwise. Fails with 503 and code 90060 when the server has no language model, and with 502 and code 90061 when the model gave no answer. For users: a link share gets an error.",
+		Method:      http.MethodPost,
+		Path:        "/ai/schedule",
+		Tags:        tags,
+		// Nothing is made.
+		DefaultStatus: http.StatusOK,
+	}, criaAISchedule)
+
+	Register(api, huma.Operation{
+		OperationID: "cria-ai-hours-read",
+		Summary:     "Get the hours you keep free of tasks",
+		Description: "Returns the hours the user sleeps and works, which no time for a task is suggested in. Someone who has saved none sleeps from 22:00 to 7:00 and has no working hours. For users: a link share gets an error.",
+		Method:      http.MethodGet,
+		Path:        "/ai/schedule/hours",
+		Tags:        tags,
+	}, criaAIHoursRead)
+
+	Register(api, huma.Operation{
+		OperationID: "cria-ai-hours-update",
+		Summary:     "Set the hours you keep free of tasks",
+		Description: "Replaces the hours the user sleeps and works. They count for every task that is given to the user, whoever asks for a time for it. Fails with 422 and code 90075 for hours that are none. For users: a link share gets an error.",
+		Method:      http.MethodPut,
+		Path:        "/ai/schedule/hours",
+		Tags:        tags,
+	}, criaAIHoursUpdate)
 
 	transcribe := huma.Operation{
 		OperationID: "cria-ai-transcribe",
@@ -249,4 +300,67 @@ func criaAIStatus(ctx context.Context, _ *struct{}) (*singleBody[criaAI], error)
 		return nil, err
 	}
 	return &singleBody[criaAI]{Body: &criaAI{Status: ai.CurrentStatus(ctx), Speech: speech.Enabled()}}, nil
+}
+
+func criaAISchedule(ctx context.Context, in *criaAIScheduleInput) (*singleBody[criaTimes], error) {
+	u, err := criaUser(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !ai.Enabled() {
+		return nil, translateDomainError(&ai.ErrNotConfigured{})
+	}
+	zone, err := criaZoneNamed(in.Body.Timezone)
+	if err != nil {
+		return nil, translateDomainError(err)
+	}
+	if zone == nil {
+		s := db.NewReadSession()
+		zone, err = criaZoneOf(s, u)
+		s.Close()
+		if err != nil {
+			return nil, translateDomainError(err)
+		}
+	}
+	// No database session is held while calendars are read and the model is asked.
+	times, err := findtime.Find(ctx, findtime.Asked{TaskID: in.Body.TaskID, User: u, Now: time.Now(), Zone: zone, Minutes: in.Body.Minutes})
+	if err != nil {
+		return nil, translateDomainError(err)
+	}
+	return &singleBody[criaTimes]{Body: &criaTimes{Times: *times}}, nil
+}
+
+func criaAIHoursRead(ctx context.Context, _ *struct{}) (*singleBody[criaHours], error) {
+	u, err := criaUser(ctx)
+	if err != nil {
+		return nil, err
+	}
+	s := db.NewReadSession()
+	defer s.Close()
+	hours, err := findtime.HoursOf(s, u.ID)
+	if err != nil {
+		return nil, translateDomainError(err)
+	}
+	return &singleBody[criaHours]{Body: &criaHours{Hours: *hours}}, nil
+}
+
+func criaAIHoursUpdate(ctx context.Context, in *criaAIHoursInput) (*singleBody[criaHours], error) {
+	u, err := criaUser(ctx)
+	if err != nil {
+		return nil, err
+	}
+	s, err := db.NewWriteSession()
+	if err != nil {
+		return nil, translateDomainError(err)
+	}
+	defer s.Close()
+	hours := in.Body.Hours
+	if err := findtime.SaveHours(s, u.ID, &hours); err != nil {
+		_ = s.Rollback()
+		return nil, translateDomainError(err)
+	}
+	if err := s.Commit(); err != nil {
+		return nil, translateDomainError(err)
+	}
+	return &singleBody[criaHours]{Body: &criaHours{Hours: hours}}, nil
 }

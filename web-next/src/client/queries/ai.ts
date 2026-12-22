@@ -1,6 +1,7 @@
 import {computed, type ComputedRef, type MaybeRefOrGetter, toValue} from 'vue'
-import {useQuery} from '@tanstack/vue-query'
-import {criaAiAsk, criaAiParseTask, criaAiStatus, criaAiTranscribe} from '@/client/generated/sdk.gen'
+import {useMutation, useQuery, useQueryClient} from '@tanstack/vue-query'
+import {criaAiAsk, criaAiHoursRead, criaAiHoursUpdate, criaAiParseTask, criaAiSchedule, criaAiStatus, criaAiTranscribe} from '@/client/generated/sdk.gen'
+import type {CriaHours} from '@/client/generated/types.gen'
 import {type Day, isDay} from '@/tasks/days'
 import {minutesOf} from '@/tasks/edit'
 import {type Rule, ruleOf} from '@/tasks/repeat'
@@ -120,4 +121,73 @@ export async function askQuestion(question: string, zone: string, signal?: Abort
 			due: isDay(each.due_date) ? {day: each.due_date, minutes: minutesOf(each.due_time ?? '')} : null,
 		}]),
 	}
+}
+
+/** A time everyone a task is given to is free, and why the model picked it. */
+export interface FoundTime {
+	start: Date
+	end: Date
+	reason: string
+}
+
+/** The times found for a task, and whose calendar couldn't be looked at (usernames). */
+export interface FoundTimes {
+	times: FoundTime[]
+	missing: string[]
+}
+
+/**
+ * Has the server find times for a task: when everyone it is given to
+ * is free, of which the model picks up to three. Nothing is changed.
+ * It takes a while: calendars are read, and the model is asked.
+ */
+export async function findTimes(task: number, zone: string, signal?: AbortSignal): Promise<FoundTimes> {
+	const found = (await criaAiSchedule({body: {task_id: task, timezone: zone}, signal})).data
+	return {
+		times: (found.slots ?? []).flatMap(each => {
+			const start = new Date(each.start ?? ''), end = new Date(each.end ?? '')
+			return Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) ? [] : [{start, end, reason: each.reason ?? ''}]
+		}),
+		missing: found.calendars_missing ?? [],
+	}
+}
+
+/** The hours a person keeps free of tasks: minutes after midnight, and the days they work (0: Sunday). */
+export interface Hours {
+	sleep_from: number
+	sleep_to: number
+	work_from: number
+	work_to: number
+	work_days: number[]
+	timezone: string
+}
+
+const hoursKey = ['ai', 'hours'] as const
+
+function hoursOf(read: CriaHours): Hours {
+	return {
+		sleep_from: read.sleep_from ?? 0,
+		sleep_to: read.sleep_to ?? 0,
+		work_from: read.work_from ?? 0,
+		work_to: read.work_to ?? 0,
+		work_days: read.work_days ?? [],
+		timezone: read.timezone ?? '',
+	}
+}
+
+/** The person's own hours. */
+export function useHours() {
+	return useQuery({
+		queryKey: hoursKey,
+		queryFn: async () => hoursOf((await criaAiHoursRead()).data),
+	})
+}
+
+/** Saves the person's hours, in place of what they had. */
+export function useSaveHours() {
+	const queries = useQueryClient()
+	return useMutation({
+		mutationFn: async (hours: Hours) => hoursOf((await criaAiHoursUpdate({body: hours})).data),
+		onSuccess: saved => queries.setQueryData(hoursKey, saved),
+	})
 }
