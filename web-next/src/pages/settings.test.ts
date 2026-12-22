@@ -258,10 +258,10 @@ describe('hours kept free of tasks', () => {
 		const zone = (hours(sent)[0] as {timezone: string}).timezone
 		expect(zone).not.toBe('')
 		expect(hours(sent)).toEqual([
-			{sleep_from: 1410, sleep_to: 420, work_from: 540, work_to: 1020, work_days: [], timezone: zone, shared: false},
-			{sleep_from: 1410, sleep_to: 420, work_from: 540, work_to: 1020, work_days: [1], timezone: zone, shared: false},
-			{sleep_from: 1410, sleep_to: 420, work_from: 540, work_to: 1020, work_days: [1, 5], timezone: zone, shared: false},
-			{sleep_from: 1410, sleep_to: 420, work_from: 540, work_to: 1020, work_days: [5], timezone: zone, shared: false},
+			{sleep_from: 1410, sleep_to: 420, work_from: 540, work_to: 1020, work_days: [], timezone: zone, shared_with: []},
+			{sleep_from: 1410, sleep_to: 420, work_from: 540, work_to: 1020, work_days: [1], timezone: zone, shared_with: []},
+			{sleep_from: 1410, sleep_to: 420, work_from: 540, work_to: 1020, work_days: [1, 5], timezone: zone, shared_with: []},
+			{sleep_from: 1410, sleep_to: 420, work_from: 540, work_to: 1020, work_days: [5], timezone: zone, shared_with: []},
 		])
 		expect(wrapper.text()).toContain('Your hours are saved.')
 	})
@@ -287,14 +287,21 @@ describe('hours kept free of tasks', () => {
 		expect(wrapper.findAll('[data-hours-day]').filter(each => (each.element as HTMLInputElement).checked)).toHaveLength(2)
 	})
 
-	it('lets others find a time for the person only once they say so', async () => {
+	it('names the people who may find a time for the person', async () => {
 		const {wrapper, sent} = await open(home({}, {ai: {ready: true}}))
-		const shared = wrapper.find('[data-hours-shared] input')
-		expect((shared.element as HTMLInputElement).checked).toBe(false)
-		await shared.setValue(true)
+		const shared = wrapper.find('[data-hours-shared]')
+		expect((shared.element as HTMLInputElement).value).toBe('')
+		await shared.setValue(' sam, @robin  sam;')
 		await flushPromises()
-		expect((hours(sent)[0] as {shared: boolean}).shared).toBe(true)
-		expect((wrapper.find('[data-hours-shared] input').element as HTMLInputElement).checked).toBe(true)
+		expect((hours(sent)[0] as {shared_with: string[]}).shared_with).toEqual(['sam', 'robin'])
+		// As the server has them.
+		expect((shared.element as HTMLInputElement).value).toBe('robin, sam')
+
+		// A name nobody has is not saved, and what was there shows again.
+		await shared.setValue('nobody-here')
+		await flushPromises()
+		expect(wrapper.text()).toContain('nobody here has the username')
+		expect((shared.element as HTMLInputElement).value).toBe('robin, sam')
 	})
 
 	it('show what was there again when a change isn\'t saved, or is no time', async () => {

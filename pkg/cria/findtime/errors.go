@@ -71,3 +71,16 @@ func (*ErrTooManyPeople) Error() string {
 func (err *ErrTooManyPeople) HTTPError() web.HTTPError {
 	return web.HTTPError{HTTPCode: http.StatusUnprocessableEntity, Code: ai.ErrCodeTooManyPeople, Message: err.Error()}
 }
+
+// ErrTooOften means the person has had times found more often than a
+// person looking for one does.
+type ErrTooOften struct{}
+
+func (*ErrTooOften) Error() string {
+	return fmt.Sprintf("times were found for you %d times in a few minutes: try again in a little while", maxAsks)
+}
+
+// HTTPError holds the http error description
+func (err *ErrTooOften) HTTPError() web.HTTPError {
+	return web.HTTPError{HTTPCode: http.StatusTooManyRequests, Code: ai.ErrCodeFindTooOften, Message: err.Error()}
+}

@@ -19,6 +19,7 @@ package findtime_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"slices"
 	"sync"
@@ -115,6 +116,7 @@ func offered(t *testing.T, f *aitest.Fake) (starts []string, document string) {
 
 func find(t *testing.T, u *user.User, task int64, minutes int) *findtime.Times {
 	t.Helper()
+	findtime.ForgetAsks()
 	got, err := findtime.Find(context.Background(), findtime.Asked{TaskID: task, User: u, Now: now, Zone: time.UTC, Minutes: minutes})
 	require.NoError(t, err)
 	return got
@@ -156,6 +158,20 @@ func TestHours(t *testing.T) {
 		require.ErrorAs(t, saveHours(t, 1, bad), new(*findtime.ErrInvalidHours), name)
 	}
 	require.ErrorAs(t, saveHours(t, 1, &findtime.Hours{Timezone: "Mars/Olympus"}), new(*schedule.ErrInvalidTimezone))
+
+	// Time is shared with people by their names: each once, in order, and never with oneself.
+	require.NoError(t, saveHours(t, 1, &findtime.Hours{SharedWith: []string{" user3 ", "user2", "user1", "user3", ""}}))
+	assert.Equal(t, []string{"user2", "user3"}, hoursOf(t, 1).SharedWith)
+	assert.Empty(t, hoursOf(t, 2).SharedWith)
+	require.ErrorAs(t, saveHours(t, 1, &findtime.Hours{SharedWith: []string{"user2", "nobody-of-that-name"}}), new(*findtime.ErrInvalidHours))
+	assert.Equal(t, []string{"user2", "user3"}, hoursOf(t, 1).SharedWith, "nothing is saved of hours that name nobody")
+	many := make([]string, findtime.MaxSharedWith+1)
+	for i := range many {
+		many[i] = fmt.Sprintf("someone%d", i)
+	}
+	require.ErrorAs(t, saveHours(t, 1, &findtime.Hours{SharedWith: many}), new(*findtime.ErrInvalidHours))
+	require.NoError(t, saveHours(t, 1, &findtime.Hours{}))
+	assert.Empty(t, hoursOf(t, 1).SharedWith)
 	require.ErrorAs(t, saveHours(t, 1, &findtime.Hours{Timezone: "Local"}), new(*schedule.ErrInvalidTimezone))
 
 	t.Run("what they take of a stretch of days", func(t *testing.T) {
@@ -341,7 +357,12 @@ func TestFind(t *testing.T) {
 		starts, _ = offered(t, f)
 		assert.Equal(t, "22 15:00-16:00", starts[0])
 
-		theirs.Shared = true
+		// Sharing with someone else is not sharing with who asks.
+		theirs.SharedWith = []string{"user3"}
+		require.NoError(t, saveHours(t, 2, theirs))
+		got = find(t, me, 30, 0)
+		assert.Equal(t, []string{"user2"}, got.NotSharing)
+		theirs.SharedWith = []string{"user1"}
 		require.NoError(t, saveHours(t, 2, theirs))
 		got = find(t, me, 30, 0)
 		starts, _ = offered(t, f)
@@ -372,6 +393,21 @@ func TestFind(t *testing.T) {
 		release()
 		find(t, me, 1, 0)
 		assert.Equal(t, before+1, f.Questions())
+
+		// No more often than someone looking for a time asks, whatever is asked for.
+		for i := 1; i < findtime.MaxAsks; i++ {
+			_, err := findtime.Find(context.Background(), findtime.Asked{TaskID: 1, User: me, Now: now, Zone: time.UTC, Minutes: 15 + i})
+			require.NoError(t, err)
+		}
+		before = f.Questions()
+		_, err = findtime.Find(context.Background(), findtime.Asked{TaskID: 1, User: me, Now: now, Zone: time.UTC})
+		require.ErrorAs(t, err, new(*findtime.ErrTooOften))
+		assert.Equal(t, before, f.Questions())
+		// Someone else is not kept waiting by that.
+		_, err = findtime.Find(context.Background(), findtime.Asked{TaskID: 30, User: person(t, 2), Now: now, Zone: time.UTC})
+		require.ErrorAs(t, err, new(models.ErrGenericForbidden), "not theirs to change, which is all that is in the way")
+		findtime.ForgetAsks()
+		before = f.Questions() - 1
 
 		s := db.NewSession()
 		for id := int64(3); id <= 12; id++ {
@@ -447,7 +483,7 @@ func TestFindWithCalendars(t *testing.T) {
 
 	t.Run("someone without a linked account is named, and their hours still count", func(t *testing.T) {
 		shared := findtime.DefaultHours()
-		shared.Shared = true
+		shared.SharedWith = []string{"user1"}
 		require.NoError(t, saveHours(t, 2, shared))
 		got := find(t, me, 30, 0)
 		assert.Equal(t, []string{"user1", "user2"}, got.CalendarsMissing)

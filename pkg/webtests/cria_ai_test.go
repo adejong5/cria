@@ -450,12 +450,12 @@ func TestCriaAIHours(t *testing.T) {
 	// Without a language model too: they are a person's own to say.
 	rec = humaRequest(t, e, http.MethodGet, path, "", me, "")
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	assert.JSONEq(t, `{"sleep_from":1320,"sleep_to":420,"work_from":540,"work_to":1020,"work_days":[],"timezone":"","shared":false}`, withoutSchema(t, rec.Body.Bytes()))
+	assert.JSONEq(t, `{"sleep_from":1320,"sleep_to":420,"work_from":540,"work_to":1020,"work_days":[],"timezone":"","shared_with":[]}`, withoutSchema(t, rec.Body.Bytes()))
 
-	saved := `{"sleep_from":1380,"sleep_to":390,"work_from":480,"work_to":990,"work_days":[5,1,2],"timezone":"Europe/Berlin","shared":true}`
+	saved := `{"sleep_from":1380,"sleep_to":390,"work_from":480,"work_to":990,"work_days":[5,1,2],"timezone":"Europe/Berlin","shared_with":["user2"]}`
 	rec = humaRequest(t, e, http.MethodPut, path, saved, me, "")
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	want := `{"sleep_from":1380,"sleep_to":390,"work_from":480,"work_to":990,"work_days":[1,2,5],"timezone":"Europe/Berlin","shared":true}`
+	want := `{"sleep_from":1380,"sleep_to":390,"work_from":480,"work_to":990,"work_days":[1,2,5],"timezone":"Europe/Berlin","shared_with":["user2"]}`
 	assert.JSONEq(t, want, withoutSchema(t, rec.Body.Bytes()))
 	rec = humaRequest(t, e, http.MethodGet, path, "", me, "")
 	assert.JSONEq(t, want, withoutSchema(t, rec.Body.Bytes()))
@@ -465,9 +465,10 @@ func TestCriaAIHours(t *testing.T) {
 	assert.Contains(t, rec.Body.String(), `"sleep_from":1320`)
 
 	for body, code := range map[string]string{
-		`{"sleep_from":1380,"sleep_to":390,"work_from":480,"work_to":990,"work_days":[1,1],"timezone":"","shared":false}`:          `"code":90075`,
-		`{"sleep_from":1380,"sleep_to":390,"work_from":480,"work_to":990,"work_days":[],"timezone":"Mars/Olympus","shared":false}`: `"code":90003`,
-		`{"sleep_from":1440,"sleep_to":390,"work_from":480,"work_to":990,"work_days":[],"timezone":"","shared":false}`:             `sleep_from`,
+		`{"sleep_from":1380,"sleep_to":390,"work_from":480,"work_to":990,"work_days":[1,1],"timezone":"","shared_with":[]}`:                   `"code":90075`,
+		`{"sleep_from":1380,"sleep_to":390,"work_from":480,"work_to":990,"work_days":[],"timezone":"Mars/Olympus","shared_with":[]}`:          `"code":90003`,
+		`{"sleep_from":1440,"sleep_to":390,"work_from":480,"work_to":990,"work_days":[],"timezone":"","shared_with":[]}`:                      `sleep_from`,
+		`{"sleep_from":1380,"sleep_to":390,"work_from":480,"work_to":990,"work_days":[],"timezone":"","shared_with":["nobody-of-that-name"]}`: `"code":90075`,
 	} {
 		rec = humaRequest(t, e, http.MethodPut, path, body, me, "")
 		assert.GreaterOrEqual(t, rec.Code, 400, body)

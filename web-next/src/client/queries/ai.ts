@@ -162,11 +162,11 @@ export async function findTimes(task: number, zone: string, signal?: AbortSignal
 
 /**
  * The hours a person keeps free of tasks: minutes after midnight, and the
- * days they work (0: Sunday). shared: whether others may have a time found
- * for a task that is given to this person.
+ * days they work (0: Sunday). shared_with: the usernames of those who may
+ * have a time found for a task that is given to this person.
  */
 export interface Hours {
-	shared: boolean
+	shared_with: string[]
 	sleep_from: number
 	sleep_to: number
 	work_from: number
@@ -185,7 +185,7 @@ function hoursOf(read: CriaHours): Hours {
 		work_to: read.work_to ?? 0,
 		work_days: read.work_days ?? [],
 		timezone: read.timezone ?? '',
-		shared: read.shared ?? false,
+		shared_with: read.shared_with ?? [],
 	}
 }
 
@@ -206,12 +206,22 @@ export function useHours(wanted: MaybeRefOrGetter<boolean> = true) {
  */
 export function useSaveHours() {
 	const queries = useQueryClient()
+	const saving = ['ai', 'hours', 'save'] as const
 	return useMutation({
+		mutationKey: saving,
 		scope: {id: 'ai-hours'},
 		mutationFn: async (hours: Hours) => hoursOf((await criaAiHoursUpdate({body: hours})).data),
 		onMutate: async hours => {
 			await queries.cancelQueries({queryKey: hoursKey})
 			queries.setQueryData(hoursKey, hours)
+		},
+		// As the server has them: its order, its spelling of names. Not
+		// while a later change waits, which shows already and would be undone.
+		// This save still counts as under way here.
+		onSuccess: saved => {
+			if (queries.isMutating({mutationKey: saving}) <= 1) {
+				queries.setQueryData(hoursKey, saved)
+			}
 		},
 		onError: () => queries.invalidateQueries({queryKey: hoursKey}),
 	})

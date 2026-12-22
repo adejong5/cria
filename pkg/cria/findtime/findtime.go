@@ -74,6 +74,9 @@ const (
 	maxReason = 140
 	// pickTime is how long the model may take to pick.
 	pickTime = time.Minute
+	// longestPlanned is how long before the stretch a planned task may
+	// have started to still be seen as reaching into it.
+	longestPlanned = 7 * 24 * time.Hour
 	// sqlTime is how a time is written for the database to compare with.
 	sqlTime = "2006-01-02 15:04:05"
 )
@@ -102,12 +105,53 @@ type Times struct {
 	Minutes          int      `json:"minutes" doc:"How long each time is, in minutes."`
 	CalendarsMissing []string `json:"calendars_missing" doc:"The usernames of those the task is given to whose Google calendar couldn't be looked at: none is linked, or Google didn't answer. Their planned tasks and their hours still count."`
 	UntilDue         bool     `json:"until_due" doc:"Whether times were looked for only until the task is due. False for a task with no day it is due, one that is overdue or due too soon for a time before it, and one due in more than two weeks: those have the days ahead."`
-	NotSharing       []string `json:"not_sharing" doc:"The usernames of those the task is given to who haven't said that others may find a time for them (shared, in their hours). Nothing of theirs was looked at: the times may not suit them."`
+	NotSharing       []string `json:"not_sharing" doc:"The usernames of those the task is given to who haven't named the user as someone who may find a time for them (shared_with, in their hours). Nothing of theirs was looked at: the times may not suit them."`
 }
 
 // asking are the people a time is being found for right now: one at a
 // time each, before anything is read for them.
 var asking sync.Map
+
+const (
+	// maxAsks is how often a person may have times found in askWindow:
+	// more than someone planning their tasks asks, and too few to map out
+	// what another person's days are like by asking again and again.
+	maxAsks   = 20
+	askWindow = 10 * time.Minute
+)
+
+// asks are the times each person last had times found at.
+var asks = struct {
+	sync.Mutex
+	at map[int64][]time.Time
+}{at: map[int64][]time.Time{}}
+
+// tooOften counts a person's asking now, and says whether it is one too
+// many. It is kept in memory: a server that starts again forgets.
+func tooOften(userID int64, now time.Time) bool {
+	asks.Lock()
+	defer asks.Unlock()
+	recent := asks.at[userID][:0]
+	for _, at := range asks.at[userID] {
+		if now.Sub(at) < askWindow {
+			recent = append(recent, at)
+		}
+	}
+	if len(recent) >= maxAsks {
+		asks.at[userID] = recent
+		return true
+	}
+	asks.at[userID] = append(recent, now)
+	// Those who haven't asked in a while are not kept.
+	if len(asks.at) > 10000 {
+		for id, times := range asks.at {
+			if len(times) == 0 || now.Sub(times[len(times)-1]) >= askWindow {
+				delete(asks.at, id)
+			}
+		}
+	}
+	return false
+}
 
 // eventsBetween reads a person's calendars. A test has its own.
 var eventsBetween = google.EventsBetween
@@ -140,6 +184,9 @@ func Find(ctx context.Context, asked Asked) (*Times, error) {
 		return nil, &ErrBusy{}
 	}
 	defer asking.Delete(asked.User.ID)
+	if tooOften(asked.User.ID, time.Now()) {
+		return nil, &ErrTooOften{}
+	}
 
 	s := db.NewReadSession()
 	about, err := gather(s, asked, length)
@@ -247,9 +294,11 @@ func gather(s *xorm.Session, asked Asked, length time.Duration) (*about, error) 
 	ids := make([]int64, 0, len(given))
 	for _, person := range given {
 		hours := saved[person.ID]
-		// Someone else's calendars, tasks and hours are theirs until they
-		// say otherwise: such a person sleeps when most do, and that is all.
-		if person.ID != asked.User.ID && (hours == nil || !hours.Shared) {
+		// Someone else's calendars, tasks and hours are theirs, but for the
+		// people they named: for anyone else such a person sleeps when most
+		// do, and that is all. That someone can give them a task is no say
+		// of theirs.
+		if person.ID != asked.User.ID && (hours == nil || !slices.Contains(hours.SharedIDs, asked.User.ID)) {
 			out.private = append(out.private, person.Username)
 			hours = nil
 		} else {
@@ -311,8 +360,9 @@ func plannedTasks(s *xorm.Session, ids []int64, not int64, from, to time.Time) (
 		DueDate time.Time `xorm:"due_date"`
 		EndDate time.Time `xorm:"end_date"`
 	}
-	earliest := from.UTC().Add(-24 * time.Hour).Format(sqlTime)
-	assignedToAnyone := builder.Select("task_id").From("task_assignees")
+	// One that started before the stretch can end in it: those that
+	// started up to longestPlanned before are looked at.
+	assignedToAnyone := builder.Expr("EXISTS (SELECT 1 FROM task_assignees WHERE task_assignees.task_id = tasks.id)")
 	assignedToThem := builder.Select("task_id").From("task_assignees").Where(builder.In("user_id", ids))
 	err := s.Table("tasks").
 		Join("INNER", "cria_task_schedules", "cria_task_schedules.task_id = tasks.id").
@@ -320,12 +370,11 @@ func plannedTasks(s *xorm.Session, ids []int64, not int64, from, to time.Time) (
 		And(builder.Neq{"tasks.id": not}).
 		// A day's margin: how a time is stored depends on the database and
 		// its time zone. Which are in the stretch is for Go to say, below.
-		// One that started before the stretch can end in it.
-		And(builder.Or(builder.Gte{"tasks.due_date": earliest}, builder.Gte{"tasks.end_date": earliest})).
+		And(builder.Gte{"tasks.due_date": from.UTC().Add(-longestPlanned - 24*time.Hour).Format(sqlTime)}).
 		And(builder.Lt{"tasks.due_date": to.UTC().Add(24 * time.Hour).Format(sqlTime)}).
 		And(builder.Or(
 			builder.In("tasks.id", assignedToThem),
-			builder.And(builder.In("tasks.created_by_id", ids), builder.NotIn("tasks.id", assignedToAnyone)),
+			builder.And(builder.In("tasks.created_by_id", ids), builder.Not{assignedToAnyone}),
 		)).
 		Cols("tasks.id", "tasks.due_date", "tasks.end_date").
 		Find(&rows)

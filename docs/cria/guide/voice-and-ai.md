@@ -55,9 +55,9 @@ Cria looks up the answer in your tasks, says it in a sentence or two, and lists 
 
 <Status />
 
-Open a task and tap **Find a time** under its due date. Cria suggests up to three times when you, and everyone else the task is given to who shares their time, are free, each with a few words on why, like "Daylight for work outdoors". Tap one and the task is due then, which also puts it on your [calendar](/guide/calendar).
+Open a task and tap **Find a time** under its due date. Cria suggests up to three times when you, and everyone else the task is given to who shares their time with you, are free, each with a few words on why, like "Daylight for work outdoors". Tap one and the task is due then, which also puts it on your [calendar](/guide/calendar).
 
-What counts as taken, for you and for everyone who shares:
+What counts as taken, for you and for everyone who shares with you:
 
 - events in the Google calendars each person has linked and shows in Cria (events for a whole day don't count),
 - tasks that already have a time,
@@ -66,7 +66,7 @@ What counts as taken, for you and for everyone who shares:
 Set your own hours under **Settings**, in **Hours kept free of tasks**. Until you do, Cria takes it that you sleep from 10 pm to 7 am and keeps no working hours free.
 
 - Times are looked for until the task is due. A task with no due date, or one that is overdue, gets the week ahead.
-- Nothing of someone else's is looked at until they turn on **Let others find a time for tasks that are given to me**, in the same part of their settings. Until then Cria says under the times that they don't share, and the times may not suit them. Someone who shares shows only when they are free, never what they are doing.
+- Nothing of someone else's is looked at unless they have named you under **People who may find a time for tasks that are given to me**, in the same part of their settings. Otherwise Cria says under the times that they don't share with you, and the times may not suit them. Someone who shares shows only when they are free, never what they are doing.
 - If someone who shares hasn't linked a Google account, Cria says so under the times. Their tasks and hours still count.
 - The times themselves come from the calendars, tasks and hours, not from the AI. The AI only chooses which three to show and says why, and it sees nothing of anyone's calendar.
 

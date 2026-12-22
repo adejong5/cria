@@ -23,12 +23,15 @@ package findtime
 import (
 	"fmt"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	"code.vikunja.io/api/pkg/cria/schedule"
 	"code.vikunja.io/api/pkg/db"
 	"code.vikunja.io/api/pkg/migration"
 	"code.vikunja.io/api/pkg/models"
+	"code.vikunja.io/api/pkg/user"
 
 	"src.techknowlogick.com/xormigrate"
 	"xorm.io/xorm"
@@ -45,7 +48,10 @@ type Hours struct {
 	WorkTo    int    `xorm:"int not null" json:"work_to" minimum:"0" maximum:"1439" doc:"When your work ends, in minutes after midnight. Earlier than work_from for a shift over midnight, which counts for the day it starts on."`
 	WorkDays  []int  `xorm:"json not null" json:"work_days" maxItems:"7" doc:"The days you work, 0 for Sunday to 6 for Saturday. Empty: no working hours are kept free."`
 	Timezone  string `xorm:"varchar(100) not null default ''" json:"timezone" maxLength:"64" doc:"The IANA time zone the hours are in. Empty: the time zone of whoever asks for a time."`
-	Shared    bool   `xorm:"bool not null default false" json:"shared" doc:"Whether others may have a time found for a task that is given to you. When true, your Google calendars, your tasks with a time and these hours count for whoever asks, who learns when you are free and never why you are not. When false, which it is until you say so, nothing of yours is looked at for anyone else."`
+	// SharedWith are the usernames of those who may have a time found for
+	// a task that is given to this person, and SharedIDs who they are.
+	SharedWith []string `xorm:"-" json:"shared_with" maxItems:"50" doc:"The usernames of the people who may have a time found for a task that is given to you. For them, your Google calendars, your tasks with a time and these hours count: they learn when you are free, and never why you are not. For anyone else nothing of yours is looked at. Empty, which it is until you name someone: nobody."`
+	SharedIDs  []int64  `xorm:"json not null 'shared_with'" json:"-"`
 
 	Created time.Time `xorm:"created not null" json:"-"`
 	Updated time.Time `xorm:"updated not null" json:"-"`
@@ -74,7 +80,7 @@ func init() {
 // DefaultHours are the hours of someone who has said nothing: asleep from
 // ten to seven, and no working hours.
 func DefaultHours() *Hours {
-	return &Hours{SleepFrom: 22 * 60, SleepTo: 7 * 60, WorkFrom: 9 * 60, WorkTo: 17 * 60, WorkDays: []int{}}
+	return &Hours{SleepFrom: 22 * 60, SleepTo: 7 * 60, WorkFrom: 9 * 60, WorkTo: 17 * 60, WorkDays: []int{}, SharedWith: []string{}, SharedIDs: []int64{}}
 }
 
 // HoursOf are a person's hours: what they saved, or the default.
@@ -90,6 +96,18 @@ func HoursOf(s *xorm.Session, userID int64) (*Hours, error) {
 	}
 	if hours.WorkDays == nil {
 		hours.WorkDays = []int{}
+	}
+	hours.SharedWith = []string{}
+	if len(hours.SharedIDs) > 0 {
+		// Someone who is no longer there is none to share with.
+		people, err := user.GetUsersByIDs(s, hours.SharedIDs)
+		if err != nil {
+			return nil, fmt.Errorf("those user %d shares their time with: %w", userID, err)
+		}
+		for _, person := range people {
+			hours.SharedWith = append(hours.SharedWith, person.Username)
+		}
+		slices.Sort(hours.SharedWith)
 	}
 	return hours, nil
 }
@@ -118,6 +136,9 @@ func SaveHours(userID int64, hours *Hours) error {
 	}
 	hours.UserID = userID
 	slices.Sort(hours.WorkDays)
+	if err := hours.share(); err != nil {
+		return err
+	}
 	added, err := saveHours(hours)
 	if err == nil || !added {
 		return err
@@ -151,7 +172,7 @@ func saveHours(hours *Hours) (added bool, err error) {
 	}
 	if has {
 		_, err = s.Where("user_id = ?", hours.UserID).
-			Cols("sleep_from", "sleep_to", "work_from", "work_to", "work_days", "timezone", "shared").
+			Cols("sleep_from", "sleep_to", "work_from", "work_to", "work_days", "timezone", "shared_with").
 			Update(hours)
 	} else {
 		_, err = s.Insert(hours)
@@ -165,6 +186,51 @@ func saveHours(hours *Hours) (added bool, err error) {
 	}
 	return !has, nil
 }
+
+// share finds the people the hours name as those to share with: each has
+// to be someone. The person themself is none to share with.
+func (h *Hours) share() error {
+	names := []string{}
+	for _, name := range h.SharedWith {
+		if name = strings.TrimSpace(name); name != "" && !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	if len(names) > MaxSharedWith {
+		return &ErrInvalidHours{Reason: fmt.Sprintf("time is shared with at most %d people", MaxSharedWith)}
+	}
+	h.SharedWith, h.SharedIDs = []string{}, []int64{}
+	if len(names) == 0 {
+		return nil
+	}
+	s := db.NewReadSession()
+	defer s.Close()
+	people, err := user.GetUsersByUsername(s, names, false)
+	if err != nil {
+		return fmt.Errorf("the people user %d shares their time with: %w", h.UserID, err)
+	}
+	found := map[string]*user.User{}
+	for _, person := range people {
+		found[strings.ToLower(person.Username)] = person
+	}
+	for _, name := range names {
+		person := found[strings.ToLower(name)]
+		if person == nil {
+			return &ErrInvalidHours{Reason: "nobody here has the username " + strconv.Quote(name)}
+		}
+		if person.ID == h.UserID || slices.Contains(h.SharedIDs, person.ID) {
+			continue
+		}
+		h.SharedIDs = append(h.SharedIDs, person.ID)
+		h.SharedWith = append(h.SharedWith, person.Username)
+	}
+	slices.Sort(h.SharedWith)
+	slices.Sort(h.SharedIDs)
+	return nil
+}
+
+// MaxSharedWith is how many people a person may share their time with.
+const MaxSharedWith = 50
 
 // check says what is wrong with hours as they were sent.
 func (h *Hours) check() error {

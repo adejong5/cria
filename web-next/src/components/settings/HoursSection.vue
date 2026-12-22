@@ -49,19 +49,28 @@
 				With no day chosen, no working hours are kept free. Sleep and wake the same time: no sleeping hours.
 			</p>
 		</fieldset>
-		<CheckField
-			label="Let others find a time for tasks that are given to me"
-			hint="They see times when you are free, by your calendars, your tasks with a time and these hours, and never what you are doing at another time. Until you turn this on, nothing of yours is looked at for anyone else."
-			:model-value="hours.data.value.shared"
-			data-hours-shared
-			@update:model-value="save({shared: $event})"
-		/>
+		<label class="flex flex-col gap-1 text-sm font-medium">
+			People who may find a time for tasks that are given to me
+			<input
+				type="text"
+				class="min-h-tap rounded-control border border-border-strong bg-surface px-3 text-base font-normal text-text"
+				autocapitalize="none"
+				autocomplete="off"
+				spellcheck="false"
+				placeholder="Usernames, with commas between them"
+				:value="hours.data.value.shared_with.join(', ')"
+				data-hours-shared
+				@change="setShared($event.target as HTMLInputElement)"
+			>
+			<span class="font-normal text-muted">
+				They see times when you are free, by your calendars, your tasks with a time and these hours, and never what you are doing at another time. For anyone else, nothing of yours is looked at.
+			</span>
+		</label>
 	</SettingsSection>
 </template>
 
 <script setup lang="ts">
 import {type Hours, useAi, useHours, useSaveHours} from '@/client/queries/ai'
-import CheckField from '@/components/settings/CheckField.vue'
 import SettingsSection from '@/components/settings/SettingsSection.vue'
 import {useAttempt} from '@/settings/attempt'
 import {clockOf, minutesOf} from '@/tasks/edit'
@@ -94,13 +103,13 @@ const {zone} = useNow()
 const {attempt, said, problem} = useAttempt()
 
 /** Saves the hours with a change, as hours in the time zone the person is in now. */
-function save(change: Partial<Hours>): Promise<boolean> {
+function save(change: Partial<Hours>, failed = 'That couldn\'t be saved. Try again.'): Promise<boolean> {
 	// As they show now: with a change that is still being saved.
 	const now = hours.data.value
 	if (!now) {
 		return Promise.resolve(false)
 	}
-	return attempt('Your hours are saved.', 'That couldn\'t be saved. Try again.', () => saving.mutateAsync({...now, ...change, timezone: zone.value}))
+	return attempt('Your hours are saved.', failed, () => saving.mutateAsync({...now, ...change, timezone: zone.value}))
 }
 
 async function setTime(field: Time, input: HTMLInputElement): Promise<void> {
@@ -108,6 +117,14 @@ async function setTime(field: Time, input: HTMLInputElement): Promise<void> {
 	// A cleared field is not a time, and one that wasn't saved is not in effect: the one before shows again.
 	if (minutes === null || !await save({[field]: minutes})) {
 		input.value = clockOf(hours.data.value?.[field] ?? 0)
+	}
+}
+
+async function setShared(input: HTMLInputElement): Promise<void> {
+	const names = [...new Set(input.value.split(/[\s,;]+/).map(name => name.replace(/^@/, '')).filter(Boolean))]
+	// A name that nobody has is not saved: what was there shows again.
+	if (!await save({shared_with: names}, 'That couldn\'t be saved. Check that each is someone\'s username.')) {
+		input.value = (hours.data.value?.shared_with ?? []).join(', ')
 	}
 }
 

@@ -979,9 +979,9 @@ export type CriaHours = {
      */
     readonly $schema?: string;
     /**
-     * Whether others may have a time found for a task that is given to you. When true, your Google calendars, your tasks with a time and these hours count for whoever asks, who learns when you are free and never why you are not. When false, which it is until you say so, nothing of yours is looked at for anyone else.
+     * The usernames of the people who may have a time found for a task that is given to you. For them, your Google calendars, your tasks with a time and these hours count: they learn when you are free, and never why you are not. For anyone else nothing of yours is looked at. Empty, which it is until you name someone: nobody.
      */
-    shared?: boolean;
+    shared_with?: Array<string> | null;
     /**
      * When you go to sleep, in minutes after midnight. No time for a task is suggested between this and sleep_to. The same as sleep_to: no such hours.
      */
@@ -1291,7 +1291,7 @@ export type CriaTimes = {
      */
     minutes?: number;
     /**
-     * The usernames of those the task is given to who haven't said that others may find a time for them (shared, in their hours). Nothing of theirs was looked at: the times may not suit them.
+     * The usernames of those the task is given to who haven't named the user as someone who may find a time for them (shared_with, in their hours). Nothing of theirs was looked at: the times may not suit them.
      */
     not_sharing?: Array<string> | null;
     /**
@@ -5410,9 +5410,9 @@ export type CriaGoogleStatusWritable = {
 
 export type CriaHoursWritable = {
     /**
-     * Whether others may have a time found for a task that is given to you. When true, your Google calendars, your tasks with a time and these hours count for whoever asks, who learns when you are free and never why you are not. When false, which it is until you say so, nothing of yours is looked at for anyone else.
+     * The usernames of the people who may have a time found for a task that is given to you. For them, your Google calendars, your tasks with a time and these hours count: they learn when you are free, and never why you are not. For anyone else nothing of yours is looked at. Empty, which it is until you name someone: nobody.
      */
-    shared?: boolean;
+    shared_with?: Array<string> | null;
     /**
      * When you go to sleep, in minutes after midnight. No time for a task is suggested between this and sleep_to. The same as sleep_to: no such hours.
      */
@@ -5564,7 +5564,7 @@ export type CriaTimesWritable = {
      */
     minutes?: number;
     /**
-     * The usernames of those the task is given to who haven't said that others may find a time for them (shared, in their hours). Nothing of theirs was looked at: the times may not suit them.
+     * The usernames of those the task is given to who haven't named the user as someone who may find a time for them (shared_with, in their hours). Nothing of theirs was looked at: the times may not suit them.
      */
     not_sharing?: Array<string> | null;
     /**

@@ -44,3 +44,13 @@ func Asking(userID int64) (done func()) {
 	asking.Store(userID, true)
 	return func() { asking.Delete(userID) }
 }
+
+// ForgetAsks forgets how often anyone had times found.
+func ForgetAsks() {
+	asks.Lock()
+	defer asks.Unlock()
+	asks.at = map[int64][]time.Time{}
+}
+
+// MaxAsks is how often a person may have times found in a few minutes.
+const MaxAsks = maxAsks
