@@ -84,6 +84,16 @@ describe('recording a clip', () => {
 		expect(ended).not.toHaveBeenCalled()
 	})
 
+	it('gives what there was of a clip that ended by itself, and doesn\'t wait for an end that came already', async () => {
+		const {stop, made} = microphone()
+		const recording = await record(() => {})
+		// The microphone was unplugged: the browser ends the recording.
+		made[0]?.stop()
+		expect(stop).toHaveBeenCalledOnce()
+		const clip = await recording.stop()
+		expect(await clip.text()).toBe('onetwo')
+	})
+
 	it('throws the clip away when it is cancelled, and lets the microphone go', async () => {
 		const {stop, made} = microphone()
 		const recording = await record(() => {})

@@ -19,6 +19,7 @@ package speech_test
 import (
 	"bytes"
 	"context"
+	"io"
 	"net/http"
 	"os"
 	"strings"
@@ -39,6 +40,14 @@ func TestMain(m *testing.M) {
 	log.InitLogger()
 	config.InitDefaultConfig()
 	os.Exit(m.Run())
+}
+
+// unread is a clip that must not be read: one that is refused, or waits.
+type unread struct{ t *testing.T }
+
+func (u unread) Read([]byte) (int, error) {
+	u.t.Error("a clip that isn't its turn was read")
+	return 0, io.EOF
 }
 
 func clip() *bytes.Reader { return bytes.NewReader([]byte("not really audio")) }
@@ -150,11 +159,15 @@ func TestTranscribe(t *testing.T) {
 		}()
 		require.Eventually(t, func() bool { return len(f.Got()) == 1 }, time.Second, time.Millisecond)
 
-		// Another person's clip waits, and its sender hangs up: that is the sender's own error.
+		// The same person's second clip at once is refused, before any of it is read.
+		_, err := speech.Transcribe(context.Background(), 1, unread{t}, "audio/webm")
+		require.ErrorAs(t, err, new(*speech.ErrBusy))
+
+		// Another person's clip waits, unread, and its sender hangs up: that is the sender's own error.
 		ctx, cancel := context.WithCancel(context.Background())
 		second := make(chan error, 1)
 		go func() {
-			_, err := speech.Transcribe(ctx, 2, bytes.NewReader([]byte("second")), "audio/webm")
+			_, err := speech.Transcribe(ctx, 2, unread{t}, "audio/webm")
 			second <- err
 		}()
 		cancel()
@@ -164,5 +177,9 @@ func TestTranscribe(t *testing.T) {
 
 		release()
 		assert.Equal(t, "first", <-first)
+		// Once it is through, the person's next clip is taken.
+		text, err := speech.Transcribe(context.Background(), 1, bytes.NewReader([]byte("third")), "audio/webm")
+		require.NoError(t, err)
+		assert.Equal(t, "third", text)
 	})
 }

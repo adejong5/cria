@@ -58,20 +58,32 @@ export async function record(full: () => void): Promise<Recording> {
 		}
 	}
 	const timer = setTimeout(full, MAX_SECONDS * 1000)
+	let ended = false
 	const end = () => {
-		clearTimeout(timer)
-		letGo()
+		if (!ended) {
+			ended = true
+			clearTimeout(timer)
+			letGo()
+		}
 	}
+	// It can end by itself: the microphone is unplugged, or taken back. The
+	// clip is then what there was until then, whenever it is asked for.
+	let thrownAway = false
+	const stopped = new Promise<Blob>(resolve => {
+		recorder.onstop = () => {
+			end()
+			resolve(new Blob(thrownAway ? [] : parts, {type: recorder.mimeType || kind || 'audio/webm'}))
+		}
+	})
 	return {
-		stop: () => new Promise<Blob>(resolve => {
-			recorder.onstop = () => {
-				end()
-				resolve(new Blob(parts, {type: recorder.mimeType || kind || 'audio/webm'}))
+		stop() {
+			if (recorder.state !== 'inactive') {
+				recorder.stop()
 			}
-			recorder.stop()
-		}),
+			return stopped
+		},
 		cancel() {
-			recorder.onstop = null
+			thrownAway = true
 			recorder.ondataavailable = null
 			if (recorder.state !== 'inactive') {
 				recorder.stop()

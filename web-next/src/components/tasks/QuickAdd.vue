@@ -522,6 +522,10 @@ async function heard(): Promise<void> {
 		busy.value = false
 		writing.value = false
 	}
+	// The line went away while it was written down: nobody is there to read it to.
+	if (gone) {
+		return
+	}
 	if (!text) {
 		problem.value = 'Nothing was heard. Try again, a little closer to the microphone.'
 		return

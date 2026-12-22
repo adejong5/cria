@@ -17,7 +17,8 @@ Whisper's small models run well on a CPU, turning a 5 to 10 second clip into tex
 ```yaml
 services:
   speech:
-    image: ghcr.io/speaches-ai/speaches:latest-cpu
+    # Name a release and not "latest": this service hears what people say.
+    image: ghcr.io/speaches-ai/speaches:<version>-cpu
     restart: unless-stopped
     volumes:
       - speech-models:/home/ubuntu/.cache/huggingface/hub
@@ -27,7 +28,7 @@ volumes:
   speech-models:
 ```
 
-It listens on port 8000. Download a speech model once, as [its documentation](https://speaches.ai/usage/speech-to-text/) describes; `Systran/faster-distil-whisper-small.en` is a small one for English. Check that documentation for the current image and commands: they are that project's, and change with it.
+It listens on port 8000. Put a release from that project's releases in place of `<version>`, and move to a newer one on purpose. Download a speech model once, as [its documentation](https://speaches.ai/usage/speech-to-text/) describes; `Systran/faster-distil-whisper-small.en` is a small one for English. Check that documentation for the current image and commands: they are that project's, and change with it.
 
 ## Connecting Cria
 

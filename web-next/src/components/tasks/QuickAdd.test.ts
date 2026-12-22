@@ -734,6 +734,21 @@ describe('the quick-add line, said aloud', () => {
 		expect(sent.map(each => each.path)).toEqual(['/ai/transcribe'])
 	})
 
+	it('asks the model nothing when the line went away while what was said was written down', async () => {
+		microphone()
+		let letGo = () => {}
+		const waits = new Promise<void>(resolve => {
+			letGo = resolve
+		})
+		const {wrapper, sent} = await line({...hearing('milk'), holdsChange: path => path === '/ai/transcribe' ? waits : undefined})
+		await tap(wrapper)
+		await tap(wrapper)
+		wrapper.unmount()
+		letGo()
+		await flushPromises()
+		expect(sent.map(each => each.path)).toEqual(['/ai/transcribe'])
+	})
+
 	it('lets the microphone go when the line goes away while it listens', async () => {
 		const stopped = microphone()
 		const {wrapper, sent} = await line(hearing('milk'))

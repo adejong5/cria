@@ -128,9 +128,32 @@ func httpClient() *http.Client {
 	return client
 }
 
-// The line for the speech server: one clip at a time, and one place in
-// the line for each person.
+// The line for the speech server: one clip at a time.
 var clips = ai.NewLine()
+
+// Who has a clip waiting or being written down. A person has one
+// microphone: a second clip at once is refused, so that nobody's clips
+// pile up in memory while they wait.
+var (
+	sendersMu sync.Mutex
+	senders   = map[int64]bool{}
+)
+
+// begin notes that a person has a clip under way, and returns what ends
+// it; false when they have one already.
+func begin(user int64) (end func(), ok bool) {
+	sendersMu.Lock()
+	defer sendersMu.Unlock()
+	if senders[user] {
+		return nil, false
+	}
+	senders[user] = true
+	return func() {
+		sendersMu.Lock()
+		delete(senders, user)
+		sendersMu.Unlock()
+	}, true
+}
 
 // The kinds of audio a browser's recorder makes, and the file name the
 // speech server tells them by.
@@ -161,12 +184,12 @@ func Kind(contentType string) string {
 }
 
 // Transcribe returns what is said in a clip, without the space around it;
-// empty when nothing was heard. Clips wait their turn: first for the other
-// clips of who sent them, then with everyone's. A clip of a kind that
-// isn't taken fails with ErrNotAudio, one over MaxClip with ErrTooLong,
-// and one the speech server gave no answer for with ErrUnavailable. When
-// who sent it goes away meanwhile (ctx is done), the error is ctx's own,
-// and nothing is logged.
+// empty when nothing was heard. Clips go one at a time, and a person can
+// have one under way: a second at once fails with ErrBusy. A clip of a
+// kind that isn't taken fails with ErrNotAudio, one over MaxClip with
+// ErrTooLong, and one the speech server gave no answer for with
+// ErrUnavailable. When who sent it goes away meanwhile (ctx is done), the
+// error is ctx's own, and nothing is logged.
 func Transcribe(ctx context.Context, user int64, clip io.Reader, contentType string) (string, error) {
 	if !Enabled() {
 		return "", &ErrNotConfigured{}
@@ -176,40 +199,11 @@ func Transcribe(ctx context.Context, user int64, clip io.Reader, contentType str
 		return "", &ErrNotAudio{}
 	}
 	base, model, language := BaseURL(), Model(), Language()
-
-	// The clip is read whole before its turn: it is small, and the form
-	// that is sent has to be made of it.
-	var form bytes.Buffer
-	writer := multipart.NewWriter(&form)
-	part, err := writer.CreatePart(textproto.MIMEHeader{
-		"Content-Disposition": {fmt.Sprintf(`form-data; name="file"; filename=%q`, names[kind])},
-		"Content-Type":        {kind},
-	})
-	if err != nil {
-		return "", err
+	end, ok := begin(user)
+	if !ok {
+		return "", &ErrBusy{}
 	}
-	size, err := io.Copy(part, io.LimitReader(clip, MaxClip+1))
-	if err != nil {
-		return "", err
-	}
-	if size > MaxClip {
-		return "", &ErrTooLong{}
-	}
-	if size == 0 {
-		return "", &ErrNotAudio{}
-	}
-	fields := map[string]string{"model": model, "response_format": "json"}
-	if language != "" {
-		fields["language"] = language
-	}
-	for name, value := range fields {
-		if err := writer.WriteField(name, value); err != nil {
-			return "", err
-		}
-	}
-	if err := writer.Close(); err != nil {
-		return "", err
-	}
+	defer end()
 
 	sender := ctx
 	ctx, cancel := context.WithTimeout(ctx, timeout)
@@ -223,11 +217,45 @@ func Transcribe(ctx context.Context, user int64, clip io.Reader, contentType str
 		log.Errorf("[Cria speech] %s", why)
 		return "", &ErrUnavailable{}
 	}
-	leave, err := clips.Enter(ctx, user)
+	leave, err := clips.Enter(ctx, 0)
 	if err != nil {
 		return failed("The speech-to-text server was busy for too long")
 	}
 	defer leave()
+
+	// The form is made only now that it is this clip's turn: a clip that
+	// waits is not held a second time.
+	var form bytes.Buffer
+	writer := multipart.NewWriter(&form)
+	part, err := writer.CreatePart(textproto.MIMEHeader{
+		"Content-Disposition": {fmt.Sprintf(`form-data; name="file"; filename=%q`, names[kind])},
+		"Content-Type":        {kind},
+	})
+	if err != nil {
+		return "", fmt.Errorf("speech: start the form for the clip: %w", err)
+	}
+	size, err := io.Copy(part, io.LimitReader(clip, MaxClip+1))
+	if err != nil {
+		return "", fmt.Errorf("speech: read the clip: %w", err)
+	}
+	if size > MaxClip {
+		return "", &ErrTooLong{}
+	}
+	if size == 0 {
+		return "", &ErrNotAudio{}
+	}
+	fields := map[string]string{"model": model, "response_format": "json"}
+	if language != "" {
+		fields["language"] = language
+	}
+	for name, value := range fields {
+		if err := writer.WriteField(name, value); err != nil {
+			return "", fmt.Errorf("speech: write the form's %s: %w", name, err)
+		}
+	}
+	if err := writer.Close(); err != nil {
+		return "", fmt.Errorf("speech: end the form for the clip: %w", err)
+	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/v1/audio/transcriptions", &form)
 	if err != nil {

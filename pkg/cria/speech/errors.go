@@ -28,7 +28,20 @@ const (
 	ErrCodeUnavailable   = 90066
 	ErrCodeNotAudio      = 90067
 	ErrCodeTooLong       = 90068
+	ErrCodeBusy          = 90069
 )
+
+// ErrBusy means the person has a clip under way already: one at a time.
+type ErrBusy struct{}
+
+func (*ErrBusy) Error() string {
+	return "a clip of yours is still being written down, wait for it"
+}
+
+// HTTPError holds the http error description
+func (err *ErrBusy) HTTPError() web.HTTPError {
+	return web.HTTPError{HTTPCode: http.StatusTooManyRequests, Code: ErrCodeBusy, Message: err.Error()}
+}
 
 // ErrNotConfigured means the server has no speech-to-text server set up.
 type ErrNotConfigured struct{}
