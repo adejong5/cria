@@ -93,6 +93,19 @@ describe('asking about one\'s tasks', () => {
 		expect(wrapper.find('nav a').attributes('href')).toBe('/ask')
 	})
 
+	it('says nothing is missing before the server has said so', async () => {
+		let letGo: () => void = () => {}
+		const waits = new Promise<void>(resolve => {
+			letGo = resolve
+		})
+		const {wrapper} = await open('/ask', {...home({ready: true}), holds: path => path === '/ai' ? waits : undefined})
+		expect(wrapper.find('[data-ask="off"]').exists()).toBe(false)
+		expect(wrapper.find('form').exists()).toBe(false)
+		letGo()
+		await flushPromises()
+		expect(wrapper.find('form').exists()).toBe(true)
+	})
+
 	it('says so where there is no model, and takes no question', async () => {
 		const {wrapper} = await open('/ask', home())
 		expect(wrapper.find('[data-ask="off"]').text()).toContain('this server has none that answers right now')
