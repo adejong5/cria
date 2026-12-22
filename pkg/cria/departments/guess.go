@@ -182,15 +182,11 @@ func ForgetGuesses() {
 	guessMu.Unlock()
 }
 
-// Guess asks the language model which of a store's departments an item is
-// found in. It returns nil when the model names none, and for a title that
-// is no item. Nothing is saved: what a person then puts the task in is
-// what the store remembers.
-func Guess(ctx context.Context, all []*Department, title string) (*Department, error) {
-	return ask(ctx, all, title, ai.Request{})
-}
-
-// ask is Guess, as a question that says who asks and how it is to be asked.
+// ask asks the language model which of a store's departments an item is
+// found in, as a question that says who asks and how it is to be asked. It
+// returns nil when the model names none, and for a title that is no item.
+// Nothing is saved: what a person then puts the task in is what the store
+// remembers.
 func ask(ctx context.Context, all []*Department, title string, req ai.Request) (*Department, error) {
 	title = strings.TrimSpace(title)
 	if len(all) == 0 || title == "" || utf8.RuneCountInString(title) > maxItem {

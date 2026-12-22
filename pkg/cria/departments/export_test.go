@@ -15,9 +15,21 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package departments
 
+import (
+	"context"
+
+	"code.vikunja.io/api/pkg/cria/ai"
+)
+
 // KeepGuesses changes how many guesses are kept, and returns the way back.
 func KeepGuesses(n int) (restore func()) {
 	old := guessesKept
 	guessesKept = n
 	return func() { guessesKept = old }
+}
+
+// Guess asks the model once, as the server itself: without the keeping and
+// the sharing of GuessOnce, which is what the routes call.
+func Guess(ctx context.Context, all []*Department, title string) (*Department, error) {
+	return ask(ctx, all, title, ai.Request{})
 }
