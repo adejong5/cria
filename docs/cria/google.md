@@ -100,6 +100,18 @@ Put plainly: anyone who can write to a project you are a member of can create a 
 
 To begin with, the account's own calendar is the one shown. Calendars others shared with the account are in the list to choose from.
 
+## When linking works and the calendars don't load
+
+The account links, and then the **Google Calendar** page says that Google refuses this server's requests. The server's log has lines like:
+
+```text
+[Cria Google] Reading the calendar list for user 1: status 403 (accessNotConfigured)
+```
+
+The Google Calendar API is not enabled in the project the OAuth client belongs to. Linking doesn't need it, so this is where it first shows. Enable it (step 1 above), wait a minute or two, and reload the page. Nobody has to link again.
+
+For any other refusal, the name in brackets is Google's reason for it, as in [its list of Calendar API errors](https://developers.google.com/workspace/calendar/api/guides/errors).
+
 ## Events for tasks with a time
 
 A task whose due date has a time gets an event in the Google calendar of the person who created the task, once they have linked their account. It needs no setting.

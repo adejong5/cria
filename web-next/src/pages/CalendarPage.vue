@@ -206,7 +206,7 @@ import {RouterLink, useRouter} from 'vue-router'
 import {useSession} from '@/auth/session'
 import {daysOf, type Entry, weekOf} from '@/calendar/week'
 import {sayProblem} from '@/client/problem'
-import {askedTooOften, type Missing, needsLinkingAgain, notLinked, useGoogle, useLinkChecked, useWeekEvents} from '@/client/queries/calendar'
+import {askedTooOften, type Missing, needsLinkingAgain, notLinked, sayGoogleProblem, useGoogle, useLinkChecked, useWeekEvents} from '@/client/queries/calendar'
 import {useWeekTasks} from '@/client/queries/tasks'
 import WeekGrid from '@/components/calendar/WeekGrid.vue'
 import MoreTasks from '@/components/tasks/MoreTasks.vue'
@@ -263,7 +263,7 @@ const problem = computed(() => {
 	if (notLinked(error)) {
 		return 'No Google account is linked any more.'
 	}
-	return sayProblem(error, 'Your calendars couldn\'t be loaded.')
+	return sayGoogleProblem(error, 'Your calendars couldn\'t be loaded.')
 })
 useLinkChecked(() => events.error.value)
 

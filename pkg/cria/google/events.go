@@ -732,7 +732,7 @@ func eventsOf(ctx context.Context, userID int64, calendarID string, from, to tim
 			return nil, ReasonUnavailable, nil
 		default:
 		}
-		status, err := getStatus(ctx, userID, "events", path, query, page)
+		status, reason, err := getStatus(ctx, userID, "events", path, query, page)
 		var unreachable *ErrUnreachable
 		switch {
 		case errors.As(err, &unreachable):
@@ -746,10 +746,10 @@ func eventsOf(ctx context.Context, userID int64, calendarID string, from, to tim
 		case status == http.StatusForbidden || status == http.StatusTooManyRequests:
 			// No permission for the calendar, or the quota is used up
 			// (Google answers that with either status).
-			log.Errorf("[Cria Google] Reading events for user %d: refused with status %d", userID, status)
+			log.Errorf("[Cria Google] Reading events for user %d: refused with %s", userID, refusal(status, reason))
 			return nil, reasonRefused, nil
 		case status != http.StatusOK:
-			log.Errorf("[Cria Google] Reading events for user %d: status %d", userID, status)
+			log.Errorf("[Cria Google] Reading events for user %d: %s", userID, refusal(status, reason))
 			return nil, ReasonUnavailable, nil
 		}
 		for _, item := range page.Items {

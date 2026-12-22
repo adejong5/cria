@@ -33,6 +33,7 @@ const (
 	ErrCodeInvalidRange    = 90025
 	ErrCodeTooManyReads    = 90026
 	ErrCodeTooManyShown    = 90027
+	ErrCodeAPIDisabled     = 90028
 )
 
 // ErrNotConfigured means the server has no Google OAuth client set up.
@@ -129,4 +130,19 @@ func (*ErrTooManyShown) Error() string {
 // HTTPError holds the http error description
 func (err *ErrTooManyShown) HTTPError() web.HTTPError {
 	return web.HTTPError{HTTPCode: http.StatusUnprocessableEntity, Code: ErrCodeTooManyShown, Message: err.Error()}
+}
+
+// ErrAPIDisabled means Google refuses every Calendar call of this server:
+// the Calendar API is not enabled in the Google Cloud project the OAuth
+// client belongs to. Linking works all the same, so this is the first place
+// it shows. Whoever runs the server fixes it, not the user.
+type ErrAPIDisabled struct{}
+
+func (*ErrAPIDisabled) Error() string {
+	return "the Google Calendar API is not enabled for this server's Google Cloud project"
+}
+
+// HTTPError holds the http error description
+func (err *ErrAPIDisabled) HTTPError() web.HTTPError {
+	return web.HTTPError{HTTPCode: http.StatusBadGateway, Code: ErrCodeAPIDisabled, Message: err.Error()}
 }

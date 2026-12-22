@@ -466,7 +466,7 @@ export const backgroundsUnsplashSearch = <ThrowOnError extends boolean = true>(o
 /**
  * List calendar events
  *
- * The events of the Google calendars you chose to show (`PUT /google/calendars/shown`) that overlap a range of time, for a week view. Tasks are not among them: read those from the task routes with a date filter. The range is widened to whole minutes. A calendar that can't be read doesn't fail the request: it is named in `failed` and the others' events are returned. A calendar with more than 2500 events in the range is named there too, as `truncated`, with its earliest events returned; so are the calendars of the latest events when there are more than 10000 in all. Answers are kept for up to 60 seconds for each range, so a change made at Google can take that long to show; an answer missing a calendar that was `unavailable` is not kept. Answers 503 while the server has no Google OAuth client, 404 without a linked Google account, 409 when it has to be linked again, 502 when Google can't be reached at all, 429 when you have too many of these requests running at once or started more than 30 in a minute (answers from memory don't count), and 422 for a range that is empty or longer than 6 weeks.
+ * The events of the Google calendars you chose to show (`PUT /google/calendars/shown`) that overlap a range of time, for a week view. Tasks are not among them: read those from the task routes with a date filter. The range is widened to whole minutes. A calendar that can't be read doesn't fail the request: it is named in `failed` and the others' events are returned. A calendar with more than 2500 events in the range is named there too, as `truncated`, with its earliest events returned; so are the calendars of the latest events when there are more than 10000 in all. Answers are kept for up to 60 seconds for each range, so a change made at Google can take that long to show; an answer missing a calendar that was `unavailable` is not kept. Answers 503 while the server has no Google OAuth client, 404 without a linked Google account, 409 when it has to be linked again, 502 when Google can't be reached at all (code 90023), or with code 90028 when the Google Calendar API is not enabled for this server's Google Cloud project, 429 when you have too many of these requests running at once or started more than 30 in a minute (answers from memory don't count), and 422 for a range that is empty or longer than 6 weeks.
  */
 export const criaCalendarEvents = <ThrowOnError extends boolean = true>(options: Options<CriaCalendarEventsData, ThrowOnError>): RequestResult<CriaCalendarEventsResponses, CriaCalendarEventsErrors, ThrowOnError> => (options.client ?? client).get<CriaCalendarEventsResponses, CriaCalendarEventsErrors, ThrowOnError>({
     security: [{
@@ -668,7 +668,7 @@ export const criaGoogleAuthUrl = <ThrowOnError extends boolean = true>(options?:
 /**
  * List your Google calendars
  *
- * The calendars of the linked Google account, read from Google now, with whether you chose each for the week view. The primary one comes first. Answers 404 without a link, 409 when the account has to be linked again, and 502 when Google can't be reached.
+ * The calendars of the linked Google account, read from Google now, with whether you chose each for the week view. The primary one comes first. Answers 404 without a link, 409 when the account has to be linked again, and 502 when Google can't be reached (code 90023), or with code 90028 when the Google Calendar API is not enabled for this server's Google Cloud project.
  */
 export const criaGoogleCalendarsList = <ThrowOnError extends boolean = true>(options?: Options<CriaGoogleCalendarsListData, ThrowOnError>): RequestResult<CriaGoogleCalendarsListResponses, CriaGoogleCalendarsListErrors, ThrowOnError> => (options?.client ?? client).get<CriaGoogleCalendarsListResponses, CriaGoogleCalendarsListErrors, ThrowOnError>({
     security: [{
@@ -687,7 +687,7 @@ export const criaGoogleCalendarsList = <ThrowOnError extends boolean = true>(opt
 /**
  * Choose the calendars to show
  *
- * Replaces your choice of calendars for the week view, and returns the whole list as `GET /google/calendars` does. Answers 422 for a calendar the account doesn't have, and for more than 50 calendars.
+ * Replaces your choice of calendars for the week view, and returns the whole list as `GET /google/calendars` does. Answers 422 for a calendar the account doesn't have, and for more than 50 calendars. The list is read from Google, so it also answers 404, 409 and 502 as `GET /google/calendars` does.
  */
 export const criaGoogleCalendarsShow = <ThrowOnError extends boolean = true>(options: Options<CriaGoogleCalendarsShowData, ThrowOnError>): RequestResult<CriaGoogleCalendarsShowResponses, CriaGoogleCalendarsShowErrors, ThrowOnError> => (options.client ?? client).put<CriaGoogleCalendarsShowResponses, CriaGoogleCalendarsShowErrors, ThrowOnError>({
     security: [{

@@ -18,6 +18,7 @@ package google
 
 import (
 	"context"
+	"io"
 	"time"
 )
 
@@ -29,6 +30,9 @@ func Open(userID int64, sealed string) (string, error) { return open(userID, sea
 func StateFor(userID int64, expires time.Time, browserKey string) (string, error) {
 	return signState(&linkState{UserID: userID, Nonce: "nonce", Expires: expires.Unix(), Browser: hashOf(browserKey)})
 }
+
+// ReasonOf is reasonOf.
+func ReasonOf(body io.Reader) string { return reasonOf(body) }
 
 // ForgetAccessTokens empties the access tokens kept in memory, as a restart.
 func ForgetAccessTokens() { tokens.Clear() }
