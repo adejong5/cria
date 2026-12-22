@@ -81,9 +81,20 @@ export function useTaskDepartment(task: MaybeRefOrGetter<number | undefined>, wa
 	})
 }
 
-// The tasks a person has put somewhere themselves: what they chose is
-// never replaced by a suggestion that comes later.
-const byHand = new WeakMap<QueryClient, Set<number>>()
+// A new task that is being placed (placeNew), for as long as that takes:
+// whether the person has put it somewhere themselves meanwhile, and the
+// request that places it once it is sent.
+interface Placing {
+	byHand: boolean
+	sent?: Promise<void>
+}
+const placings = new WeakMap<QueryClient, Map<number, Placing>>()
+
+function placingsOf(queries: QueryClient): Map<number, Placing> {
+	const held = placings.get(queries) ?? new Map<number, Placing>()
+	placings.set(queries, held)
+	return held
+}
 
 /**
  * Puts a task that was just made where the store remembers its name
@@ -93,24 +104,36 @@ const byHand = new WeakMap<QueryClient, Set<number>>()
  * done in a list that is no store, or without a suggestion. Not waited
  * for by what makes the task: it shows at once, and under its
  * department when the answer is there. A failure leaves it in no
- * department. A task the person has placed meanwhile stays where they
- * put it.
+ * department.
+ *
+ * What the person chooses meanwhile stands. A task they have placed
+ * before the suggestion came is left alone; when the suggestion is
+ * already being sent, their choice is sent after it has arrived
+ * (usePutInDepartment), so the server has theirs last.
  */
 export async function placeNew(queries: QueryClient, list: number, task: number, title: string): Promise<void> {
-	// Where which item is in which is held, the new one is said to be in none
-	// for now: it needn't be asked about when it shows (StoreTasks).
-	queries.setQueryData<Map<number, number>>(placedKey(list), held => held && new Map(held).set(task, NO_DEPARTMENT))
-	// Whether the list is a store is asked at most once in a while: most lists aren't.
-	const all = await queries.fetchQuery({queryKey: departmentsKey(list), queryFn: () => ask(list), staleTime: FRESH_FOR})
-	if (!all.length) {
-		return
-	}
-	const {department} = (await criaDepartmentsSuggest({path: {project: list}, query: {title}})).data
-	if (department?.id !== undefined && !byHand.get(queries)?.has(task)) {
+	const underway = placingsOf(queries)
+	const mine: Placing = {byHand: false}
+	underway.set(task, mine)
+	try {
+		// Where which item is in which is held, the new one is said to be in none
+		// for now: it needn't be asked about when it shows (StoreTasks).
+		queries.setQueryData<Map<number, number>>(placedKey(list), held => held && new Map(held).set(task, NO_DEPARTMENT))
+		// Whether the list is a store is asked at most once in a while: most lists aren't.
+		const all = await queries.fetchQuery({queryKey: departmentsKey(list), queryFn: () => ask(list), staleTime: FRESH_FOR})
+		if (!all.length) {
+			return
+		}
+		const {department} = (await criaDepartmentsSuggest({path: {project: list}, query: {title}})).data
+		if (department?.id === undefined || mine.byHand) {
+			return
+		}
 		const to = department.id
-		await criaTaskDepartmentUpdate({path: {task}, body: {department_id: to}})
-		if (byHand.get(queries)?.has(task)) {
-			// Placed by hand while this was sent: what the person chose was sent after it, and stands.
+		const sent = criaTaskDepartmentUpdate({path: {task}, body: {department_id: to}})
+		mine.sent = sent.then(() => undefined, () => undefined)
+		await sent
+		if (mine.byHand) {
+			// Placed by hand while this was sent: it shows where the person put it, and that is sent now.
 			return
 		}
 		// Which is in which has changed by this one: written where it is held. An answer
@@ -119,10 +142,18 @@ export async function placeNew(queries: QueryClient, list: number, task: number,
 			queries.cancelQueries({queryKey: placedKey(list), exact: true}),
 			queries.cancelQueries({queryKey: taskDepartmentKey(task), exact: true}),
 		])
+		if (mine.byHand) {
+			return
+		}
 		queries.setQueryData<Map<number, number>>(placedKey(list), held => held && new Map(held).set(task, to))
 		// A panel that is open on the task shows it too.
 		if (queries.getQueryState(taskDepartmentKey(task))) {
 			queries.setQueryData<number>(taskDepartmentKey(task), to)
+		}
+	} finally {
+		// Only if it is still this one: the same task isn't placed twice, but nothing here relies on that.
+		if (underway.get(task) === mine) {
+			underway.delete(task)
 		}
 	}
 }
@@ -140,10 +171,12 @@ export function usePutInDepartment() {
 	const queries = useQueryClient()
 	const underway = moves.get(queries) ?? new Map<number, number>()
 	moves.set(queries, underway)
-	const placed = byHand.get(queries) ?? new Set<number>()
-	byHand.set(queries, placed)
 	return async function put(task: number, list: number, department: number): Promise<void> {
-		placed.add(task)
+		// A new task that is still being placed by suggestion: the person's choice stands.
+		const placing = placingsOf(queries).get(task)
+		if (placing) {
+			placing.byHand = true
+		}
 		underway.set(list, (underway.get(list) ?? 0) + 1)
 		// An answer on its way is about the task where it was.
 		await Promise.all([
@@ -167,13 +200,19 @@ export function usePutInDepartment() {
 			queries.setQueryData<number>(taskDepartmentKey(task), department)
 		}
 		try {
+			// One write after the other: the server takes them in the order they arrive, which
+			// is not the order they were sent in. The suggestion that is on its way arrives first.
+			await placing?.sent
 			if (department === NO_DEPARTMENT) {
 				await criaTaskDepartmentDelete({path: {task}})
 			} else {
 				await criaTaskDepartmentUpdate({path: {task}, body: {department_id: department}})
 			}
 		} catch (error) {
-			// Back to what the server has.
+			// Back to what the server has. The person's choice didn't hold: a suggestion still may.
+			if (placing) {
+				placing.byHand = false
+			}
 			void queries.invalidateQueries({queryKey: taskDepartmentKey(task), exact: true})
 			throw error
 		} finally {

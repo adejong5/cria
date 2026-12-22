@@ -268,6 +268,33 @@ describe('a store', () => {
 		expect(walk(wrapper).slice(2)).toEqual(['Frozen: Ice, Oat milk', 'No department: Candles'])
 	})
 
+	it('sends what the person chose after the model\'s pick that was already on its way, so theirs is the last word', async () => {
+		byDepartment()
+		const world: World = {...shop(), guesses: {'oat milk': 11}}
+		let letGo = () => {}
+		const waits = new Promise<void>(resolve => {
+			letGo = resolve
+		})
+		// The model's pick is held on its way to the server.
+		let held = 0
+		world.holdsChange = path => path === '/tasks/8/department' && held++ === 0 ? waits : undefined
+		const {wrapper, sent, add} = await open(world)
+		await add.mutateAsync({list: 2, title: 'Oat milk'})
+		await flushPromises()
+		await place(wrapper, 'Oat milk', 12)
+		// It shows where the person put it at once, and nothing of theirs is sent before the pick has arrived.
+		expect(walk(wrapper).slice(2)).toEqual(['Frozen: Ice, Oat milk', 'No department: Candles'])
+		expect(changes(sent)).toEqual(['POST /projects/2/tasks {"title":"Oat milk"}'])
+		letGo()
+		await flushPromises()
+		expect(changes(sent)).toEqual([
+			'POST /projects/2/tasks {"title":"Oat milk"}',
+			'PUT /tasks/8/department {"department_id":11}',
+			'PUT /tasks/8/department {"department_id":12}',
+		])
+		expect(walk(wrapper).slice(2)).toEqual(['Frozen: Ice, Oat milk', 'No department: Candles'])
+	})
+
 	it('asks nothing about departments when a task is added to a list that is no store, after the first time', async () => {
 		const {sent, add} = await open(shop(), '/lists/3')
 		await add.mutateAsync({list: 3, title: 'File it'})

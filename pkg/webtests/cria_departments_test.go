@@ -24,6 +24,8 @@ import (
 
 	"code.vikunja.io/api/pkg/cria/ai"
 	"code.vikunja.io/api/pkg/cria/ai/aitest"
+	"code.vikunja.io/api/pkg/cria/departments"
+	"code.vikunja.io/api/pkg/db"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -178,6 +180,8 @@ func TestCriaDepartments(t *testing.T) {
 
 	t.Run("the model is asked for a name the project remembers nothing for", func(t *testing.T) {
 		f := aitest.Start(t)
+		departments.ForgetGuesses()
+		t.Cleanup(departments.ForgetGuesses)
 		f.Set(func(f *aitest.Fake) {
 			f.Answer = func(aitest.Asked) ai.Message { return aitest.JSON(t, map[string]string{"department": "Dairy"}) }
 		})
@@ -192,13 +196,26 @@ func TestCriaDepartments(t *testing.T) {
 		assert.Contains(t, rec.Body.String(), `"source":"remembered"`)
 		assert.Equal(t, 1, f.Questions())
 
-		// Nothing was saved by asking: the same name is asked about again.
-		humaRequest(t, e, http.MethodGet, base+"/suggest?title=oat%20milk", "", owner, "")
-		assert.Equal(t, 2, f.Questions())
+		// The answer is kept for a while: the same name costs the model nothing more.
+		rec = humaRequest(t, e, http.MethodGet, base+"/suggest?title=Oat%20Milk", "", owner, "")
+		assert.Contains(t, rec.Body.String(), `"source":"model"`)
+		assert.Equal(t, 1, f.Questions())
+
+		// Someone who can only read the project can't put a task there: the model isn't asked for them.
+		// Project 9 is one of those, here with a department of its own.
+		s := db.NewSession()
+		_, err := departments.Create(s, 9, "Dairy")
+		require.NoError(t, err)
+		require.NoError(t, s.Commit())
+		s.Close()
+		rec = humaRequest(t, e, http.MethodGet, "/api/v2/projects/9/departments/suggest?title=yogurt", "", owner, "")
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		assert.NotContains(t, rec.Body.String(), "source")
+		assert.Equal(t, 1, f.Questions())
 
 		// A model that doesn't answer leaves the suggestion out, and is no error.
 		f.Set(func(f *aitest.Fake) { f.Status = http.StatusBadGateway })
-		rec = humaRequest(t, e, http.MethodGet, base+"/suggest?title=oat%20milk", "", owner, "")
+		rec = humaRequest(t, e, http.MethodGet, base+"/suggest?title=rye%20bread", "", owner, "")
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 		assert.NotContains(t, rec.Body.String(), "department")
 		assert.NotContains(t, rec.Body.String(), "source")

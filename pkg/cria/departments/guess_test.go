@@ -20,7 +20,9 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"code.vikunja.io/api/pkg/cria/ai"
 	"code.vikunja.io/api/pkg/cria/ai/aitest"
@@ -63,9 +65,12 @@ func TestGuess(t *testing.T) {
 
 		var asked aitest.Asked
 		f.Set(func(f *aitest.Fake) { asked = f.Asked[len(f.Asked)-1] })
+		// The names are people's words: data in the user's turn, and none of them in the instructions.
 		require.Len(t, asked.Messages, 2)
-		assert.Contains(t, asked.Messages[0].Content, "The departments: Produce; Dairy; Bakery.")
-		assert.Equal(t, ai.Message{Role: "user", Content: "Oat milk"}, asked.Messages[1])
+		assert.Equal(t, "system", asked.Messages[0].Role)
+		assert.NotContains(t, asked.Messages[0].Content, "Dairy")
+		assert.Equal(t, "user", asked.Messages[1].Role)
+		assert.JSONEq(t, `{"item":"Oat milk","departments":["Produce","Dairy","Bakery"]}`, asked.Messages[1].Content)
 		var schema struct {
 			Properties struct {
 				Department struct {
@@ -110,6 +115,106 @@ func TestGuess(t *testing.T) {
 		require.NoError(t, err)
 		assert.Nil(t, got)
 		assert.Equal(t, before, f.Questions())
+	})
+}
+
+func TestGuessOnce(t *testing.T) {
+	ctx := context.Background()
+	all := shelves("Produce", "Dairy", "Bakery")
+	f := aitest.Start(t)
+	departments.ForgetGuesses()
+	t.Cleanup(departments.ForgetGuesses)
+	says := func(department string) {
+		f.Set(func(f *aitest.Fake) {
+			f.Answer = func(aitest.Asked) ai.Message { return aitest.JSON(t, map[string]string{"department": department}) }
+		})
+	}
+	// holds makes the model take until it is let go to say a department.
+	holds := func(department string) (letGo func()) {
+		wait := make(chan struct{})
+		f.Set(func(f *aitest.Fake) {
+			f.Answer = func(aitest.Asked) ai.Message {
+				<-wait
+				return aitest.JSON(t, map[string]string{"department": department})
+			}
+		})
+		return func() { close(wait) }
+	}
+	guess := func(project int64, title string) string {
+		t.Helper()
+		got, err := departments.GuessOnce(ctx, project, all, title)
+		require.NoError(t, err)
+		if got == nil {
+			return ""
+		}
+		return got.Title
+	}
+
+	t.Run("an item is asked about once, however it is written and whoever asks", func(t *testing.T) {
+		says("Dairy")
+		assert.Equal(t, "Dairy", guess(store, "Oat milk"))
+		says("Bakery")
+		assert.Equal(t, "Dairy", guess(store, " oat MILK. "))
+		assert.Equal(t, 1, f.Questions())
+		// Another store has its own departments, and its own answer.
+		assert.Equal(t, "Bakery", guess(otherProject, "oat milk"))
+		assert.Equal(t, 2, f.Questions())
+	})
+
+	t.Run("that the model named none is kept too", func(t *testing.T) {
+		says("")
+		before := f.Questions()
+		assert.Empty(t, guess(store, "call the plumber"))
+		assert.Empty(t, guess(store, "call the plumber"))
+		assert.Equal(t, before+1, f.Questions())
+	})
+
+	t.Run("the same item asked about at once is one question", func(t *testing.T) {
+		before := f.Questions()
+		release := holds("Produce")
+		var wait sync.WaitGroup
+		for range 5 {
+			wait.Add(1)
+			go func() {
+				defer wait.Done()
+				got, err := departments.GuessOnce(ctx, store, all, "bananas")
+				assert.NoError(t, err)
+				if assert.NotNil(t, got) {
+					assert.Equal(t, "Produce", got.Title)
+				}
+			}()
+		}
+		time.Sleep(50 * time.Millisecond)
+		release()
+		wait.Wait()
+		assert.Equal(t, before+1, f.Questions())
+	})
+
+	t.Run("a department that is gone since is none", func(t *testing.T) {
+		got, err := departments.GuessOnce(ctx, store, shelves("Produce"), "oat milk")
+		require.NoError(t, err)
+		assert.Nil(t, got)
+	})
+
+	t.Run("an answer that didn't come is not kept, and who asked first can leave", func(t *testing.T) {
+		f.Set(func(f *aitest.Fake) { f.Status = http.StatusBadGateway })
+		_, err := departments.GuessOnce(ctx, store, all, "rye bread")
+		require.ErrorAs(t, err, new(*ai.ErrUnavailable))
+		f.Set(func(f *aitest.Fake) { f.Status = 0 })
+
+		release := holds("Bakery")
+		gone, hangUp := context.WithCancel(ctx)
+		done := make(chan error, 1)
+		go func() {
+			_, err := departments.GuessOnce(gone, store, all, "rye bread")
+			done <- err
+		}()
+		time.Sleep(50 * time.Millisecond)
+		hangUp()
+		require.ErrorIs(t, <-done, context.Canceled)
+		release()
+		// The question went on, and its answer is there for the next one.
+		assert.Eventually(t, func() bool { return guess(store, "rye bread") == "Bakery" }, 5*time.Second, 10*time.Millisecond)
 	})
 }
 

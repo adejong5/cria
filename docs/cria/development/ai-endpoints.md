@@ -44,8 +44,10 @@ Takes an audio clip, forwards it to the [speech-to-text server](/self-hosting/wh
 
 ## Department tagging
 
-`GET /api/v2/projects/{project}/departments/suggest?title=…` returns the department the store remembers for the item's name, if there is one (`source: remembered`). Only when there isn't, and the server has a model, does it ask the model (`source: model`): the answer's schema is an enum of that store's department titles and the empty string, so the model can name no other. An answer that is anything else, and a model that doesn't answer, give no suggestion and no error.
+`GET /api/v2/projects/{project}/departments/suggest?title=…` returns the department the store remembers for the item's name, if there is one (`source: remembered`). Only when there isn't, the server has a model, and who asks can write to the list, does it ask the model (`source: model`). The item and the department titles are people's words: they go to the model as a JSON document in the user's turn, apart from the instructions, and the answer's schema is an enum of that store's department titles and the empty string, so the model can name no other. An answer that is anything else, and a model that doesn't answer, give no suggestion and no error.
 
-Nothing is saved by asking. The app puts the new task in the suggested department with the same request a person's choice makes, which is what the store then remembers, and it leaves a task alone that the person has placed meanwhile.
+The model answers one question at a time for the whole server, so a guess is kept short: it may take half a minute, waiting its turn included, the same item asked about at once is one question, and an answer is kept in memory for ten minutes.
+
+Nothing is saved by asking. The app puts the new task in the suggested department with the same request a person's choice makes, which is what the store then remembers, and it leaves a task alone that the person has placed meanwhile. When the person places it while that request is already on its way, theirs is sent after it has arrived, so the server has their choice last.
 
 `TestLiveGuess` in `pkg/cria/departments` is the test set: grocery items and the department each belongs in, and two tasks that are no groceries.

@@ -149,7 +149,7 @@ func RegisterCriaDepartmentRoutes(api huma.API) {
 	Register(api, huma.Operation{
 		OperationID: "cria-departments-suggest",
 		Summary:     "Suggest a department for a task title",
-		Description: "The department a task with the same item name was last put in, in this project: set a task's department once, and the next \"milk\" is suggested the same one. Titles are compared as item names, so \"Eggs\", \"eggs \" and \"egg\" are one. For a name the project remembers nothing for, a server with a language model asks it to pick one of the project's departments, which can take some seconds; `source` says which of the two it was. Without an answer from the model there is no suggestion, and no error. Nothing is changed: the client sets the department it accepts, which is then remembered. Needs read access to the project.",
+		Description: "The department a task with the same item name was last put in, in this project: set a task's department once, and the next \"milk\" is suggested the same one. Titles are compared as item names, so \"Eggs\", \"eggs \" and \"egg\" are one. For a name the project remembers nothing for, a server with a language model asks it to pick one of the project's departments, for someone who can write to the project. That can take some seconds, and up to half a minute when the model is busy; the answer is kept for ten minutes, so asking again is quick. `source` says which of the two it was. Without an answer from the model there is no suggestion, and no error. Nothing is changed: the client sets the department it accepts, which is then remembered. Needs read access to the project.",
 		Method:      http.MethodGet,
 		Path:        "/projects/{project}/departments/suggest",
 		Tags:        tags,
@@ -331,6 +331,15 @@ func criaDepartmentsSuggest(ctx context.Context, in *criaDepartmentSuggestInput)
 	if suggestion.Item == "" || !ai.Enabled() {
 		return &singleBody[criaDepartmentSuggestion]{Body: out}, nil
 	}
+	// The model is asked for someone who can put the task there: it answers
+	// one question at a time, for everyone.
+	can, err := (&models.Project{ID: in.ProjectID}).CanWrite(s, a)
+	if err != nil {
+		return nil, translateDomainError(err)
+	}
+	if !can {
+		return &singleBody[criaDepartmentSuggestion]{Body: out}, nil
+	}
 	all, err := departments.List(s, in.ProjectID)
 	if err != nil {
 		return nil, translateDomainError(err)
@@ -338,7 +347,7 @@ func criaDepartmentsSuggest(ctx context.Context, in *criaDepartmentSuggestInput)
 	// The model can take its time: the database is let go of first.
 	s.Close()
 	// Without the model's answer there is no suggestion, as without a model.
-	if guessed, err := departments.Guess(ctx, all, in.Title); err == nil && guessed != nil {
+	if guessed, err := departments.GuessOnce(ctx, in.ProjectID, all, in.Title); err == nil && guessed != nil {
 		out.Department = &criaStoreDepartment{Department: *guessed}
 		out.Source = "model"
 	}
