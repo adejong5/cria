@@ -311,9 +311,10 @@ func meant[T any](all []T, name, text string, title func(T) string, preferred fu
 	if found, ok = named(all, name, short); !ok {
 		return found, false
 	}
+	name = short(found)
 	var same, said []T
 	for _, each := range all {
-		if strings.EqualFold(short(each), short(found)) {
+		if strings.EqualFold(short(each), name) {
 			same = append(same, each)
 			if says(text, title(each)) {
 				said = append(said, each)
@@ -323,9 +324,10 @@ func meant[T any](all []T, name, text string, title func(T) string, preferred fu
 	if len(same) == 1 {
 		return found, true
 	}
-	pool := same
+	// The ones to pick from, and whether the one found first is of them.
+	pool, among := same, true
 	if len(said) > 0 {
-		pool = said
+		pool, among = said, says(text, title(found))
 	}
 	for _, each := range pool {
 		if preferred(each) {
@@ -334,7 +336,7 @@ func meant[T any](all []T, name, text string, title func(T) string, preferred fu
 	}
 	// The one found first, when it is among them: named as it is written
 	// before one that differs in capitals.
-	if says(text, title(found)) || len(said) == 0 {
+	if among {
 		return found, true
 	}
 	return pool[0], true

@@ -384,7 +384,7 @@ func (l *looking) rows(s *xorm.Session, tasks []*models.Task, notes bool) ([]fou
 			each.Assignees = append(each.Assignees, person.Username)
 		}
 		for _, label := range task.Labels {
-			each.Labels = append(each.Labels, ai.Cut(strings.TrimSpace(label.Title), maxTitle))
+			each.Labels = append(each.Labels, told(label.Title))
 		}
 		if notes {
 			each.Notes = ai.Cut(cria.PlainText(task.Description), maxNotes)
