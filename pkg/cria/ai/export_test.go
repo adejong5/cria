@@ -15,9 +15,6 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package ai
 
-// WaitingTurn is how many questions wait their turn with everyone's.
-func WaitingTurn() int64 { return waitingTurn.Load() }
-
 // HoldTurn takes the turn, as a question that doesn't end, and returns what
 // gives it back.
 func HoldTurn() (release func()) {

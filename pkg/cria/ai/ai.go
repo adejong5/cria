@@ -32,7 +32,6 @@ import (
 	"net/url"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"code.vikunja.io/api/pkg/config"
@@ -228,9 +227,6 @@ func enter(ctx context.Context, user int64) (leave func(), err error) {
 	}
 }
 
-// waitingTurn is how many questions wait their turn with everyone's.
-var waitingTurn atomic.Int64
-
 // Chat asks the model and returns its answer: text (JSON, with a schema)
 // or the tools it asks for. Questions wait their turn: first for the
 // other questions of who asks (Request.User), then with everyone's. One
@@ -262,13 +258,10 @@ func Chat(ctx context.Context, req Request) (*Message, error) {
 		}
 		defer leave()
 	}
-	waitingTurn.Add(1)
 	select {
 	case turn <- struct{}{}:
-		waitingTurn.Add(-1)
 		defer func() { <-turn }()
 	case <-ctx.Done():
-		waitingTurn.Add(-1)
 		return busy()
 	}
 	// The model is asked from here on.

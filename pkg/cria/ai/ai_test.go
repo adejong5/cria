@@ -188,9 +188,9 @@ func TestChat(t *testing.T) {
 		third := ask(ctx, 1, "one's third")
 		require.Eventually(t, func() bool { return ai.Waiting(1) == 3 }, time.Second, time.Millisecond)
 		other := ask(ctx, 2, "two's")
-		// The other person's waits with everyone's: the first person's two wait behind their own.
-		require.Eventually(t, func() bool { return ai.WaitingTurn() == 1 }, time.Second, time.Millisecond)
-		assert.Equal(t, 1, ai.Waiting(2))
+		// The other person's is through its own line and waits with everyone's. The first
+		// person's two can't: they wait behind the one the model has, until its answer is back.
+		require.Eventually(t, func() bool { return ai.Waiting(2) == 1 }, time.Second, time.Millisecond)
 		letGo()
 		for _, done := range []chan error{first, second, third, other} {
 			require.NoError(t, <-done)
