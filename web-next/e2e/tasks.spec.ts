@@ -10,7 +10,7 @@ test('a task typed into the add bar is understood, shown, and gone once checked 
 	// The sidebar's button on a desktop, the round one on a phone: the same name.
 	await page.getByRole('button', {name: 'Add a task'}).click()
 	const bar = page.getByRole('dialog', {name: 'Add a task'})
-	await bar.getByRole('textbox').fill('Buy milk today !3')
+	await bar.getByRole('textbox').fill('Buy milk today !2')
 	// What it understood, before anything is saved.
 	await expect(bar.locator('[data-chip="due"]')).toContainText('Today')
 	await expect(bar.locator('[data-chip="priority"]')).toBeVisible()
@@ -22,7 +22,7 @@ test('a task typed into the add bar is understood, shown, and gone once checked 
 
 	const row = page.locator('li[data-task]', {hasText: 'Buy milk'})
 	await expect(row).toBeVisible()
-	await expect(row).not.toContainText('!3')
+	await expect(row).not.toContainText('!2')
 
 	// As the server has it: due today, with its priority, in the inbox.
 	const inbox = await inboxOf(person)

@@ -68,7 +68,7 @@ afterEach(() => {
 describe('the quick-add line', () => {
 	it('shows what it understood as chips, and saves it: a time as a time', async () => {
 		const {wrapper, sent} = await line(home())
-		await type(wrapper, 'Pick up the dry cleaning tomorrow at 5pm @errands @new #House +sam !4')
+		await type(wrapper, 'Pick up the dry cleaning tomorrow at 5pm @errands @new #House +sam !1')
 		expect(chips(wrapper)).toEqual(['due: Tomorrow 5:00 PM', 'list: House', 'priority: P1', 'label: Errands', 'label: new (new label)', 'person: Sam Doe (sam)'])
 
 		await add(wrapper)
@@ -143,7 +143,7 @@ describe('the quick-add line', () => {
 
 	it('takes back what a chip says: the words stay in the title', async () => {
 		const {wrapper, sent} = await line(home())
-		await type(wrapper, 'Read Tomorrow tomorrow @errands !2')
+		await type(wrapper, 'Read Tomorrow tomorrow @errands !3')
 		await wrapper.find('[data-chip="due"] button').trigger('click')
 		expect(chips(wrapper)).toEqual(['priority: P3', 'label: Errands'])
 		await wrapper.find('[data-chip="label"] button').trigger('click')
@@ -159,11 +159,11 @@ describe('the quick-add line', () => {
 
 	it('forgets what was taken back when its words are gone from the line', async () => {
 		const {wrapper} = await line(home())
-		await type(wrapper, 'Read Tomorrow tomorrow #House !2')
+		await type(wrapper, 'Read Tomorrow tomorrow #House !3')
 		await wrapper.find('[data-chip="due"] button').trigger('click')
 		await wrapper.find('[data-chip="list"] button').trigger('click')
 		// Typed on: the words are still there, and still words.
-		await type(wrapper, 'Read Tomorrow tomorrow #House !2 @errands')
+		await type(wrapper, 'Read Tomorrow tomorrow #House !3 @errands')
 		expect(chips(wrapper)).toEqual(['priority: P3', 'label: Errands'])
 		// Typed over, without the line ever being empty: another line, read anew.
 		await type(wrapper, 'Milk friday #Groceries')
@@ -366,7 +366,7 @@ describe('the quick-add line', () => {
 	it('asks for the labels and the list\'s people only when the line has the sign of one', async () => {
 		const {wrapper, sent} = await line(home())
 		const asked = () => sent.asked.filter(address => address.startsWith('/labels') || address.includes('/users/search')).map(address => address.split('?')[0])
-		await type(wrapper, 'Milk tomorrow #House !2')
+		await type(wrapper, 'Milk tomorrow #House !3')
 		expect(asked()).toEqual([])
 		await type(wrapper, 'Milk @errands')
 		expect(asked()).toEqual(['/labels'])
