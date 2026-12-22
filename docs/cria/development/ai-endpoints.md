@@ -107,6 +107,14 @@ It answers 415 (code 90067) for a clip that is empty, of a kind that isn't taken
 
 Tests use the stand-in in `pkg/cria/speech/speechtest`.
 
+`TestLiveClips` in `pkg/cria/speech` is the test set a speech model is chosen by, and it is your own: a folder of clips of your household saying tasks into its own microphones, each next to a `.txt` file of the same name with what is said in it. It counts the words the model heard and how long a clip took, and is skipped unless the three variables are set. No clip is kept in the repository.
+
+```sh
+CRIA_SPEECH_LIVE_URL=http://127.0.0.1:8000 CRIA_SPEECH_LIVE_MODEL=<model> CRIA_SPEECH_LIVE_CLIPS=<folder> go test ./pkg/cria/speech/ -run Live -v
+```
+
+Write numbers in figures in the `.txt` files ("at 3", "the 15th"): speech models do. Names of shops and people are what such models most often get wrong, so say some.
+
 ## Department tagging
 
 `GET /api/v2/projects/{project}/departments/suggest?title=…` returns the department the store remembers for the item's name, if there is one (`source: remembered`). Only when there isn't, the server has a model, and who asks can write to the list, does it ask the model (`source: model`). The item and the department titles are people's words: they go to the model as a JSON document in the user's turn, apart from the instructions, and the answer's schema is an enum of that store's department titles and the empty string, so the model can name no other. An answer that is anything else, and a model that doesn't answer, give no suggestion and no error.
