@@ -55,6 +55,9 @@ type Fake struct {
 	Models []string
 	// Status, when set, is what every request is answered with instead.
 	Status int
+	// Raw, when set, is the body every request is answered with instead,
+	// as it is: for a server that answers something else than JSON.
+	Raw string
 	// Asked holds every question, in order.
 	Asked []Asked
 }
@@ -101,6 +104,10 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 	defer f.mu.Unlock()
 	if f.Status != 0 {
 		http.Error(w, `{"error":"no"}`, f.Status)
+		return
+	}
+	if f.Raw != "" {
+		_, _ = w.Write([]byte(f.Raw))
 		return
 	}
 	switch r.URL.Path {

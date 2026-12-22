@@ -279,7 +279,7 @@ func call(ctx context.Context, method, address string, body, into any) error {
 
 // Status is how the AI stands on this server.
 type Status struct {
-	// Enabled: the server has the address of a model server.
+	// Enabled: the server has the address of a model server and the name of a model.
 	Enabled bool `json:"enabled" readOnly:"true" doc:"Whether this server has a language model set up. While false, the AI features are off."`
 	// Ready: the model server answers and has the model.
 	Ready bool `json:"ready" readOnly:"true" doc:"Whether the model server answers and has the model. Asked at most every 30 seconds."`
