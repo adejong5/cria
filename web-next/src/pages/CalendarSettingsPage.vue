@@ -313,7 +313,7 @@ async function choose(calendar: string, shown: boolean): Promise<void> {
 	try {
 		await show([...chosen])
 	} catch (error) {
-		notChosen.value = sayProblem(error, 'The choice couldn\'t be saved. Try again.')
+		notChosen.value = sayGoogleProblem(error, 'The choice couldn\'t be saved. Try again.')
 	}
 }
 </script>

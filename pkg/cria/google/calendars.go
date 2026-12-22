@@ -212,8 +212,9 @@ func showPrimary(ctx context.Context, userID int64) error {
 	return nil
 }
 
-// get reads from the Calendar API as the user. Any answer but a 200 is
-// Google being unreachable. what names the read in the log: a path can hold
+// get reads from the Calendar API as the user. An answer that is not a 200
+// is Google being unreachable, or ErrAPIDisabled when Google says the
+// Calendar API is not enabled for the project. what names the read in the log: a path can hold
 // a calendar's id, which is often someone's email address.
 func get(ctx context.Context, userID int64, what, path string, query url.Values, into any) error {
 	status, reason, err := getStatus(ctx, userID, what, path, query, into)
@@ -284,7 +285,8 @@ func apiDisabled(reason string) bool {
 }
 
 // getStatus reads from the Calendar API as the user, and returns Google's
-// status: into is filled on a 200. It fails when there is no token to call
+// status, with Google's reason for one that is not a 200: into is filled on
+// a 200. It fails when there is no token to call
 // with, or no answer.
 func getStatus(ctx context.Context, userID int64, what, path string, query url.Values, into any) (int, string, error) {
 	// A second try with a new token when Google refuses the first: a token
