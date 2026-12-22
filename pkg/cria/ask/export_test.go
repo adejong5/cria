@@ -16,5 +16,14 @@
 
 package ask
 
+import "context"
+
 // Room is how much the tools may give for a question of a size.
 func Room(said int) int { return room(said) }
+
+// QuestionWith is Question with what a test changes about it: how much
+// the tools give at most (0: what there is room for), and who is told of
+// every tool call the model makes.
+func QuestionWith(ctx context.Context, asked Asked, mostGiven int, looked func(name, arguments string)) (*Answer, error) {
+	return question(ctx, asked, options{mostGiven: mostGiven, looked: looked})
+}

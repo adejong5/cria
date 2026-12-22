@@ -172,10 +172,20 @@ func Live(t testing.TB) {
 	}
 	t.Cleanup(ai.StandIn(base, model, nil))
 	if size, err := strconv.Atoi(os.Getenv(LiveContext)); err == nil && size > 0 {
-		old := ai.KeyContextSize.GetInt()
-		ai.KeyContextSize.Set(size)
-		t.Cleanup(func() { ai.KeyContextSize.Set(old) })
+		ContextSize(t, size)
 	}
+}
+
+// ContextSize has the model's context be of a size, in tokens, for the test.
+func ContextSize(t testing.TB, tokens int) {
+	t.Helper()
+	t.Cleanup(ai.StandInContextSize(tokens))
+}
+
+// Timeout has an answer take at most so many seconds, for the test.
+func Timeout(t testing.TB, seconds int) {
+	t.Helper()
+	t.Cleanup(ai.StandInTimeout(seconds))
 }
 
 // Score counts how much of a test set a model got right, and says it at

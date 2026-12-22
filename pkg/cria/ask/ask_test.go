@@ -71,7 +71,7 @@ func talk(t *testing.T, f *aitest.Fake, u *user.User, question string, turns ...
 		f.Status = 0
 		f.Answer = func(aitest.Asked) ai.Message { return turns[min(f.Questions()-from, len(turns))-1] }
 	})
-	got, err := ask.Question(context.Background(), ask.Asked{Text: question, User: u, Now: now, Zone: time.UTC, MostGiven: most})
+	got, err := ask.QuestionWith(context.Background(), ask.Asked{Text: question, User: u, Now: now, Zone: time.UTC}, most, nil)
 	var last *aitest.Asked
 	f.Set(func(f *aitest.Fake) {
 		if len(f.Asked) > from {
@@ -410,14 +410,13 @@ func TestQuestion(t *testing.T) {
 	})
 
 	t.Run("how much the tools give follows the model's context", func(t *testing.T) {
-		defer ai.KeyContextSize.Set(ai.KeyContextSize.Get())
-		ai.KeyContextSize.Set(0)
+		aitest.ContextSize(t, 0)
 		assert.Equal(t, 12000, ask.Room(3000), "none set: a small one is assumed, and a question of a usual size has all there is")
 		assert.Equal(t, 7980, ask.Room(10000), "many lists leave less")
-		ai.KeyContextSize.Set(4096)
+		aitest.ContextSize(t, 4096)
 		assert.Equal(t, 4740, ask.Room(3000))
 		assert.Equal(t, 2000, ask.Room(10000), "a search's worth at the least")
-		ai.KeyContextSize.Set(32000)
+		aitest.ContextSize(t, 32000)
 		assert.Equal(t, 12000, ask.Room(10000), "and never more than a question needs")
 	})
 
@@ -466,9 +465,7 @@ func TestQuestion(t *testing.T) {
 	})
 
 	t.Run("a question has the time of one answer, however often the model is asked", func(t *testing.T) {
-		old := ai.KeyTimeout.GetInt()
-		defer ai.KeyTimeout.Set(old)
-		ai.KeyTimeout.Set(1)
+		aitest.Timeout(t, 1)
 		from := f.Questions()
 		f.Set(func(f *aitest.Fake) {
 			f.Status = 0
@@ -534,8 +531,8 @@ func TestLiveQuestions(t *testing.T) {
 	} {
 		started := time.Now()
 		var looked []string
-		got, err := ask.Question(context.Background(), ask.Asked{Text: each.question, User: me, Now: now, Zone: time.UTC,
-			Looked: func(name, arguments string) { looked = append(looked, name+" "+arguments) }})
+		got, err := ask.QuestionWith(context.Background(), ask.Asked{Text: each.question, User: me, Now: now, Zone: time.UTC}, 0,
+			func(name, arguments string) { looked = append(looked, name+" "+arguments) })
 		if err != nil {
 			score.Check(each.question, "an answer", err.Error())
 			continue
