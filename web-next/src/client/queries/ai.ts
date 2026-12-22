@@ -163,17 +163,10 @@ export async function findTimes(task: number, zone: string, signal?: AbortSignal
 /**
  * The hours a person keeps free of tasks: minutes after midnight, and the
  * days they work (0: Sunday). shared_with: the usernames of those who may
- * have a time found for a task that is given to this person.
+ * have a time found for a task that is given to this person. The fields
+ * are the API's, each with a value.
  */
-export interface Hours {
-	shared_with: string[]
-	sleep_from: number
-	sleep_to: number
-	work_from: number
-	work_to: number
-	work_days: number[]
-	timezone: string
-}
+export type Hours = {[Field in Exclude<keyof CriaHours, '$schema'>]-?: NonNullable<CriaHours[Field]>}
 
 const hoursKey = ['ai', 'hours'] as const
 

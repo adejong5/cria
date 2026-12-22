@@ -391,6 +391,13 @@ func TestFind(t *testing.T) {
 		db1.Close()
 		got = find(t, me, 30, 0)
 		assert.Equal(t, []string{"user2"}, got.NotSharing)
+		// Saving the hours again, the name as it was, names nobody anew.
+		theirs.SleepFrom = 21*60 + 30
+		require.NoError(t, saveHours(t, 2, theirs))
+		theirs.SleepFrom = 21 * 60
+		require.NoError(t, saveHours(t, 2, theirs))
+		got = find(t, me, 30, 0)
+		assert.Equal(t, []string{"user2"}, got.NotSharing)
 		db1 = db.NewSession()
 		_, err = db1.Table("users").Where("id = ?", 1).Update(map[string]any{"created": time.Now().Add(-48 * time.Hour)})
 		require.NoError(t, err)

@@ -51,12 +51,20 @@ type Hours struct {
 	// SharedWith are the usernames of those who may have a time found for
 	// a task that is given to this person, as the person wrote them. They
 	// are not looked up: whether a name is someone's is not this person's
-	// to learn here. A name counts for the account that had it when the
-	// hours were last saved (Updated), not for one made since.
-	SharedWith []string `xorm:"json not null 'shared_with'" json:"shared_with" maxItems:"50" doc:"The usernames of the people who may have a time found for a task that is given to you, exactly as they are written. For them, your Google calendars, your tasks with a time and these hours count: they learn when you are free, and never why you are not. For anyone else nothing of yours is looked at. Empty, which it is until you name someone: nobody. The names are kept as sent and not checked: the answer doesn't say whether a name is someone's. A name counts for the account that has it when the hours are saved, not for an account made later."`
+	// to learn here. Shared is what is kept of them: each name with when
+	// the person first wrote it. A name counts for an account that was
+	// there then, not for one made since.
+	SharedWith []string `xorm:"-" json:"shared_with" maxItems:"50" doc:"The usernames of the people who may have a time found for a task that is given to you, exactly as they are written. For them, your Google calendars, your tasks with a time and these hours count: they learn when you are free, and never why you are not. For anyone else nothing of yours is looked at. Empty, which it is until you name someone: nobody. The names are kept as sent and not checked: the answer doesn't say whether a name is someone's. A name counts for an account that was there when you first sent the name, not for one made later, however often the hours are saved since."`
+	Shared     []Share  `xorm:"json not null 'shared_with'" json:"-"`
 
 	Created time.Time `xorm:"created not null" json:"-"`
 	Updated time.Time `xorm:"updated not null" json:"-"`
+}
+
+// Share is a name a person shares their time with, and since when.
+type Share struct {
+	Name  string    `json:"name"`
+	Since time.Time `json:"since"`
 }
 
 // TableName is the table's name.
@@ -101,9 +109,7 @@ func HoursOf(s *xorm.Session, userID int64) (*Hours, error) {
 	if hours.WorkDays == nil {
 		hours.WorkDays = []int{}
 	}
-	if hours.SharedWith == nil {
-		hours.SharedWith = []string{}
-	}
+	hours.named()
 	return hours, nil
 }
 
@@ -160,10 +166,23 @@ func saveHours(hours *Hours) (added bool, err error) {
 		return false, fmt.Errorf("saving the hours of user %d: %w", hours.UserID, err)
 	}
 	defer s.Close()
-	has, err := s.Where("user_id = ?", hours.UserID).Exist(&Hours{})
+	before := &Hours{}
+	has, err := s.Where("user_id = ?", hours.UserID).Get(before)
 	if err != nil {
 		_ = s.Rollback()
 		return false, fmt.Errorf("looking for the hours of user %d: %w", hours.UserID, err)
+	}
+	// A name that was there keeps its time: saving again names nobody anew.
+	now := time.Now()
+	hours.Shared = make([]Share, 0, len(hours.SharedWith))
+	for _, name := range hours.SharedWith {
+		since := now
+		for _, was := range before.Shared {
+			if was.Name == name {
+				since = was.Since
+			}
+		}
+		hours.Shared = append(hours.Shared, Share{Name: name, Since: since})
 	}
 	if has {
 		_, err = s.Where("user_id = ?", hours.UserID).
@@ -276,8 +295,21 @@ func (h *Hours) taken(from, to time.Time, zone *time.Location) []span {
 
 // sharesWith says whether the hours' person lets someone find a time for
 // them: they wrote that person's username, and it was that person's when
-// they last saved. An account made since, with a name that came free,
+// they first did. An account made since, with a name that came free,
 // is not who they meant.
 func (h *Hours) sharesWith(asker *user.User) bool {
-	return slices.Contains(h.SharedWith, asker.Username) && !asker.Created.After(h.Updated)
+	for _, share := range h.Shared {
+		if share.Name == asker.Username {
+			return !asker.Created.After(share.Since)
+		}
+	}
+	return false
+}
+
+// named fills the names the API has from what is kept.
+func (h *Hours) named() {
+	h.SharedWith = make([]string, 0, len(h.Shared))
+	for _, share := range h.Shared {
+		h.SharedWith = append(h.SharedWith, share.Name)
+	}
 }
