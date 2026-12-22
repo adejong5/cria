@@ -309,10 +309,13 @@ func TestGuessOnce(t *testing.T) {
 	t.Run("when as many are kept as may be, the one kept longest goes, not all of them", func(t *testing.T) {
 		departments.ForgetGuesses()
 		defer departments.KeepGuesses(3)()
+		// Each is kept a minute after the one before, by a clock of the test's.
+		at := time.Now()
+		defer departments.SetClock(func() time.Time { return at })()
 		says("Produce")
 		for _, item := range []string{"apples", "pears", "plums"} {
 			guess(store, item)
-			time.Sleep(2 * time.Millisecond)
+			at = at.Add(time.Minute)
 		}
 		before := f.Questions()
 		guess(store, "grapes")
