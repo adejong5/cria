@@ -1306,14 +1306,14 @@ describe('finding a time for a task', () => {
 		expect(changes(sent)).toEqual(['POST /ai/schedule {"task_id":5,"timezone":"America/Chicago"}'])
 	})
 
-	it('sets when the task is due to the time that is taken', async () => {
+	it('sets when the task is due, and when it ends, to the time that is taken', async () => {
 		const {wrapper, sent} = await open(finding(() => times))
 		await look(wrapper)
 		await wrapper.findAll('[data-find="time"]')[1]!.trigger('click')
 		await flushPromises()
 		expect(changes(sent).slice(1)).toEqual([
 			'PATCH /tasks/5/schedule [{"op":"add","path":"/has_time","value":true},{"op":"add","path":"/timezone","value":"America/Chicago"}]',
-			'PATCH /tasks/5 [{"op":"add","path":"/due_date","value":"2026-12-24T23:30:00.000Z"}]',
+			'PATCH /tasks/5 [{"op":"add","path":"/due_date","value":"2026-12-24T23:30:00.000Z"},{"op":"add","path":"/end_date","value":"2026-12-25T00:30:00.000Z"}]',
 		])
 		expect((wrapper.find('[data-when="day"]').element as HTMLInputElement).value).toBe('2026-12-24')
 		expect((wrapper.find('[data-when="time"]').element as HTMLInputElement).value).toBe('17:30')

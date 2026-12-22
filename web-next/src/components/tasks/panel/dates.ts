@@ -35,6 +35,15 @@ export function useTaskDates(
 		set({due_date: dateOf(when, zone.value)}, same ? undefined : {has_time: timed, timezone: zone.value})
 	}
 
+	/**
+	 * A stretch of time for the task: due at its start, until its end. The
+	 * end is what makes the task's calendar event as long as the stretch.
+	 */
+	function setStretch(from: When, to: When): void {
+		const same = schedule.value?.has_time === true && schedule.value.timezone === zone.value
+		set({due_date: dateOf(from, zone.value), end_date: dateOf(to, zone.value)}, same ? undefined : {has_time: true, timezone: zone.value})
+	}
+
 	/** The start or the end: at a time when the due date has one. */
 	function setOther(field: 'start_date' | 'end_date', when: When): void {
 		set({[field]: dateOf(when, zone.value)})
@@ -72,5 +81,5 @@ export function useTaskDates(
 			: `A day in ${there}.`
 	})
 
-	return {zone, hasTime, due, start, end, dated, setDue, setOther, setZone, zones, dueHint}
+	return {zone, hasTime, due, start, end, dated, setDue, setStretch, setOther, setZone, zones, dueHint}
 }

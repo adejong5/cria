@@ -83,7 +83,7 @@ Things to know:
 - The model sees the task's own text and the free times. It sees nothing of anyone's calendar: not an event, not who is busy when.
 - Other people's calendars are read with their own link, only when they share with the user, and only to work out when everyone is free. What the user learns of someone who shares is when a task could be done, never why another time is taken. That includes the times of tasks the user can't see: it is what sharing means, and the setting says so.
 - Calendars are read a few people at a time.
-- Nothing is changed. The app sets the task's due date and the schedule's `has_time` when a time is taken, which makes its [calendar event](/guide/calendar).
+- Nothing is changed. The app sets the task's due date to the time's start, its end date to the time's end and the schedule's `has_time` when a time is taken, which makes its [calendar event](/guide/calendar).
 
 `GET` and `PUT /api/v2/ai/schedule/hours` read and replace the user's own hours: `sleep_from`, `sleep_to`, `work_from`, `work_to` in minutes after midnight, `work_days` (0 is Sunday), `timezone` and `shared_with`. Someone who has saved none sleeps from 22:00 to 7:00 and has no working hours. They are kept in `cria_hours`.
 

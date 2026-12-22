@@ -105,7 +105,8 @@ const props = defineProps<{
 	today: Day
 }>()
 
-const emit = defineEmits<{take: [when: When]}>()
+// Taken: when the time starts and when it ends, so that all of it is the task's.
+const emit = defineEmits<{take: [from: When, to: When]}>()
 
 const {ready} = useAi()
 const looking = ref(false)
@@ -173,7 +174,8 @@ const notSharing = computed(() => {
 })
 
 function take(time: FoundTime): void {
-	emit('take', {day: dayIn(time.start, props.zone), minutes: minutesIn(time.start, props.zone)})
+	const at = (moment: Date): When => ({day: dayIn(moment, props.zone), minutes: minutesIn(moment, props.zone)})
+	emit('take', at(time.start), at(time.end))
 	found.value = null
 }
 </script>

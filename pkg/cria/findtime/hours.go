@@ -209,12 +209,14 @@ func (h *Hours) share() error {
 	if err != nil {
 		return fmt.Errorf("the people user %d shares their time with: %w", h.UserID, err)
 	}
+	// A name is someone's as it is written, capitals too: what a database
+	// that takes capitals lightly found besides is not asked for.
 	found := map[string]*user.User{}
 	for _, person := range people {
-		found[strings.ToLower(person.Username)] = person
+		found[person.Username] = person
 	}
 	for _, name := range names {
-		person := found[strings.ToLower(name)]
+		person := found[name]
 		if person == nil {
 			return &ErrInvalidHours{Reason: "nobody here has the username " + strconv.Quote(name)}
 		}

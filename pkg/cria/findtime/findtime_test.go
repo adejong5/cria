@@ -164,6 +164,7 @@ func TestHours(t *testing.T) {
 	assert.Equal(t, []string{"user2", "user3"}, hoursOf(t, 1).SharedWith)
 	assert.Empty(t, hoursOf(t, 2).SharedWith)
 	require.ErrorAs(t, saveHours(t, 1, &findtime.Hours{SharedWith: []string{"user2", "nobody-of-that-name"}}), new(*findtime.ErrInvalidHours))
+	require.ErrorAs(t, saveHours(t, 1, &findtime.Hours{SharedWith: []string{"USER2"}}), new(*findtime.ErrInvalidHours), "a name is as it is written, on every database")
 	assert.Equal(t, []string{"user2", "user3"}, hoursOf(t, 1).SharedWith, "nothing is saved of hours that name nobody")
 	many := make([]string, findtime.MaxSharedWith+1)
 	for i := range many {
