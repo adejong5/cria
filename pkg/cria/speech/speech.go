@@ -170,7 +170,7 @@ func checkClip(clip io.ReadSeeker, kind string) (int64, error) {
 		return 0, fmt.Errorf("speech: measure the clip: %w", err)
 	}
 	if size > MaxClip {
-		return 0, &ErrTooLong{}
+		return 0, &ErrTooLarge{}
 	}
 	if _, err := clip.Seek(0, io.SeekStart); err != nil {
 		return 0, fmt.Errorf("speech: go to the start of the clip: %w", err)
@@ -224,7 +224,7 @@ func startsLike(kind string, head []byte) bool {
 // have one under way: a second at once fails with ErrBusy. A clip of a
 // kind that isn't taken, or that doesn't start as its kind does, fails
 // with ErrNotAudio, one over MaxClip with
-// ErrTooLong, and one the speech server gave no answer for with
+// ErrTooLarge, and one the speech server gave no answer for with
 // ErrUnavailable. When who sent it goes away meanwhile (ctx is done), the
 // error is ctx's own, and nothing is logged.
 func Transcribe(ctx context.Context, user int64, clip io.ReadSeeker, contentType string) (string, error) {
@@ -268,11 +268,11 @@ func Transcribe(ctx context.Context, user int64, clip io.ReadSeeker, contentType
 	}
 	defer leave()
 
-	body, contentType, length, err := form(clip, size, kind, model, language)
+	body, formType, length, err := form(clip, size, kind, model, language)
 	if err != nil {
 		return "", err
 	}
-	text, why := send(ctx, base, body, contentType, length)
+	text, why := send(ctx, base, body, formType, length)
 	if why != "" {
 		return failed(why)
 	}
