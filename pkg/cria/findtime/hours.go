@@ -21,6 +21,7 @@
 package findtime
 
 import (
+	"fmt"
 	"slices"
 	"time"
 
@@ -43,7 +44,7 @@ type Hours struct {
 	WorkFrom  int    `xorm:"int not null" json:"work_from" minimum:"0" maximum:"1439" doc:"When your work starts on a working day, in minutes after midnight. No time for a task is suggested between this and work_to on the days in work_days."`
 	WorkTo    int    `xorm:"int not null" json:"work_to" minimum:"0" maximum:"1439" doc:"When your work ends, in minutes after midnight. Earlier than work_from for a shift over midnight, which counts for the day it starts on."`
 	WorkDays  []int  `xorm:"json not null" json:"work_days" maxItems:"7" doc:"The days you work, 0 for Sunday to 6 for Saturday. Empty: no working hours are kept free."`
-	Timezone  string `xorm:"varchar(100) not null default ''" json:"timezone" maxLength:"100" doc:"The IANA time zone the hours are in. Empty: the time zone of whoever asks for a time."`
+	Timezone  string `xorm:"varchar(100) not null default ''" json:"timezone" maxLength:"64" doc:"The IANA time zone the hours are in. Empty: the time zone of whoever asks for a time."`
 	Shared    bool   `xorm:"bool not null default false" json:"shared" doc:"Whether others may have a time found for a task that is given to you. When true, your Google calendars, your tasks with a time and these hours count for whoever asks, who learns when you are free and never why you are not. When false, which it is until you say so, nothing of yours is looked at for anyone else."`
 
 	Created time.Time `xorm:"created not null" json:"-"`
@@ -81,7 +82,7 @@ func HoursOf(s *xorm.Session, userID int64) (*Hours, error) {
 	hours := &Hours{}
 	has, err := s.Where("user_id = ?", userID).Get(hours)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("the hours of user %d: %w", userID, err)
 	}
 	if !has {
 		hours = DefaultHours()
@@ -98,7 +99,7 @@ func HoursOf(s *xorm.Session, userID int64) (*Hours, error) {
 func hoursOfAll(s *xorm.Session, ids []int64) (map[int64]*Hours, error) {
 	var rows []*Hours
 	if err := s.In("user_id", ids).Find(&rows); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("the hours of users %v: %w", ids, err)
 	}
 	out := make(map[int64]*Hours, len(rows))
 	for _, row := range rows {
@@ -140,13 +141,13 @@ func SaveHours(userID int64, hours *Hours) error {
 func saveHours(hours *Hours) (added bool, err error) {
 	s, err := db.NewWriteSession()
 	if err != nil {
-		return false, err
+		return false, fmt.Errorf("saving the hours of user %d: %w", hours.UserID, err)
 	}
 	defer s.Close()
 	has, err := s.Where("user_id = ?", hours.UserID).Exist(&Hours{})
 	if err != nil {
 		_ = s.Rollback()
-		return false, err
+		return false, fmt.Errorf("looking for the hours of user %d: %w", hours.UserID, err)
 	}
 	if has {
 		_, err = s.Where("user_id = ?", hours.UserID).
@@ -157,9 +158,12 @@ func saveHours(hours *Hours) (added bool, err error) {
 	}
 	if err != nil {
 		_ = s.Rollback()
-		return !has, err
+		return !has, fmt.Errorf("writing the hours of user %d: %w", hours.UserID, err)
 	}
-	return !has, s.Commit()
+	if err := s.Commit(); err != nil {
+		return !has, fmt.Errorf("saving the hours of user %d: %w", hours.UserID, err)
+	}
+	return !has, nil
 }
 
 // check says what is wrong with hours as they were sent.

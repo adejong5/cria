@@ -97,12 +97,12 @@ type Slot struct {
 
 // Times are the times found for a task.
 type Times struct {
-	Slots    []Slot   `json:"slots" doc:"Up to three times that everyone the task is given to is free, the one that suits the task best first. Empty when no time is free before the task is due, or in the days ahead."`
-	Timezone string   `json:"timezone" doc:"The IANA time zone the days were counted in."`
-	Minutes  int      `json:"minutes" doc:"How long each time is, in minutes."`
-	Unseen   []string `json:"calendars_missing" doc:"The usernames of those the task is given to whose Google calendar couldn't be looked at: none is linked, or Google didn't answer. Their planned tasks and their hours still count."`
-	UntilDue bool     `json:"until_due" doc:"Whether times were looked for only until the task is due. False for a task with no day it is due, one that is overdue or due too soon for a time before it, and one due in more than two weeks: those have the days ahead."`
-	Private  []string `json:"not_sharing" doc:"The usernames of those the task is given to who haven't said that others may find a time for them (shared, in their hours). Nothing of theirs was looked at: the times may not suit them."`
+	Slots            []Slot   `json:"slots" doc:"Up to three times that everyone the task is given to is free, the one that suits the task best first. Empty when no time is free before the task is due, or in the days ahead."`
+	Timezone         string   `json:"timezone" doc:"The IANA time zone the days were counted in."`
+	Minutes          int      `json:"minutes" doc:"How long each time is, in minutes."`
+	CalendarsMissing []string `json:"calendars_missing" doc:"The usernames of those the task is given to whose Google calendar couldn't be looked at: none is linked, or Google didn't answer. Their planned tasks and their hours still count."`
+	UntilDue         bool     `json:"until_due" doc:"Whether times were looked for only until the task is due. False for a task with no day it is due, one that is overdue or due too soon for a time before it, and one due in more than two weeks: those have the days ahead."`
+	NotSharing       []string `json:"not_sharing" doc:"The usernames of those the task is given to who haven't said that others may find a time for them (shared, in their hours). Nothing of theirs was looked at: the times may not suit them."`
 }
 
 // asking are the people a time is being found for right now: one at a
@@ -147,7 +147,7 @@ func Find(ctx context.Context, asked Asked) (*Times, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := &Times{Slots: []Slot{}, Timezone: asked.Zone.String(), Minutes: asked.Minutes, Unseen: []string{}, Private: about.private, UntilDue: about.untilDue}
+	out := &Times{Slots: []Slot{}, Timezone: asked.Zone.String(), Minutes: asked.Minutes, CalendarsMissing: []string{}, NotSharing: about.private, UntilDue: about.untilDue}
 	if !about.to.After(about.from) {
 		return out, nil
 	}
@@ -169,11 +169,11 @@ func Find(ctx context.Context, asked Asked) (*Times, error) {
 	busy := about.busy
 	for i, person := range about.people {
 		if !seen[i] {
-			out.Unseen = append(out.Unseen, person.Username)
+			out.CalendarsMissing = append(out.CalendarsMissing, person.Username)
 		}
 		busy = append(busy, taken[i]...)
 	}
-	slices.Sort(out.Unseen)
+	slices.Sort(out.CalendarsMissing)
 
 	offered := offer(free(busy, about.from, about.to, length), asked.Zone)
 	if len(offered) == 0 {
@@ -240,7 +240,7 @@ func gather(s *xorm.Session, asked Asked, length time.Duration) (*about, error) 
 	}
 	saved, err := hoursOfAll(s, all)
 	if err != nil {
-		return nil, fmt.Errorf("the hours of users %v: %w", all, err)
+		return nil, err
 	}
 	out.from, out.to, out.untilDue = window(asked.Now, asked.Zone, task.DueDate, sch.HasTime, length)
 
@@ -470,7 +470,7 @@ func pick(ctx context.Context, asked Asked, about *about, offered []span) ([]Slo
 		Free []offeredTime `json:"free"`
 	}{said, asked.Now.In(asked.Zone).Format("Monday 2006-01-02 15:04"), times})
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("writing the free times for the model: %w", err)
 	}
 	answer, err := ai.Chat(ctx, ai.Request{
 		Messages: []ai.Message{

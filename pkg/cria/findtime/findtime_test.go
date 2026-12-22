@@ -217,7 +217,7 @@ func TestFind(t *testing.T) {
 		}, got.Slots)
 		assert.Equal(t, "UTC", got.Timezone)
 		assert.Equal(t, 60, got.Minutes)
-		assert.Empty(t, got.Unseen, "no Google on this server: nobody's calendar is missing")
+		assert.Empty(t, got.CalendarsMissing, "no Google on this server: nobody's calendar is missing")
 
 		var last aitest.Asked
 		f.Set(func(f *aitest.Fake) { last = f.Asked[len(f.Asked)-1] })
@@ -329,7 +329,7 @@ func TestFind(t *testing.T) {
 		got := find(t, me, 30, 0)
 		starts, _ := offered(t, f)
 		assert.Equal(t, []string{"22 15:00-16:00", "22 17:30-18:30", "23 07:00-08:00", "23 12:00-13:00"}, starts[:4])
-		assert.Equal(t, []string{"user2"}, got.Private)
+		assert.Equal(t, []string{"user2"}, got.NotSharing)
 		// A task of theirs with a time is not looked at either.
 		plan(t, 31, at(22, 15, 0), true)
 		s := db.NewSession()
@@ -346,7 +346,7 @@ func TestFind(t *testing.T) {
 		got = find(t, me, 30, 0)
 		starts, _ = offered(t, f)
 		assert.Equal(t, "22 18:00-19:00", starts[0], "their task and their work are in the way")
-		assert.Empty(t, got.Private)
+		assert.Empty(t, got.NotSharing)
 		plan(t, 31, at(22, 15, 0), false)
 		find(t, me, 30, 0)
 		starts, _ = offered(t, f)
@@ -441,8 +441,8 @@ func TestFindWithCalendars(t *testing.T) {
 		})()
 		got := find(t, me, 30, 0)
 		assert.Equal(t, []int64{1}, asked)
-		assert.Equal(t, []string{"user2"}, got.Private)
-		assert.Empty(t, got.Unseen)
+		assert.Equal(t, []string{"user2"}, got.NotSharing)
+		assert.Empty(t, got.CalendarsMissing)
 	})
 
 	t.Run("someone without a linked account is named, and their hours still count", func(t *testing.T) {
@@ -450,8 +450,8 @@ func TestFindWithCalendars(t *testing.T) {
 		shared.Shared = true
 		require.NoError(t, saveHours(t, 2, shared))
 		got := find(t, me, 30, 0)
-		assert.Equal(t, []string{"user1", "user2"}, got.Unseen)
-		assert.Empty(t, got.Private)
+		assert.Equal(t, []string{"user1", "user2"}, got.CalendarsMissing)
+		assert.Empty(t, got.NotSharing)
 		starts, _ := offered(t, f)
 		assert.Equal(t, "22 15:00-16:00", starts[0])
 	})
@@ -485,7 +485,7 @@ func TestFindWithCalendars(t *testing.T) {
 		assert.Equal(t, []string{"22 17:30-18:30", "23 07:30-08:30", "23 12:00-13:00"}, starts[:3])
 		slices.Sort(asked)
 		assert.Equal(t, []int64{1, 2}, asked)
-		assert.Equal(t, []string{"user2"}, got.Unseen, "one of whose calendars didn't answer")
+		assert.Equal(t, []string{"user2"}, got.CalendarsMissing, "one of whose calendars didn't answer")
 		assert.NotContains(t, document, "x", "nothing of anyone's calendar goes to the model but the times that are free")
 	})
 
