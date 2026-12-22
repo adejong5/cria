@@ -750,6 +750,20 @@ describe('the quick-add line, said aloud', () => {
 		expect(sent.map(each => each.path)).toEqual(['/ai/transcribe'])
 	})
 
+	it('adds nothing while it listens, however the line is sent', async () => {
+		microphone()
+		const {wrapper, sent} = await line(hearing('tomorrow', false))
+		await type(wrapper, 'Milk')
+		await tap(wrapper)
+		// Not by the button, which is off: by the form itself.
+		await wrapper.find('form').trigger('submit')
+		await flushPromises()
+		expect(sent).toEqual([])
+		expect(value(wrapper)).toBe('Milk')
+		await tap(wrapper)
+		expect(value(wrapper)).toBe('Milk tomorrow')
+	})
+
 	it('sends nothing for a clip with nothing in it, and says that nothing was heard', async () => {
 		microphone(false, true)
 		const {wrapper, sent} = await line(hearing('never asked'))
