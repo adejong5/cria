@@ -327,6 +327,19 @@ func TestFind(t *testing.T) {
 		starts, _ := offered(t, f)
 		assert.Equal(t, []string{"22 15:00-16:00", "22 17:30-18:30", "23 07:00-08:00", "23 12:00-13:00", "23 17:00-18:00"}, starts)
 
+		// A day is the task's own place's: Thursday the 24th where midnight
+		// is ten in the morning here on Wednesday, is until Thursday is
+		// over there, and not until Wednesday is over here.
+		plan(t, 1, at(23, 10, 0), false)
+		s := db.NewSession()
+		_, err := s.Where("task_id = ?", 1).Cols("timezone").Update(&schedule.Schedule{Timezone: "Pacific/Kiritimati"})
+		require.NoError(t, err)
+		require.NoError(t, s.Commit())
+		s.Close()
+		find(t, me, 1, 0)
+		starts, _ = offered(t, f)
+		assert.Equal(t, "24 07:00-08:00", starts[len(starts)-1], "the 24th there ends at ten on the 24th here")
+
 		// Due at a time: until then.
 		plan(t, 1, at(23, 9, 0), true)
 		find(t, me, 1, 0)

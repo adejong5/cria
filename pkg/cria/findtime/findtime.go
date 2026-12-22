@@ -241,6 +241,9 @@ func Find(ctx context.Context, asked Asked) (*Times, error) {
 type about struct {
 	task    *models.Task
 	hasTime bool
+	// dueZone is the time zone the task's day is meant in: a task due on a
+	// day is due at that day's midnight there, wherever who asks is.
+	dueZone *time.Location
 	// Those of the task's people whose calendars, tasks and hours count:
 	// who asks, when the task is theirs to do, and those who let others
 	// find a time for them. private are the usernames of the task's other
@@ -296,7 +299,7 @@ func gather(s *xorm.Session, asked Asked, length time.Duration) (*about, error) 
 	if err != nil {
 		return nil, fmt.Errorf("the schedule of task %d: %w", task.ID, err)
 	}
-	out := &about{task: task, hasTime: sch.HasTime, private: []string{}}
+	out := &about{task: task, hasTime: sch.HasTime, dueZone: sch.Location(), private: []string{}}
 	given := task.Assignees
 	// A task given to nobody is whoever asks's to do.
 	if len(given) == 0 {
@@ -319,7 +322,7 @@ func gather(s *xorm.Session, asked Asked, length time.Duration) (*about, error) 
 		return nil, fmt.Errorf("user %d: %w", asked.User.ID, err)
 	}
 	out.asker = asker
-	out.from, out.to, out.untilDue = window(asked.Now, asked.Zone, task.DueDate, sch.HasTime, length)
+	out.from, out.to, out.untilDue = window(asked.Now, asked.Zone, task.DueDate, sch.Location(), sch.HasTime, length)
 
 	ids := make([]int64, 0, len(given))
 	for _, person := range given {
@@ -362,7 +365,7 @@ func gather(s *xorm.Session, asked Asked, length time.Duration) (*about, error) 
 // window is the stretch times are looked for in: from soon, on a half
 // hour, until the task is due, or for a week when it isn't, or is already.
 // It is never empty: it ends at least a length after it starts.
-func window(now time.Time, zone *time.Location, due time.Time, hasTime bool, length time.Duration) (from, to time.Time, untilDue bool) {
+func window(now time.Time, zone *time.Location, due time.Time, dueZone *time.Location, hasTime bool, length time.Duration) (from, to time.Time, untilDue bool) {
 	// On a half hour of the clock where who asks is: not every place is
 	// whole half hours from another.
 	soonest := now.Add(lead).In(zone)
@@ -376,9 +379,11 @@ func window(now time.Time, zone *time.Location, due time.Time, hasTime bool, len
 	if !due.IsZero() {
 		until := due
 		if !hasTime {
-			// Due on a day: until that day is over, where who asks is.
-			day := due.In(zone)
-			until = time.Date(day.Year(), day.Month(), day.Day()+1, 0, 0, 0, 0, zone)
+			// Due on a day: until that day is over, where the task's day
+			// is meant. Read where who asks is, a day that begins at
+			// another place's midnight can be the day before.
+			day := due.In(dueZone)
+			until = time.Date(day.Year(), day.Month(), day.Day()+1, 0, 0, 0, 0, dueZone)
 		}
 		// A task that is overdue, or due too soon for a time before it, has the week.
 		if !until.Before(from.Add(length)) {
@@ -542,7 +547,7 @@ func pick(ctx context.Context, asked Asked, known *about, offered []span) ([]Slo
 		Priority: priorities[known.task.Priority],
 	}
 	if due := known.task.DueDate; !due.IsZero() {
-		said.Due = due.In(asked.Zone).Format("Monday 2006-01-02")
+		said.Due = due.In(known.dueZone).Format("Monday 2006-01-02")
 		if known.hasTime {
 			said.Due = due.In(asked.Zone).Format("Monday 2006-01-02 15:04")
 		}
