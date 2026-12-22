@@ -43,6 +43,8 @@ type Clip struct {
 	Name  string
 	Kind  string
 	Audio []byte
+	// Whole is whether the request said how long it is, and wasn't sent in chunks.
+	Whole bool
 }
 
 // Fake is the stand-in. Change its fields through Set while it runs.
@@ -90,7 +92,7 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	status, raw, hears := f.Status, f.Raw, f.Hears
 	f.mu.Unlock()
-	clip := Clip{Path: r.URL.Path, Model: r.FormValue("model"), Language: r.FormValue("language"), Format: r.FormValue("response_format")}
+	clip := Clip{Path: r.URL.Path, Whole: r.ContentLength > 0, Model: r.FormValue("model"), Language: r.FormValue("language"), Format: r.FormValue("response_format")}
 	if file, header, err := r.FormFile("file"); err == nil {
 		clip.Name, clip.Kind = header.Filename, header.Header.Get("Content-Type")
 		clip.Audio, _ = io.ReadAll(file)
