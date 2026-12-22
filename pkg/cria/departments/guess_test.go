@@ -140,14 +140,23 @@ func TestGuessOnce(t *testing.T) {
 		})
 		return func() { close(wait) }
 	}
-	guess := func(project int64, title string) string {
+	// asked waits until the model has been asked that many questions.
+	asked := func(questions int) {
 		t.Helper()
-		got, err := departments.GuessOnce(ctx, project, all, title)
+		require.Eventually(t, func() bool { return f.Questions() == questions }, 5*time.Second, time.Millisecond)
+	}
+	guessIn := func(project int64, all []*departments.Department, title string) string {
+		t.Helper()
+		got, err := departments.GuessOnce(ctx, 1, project, all, title)
 		require.NoError(t, err)
 		if got == nil {
 			return ""
 		}
 		return got.Title
+	}
+	guess := func(project int64, title string) string {
+		t.Helper()
+		return guessIn(project, all, title)
 	}
 
 	t.Run("an item is asked about once, however it is written and whoever asks", func(t *testing.T) {
@@ -155,6 +164,9 @@ func TestGuessOnce(t *testing.T) {
 		assert.Equal(t, "Dairy", guess(store, "Oat milk"))
 		says("Bakery")
 		assert.Equal(t, "Dairy", guess(store, " oat MILK. "))
+		got, err := departments.GuessOnce(ctx, 2, store, all, "oat milk")
+		require.NoError(t, err)
+		assert.Equal(t, "Dairy", got.Title)
 		assert.Equal(t, 1, f.Questions())
 		// Another store has its own departments, and its own answer.
 		assert.Equal(t, "Bakery", guess(otherProject, "oat milk"))
@@ -169,7 +181,23 @@ func TestGuessOnce(t *testing.T) {
 		assert.Equal(t, before+1, f.Questions())
 	})
 
-	t.Run("the same item asked about at once is one question", func(t *testing.T) {
+	t.Run("a store whose departments have changed is asked anew", func(t *testing.T) {
+		says("Produce")
+		before := f.Questions()
+		assert.Equal(t, "Produce", guess(store, "kiwis"))
+		// One more department: what was said before didn't know of it.
+		says("Fruit")
+		assert.Equal(t, "Fruit", guessIn(store, append(shelves("Produce", "Dairy", "Bakery"), &departments.Department{ID: 4, ProjectID: store, Title: "Fruit"}), "kiwis"))
+		// One renamed.
+		says("Greens")
+		assert.Equal(t, "Greens", guessIn(store, shelves("Greens", "Dairy", "Bakery"), "kiwis"))
+		assert.Equal(t, before+3, f.Questions())
+		// As they were, the first answer is still there.
+		assert.Equal(t, "Produce", guess(store, "kiwis"))
+		assert.Equal(t, before+3, f.Questions())
+	})
+
+	t.Run("the same item asked about at once is one question, in the line of who asked first", func(t *testing.T) {
 		before := f.Questions()
 		release := holds("Produce")
 		var wait sync.WaitGroup
@@ -177,44 +205,107 @@ func TestGuessOnce(t *testing.T) {
 			wait.Add(1)
 			go func() {
 				defer wait.Done()
-				got, err := departments.GuessOnce(ctx, store, all, "bananas")
+				got, err := departments.GuessOnce(ctx, 1, store, all, "bananas")
 				assert.NoError(t, err)
 				if assert.NotNil(t, got) {
 					assert.Equal(t, "Produce", got.Title)
 				}
 			}()
 		}
-		time.Sleep(50 * time.Millisecond)
+		// One of them is with the model. The others wait for it, or find its answer.
+		asked(before + 1)
+		var last aitest.Asked
+		f.Set(func(f *aitest.Fake) { last = f.Asked[len(f.Asked)-1] })
+		assert.JSONEq(t, `{"item":"bananas","departments":["Produce","Dairy","Bakery"]}`, last.Messages[1].Content)
 		release()
 		wait.Wait()
 		assert.Equal(t, before+1, f.Questions())
 	})
 
-	t.Run("a department that is gone since is none", func(t *testing.T) {
-		got, err := departments.GuessOnce(ctx, store, shelves("Produce"), "oat milk")
-		require.NoError(t, err)
-		assert.Nil(t, got)
-	})
-
-	t.Run("an answer that didn't come is not kept, and who asked first can leave", func(t *testing.T) {
+	t.Run("an answer that didn't come is not kept", func(t *testing.T) {
 		f.Set(func(f *aitest.Fake) { f.Status = http.StatusBadGateway })
-		_, err := departments.GuessOnce(ctx, store, all, "rye bread")
+		_, err := departments.GuessOnce(ctx, 1, store, all, "rye bread")
 		require.ErrorAs(t, err, new(*ai.ErrUnavailable))
 		f.Set(func(f *aitest.Fake) { f.Status = 0 })
+		says("Bakery")
+		assert.Equal(t, "Bakery", guess(store, "rye bread"))
+	})
 
+	t.Run("a question the model was asked is finished though who asked has left", func(t *testing.T) {
+		before := f.Questions()
 		release := holds("Bakery")
 		gone, hangUp := context.WithCancel(ctx)
 		done := make(chan error, 1)
 		go func() {
-			_, err := departments.GuessOnce(gone, store, all, "rye bread")
+			_, err := departments.GuessOnce(gone, 1, store, all, "bagels")
 			done <- err
 		}()
-		time.Sleep(50 * time.Millisecond)
+		asked(before + 1)
 		hangUp()
 		require.ErrorIs(t, <-done, context.Canceled)
 		release()
-		// The question went on, and its answer is there for the next one.
-		assert.Eventually(t, func() bool { return guess(store, "rye bread") == "Bakery" }, 5*time.Second, 10*time.Millisecond)
+		// Its answer is there for the next one, who asks the model nothing.
+		assert.Equal(t, "Bakery", guess(store, "bagels"))
+		assert.Equal(t, before+1, f.Questions())
+	})
+
+	t.Run("one that still waits its turn is dropped when who asked leaves, and asked again by who is still there", func(t *testing.T) {
+		before := f.Questions()
+		// The model is busy with something else of the same person's. What is
+		// counted at the end holds however the three fall in time: the waits
+		// below only make it likely that the second person joins the question
+		// that is dropped, and asks it again as their own.
+		release := holds("Dairy")
+		busy := make(chan error, 1)
+		go func() {
+			_, err := departments.GuessOnce(ctx, 1, store, all, "butter")
+			busy <- err
+		}()
+		asked(before + 1)
+		gone, hangUp := context.WithCancel(ctx)
+		left := make(chan error, 1)
+		go func() {
+			_, err := departments.GuessOnce(gone, 1, store, all, "cream")
+			left <- err
+		}()
+		stays := make(chan string, 1)
+		go func() {
+			// Asked a moment later, by another person: it waits for the first one's question.
+			time.Sleep(20 * time.Millisecond)
+			got, err := departments.GuessOnce(ctx, 2, store, all, "cream")
+			assert.NoError(t, err)
+			if got == nil {
+				stays <- ""
+				return
+			}
+			stays <- got.Title
+		}()
+		time.Sleep(60 * time.Millisecond)
+		hangUp()
+		require.ErrorIs(t, <-left, context.Canceled)
+		release()
+		require.NoError(t, <-busy)
+		assert.Equal(t, "Dairy", <-stays)
+		// Butter, and cream once: the question that was dropped never reached the model.
+		assert.Equal(t, before+2, f.Questions())
+	})
+
+	t.Run("when as many are kept as may be, the one kept longest goes, not all of them", func(t *testing.T) {
+		departments.ForgetGuesses()
+		defer departments.KeepGuesses(3)()
+		says("Produce")
+		for _, item := range []string{"apples", "pears", "plums"} {
+			guess(store, item)
+			time.Sleep(2 * time.Millisecond)
+		}
+		before := f.Questions()
+		guess(store, "grapes")
+		guess(store, "pears")
+		guess(store, "plums")
+		guess(store, "grapes")
+		assert.Equal(t, before+1, f.Questions(), "the newer ones are still there")
+		guess(store, "apples")
+		assert.Equal(t, before+2, f.Questions(), "the oldest was let go for the new one")
 	})
 }
 

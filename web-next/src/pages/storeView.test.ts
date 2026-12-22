@@ -295,6 +295,48 @@ describe('a store', () => {
 		expect(walk(wrapper).slice(2)).toEqual(['Frozen: Ice, Oat milk', 'No department: Candles'])
 	})
 
+	it('keeps to what the person chose last when an earlier choice of theirs fails while the model is still picking', async () => {
+		byDepartment()
+		const world: World = {...shop(), guesses: {'oat milk': 11}}
+		let letModelGo = () => {}
+		const modelWaits = new Promise<void>(resolve => {
+			letModelGo = resolve
+		})
+		world.holds = path => path === '/projects/2/departments/suggest' ? modelWaits : undefined
+		// The person's first move (to Frozen) is held on its way, and refused when it arrives.
+		let letFirstGo = () => {}
+		const firstWaits = new Promise<void>(resolve => {
+			letFirstGo = resolve
+		})
+		let failing = false
+		world.holdsChange = (path, body) => path === '/tasks/8/department' && (body as {department_id?: number}).department_id === 12
+			? firstWaits.then(() => {
+				failing = true
+			})
+			: undefined
+		world.refuses = () => {
+			const now = failing
+			failing = false
+			return now
+		}
+		const {wrapper, sent, add} = await open(world)
+		await add.mutateAsync({list: 2, title: 'Oat milk'})
+		await flushPromises()
+		await place(wrapper, 'Oat milk', 12)
+		await place(wrapper, 'Oat milk', 10)
+		letFirstGo()
+		await flushPromises()
+		letModelGo()
+		await flushPromises()
+		// The second move stands: the model's pick (Dairy) is never sent over it.
+		expect(changes(sent)).toEqual([
+			'POST /projects/2/tasks {"title":"Oat milk"}',
+			'PUT /tasks/8/department {"department_id":10}',
+			'PUT /tasks/8/department {"department_id":12}',
+		])
+		expect(walk(wrapper)[0]).toBe('Produce: Apples, Bananas, Oat milk')
+	})
+
 	it('asks nothing about departments when a task is added to a list that is no store, after the first time', async () => {
 		const {sent, add} = await open(shop(), '/lists/3')
 		await add.mutateAsync({list: 3, title: 'File it'})

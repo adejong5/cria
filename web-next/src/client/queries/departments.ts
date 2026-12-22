@@ -82,10 +82,11 @@ export function useTaskDepartment(task: MaybeRefOrGetter<number | undefined>, wa
 }
 
 // A new task that is being placed (placeNew), for as long as that takes:
-// whether the person has put it somewhere themselves meanwhile, and the
-// request that places it once it is sent.
+// how many times the person has put it somewhere themselves meanwhile,
+// not counting the times that failed, and the request that places it
+// once it is sent.
 interface Placing {
-	byHand: boolean
+	byHand: number
 	sent?: Promise<void>
 }
 const placings = new WeakMap<QueryClient, Map<number, Placing>>()
@@ -113,7 +114,7 @@ function placingsOf(queries: QueryClient): Map<number, Placing> {
  */
 export async function placeNew(queries: QueryClient, list: number, task: number, title: string): Promise<void> {
 	const underway = placingsOf(queries)
-	const mine: Placing = {byHand: false}
+	const mine: Placing = {byHand: 0}
 	underway.set(task, mine)
 	try {
 		// Where which item is in which is held, the new one is said to be in none
@@ -125,14 +126,14 @@ export async function placeNew(queries: QueryClient, list: number, task: number,
 			return
 		}
 		const {department} = (await criaDepartmentsSuggest({path: {project: list}, query: {title}})).data
-		if (department?.id === undefined || mine.byHand) {
+		if (department?.id === undefined || mine.byHand > 0) {
 			return
 		}
 		const to = department.id
 		const sent = criaTaskDepartmentUpdate({path: {task}, body: {department_id: to}})
 		mine.sent = sent.then(() => undefined, () => undefined)
 		await sent
-		if (mine.byHand) {
+		if (mine.byHand > 0) {
 			// Placed by hand while this was sent: it shows where the person put it, and that is sent now.
 			return
 		}
@@ -142,7 +143,7 @@ export async function placeNew(queries: QueryClient, list: number, task: number,
 			queries.cancelQueries({queryKey: placedKey(list), exact: true}),
 			queries.cancelQueries({queryKey: taskDepartmentKey(task), exact: true}),
 		])
-		if (mine.byHand) {
+		if (mine.byHand > 0) {
 			return
 		}
 		queries.setQueryData<Map<number, number>>(placedKey(list), held => held && new Map(held).set(task, to))
@@ -175,7 +176,7 @@ export function usePutInDepartment() {
 		// A new task that is still being placed by suggestion: the person's choice stands.
 		const placing = placingsOf(queries).get(task)
 		if (placing) {
-			placing.byHand = true
+			placing.byHand++
 		}
 		underway.set(list, (underway.get(list) ?? 0) + 1)
 		// An answer on its way is about the task where it was.
@@ -209,9 +210,10 @@ export function usePutInDepartment() {
 				await criaTaskDepartmentUpdate({path: {task}, body: {department_id: department}})
 			}
 		} catch (error) {
-			// Back to what the server has. The person's choice didn't hold: a suggestion still may.
+			// Back to what the server has. This choice didn't hold: unless another of
+			// the person's does, a suggestion still may.
 			if (placing) {
-				placing.byHand = false
+				placing.byHand--
 			}
 			void queries.invalidateQueries({queryKey: taskDepartmentKey(task), exact: true})
 			throw error
