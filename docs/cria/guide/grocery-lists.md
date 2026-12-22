@@ -38,7 +38,7 @@ Each store remembers on its own, and the way you write an item doesn't matter: "
 
 ## Items the store hasn't seen
 
-<Status milestone="ai" />
+<Status />
 
 On a server with a [language model](/guide/voice-and-ai), an item the store hasn't seen doesn't wait for you: the model picks one of that store's departments for it. The item shows at once under **No department** and moves to its department a few seconds later.
 

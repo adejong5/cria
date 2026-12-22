@@ -16,12 +16,14 @@
 package departments
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -101,10 +103,14 @@ func keep(key string, guess keptGuess) {
 }
 
 // shelvesKey tells one set of departments from another: a store whose
-// departments were added to, renamed or removed is asked about anew.
+// departments were added to, renamed or removed is asked about anew. The
+// order they are walked in is not part of it: where an item is found
+// doesn't change with that.
 func shelvesKey(all []*Department) string {
+	byID := slices.Clone(all)
+	slices.SortFunc(byID, func(a, b *Department) int { return cmp.Compare(a.ID, b.ID) })
 	sum := sha256.New()
-	for _, each := range all {
+	for _, each := range byID {
 		fmt.Fprintf(sum, "%d:%d:%s;", each.ID, len(each.Title), each.Title)
 	}
 	return hex.EncodeToString(sum.Sum(nil)[:12])
