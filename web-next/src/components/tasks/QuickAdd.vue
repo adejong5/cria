@@ -619,7 +619,8 @@ async function savedOfLine(): Promise<Saved | undefined> {
 }
 
 async function submit(): Promise<void> {
-	if (!line.value.trim() || goesTo.value === undefined || busy.value) {
+	// Not while it listens: what is said goes into the line that is there.
+	if (!line.value.trim() || goesTo.value === undefined || busy.value || listening.value) {
 		return
 	}
 	// From here to the end the line can't be changed (the field is read-only, the chips stay):
