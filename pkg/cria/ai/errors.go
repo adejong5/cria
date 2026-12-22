@@ -35,6 +35,8 @@ const (
 	ErrCodeNotAudio            = 90067
 	ErrCodeClipTooLong         = 90068
 	ErrCodeSpeechBusy          = 90069
+	// ErrCodeNoQuestion is package ask's: nothing to answer.
+	ErrCodeNoQuestion = 90070
 )
 
 // ErrNotConfigured means the server has no language model set up.

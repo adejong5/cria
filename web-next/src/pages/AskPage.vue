@@ -1,0 +1,164 @@
+<template>
+	<section class="mx-auto flex max-w-xl flex-col gap-4 px-4 py-8">
+		<h1 class="px-1 text-2xl font-semibold">
+			Ask
+		</h1>
+		<p
+			v-if="!ready"
+			class="px-1 text-muted"
+			data-ask="off"
+		>
+			Questions are answered by a language model, and this server has none that answers right now.
+		</p>
+		<template v-else>
+			<form
+				class="flex items-center gap-2"
+				@submit.prevent="ask"
+			>
+				<input
+					ref="field"
+					v-model="question"
+					type="text"
+					class="min-h-tap min-w-0 flex-1 rounded-card border border-border-strong bg-surface px-3 placeholder:text-muted focus-visible:outline-2 focus-visible:outline-primary-text"
+					placeholder="What is overdue in House?"
+					aria-label="A question about your tasks"
+					:maxlength="MAX_QUESTION"
+					:readonly="asking"
+					autocomplete="off"
+					enterkeyhint="search"
+				>
+				<CButton
+					look="primary"
+					type="submit"
+					:busy="asking"
+					:disabled="!question.trim()"
+				>
+					Ask
+				</CButton>
+			</form>
+			<p class="px-1 text-sm text-muted">
+				It looks things up in the tasks you can see, and changes nothing. An answer can take half a minute.
+			</p>
+			<p
+				v-if="asking"
+				class="px-1 text-muted"
+				role="status"
+			>
+				Looking it up…
+			</p>
+			<p
+				v-else-if="problem"
+				class="px-1 text-danger"
+				role="alert"
+			>
+				{{ problem }}
+			</p>
+			<div
+				v-else-if="reply"
+				class="flex flex-col gap-3"
+				data-ask="reply"
+			>
+				<p class="px-1 text-sm text-muted">
+					{{ asked }}
+				</p>
+				<!-- As text, whatever the model wrote. -->
+				<p
+					class="whitespace-pre-line px-1"
+					role="status"
+					data-ask="answer"
+				>
+					{{ reply.text }}
+				</p>
+				<ul
+					v-if="reply.tasks.length"
+					class="flex flex-col"
+					aria-label="The tasks this is about"
+				>
+					<li
+						v-for="task in reply.tasks"
+						:key="task.id"
+						:data-ask-task="task.id"
+						class="border-b border-border"
+					>
+						<RouterLink
+							:to="{name: 'task', params: {id: task.id}}"
+							class="flex min-h-tap flex-col justify-center rounded-card px-1 py-1.5 hover:bg-primary-soft"
+						>
+							<span :class="task.done ? 'text-muted line-through' : ''">{{ task.title }}</span>
+							<span class="text-sm text-muted">{{ under(task) }}</span>
+						</RouterLink>
+					</li>
+				</ul>
+				<p class="px-1 text-sm text-muted">
+					Written by AI from your tasks. Check what matters.
+				</p>
+			</div>
+		</template>
+	</section>
+</template>
+
+<script setup lang="ts">
+import {onBeforeUnmount, ref, useTemplateRef} from 'vue'
+import {RouterLink} from 'vue-router'
+import {sayProblem} from '@/client/problem'
+import {type AnswerTask, askQuestion, type Reply, useAi} from '@/client/queries/ai'
+import CButton from '@/components/ui/CButton.vue'
+import {dayLabel, instantAt, timeIn} from '@/tasks/days'
+import {useNow} from '@/tasks/now'
+
+// A question about the person's tasks, answered by the server's language
+// model. The last answer is shown; nothing of it is kept.
+
+/** The longest question the server takes. */
+const MAX_QUESTION = 500
+
+const {ready} = useAi()
+const {zone, today} = useNow()
+const field = useTemplateRef<HTMLInputElement>('field')
+
+const question = ref('')
+// The question the answer on screen is to.
+const asked = ref('')
+const reply = ref<Reply | null>(null)
+const asking = ref(false)
+const problem = ref('')
+
+let gone = false
+onBeforeUnmount(() => {
+	gone = true
+})
+
+async function ask(): Promise<void> {
+	const text = question.value.trim()
+	if (!text || asking.value) {
+		return
+	}
+	asking.value = true
+	problem.value = ''
+	try {
+		const answer = await askQuestion(text, zone.value)
+		reply.value = answer
+		asked.value = text
+		question.value = ''
+	} catch (error) {
+		problem.value = sayProblem(error, 'That couldn\'t be answered.')
+	} finally {
+		asking.value = false
+		if (!gone) {
+			field.value?.focus()
+		}
+	}
+}
+
+/** What is under a task's title: its list, and when it is due or that it is done. */
+function under(task: AnswerTask): string {
+	const parts = [task.list]
+	if (task.done) {
+		parts.push('Done')
+	} else if (task.due) {
+		const day = dayLabel(task.due.day, today.value)
+		parts.push(task.due.minutes === null ? day : `${day} ${timeIn(instantAt(task.due.day, task.due.minutes, zone.value), zone.value)}`)
+	}
+	return parts.filter(Boolean).join(' · ')
+}
+</script>

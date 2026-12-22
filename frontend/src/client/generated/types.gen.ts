@@ -220,6 +220,41 @@ export type AdminUserSettingsBody = {
     week_start?: number;
 };
 
+export type AnswerTask = {
+    /**
+     * Whether the task is done.
+     */
+    readonly done?: boolean;
+    /**
+     * The day the task was done, as YYYY-MM-DD. Empty for a task that isn't done.
+     */
+    readonly done_on?: string;
+    /**
+     * The day the task is due, as YYYY-MM-DD in the time zone of the question. Empty for a task without one.
+     */
+    readonly due_date?: string;
+    /**
+     * The time it is due, as HH:MM. Empty for a task that is due on a day, without a time.
+     */
+    readonly due_time?: string;
+    /**
+     * The task's id.
+     */
+    readonly id?: number;
+    /**
+     * That project's title.
+     */
+    readonly list?: string;
+    /**
+     * The id of the project the task is in.
+     */
+    readonly list_id?: number;
+    /**
+     * The task's title.
+     */
+    readonly title?: string;
+};
+
 export type ApiTokenRotateBodyBody = {
     /**
      * A URL to the JSON Schema for this object.
@@ -687,6 +722,21 @@ export type CriaAi = {
     readonly speech?: boolean;
 };
 
+export type CriaAiAskInputBody = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    /**
+     * The question, in the user's words: "what is overdue in House?".
+     */
+    question: string;
+    /**
+     * The IANA time zone the user is in, for what "today" and "last week" mean, and for the days in the answer. Left out: the time zone in the user's settings.
+     */
+    timezone?: string;
+};
+
 export type CriaAiParseTaskInputBody = {
     /**
      * A URL to the JSON Schema for this object.
@@ -704,6 +754,21 @@ export type CriaAiParseTaskInputBody = {
      * The IANA time zone the user is in, for what "today" and "at 8" mean. Left out: the time zone in the user's settings.
      */
     timezone?: string;
+};
+
+export type CriaAnswer = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    /**
+     * The answer, as plain text.
+     */
+    readonly answer?: string;
+    /**
+     * The tasks the answer is about, the ones that matter most first. Every one is a task the user can see.
+     */
+    readonly tasks?: Array<AnswerTask> | null;
 };
 
 export type CriaCalendarEvent = {
@@ -5124,6 +5189,17 @@ export type CreateUserBodyWritable = {
     username?: string;
 };
 
+export type CriaAiAskInputBodyWritable = {
+    /**
+     * The question, in the user's words: "what is overdue in House?".
+     */
+    question: string;
+    /**
+     * The IANA time zone the user is in, for what "today" and "last week" mean, and for the days in the answer. Left out: the time zone in the user's settings.
+     */
+    timezone?: string;
+};
+
 export type CriaAiParseTaskInputBodyWritable = {
     /**
      * The list a task goes to when the sentence names none: the one the user is looking at. It decides whom the task can be given to. Left out or 0: nobody, unless the sentence names a list.
@@ -7448,6 +7524,31 @@ export type CriaAiStatusResponses = {
 };
 
 export type CriaAiStatusResponse = CriaAiStatusResponses[keyof CriaAiStatusResponses];
+
+export type CriaAiAskData = {
+    body: CriaAiAskInputBodyWritable;
+    path?: never;
+    query?: never;
+    url: '/ai/ask';
+};
+
+export type CriaAiAskErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type CriaAiAskError = CriaAiAskErrors[keyof CriaAiAskErrors];
+
+export type CriaAiAskResponses = {
+    /**
+     * OK
+     */
+    200: CriaAnswer;
+};
+
+export type CriaAiAskResponse = CriaAiAskResponses[keyof CriaAiAskResponses];
 
 export type CriaAiParseTaskData = {
     body: CriaAiParseTaskInputBodyWritable;

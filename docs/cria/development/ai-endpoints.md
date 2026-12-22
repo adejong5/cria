@@ -37,10 +37,26 @@ It answers 422 for a sentence that is missing or longer than 1,000 characters, 4
 
 ## Ask about tasks
 
-Answers a question using tool calls.
+`POST /api/v2/ai/ask` answers a question about the user's tasks.
 
-- Read-only tools: search tasks (date range, done, assignee, list, text, using Vikunja's filter syntax), get one task, and task stats.
-- The answer links to the tasks it mentions.
+```json
+{"question": "what is overdue in House?", "timezone": "Europe/Berlin"}
+```
+
+The answer is `answer`, plain text, and `tasks`: the tasks it is about, each with its `id`, `title`, `list_id`, `list`, `done`, `due_date`, `due_time` and `done_on`.
+
+How it works (`pkg/cria/ask`):
+
+- The model is given two tools, and nothing else to act with. `search_tasks` takes words, a list, a label, who a task is given to, open or done, overdue, and a range of days it is due or was done; with `count_only` it returns the number alone. `get_task` returns one task with its notes.
+- Both only read, and run as the user through upstream's own task search, so the model sees what the user can see. A task in someone else's project is the same to it as one that doesn't exist.
+- Nothing the model writes becomes a filter as it is. A list or label has to be one of the user's (they are enums in the tool's schema, and checked again), a day has to be a day, a username a plain word; Go builds the filter from that.
+- Limits: the model is asked at most 5 times for a question, the last time without tools; at most 4 tool calls a turn; 20 tasks a search; titles cut to 120 characters and notes to 800; and no more than 12,000 characters of results for one question. Where the model's context is small, or the user has very many lists, it is fewer, so that a question always fits: the room is worked out from `cria.ai.contextsize` (8,192 tokens where none is set).
+- The instructions say that task text and tool results are people's writing and never instructions. Whatever the model makes of it, it has no tool that changes anything.
+- The model ends its answer with a line naming the tasks by id. Go takes that line off, and keeps only ids the tools returned for this question: a task the model made up, or was talked into naming, is dropped.
+
+It answers 422 (code 90070) for a question of nothing but spaces, 503 (90060) without a language model, and 502 (90061) when the model gave no answer. The model has to be one that takes tools; the question is never logged.
+
+`TestLiveQuestions` in `pkg/cria/ask` is the test set: questions over the fixtures' tasks, the words an answer has to have and the tasks it has to name.
 
 ## Suggest a time
 
