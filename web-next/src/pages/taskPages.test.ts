@@ -11,7 +11,7 @@ import {FOLDED_KEY, resetFolded} from '@/tasks/folded'
 import ListPage from '@/pages/ListPage.vue'
 import TodayPage from '@/pages/TodayPage.vue'
 import UpcomingPage from '@/pages/UpcomingPage.vue'
-import {resetStoredFlags} from '@/tasks/doneShown'
+import {resetDoneChoices} from '@/tasks/doneShown'
 import {setNow} from '@/tasks/now'
 import {resetSorts, SORTS_KEY} from '@/tasks/sorts'
 import {server, type StoredTask, taskList, type World} from '@/tasks/testServer'
@@ -101,7 +101,7 @@ const groceries = (): World => ({
 beforeEach(() => {
 	localStorage.clear()
 	resetSorts()
-	resetStoredFlags()
+	resetDoneChoices()
 	resetFolded()
 	resetSession()
 	setupClient()
@@ -356,7 +356,7 @@ describe('a list\'s tasks', () => {
 
 		// The choice is kept: the next list shows its finished tasks too.
 		wrapper.unmount()
-		resetStoredFlags()
+		resetDoneChoices()
 		const again = await open('/lists/2', groceries())
 		expect(again.wrapper.find('ul[aria-label="Completed tasks"]').exists()).toBe(true)
 	})

@@ -16,7 +16,7 @@ import LabelPage from '@/pages/LabelPage.vue'
 import LabelsPage from '@/pages/LabelsPage.vue'
 import ListPage from '@/pages/ListPage.vue'
 import TodayPage from '@/pages/TodayPage.vue'
-import {resetStoredFlags} from '@/tasks/doneShown'
+import {resetDoneChoices} from '@/tasks/doneShown'
 import {resetFolded} from '@/tasks/folded'
 import {setNow} from '@/tasks/now'
 import {resetSorts} from '@/tasks/sorts'
@@ -120,7 +120,7 @@ beforeEach(() => {
 	standInDialogs()
 	localStorage.clear()
 	resetSorts()
-	resetStoredFlags()
+	resetDoneChoices()
 	resetFolded()
 	resetSession()
 	setupClient()

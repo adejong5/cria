@@ -13,7 +13,7 @@ import {useToasts} from '@/components/ui/toasts'
 import {standInDialogs} from '@/lists/testServer'
 import ListPage from '@/pages/ListPage.vue'
 import TodayPage from '@/pages/TodayPage.vue'
-import {resetStoredFlags} from '@/tasks/doneShown'
+import {resetDoneChoices} from '@/tasks/doneShown'
 import {resetFolded} from '@/tasks/folded'
 import {setNow} from '@/tasks/now'
 import {resetSorts, SORTS_KEY} from '@/tasks/sorts'
@@ -110,7 +110,7 @@ beforeEach(() => {
 	standInDialogs()
 	localStorage.clear()
 	resetSorts()
-	resetStoredFlags()
+	resetDoneChoices()
 	resetFolded()
 	resetSession()
 	setupClient()
@@ -455,7 +455,7 @@ describe('a store', () => {
 		expect(walk(wrapper)[0]).toBe('Produce: Apples, Bananas')
 		wrapper.unmount()
 
-		resetStoredFlags()
+		resetDoneChoices()
 		const again = await open(shop())
 		expect(checkedOff(again.wrapper)).toEqual([])
 		// What is hidden isn't asked for either.
@@ -475,6 +475,11 @@ describe('a store', () => {
 		const inbox = await open(shop(), '/inbox')
 		expect(inbox.wrapper.find('h1').text()).toBe('Inbox')
 		expect(inbox.wrapper.find('button[aria-haspopup="menu"][aria-label^="More for"]').exists()).toBe(false)
+		inbox.wrapper.unmount()
+		// Nor when it is opened by its id, as a link to a list does.
+		const byId = await open(shop(), '/lists/1')
+		expect(byId.wrapper.find('h1').text()).toBe('Inbox')
+		expect(byId.wrapper.find('button[aria-haspopup="menu"][aria-label^="More for"]').exists()).toBe(false)
 	})
 
 	it('keeps the way to its departments when nothing is left to get', async () => {

@@ -10,9 +10,9 @@
 				/>
 				{{ heading }}
 			</h1>
-			<!-- Not for the inbox: it is none of the list of lists, and has no menu there either. -->
+			<!-- Not for the inbox, by whatever address: it is none of the list of lists, and has no menu there either. -->
 			<ListMenu
-				v-if="wanted && !inbox"
+				v-if="wanted && !isInbox"
 				:id="wanted"
 				:key="wanted"
 			/>
@@ -59,6 +59,8 @@ const route = useRoute()
 const {user} = useSession()
 const lists = useLists()
 const inbox = computed(() => route.name === 'inbox')
+// The inbox is a list too, and can be opened by its id as any list can.
+const isInbox = computed(() => inbox.value || wanted.value === user.value?.settings?.default_project_id)
 const wanted = computed(() => inbox.value ? user.value?.settings?.default_project_id : Number(route.params.id))
 const list = computed(() => lists.data.value?.find(each => each.id === wanted.value))
 const colour = computed(() => cssColour(list.value?.hex_color))

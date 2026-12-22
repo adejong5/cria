@@ -1,5 +1,8 @@
 import {storedFlag} from '@/storedFlag'
 
+// The two choices about finished tasks being in sight: below a list's open
+// tasks, and at the bottom of a store.
+
 // Whether lists show their finished tasks below the open ones. One choice
 // for every list, kept in this browser.
 
@@ -22,8 +25,8 @@ export function useCheckedOffHidden() {
 	return {hidden: checkedOffHidden.value, set: checkedOffHidden.set}
 }
 
-/** For tests: as they are read from storage now. */
-export function resetStoredFlags(): void {
+/** For tests: both choices about finished tasks, as they are read from storage now. */
+export function resetDoneChoices(): void {
 	doneShown.reset()
 	checkedOffHidden.reset()
 }
