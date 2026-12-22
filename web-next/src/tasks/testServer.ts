@@ -426,11 +426,8 @@ export function server(world: World) {
 			if (world.refuses?.(path, input.method)) {
 				return problem(500, 'Internal Server Error')
 			}
-			// As the server does: the days and the names in order, and only names someone has.
+			// As the server does: the days and the names in order.
 			const saved = body as {work_days: number[], shared_with: string[]}
-			if (saved.shared_with.some(name => name.startsWith('nobody'))) {
-				return problem(422, 'invalid hours: nobody here has the username', 90075)
-			}
 			world.ai = {ready: false, ...world.ai, hours: {...saved, work_days: [...saved.work_days].sort(), shared_with: [...saved.shared_with].sort()}}
 			return json(world.ai.hours)
 		}

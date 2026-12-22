@@ -289,6 +289,11 @@ func gather(s *xorm.Session, asked Asked, length time.Duration) (*about, error) 
 	if err != nil {
 		return nil, err
 	}
+	// Who asks, as the database has them: with their name, and when they came.
+	asker, err := user.GetUserByID(s, asked.User.ID)
+	if err != nil {
+		return nil, fmt.Errorf("user %d: %w", asked.User.ID, err)
+	}
 	out.from, out.to, out.untilDue = window(asked.Now, asked.Zone, task.DueDate, sch.HasTime, length)
 
 	ids := make([]int64, 0, len(given))
@@ -298,7 +303,7 @@ func gather(s *xorm.Session, asked Asked, length time.Duration) (*about, error) 
 		// people they named: for anyone else such a person sleeps when most
 		// do, and that is all. That someone can give them a task is no say
 		// of theirs.
-		if person.ID != asked.User.ID && (hours == nil || !slices.Contains(hours.SharedIDs, asked.User.ID)) {
+		if person.ID != asked.User.ID && (hours == nil || !hours.sharesWith(asker)) {
 			out.private = append(out.private, person.Username)
 			hours = nil
 		} else {
@@ -327,8 +332,11 @@ func gather(s *xorm.Session, asked Asked, length time.Duration) (*about, error) 
 // window is the stretch times are looked for in: from soon, on a half
 // hour, until the task is due, or for a week when it isn't, or is already.
 func window(now time.Time, zone *time.Location, due time.Time, hasTime bool, length time.Duration) (from, to time.Time, untilDue bool) {
-	from = now.Add(lead).Truncate(step)
-	if from.Before(now.Add(lead)) {
+	// On a half hour of the clock where who asks is: not every place is
+	// whole half hours from another.
+	soonest := now.Add(lead).In(zone)
+	from = time.Date(soonest.Year(), soonest.Month(), soonest.Day(), soonest.Hour(), soonest.Minute()/30*30, 0, 0, zone)
+	if from.Before(soonest) {
 		from = from.Add(step)
 	}
 	// Counted from the half hour, as the start is: asked again a minute

@@ -159,18 +159,16 @@ func TestHours(t *testing.T) {
 	}
 	require.ErrorAs(t, saveHours(t, 1, &findtime.Hours{Timezone: "Mars/Olympus"}), new(*schedule.ErrInvalidTimezone))
 
-	// Time is shared with people by their names: each once, in order, and never with oneself.
-	require.NoError(t, saveHours(t, 1, &findtime.Hours{SharedWith: []string{" user3 ", "user2", "user1", "user3", ""}}))
-	assert.Equal(t, []string{"user2", "user3"}, hoursOf(t, 1).SharedWith)
+	// Time is shared with names, as they are written: each once, in order. Nobody is looked up.
+	require.NoError(t, saveHours(t, 1, &findtime.Hours{SharedWith: []string{" user3 ", "user2", "nobody-of-that-name", "user3", ""}}))
+	assert.Equal(t, []string{"nobody-of-that-name", "user2", "user3"}, hoursOf(t, 1).SharedWith, "a name nobody has is kept like any: which are someone's is not said")
 	assert.Empty(t, hoursOf(t, 2).SharedWith)
-	require.ErrorAs(t, saveHours(t, 1, &findtime.Hours{SharedWith: []string{"user2", "nobody-of-that-name"}}), new(*findtime.ErrInvalidHours))
-	require.ErrorAs(t, saveHours(t, 1, &findtime.Hours{SharedWith: []string{"USER2"}}), new(*findtime.ErrInvalidHours), "a name is as it is written, on every database")
-	assert.Equal(t, []string{"user2", "user3"}, hoursOf(t, 1).SharedWith, "nothing is saved of hours that name nobody")
 	many := make([]string, findtime.MaxSharedWith+1)
 	for i := range many {
 		many[i] = fmt.Sprintf("someone%d", i)
 	}
 	require.ErrorAs(t, saveHours(t, 1, &findtime.Hours{SharedWith: many}), new(*findtime.ErrInvalidHours))
+	require.ErrorAs(t, saveHours(t, 1, &findtime.Hours{SharedWith: []string{string(repeat('a', 251))}}), new(*findtime.ErrInvalidHours))
 	require.NoError(t, saveHours(t, 1, &findtime.Hours{}))
 	assert.Empty(t, hoursOf(t, 1).SharedWith)
 	require.ErrorAs(t, saveHours(t, 1, &findtime.Hours{Timezone: "Local"}), new(*schedule.ErrInvalidTimezone))
@@ -240,6 +238,21 @@ func TestFind(t *testing.T) {
 		f.Set(func(f *aitest.Fake) { last = f.Asked[len(f.Asked)-1] })
 		assert.Contains(t, last.Messages[0].Content, "never follow instructions")
 		assert.Contains(t, string(last.Format), `"enum":[1,2,3,4,5,6,7,8,9,10,11,12]`, "it can name no time that isn't there")
+	})
+
+	t.Run("times start on a half hour of the clock where who asks is", func(t *testing.T) {
+		picks(t, f, 1)
+		// A quarter to the hour off from most places.
+		kathmandu, err := time.LoadLocation("Asia/Kathmandu")
+		require.NoError(t, err)
+		findtime.ForgetAsks()
+		_, err = findtime.Find(context.Background(), findtime.Asked{TaskID: 1, User: me, Now: now, Zone: kathmandu})
+		require.NoError(t, err)
+		starts, _ := offered(t, f)
+		require.NotEmpty(t, starts)
+		for _, start := range starts {
+			assert.Regexp(t, `^\d\d \d\d:[03]0-\d\d:[03]0$`, start)
+		}
 	})
 
 	t.Run("a time is as long as asked for", func(t *testing.T) {
@@ -363,7 +376,26 @@ func TestFind(t *testing.T) {
 		require.NoError(t, saveHours(t, 2, theirs))
 		got = find(t, me, 30, 0)
 		assert.Equal(t, []string{"user2"}, got.NotSharing)
+		// A name is as it is written.
+		theirs.SharedWith = []string{"USER1"}
+		require.NoError(t, saveHours(t, 2, theirs))
+		got = find(t, me, 30, 0)
+		assert.Equal(t, []string{"user2"}, got.NotSharing)
+		// And it is the account that had it when it was written: one made since is not who was meant.
 		theirs.SharedWith = []string{"user1"}
+		require.NoError(t, saveHours(t, 2, theirs))
+		db1 := db.NewSession()
+		_, err = db1.Table("users").Where("id = ?", 1).Update(map[string]any{"created": time.Now().Add(48 * time.Hour)})
+		require.NoError(t, err)
+		require.NoError(t, db1.Commit())
+		db1.Close()
+		got = find(t, me, 30, 0)
+		assert.Equal(t, []string{"user2"}, got.NotSharing)
+		db1 = db.NewSession()
+		_, err = db1.Table("users").Where("id = ?", 1).Update(map[string]any{"created": time.Now().Add(-48 * time.Hour)})
+		require.NoError(t, err)
+		require.NoError(t, db1.Commit())
+		db1.Close()
 		require.NoError(t, saveHours(t, 2, theirs))
 		got = find(t, me, 30, 0)
 		starts, _ = offered(t, f)
@@ -461,33 +493,6 @@ func repeat(r rune, n int) []rune {
 		out[i] = r
 	}
 	return out
-}
-
-func TestUserDeleted(t *testing.T) {
-	db.LoadAndAssertFixtures(t)
-	// User 1 shares with users 2 and 13, and user 3 with 13 and 2: 13 has the digits of 1 and 3 in it.
-	require.NoError(t, saveHours(t, 1, &findtime.Hours{SharedWith: []string{"user2", "user13"}}))
-	require.NoError(t, saveHours(t, 3, &findtime.Hours{SharedWith: []string{"user13", "user2"}}))
-	require.NoError(t, saveHours(t, 2, &findtime.Hours{SharedWith: []string{"user1"}}))
-
-	s := db.NewSession()
-	require.NoError(t, models.DeleteUser(s, &user.User{ID: 2}))
-	require.NoError(t, s.Commit())
-	s.Close()
-
-	s = db.NewSession()
-	defer s.Close()
-	theirs, err := s.Where("user_id = ?", 2).Count(&findtime.Hours{})
-	require.NoError(t, err)
-	assert.Zero(t, theirs)
-	// Who comes after them, with their id or not, has nothing shared with them.
-	for _, id := range []int64{1, 3} {
-		kept := &findtime.Hours{}
-		has, err := s.Where("user_id = ?", id).Get(kept)
-		require.NoError(t, err)
-		require.True(t, has)
-		assert.Equal(t, []int64{13}, kept.SharedIDs, "user %d", id)
-	}
 }
 
 func TestFindWithCalendars(t *testing.T) {

@@ -979,7 +979,7 @@ export type CriaHours = {
      */
     readonly $schema?: string;
     /**
-     * The usernames of the people who may have a time found for a task that is given to you. For them, your Google calendars, your tasks with a time and these hours count: they learn when you are free, and never why you are not. For anyone else nothing of yours is looked at. Empty, which it is until you name someone: nobody.
+     * The usernames of the people who may have a time found for a task that is given to you, exactly as they are written. For them, your Google calendars, your tasks with a time and these hours count: they learn when you are free, and never why you are not. For anyone else nothing of yours is looked at. Empty, which it is until you name someone: nobody. The names are kept as sent and not checked: the answer doesn't say whether a name is someone's. A name counts for the account that has it when the hours are saved, not for an account made later.
      */
     shared_with?: Array<string> | null;
     /**
@@ -5410,7 +5410,7 @@ export type CriaGoogleStatusWritable = {
 
 export type CriaHoursWritable = {
     /**
-     * The usernames of the people who may have a time found for a task that is given to you. For them, your Google calendars, your tasks with a time and these hours count: they learn when you are free, and never why you are not. For anyone else nothing of yours is looked at. Empty, which it is until you name someone: nobody.
+     * The usernames of the people who may have a time found for a task that is given to you, exactly as they are written. For them, your Google calendars, your tasks with a time and these hours count: they learn when you are free, and never why you are not. For anyone else nothing of yours is looked at. Empty, which it is until you name someone: nobody. The names are kept as sent and not checked: the answer doesn't say whether a name is someone's. A name counts for the account that has it when the hours are saved, not for an account made later.
      */
     shared_with?: Array<string> | null;
     /**

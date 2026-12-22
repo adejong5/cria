@@ -297,11 +297,11 @@ describe('hours kept free of tasks', () => {
 		// As the server has them.
 		expect((shared.element as HTMLInputElement).value).toBe('robin, sam')
 
-		// A name nobody has is not saved, and what was there shows again.
-		await shared.setValue('nobody-here')
+		// Emptied: nobody.
+		await shared.setValue(' ')
 		await flushPromises()
-		expect(wrapper.text()).toContain('nobody here has the username')
-		expect((shared.element as HTMLInputElement).value).toBe('robin, sam')
+		expect((hours(sent)[1] as {shared_with: string[]}).shared_with).toEqual([])
+		expect((shared.element as HTMLInputElement).value).toBe('')
 	})
 
 	it('show what was there again when a change isn\'t saved, or is no time', async () => {

@@ -66,7 +66,7 @@ What counts as taken, for you and for everyone who shares with you:
 Set your own hours under **Settings**, in **Hours kept free of tasks**. Until you do, Cria takes it that you sleep from 10 pm to 7 am and keeps no working hours free.
 
 - Times are looked for until the task is due. A task with no due date, or one that is overdue, gets the week ahead.
-- Nothing of someone else's is looked at unless they have named you under **People who may find a time for tasks that are given to me**, in the same part of their settings. Otherwise Cria says under the times that they don't share with you, and the times may not suit them. Someone who shares shows only when they are free, never what they are doing.
+- Nothing of someone else's is looked at unless they have named you under **People who may find a time for tasks that are given to me**, in the same part of their settings. Otherwise Cria says under the times that they don't share with you, and the times may not suit them. Someone who shares shows only when they are free, never what they are doing. Usernames have to be written exactly, capitals too: Cria doesn't say whether a name is someone's.
 - If someone who shares hasn't linked a Google account, Cria says so under the times. Their tasks and hours still count.
 - The times themselves come from the calendars, tasks and hours, not from the AI. The AI only chooses which three to show and says why, and it sees nothing of anyone's calendar.
 

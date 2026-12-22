@@ -63,7 +63,7 @@
 				@change="setShared($event.target as HTMLInputElement)"
 			>
 			<span class="font-normal text-muted">
-				They see times when you are free, by your calendars, your tasks with a time and these hours, and never what you are doing at another time. For anyone else, nothing of yours is looked at.
+				They see times when you are free, by your calendars, your tasks with a time and these hours, and never what you are doing at another time. For anyone else, nothing of yours is looked at. Write each username exactly: Cria doesn't say whether a name is someone's.
 			</span>
 		</label>
 	</SettingsSection>
@@ -103,13 +103,13 @@ const {zone} = useNow()
 const {attempt, said, problem} = useAttempt()
 
 /** Saves the hours with a change, as hours in the time zone the person is in now. */
-function save(change: Partial<Hours>, failed = 'That couldn\'t be saved. Try again.'): Promise<boolean> {
+function save(change: Partial<Hours>): Promise<boolean> {
 	// As they show now: with a change that is still being saved.
 	const now = hours.data.value
 	if (!now) {
 		return Promise.resolve(false)
 	}
-	return attempt('Your hours are saved.', failed, () => saving.mutateAsync({...now, ...change, timezone: zone.value}))
+	return attempt('Your hours are saved.', 'That couldn\'t be saved. Try again.', () => saving.mutateAsync({...now, ...change, timezone: zone.value}))
 }
 
 async function setTime(field: Time, input: HTMLInputElement): Promise<void> {
@@ -122,8 +122,8 @@ async function setTime(field: Time, input: HTMLInputElement): Promise<void> {
 
 async function setShared(input: HTMLInputElement): Promise<void> {
 	const names = [...new Set(input.value.split(/[\s,;]+/).map(name => name.replace(/^@/, '')).filter(Boolean))]
-	// A name that nobody has is not saved: what was there shows again.
-	if (!await save({shared_with: names}, 'That couldn\'t be saved. Check that each is someone\'s username.')) {
+	// One that wasn't saved is not in effect: what was there shows again.
+	if (!await save({shared_with: names})) {
 		input.value = (hours.data.value?.shared_with ?? []).join(', ')
 	}
 }
