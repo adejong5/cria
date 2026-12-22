@@ -178,14 +178,18 @@ export function listOf(line: string, style: Style, knownList: Known['list'], ski
 }
 
 /**
- * Reads a line. `now` is the moment "today" and "in two hours" count
- * from, by this device's clock. `from` is the day a repeat counts from
- * when the line says no day: the day the line is for, or today where
- * the person is. `zoned` says the day and the time of day a moment ("in
- * two hours") is at where the person is; without it they are this
- * device's.
- */
-export function read(line: string, style: Style, known: Known, skipped: Skipped = NOTHING_SKIPPED, now: Date = new Date(), from: Day = dayOn(now), zoned?: (instant: Date) => {day: Day, minutes: number}): Read {
+/** When and where a line is read. */
+export interface Reading {
+	/** The moment "today" and "in two hours" count from, by this device's clock. Now, when it is left out. */
+	now?: Date
+	/** The day a repeat counts from when the line says no day: the day the line is for, or today where the person is. The device's today, when it is left out. */
+	from?: Day
+	/** The day and the time of day a moment ("in two hours") is at where the person is. This device's, when it is left out. */
+	zoned?: (instant: Date) => {day: Day, minutes: number}
+}
+
+/** Reads a line. */
+export function read(line: string, style: Style, known: Known, skipped: Skipped = NOTHING_SKIPPED, {now = new Date(), from = dayOn(now), zoned}: Reading = {}): Read {
 	const whole = line.trim()
 	if (quoted(whole)) {
 		return {...NOTHING, title: whole.slice(1, -1)}

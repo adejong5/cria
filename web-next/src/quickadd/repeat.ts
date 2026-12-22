@@ -27,8 +27,11 @@ function yearly(month: number, date: number): Rule | null {
 }
 
 // How words for a day begin: what the date's reader may take after these.
+// A number that is a time ("9am", "9:30") or a date ("5 jan", "17/01", "2027-01-17"): in
+// "the weekly 2 reports" and "1:1" it is neither.
+const NUMBERED = `(?:[0-9]{1,2}(?::[0-9]{2})? ?(?:am|pm)|[0-9]{1,2}:[0-9]{2}|[0-9]{1,2}/[0-9]{1,2}(?:/[0-9]{2,4})?|[0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{1,2}(?:st|nd|rd|th)?(?: of)? ${MONTH})`
 // Whole words: "monitor" is no Monday.
-const DATED = `(?:[0-9]|(?:today|tomorrow|tonight|next|${MONTH}|${DAY})(?=$| ))`
+const DATED = `(?:${NUMBERED}|today|tomorrow|tonight|next|${MONTH}|${DAY})(?=$| )`
 // "Every week starting 5 Jan": the day it starts is the day it is due, and is read as that.
 // Only before a day: in "every Monday from home", "from" is a word of the title.
 const STARTING = `(?: (?:starting|from)(?= ${DATED}))?`

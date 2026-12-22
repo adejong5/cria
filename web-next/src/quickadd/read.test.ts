@@ -10,7 +10,7 @@ const known: Known = {
 	person: name => name.toLowerCase() === 'sam',
 }
 const skip = (some: Partial<Skipped>): Skipped => ({...NOTHING_SKIPPED, ...some})
-const due = (line: string) => read(line, 'todoist', known, NOTHING_SKIPPED, NOW)
+const due = (line: string) => read(line, 'todoist', known, NOTHING_SKIPPED, {now: NOW})
 
 // Upstream's parser asks the clock itself for "today".
 beforeEach(() => vi.useFakeTimers({toFake: ['Date'], now: NOW}))
@@ -19,8 +19,8 @@ afterEach(() => vi.useRealTimers())
 describe('reading a line', () => {
 	it('reads the guide\'s example in both sets of shortcuts', () => {
 		const expected = {title: 'Pick up the dry cleaning', due: {day: '2026-12-19', minutes: 17 * 60, instant: null}, list: 'House', priority: 3, labels: ['errands'], people: [], repeat: null}
-		expect(read('Pick up the dry cleaning tomorrow at 5pm *errands +House !2', 'vikunja', known, NOTHING_SKIPPED, NOW)).toEqual(expected)
-		expect(read('Pick up the dry cleaning tomorrow at 5pm @errands #House !2', 'todoist', known, NOTHING_SKIPPED, NOW)).toEqual(expected)
+		expect(read('Pick up the dry cleaning tomorrow at 5pm *errands +House !2', 'vikunja', known, NOTHING_SKIPPED, {now: NOW})).toEqual(expected)
+		expect(read('Pick up the dry cleaning tomorrow at 5pm @errands #House !2', 'todoist', known, NOTHING_SKIPPED, {now: NOW})).toEqual(expected)
 	})
 
 	it.each([
@@ -91,9 +91,9 @@ describe('reading a line', () => {
 
 	it('leaves what was taken back as words, and still reads the rest', () => {
 		const line = 'Read Tomorrow never dies tomorrow @film @later #Work +sam !2'
-		expect(read(line, 'todoist', known, skip({due: true}), NOW)).toMatchObject({title: 'Read Tomorrow never dies tomorrow', due: null, list: 'Work'})
-		expect(read(line, 'todoist', known, skip({labels: ['FILM']}), NOW)).toMatchObject({title: 'Read never dies @film', labels: ['later']})
-		expect(read(line, 'todoist', known, skip({list: true, priority: true, people: ['sam']}), NOW)).toMatchObject({title: 'Read never dies #Work +sam !2', list: null, priority: null, people: [], repeat: null})
+		expect(read(line, 'todoist', known, skip({due: true}), {now: NOW})).toMatchObject({title: 'Read Tomorrow never dies tomorrow', due: null, list: 'Work'})
+		expect(read(line, 'todoist', known, skip({labels: ['FILM']}), {now: NOW})).toMatchObject({title: 'Read never dies @film', labels: ['later']})
+		expect(read(line, 'todoist', known, skip({list: true, priority: true, people: ['sam']}), {now: NOW})).toMatchObject({title: 'Read never dies #Work +sam !2', list: null, priority: null, people: [], repeat: null})
 	})
 
 	it('reads nothing from a line in quotes, or one that would have no title left', () => {
@@ -158,13 +158,13 @@ describe('reading a line', () => {
 	})
 
 	it('counts a repeat without a day from the day it is given', () => {
-		const from = (line: string) => read(line, 'todoist', known, NOTHING_SKIPPED, NOW, '2026-12-25').due?.day
+		const from = (line: string) => read(line, 'todoist', known, NOTHING_SKIPPED, {now: NOW, from: '2026-12-25'}).due?.day
 		expect(from('Bins every week')).toBe('2026-12-25')
 		expect(from('Bins every monday')).toBe('2026-12-28')
 		// A day the line says counts before it.
 		expect(from('Bins every monday tomorrow')).toBe('2026-12-21')
 		// A time alone says no day.
-		expect(read('Standup every weekday at 9am', 'todoist', known, NOTHING_SKIPPED, NOW, '2026-12-25').due).toEqual({day: '2026-12-25', minutes: 9 * 60, instant: null})
+		expect(read('Standup every weekday at 9am', 'todoist', known, NOTHING_SKIPPED, {now: NOW, from: '2026-12-25'}).due).toEqual({day: '2026-12-25', minutes: 9 * 60, instant: null})
 		expect(from('Standup every monday at 9am')).toBe('2026-12-28')
 		expect(from('Standup every monday tomorrow at 9am')).toBe('2026-12-21')
 	})
@@ -173,7 +173,7 @@ describe('reading a line', () => {
 		// Half past eleven at night on the device; where the person is, it is already Saturday.
 		const late = new Date(2026, 11, 18, 23, 30)
 		const ahead = (instant: Date) => ({day: instant.getDate() === 19 ? '2026-12-20' : '2026-12-19', minutes: 90})
-		const found = read('Check every week in 2 hours', 'todoist', known, NOTHING_SKIPPED, late, '2026-12-19', ahead)
+		const found = read('Check every week in 2 hours', 'todoist', known, NOTHING_SKIPPED, {now: late, from: '2026-12-19', zoned: ahead})
 		expect(found.due).toMatchObject({day: '2026-12-20', minutes: 90})
 		expect(rruleOf(found.repeat!)).toBe('FREQ=WEEKLY;BYDAY=SU')
 	})
@@ -189,6 +189,11 @@ describe('reading a line', () => {
 		// One word is a repeat at the end of the line or before its day or time, and a word of the title anywhere else.
 		expect(due('Write the weekly report')).toMatchObject({title: 'Write the weekly report', due: null, repeat: null})
 		// A word that only begins like a day or a month is neither.
+		// Nor is a number a day or a time for being a number.
+		expect(due('Prep weekly 1:1 notes')).toMatchObject({title: 'Prep weekly 1:1 notes', due: null, repeat: null})
+		expect(due('Send the weekly 2 reports')).toMatchObject({title: 'Send the weekly 2 reports', repeat: null})
+		expect(due('Backup weekly 9:30')).toMatchObject({repeat: {unit: 'WEEKLY'}})
+		expect(due('Work every monday from 9 to 5')).toMatchObject({title: 'Work from 9 to 5'})
 		expect(due('Check the weekly monitor')).toMatchObject({title: 'Check the weekly monitor', due: null, repeat: null})
 		expect(due('Prepare the weekly decks')).toMatchObject({title: 'Prepare the weekly decks', due: null, repeat: null})
 		expect(due('Sail every week from marseille')).toMatchObject({title: 'Sail from marseille'})
@@ -203,11 +208,11 @@ describe('reading a line', () => {
 	})
 
 	it('reads a repeat that was taken back, or whose date was, as words', () => {
-		expect(read('Pay rent every week', 'todoist', known, skip({repeat: true}), NOW)).toMatchObject({title: 'Pay rent every week', due: null, repeat: null})
-		expect(read('Pay rent every week', 'todoist', known, skip({due: true}), NOW)).toMatchObject({title: 'Pay rent every week', due: null, repeat: null})
+		expect(read('Pay rent every week', 'todoist', known, skip({repeat: true}), {now: NOW})).toMatchObject({title: 'Pay rent every week', due: null, repeat: null})
+		expect(read('Pay rent every week', 'todoist', known, skip({due: true}), {now: NOW})).toMatchObject({title: 'Pay rent every week', due: null, repeat: null})
 		// "17th" alone would be a date: as words of a repeat taken back it is none.
-		expect(read('Pay rent every 17th', 'todoist', known, skip({repeat: true}), NOW)).toMatchObject({title: 'Pay rent every 17th', due: null, repeat: null})
-		expect(read('Pay rent every 17th tomorrow', 'todoist', known, skip({repeat: true}), NOW)).toMatchObject({title: 'Pay rent every 17th', due: {day: '2026-12-19'}, repeat: null})
+		expect(read('Pay rent every 17th', 'todoist', known, skip({repeat: true}), {now: NOW})).toMatchObject({title: 'Pay rent every 17th', due: null, repeat: null})
+		expect(read('Pay rent every 17th tomorrow', 'todoist', known, skip({repeat: true}), {now: NOW})).toMatchObject({title: 'Pay rent every 17th', due: {day: '2026-12-19'}, repeat: null})
 	})
 
 	it('doesn\'t take a number in the title for a date', () => {

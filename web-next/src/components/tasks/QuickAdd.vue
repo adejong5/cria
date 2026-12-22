@@ -179,8 +179,10 @@ function reading(anyone = false, skip: Skipped = skipped.value): Read {
 	}
 	// A repeat without a day counts from the day the line is for, or from today where the person is.
 	// "In two hours" is a moment: its day and time are what the clocks show then where the person is.
-	return read(line.value, style.value, {list: knownList, person: name => anyone || personNamed(name) !== undefined}, skip, new Date(), props.due ?? today.value,
-		at => ({day: dayIn(at, zone.value), minutes: minutesIn(at, zone.value)}))
+	return read(line.value, style.value, {list: knownList, person: name => anyone || personNamed(name) !== undefined}, skip, {
+		from: props.due ?? today.value,
+		zoned: at => ({day: dayIn(at, zone.value), minutes: minutesIn(at, zone.value)}),
+	})
 }
 
 const clock = useClock()
