@@ -163,6 +163,19 @@ describe('reading a line', () => {
 		expect(from('Bins every monday')).toBe('2026-12-28')
 		// A day the line says counts before it.
 		expect(from('Bins every monday tomorrow')).toBe('2026-12-21')
+		// A time alone says no day.
+		expect(read('Standup every weekday at 9am', 'todoist', known, NOTHING_SKIPPED, NOW, '2026-12-25').due).toEqual({day: '2026-12-25', minutes: 9 * 60, instant: null})
+		expect(from('Standup every monday at 9am')).toBe('2026-12-28')
+		expect(from('Standup every monday tomorrow at 9am')).toBe('2026-12-21')
+	})
+
+	it('names a repeat by the day a moment is on where the person is', () => {
+		// Half past eleven at night on the device; where the person is, it is already Saturday.
+		const late = new Date(2026, 11, 18, 23, 30)
+		const ahead = (instant: Date) => ({day: instant.getDate() === 19 ? '2026-12-20' : '2026-12-19', minutes: 90})
+		const found = read('Check every week in 2 hours', 'todoist', known, NOTHING_SKIPPED, late, '2026-12-19', ahead)
+		expect(found.due).toMatchObject({day: '2026-12-20', minutes: 90})
+		expect(rruleOf(found.repeat!)).toBe('FREQ=WEEKLY;BYDAY=SU')
 	})
 
 	it('leaves words that are no repeat as they are', () => {

@@ -82,7 +82,24 @@ const dayOn = (date: Date): Day => `${date.getFullYear()}-${two(date.getMonth() 
 // private use area: nobody types it, and no reader takes it for a word.
 const HELD = '\uE000'
 
-function dueFrom(text: string, now: Date): {due: ReadDue, rest: string} | null {
+// What the parser takes for a time of day and nothing else: "at 9am".
+const TIME_ALONE = /^\s*(?:at|@) [0-9][0-9:.]*\s?(?:am|pm|a\.m\.|p\.m\.)?\s*$/i
+
+/** What was taken out of a line to make another of it: the part between what both begin and end with. */
+function taken(from: string, left: string): string {
+	let start = 0
+	while (start < left.length && from[start] === left[start]) {
+		start++
+	}
+	let end = 0
+	while (end < left.length - start && from[from.length - 1 - end] === left[left.length - 1 - end]) {
+		end++
+	}
+	return from.slice(start, from.length - end)
+}
+
+/** The date a line says, and whether it said a time of day and no day (`timeAlone`): the day is then today's. */
+function dueFrom(text: string, now: Date): {due: ReadDue, rest: string, timeAlone: boolean} | null {
 	// A copy: upstream's parser changes the date it is given.
 	const {date, newText} = parseDate(text, new Date(now))
 	if (date === null || Number.isNaN(date.getTime())) {
@@ -104,6 +121,7 @@ function dueFrom(text: string, now: Date): {due: ReadDue, rest: string} | null {
 			instant: fromNow ? date : null,
 		},
 		rest: newText,
+		timeAlone: TIME_ALONE.test(taken(text, newText)),
 	}
 }
 
@@ -112,8 +130,9 @@ function dueFrom(text: string, now: Date): {due: ReadDue, rest: string} | null {
  * from the day the line says, or from the day a line without one is for.
  * The time the line says stays.
  */
-function firstDue(rule: Rule, said: ReadDue | null, otherwise: Day): ReadDue {
-	const from = said?.day ?? otherwise
+function firstDue(rule: Rule, said: ReadDue | null, timeAlone: boolean, otherwise: Day): ReadDue {
+	// "At 9am" says a time, on whatever day it is: the day is not the line's to say.
+	const from = said && !timeAlone ? said.day : otherwise
 	const day = firstOn(rule, from)
 	// "In two hours" is a moment of one day: on another day it is that time of day.
 	return {day, minutes: said?.minutes ?? null, instant: day === from ? said?.instant ?? null : null}
@@ -162,9 +181,11 @@ export function listOf(line: string, style: Style, knownList: Known['list'], ski
  * Reads a line. `now` is the moment "today" and "in two hours" count
  * from, by this device's clock. `from` is the day a repeat counts from
  * when the line says no day: the day the line is for, or today where
- * the person is.
+ * the person is. `zoned` says the day and the time of day a moment ("in
+ * two hours") is at where the person is; without it they are this
+ * device's.
  */
-export function read(line: string, style: Style, known: Known, skipped: Skipped = NOTHING_SKIPPED, now: Date = new Date(), from: Day = dayOn(now)): Read {
+export function read(line: string, style: Style, known: Known, skipped: Skipped = NOTHING_SKIPPED, now: Date = new Date(), from: Day = dayOn(now), zoned?: (instant: Date) => {day: Day, minutes: number}): Read {
 	const whole = line.trim()
 	if (quoted(whole)) {
 		return {...NOTHING, title: whole.slice(1, -1)}
@@ -201,7 +222,10 @@ export function read(line: string, style: Style, known: Known, skipped: Skipped 
 		text = dated.rest
 	}
 	text = text.replace(HELD, held)
-	const due = repeated === null ? dated?.due ?? null : firstDue(repeated.rule, dated?.due ?? null, from)
+	// A moment's day is the person's before a repeat is counted from it and named by it.
+	const at = dated?.due.instant
+	const said = at && zoned ? {...zoned(at), instant: at} : dated?.due ?? null
+	const due = repeated === null ? said : firstDue(repeated.rule, said, dated?.timeAlone ?? false, from)
 
 	// Upstream's parser leaves the spaces around what it takes out.
 	const title = text.replace(/\s+/g, ' ').trim()
