@@ -82,6 +82,7 @@ import {listOf, read, type Read, sameName, type Skipped} from '@/quickadd/read'
 import {prefixesOf, styleOf} from '@/quickadd/style'
 import {type Day, dayIn, dayLabel, instantAt, minutesIn, timeIn} from '@/tasks/days'
 import {useClock, useNow} from '@/tasks/now'
+import {rruleOf, sayRule} from '@/tasks/repeat'
 import {levelOf} from '@/tasks/task'
 
 /**
@@ -104,7 +105,7 @@ const props = defineProps<{
 }>()
 
 interface Chip {
-	kind: 'due' | 'list' | 'priority' | 'label' | 'person'
+	kind: 'due' | 'repeat' | 'list' | 'priority' | 'label' | 'person'
 	key: string
 	text: string
 	tone: 'plain' | 'primary' | 'accent'
@@ -128,6 +129,7 @@ const skipOf = (all: readonly Back[]): Skipped => ({
 	due: all.some(back => back.kind === 'due'),
 	list: all.some(back => back.kind === 'list'),
 	priority: all.some(back => back.kind === 'priority'),
+	repeat: all.some(back => back.kind === 'repeat'),
 	labels: all.filter(back => back.kind === 'label').map(back => back.name!),
 	people: all.filter(back => back.kind === 'person').map(back => back.name!),
 })
@@ -173,7 +175,7 @@ const personNamed = (name: string) => (people.data.value ?? []).find(person => s
  */
 function reading(anyone = false, skip: Skipped = skipped.value): Read {
 	if (style.value === 'off') {
-		return {title: line.value.trim(), due: null, list: null, priority: null, labels: [], people: []}
+		return {title: line.value.trim(), due: null, list: null, priority: null, labels: [], people: [], repeat: null}
 	}
 	const found = read(line.value, style.value, {list: knownList, person: name => anyone || personNamed(name) !== undefined}, skip)
 	// "In two hours" is a moment: its day and time are what the clocks show then where the person is.
@@ -209,6 +211,9 @@ const chips = computed<Chip[]>(() => {
 	const all: Chip[] = []
 	if (read.due) {
 		all.push({kind: 'due', key: 'due', text: dueText(read.due), tone: 'primary', remove: 'Remove the date'})
+	}
+	if (read.repeat && read.due) {
+		all.push({kind: 'repeat', key: 'repeat', text: sayRule(read.repeat, read.due.day), tone: 'primary', remove: 'Remove the repeat'})
 	}
 	if (read.list !== null) {
 		all.push({kind: 'list', key: 'list', text: listNamed(read.list)?.title ?? read.list, tone: 'plain', remove: 'Remove the list'})
@@ -306,15 +311,18 @@ async function submit(): Promise<void> {
 			list,
 			title: read.title,
 			...(due ? {due: {...due, zone: zone.value}} : {}),
+			...(due && read.repeat ? {repeat: rruleOf(read.repeat)} : {}),
 			...(read.priority !== null ? {priority: read.priority} : {}),
 			people: read.people.map(name => personNamed(name)?.id).filter(each => each !== undefined),
 			labels: read.labels.map(name => labelNamed(name)?.id ?? name),
 		})
 		line.value = ''
 		if (missed.includes('day')) {
-			toasts.show(due?.minutes === null
-				? 'The task was added, but its day couldn\'t be saved for your time zone. It may show a day off somewhere else.'
-				: 'The task was added, but its time couldn\'t be saved. It shows as due that day, without a time.', {problem: true})
+			toasts.show(read.repeat
+				? 'The task was added, but its repeat couldn\'t be saved. Open the task to set it.'
+				: due?.minutes === null
+					? 'The task was added, but its day couldn\'t be saved for your time zone. It may show a day off somewhere else.'
+					: 'The task was added, but its time couldn\'t be saved. It shows as due that day, without a time.', {problem: true})
 		}
 		if (missed.includes('labels')) {
 			toasts.show('The task was added, but not all of its labels.', {problem: true})

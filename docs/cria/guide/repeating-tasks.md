@@ -6,7 +6,7 @@ A task with a due date can repeat. When you check off a repeating task, it moves
 
 ## Setting a repeat
 
-Open the task and use **Repeat**, under the due date. The choices are named for the day the task is due. For a task due on Friday 18 December:
+You can type a repeat when you add a task ("Pay rent every 17th"): see [Adding tasks](/guide/adding-tasks#repeats). To set or change one later, open the task and use **Repeat**, under the due date. The choices are named for the day the task is due. For a task due on Friday 18 December:
 
 - Every day
 - Every weekday

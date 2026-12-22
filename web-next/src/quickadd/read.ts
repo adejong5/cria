@@ -2,8 +2,10 @@ import {parseDate} from '@upstream/modules/quickAddMagic/dateParser'
 import {getItemsFromPrefix} from '@upstream/modules/quickAddMagic/prefixParser'
 import {getPriority} from '@upstream/modules/quickAddMagic/priorityParser'
 import {cleanupItemText} from '@upstream/modules/quickAddMagic/textCleanup'
+import {firstOn, repeatFrom} from '@/quickadd/repeat'
 import {prefixesOf, type Style} from '@/quickadd/style'
 import type {Day} from '@/tasks/days'
+import type {Rule} from '@/tasks/repeat'
 
 // What a line of text says about the task it is to become: "Milk tomorrow
 // at 5pm #Groceries" is a task called Milk, due tomorrow at five, in
@@ -12,8 +14,8 @@ import type {Day} from '@/tasks/days'
 // here and not there, because each part can be left as plain words: one
 // that the person took back, a list that doesn't exist.
 //
-// Upstream's words for repeating ("every week") are left for the repeat
-// rules: here they stay in the title.
+// The words for repeating ("every week") are read here, not by upstream's
+// parser: a repeat here names its days, as the task's panel does.
 
 /**
  * A day, and a time on it when one was said: minutes after midnight. Both
@@ -36,6 +38,8 @@ export interface Read {
 	priority: number | null
 	labels: string[]
 	people: string[]
+	/** How it repeats. A task that repeats is always due: on the day said, or on the rule's first day from today. */
+	repeat: Rule | null
 }
 
 /** The parts that were found and taken back: they stay words of the title. */
@@ -43,11 +47,12 @@ export interface Skipped {
 	due: boolean
 	list: boolean
 	priority: boolean
+	repeat: boolean
 	labels: readonly string[]
 	people: readonly string[]
 }
 
-export const NOTHING_SKIPPED: Skipped = {due: false, list: false, priority: false, labels: [], people: []}
+export const NOTHING_SKIPPED: Skipped = {due: false, list: false, priority: false, repeat: false, labels: [], people: []}
 
 /** What there is to point at: a list or a person that isn't there stays words. */
 export interface Known {
@@ -94,7 +99,18 @@ function dueFrom(text: string, now: Date): {due: ReadDue, rest: string} | null {
 	}
 }
 
-const NOTHING: Omit<Read, 'title'> = {due: null, list: null, priority: null, labels: [], people: []}
+/**
+ * When a task that repeats is first due: the rule's first day, counted
+ * from the day the line says, or from today. The time the line says stays.
+ */
+function firstDue(rule: Rule, said: ReadDue | null, now: Date): ReadDue {
+	const from = said?.day ?? `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`
+	const day = firstOn(rule, from)
+	// "In two hours" is a moment of one day: on another day it is that time of day.
+	return {day, minutes: said?.minutes ?? null, instant: day === from ? said?.instant ?? null : null}
+}
+
+const NOTHING: Omit<Read, 'title'> = {due: null, list: null, priority: null, labels: [], people: [], repeat: null}
 
 /** Whether a line is in quotes: then it is a title and nothing else. */
 function quoted(whole: string): boolean {
@@ -150,13 +166,22 @@ export function read(line: string, style: Style, known: Known, skipped: Skipped 
 	const people = getItemsFromPrefix(text, prefixes.assignee).filter(kept(skipped.people)).filter(known.person).filter(once)
 	text = cleanupItemText(text, people, prefixes.assignee)
 
+	// Before the date: "every 17th" is a repeat, and not the 17th alone.
+	// Without a date there is nothing to repeat from, so a date that was
+	// taken back takes the repeat with it.
+	const repeated = skipped.repeat || skipped.due ? null : repeatFrom(text)
+	if (repeated !== null) {
+		text = repeated.rest
+	}
+
 	const dated = skipped.due ? null : dueFrom(text, now)
 	if (dated !== null) {
 		text = dated.rest
 	}
+	const due = repeated === null ? dated?.due ?? null : firstDue(repeated.rule, dated?.due ?? null, now)
 
 	// Upstream's parser leaves the spaces around what it takes out.
 	const title = text.replace(/\s+/g, ' ').trim()
 	// Nothing left to call it: the line is its own title, with nothing read from it.
-	return title === '' ? {...NOTHING, title: whole} : {title, due: dated?.due ?? null, list, priority, labels, people}
+	return title === '' ? {...NOTHING, title: whole} : {title, due, list, priority, labels, people, repeat: repeated?.rule ?? null}
 }

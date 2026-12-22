@@ -539,6 +539,8 @@ export interface Added {
 	list: number
 	title: string
 	due?: {day: Day, zone: string, minutes?: number | null, instant?: Date | null}
+	/** How it repeats, as the server takes a rule ("FREQ=WEEKLY"). Only with a day it is due. */
+	repeat?: string
 	/** As the server counts it: 1 (low) to 5. */
 	priority?: number
 	/** The ids of the people it is given to. */
@@ -591,7 +593,7 @@ export function useAddTask() {
 	const queries = useQueryClient()
 	return useMutation({
 		onMutate: () => began(queries),
-		mutationFn: async ({list, title, due, priority, people, labels}: Added) => {
+		mutationFn: async ({list, title, due, repeat, priority, people, labels}: Added) => {
 			const timed = due?.minutes !== undefined && due.minutes !== null
 			const made = (await tasksCreate({
 				path: {project: list},
@@ -606,7 +608,7 @@ export function useAddTask() {
 			if (made.id !== undefined) {
 				const id = made.id
 				const [day, labelled] = await Promise.allSettled([
-					due ? criaTaskScheduleUpdate({path: {task: id}, body: {has_time: timed, timezone: due.zone, rrule: '', repeat_from: 'due'}}) : undefined,
+					due ? criaTaskScheduleUpdate({path: {task: id}, body: {has_time: timed, timezone: due.zone, rrule: repeat ?? '', repeat_from: 'due'}}) : undefined,
 					labels?.length ? label(queries, id, labels) : undefined,
 				])
 				// In a store: under the department its name was last put in. Not waited for,

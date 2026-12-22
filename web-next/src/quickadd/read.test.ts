@@ -1,4 +1,5 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
+import {rruleOf} from '@/tasks/repeat'
 import {type Known, listOf, NOTHING_SKIPPED, read, type Skipped} from './read'
 
 // A Friday, a little after noon.
@@ -17,7 +18,7 @@ afterEach(() => vi.useRealTimers())
 
 describe('reading a line', () => {
 	it('reads the guide\'s example in both sets of shortcuts', () => {
-		const expected = {title: 'Pick up the dry cleaning', due: {day: '2026-12-19', minutes: 17 * 60, instant: null}, list: 'House', priority: 3, labels: ['errands'], people: []}
+		const expected = {title: 'Pick up the dry cleaning', due: {day: '2026-12-19', minutes: 17 * 60, instant: null}, list: 'House', priority: 3, labels: ['errands'], people: [], repeat: null}
 		expect(read('Pick up the dry cleaning tomorrow at 5pm *errands +House !3', 'vikunja', known, NOTHING_SKIPPED, NOW)).toEqual(expected)
 		expect(read('Pick up the dry cleaning tomorrow at 5pm @errands #House !3', 'todoist', known, NOTHING_SKIPPED, NOW)).toEqual(expected)
 	})
@@ -66,12 +67,12 @@ describe('reading a line', () => {
 	})
 
 	it('takes a label or a person written twice, in whatever case, for one', () => {
-		expect(read('Plan @Errands @errands @ERRANDS +sam +Sam', 'todoist', known)).toEqual({title: 'Plan', due: null, list: null, priority: null, labels: ['Errands'], people: ['sam']})
+		expect(read('Plan @Errands @errands @ERRANDS +sam +Sam', 'todoist', known)).toEqual({title: 'Plan', due: null, list: null, priority: null, labels: ['Errands'], people: ['sam'], repeat: null})
 	})
 
 	it('reads lists, labels, people and priority in each set of shortcuts', () => {
-		expect(read('Plan *a *b +Work @sam !5', 'vikunja', known)).toEqual({title: 'Plan', due: null, list: 'Work', priority: 5, labels: ['a', 'b'], people: ['sam']})
-		expect(read('Plan @a @b #Work +sam !5', 'todoist', known)).toEqual({title: 'Plan', due: null, list: 'Work', priority: 5, labels: ['a', 'b'], people: ['sam']})
+		expect(read('Plan *a *b +Work @sam !5', 'vikunja', known)).toEqual({title: 'Plan', due: null, list: 'Work', priority: 5, labels: ['a', 'b'], people: ['sam'], repeat: null})
+		expect(read('Plan @a @b #Work +sam !5', 'todoist', known)).toEqual({title: 'Plan', due: null, list: 'Work', priority: 5, labels: ['a', 'b'], people: ['sam'], repeat: null})
 		expect(read('Plan #"My list" @\'two words\'', 'todoist', known)).toMatchObject({title: 'Plan', list: 'My list', labels: ['two words']})
 	})
 
@@ -85,23 +86,56 @@ describe('reading a line', () => {
 	})
 
 	it('leaves a list or a person that isn\'t there as words', () => {
-		expect(read('Issue #42 for +robin', 'todoist', known)).toEqual({title: 'Issue #42 for +robin', due: null, list: null, priority: null, labels: [], people: []})
+		expect(read('Issue #42 for +robin', 'todoist', known)).toEqual({title: 'Issue #42 for +robin', due: null, list: null, priority: null, labels: [], people: [], repeat: null})
 	})
 
 	it('leaves what was taken back as words, and still reads the rest', () => {
 		const line = 'Read Tomorrow never dies tomorrow @film @later #Work +sam !2'
 		expect(read(line, 'todoist', known, skip({due: true}), NOW)).toMatchObject({title: 'Read Tomorrow never dies tomorrow', due: null, list: 'Work'})
 		expect(read(line, 'todoist', known, skip({labels: ['FILM']}), NOW)).toMatchObject({title: 'Read never dies @film', labels: ['later']})
-		expect(read(line, 'todoist', known, skip({list: true, priority: true, people: ['sam']}), NOW)).toMatchObject({title: 'Read never dies #Work +sam !2', list: null, priority: null, people: []})
+		expect(read(line, 'todoist', known, skip({list: true, priority: true, people: ['sam']}), NOW)).toMatchObject({title: 'Read never dies #Work +sam !2', list: null, priority: null, people: [], repeat: null})
 	})
 
 	it('reads nothing from a line in quotes, or one that would have no title left', () => {
-		expect(read('"Buy milk tomorrow #Work"', 'todoist', known)).toEqual({title: 'Buy milk tomorrow #Work', due: null, list: null, priority: null, labels: [], people: []})
-		expect(read(' tomorrow #Work ', 'todoist', known)).toEqual({title: 'tomorrow #Work', due: null, list: null, priority: null, labels: [], people: []})
+		expect(read('"Buy milk tomorrow #Work"', 'todoist', known)).toEqual({title: 'Buy milk tomorrow #Work', due: null, list: null, priority: null, labels: [], people: [], repeat: null})
+		expect(read(' tomorrow #Work ', 'todoist', known)).toEqual({title: 'tomorrow #Work', due: null, list: null, priority: null, labels: [], people: [], repeat: null})
 	})
 
-	it('leaves words for repeating and "!0" in the title', () => {
-		expect(due('Water the plants every week !0')).toEqual({title: 'Water the plants every week !0', due: null, list: null, priority: null, labels: [], people: []})
+	it('leaves "!0" in the title', () => {
+		expect(due('Water the plants !0')).toEqual({title: 'Water the plants !0', due: null, list: null, priority: null, labels: [], people: [], repeat: null})
+	})
+
+	it('reads a repeat, due on its first day from today', () => {
+		const said = (line: string) => {
+			const found = due(line)
+			return [found.title, found.due?.day, found.due?.minutes, found.repeat && rruleOf(found.repeat)]
+		}
+		// Today is Friday 18 December: the next 17th is in January.
+		expect(said('Pay rent every 17th')).toEqual(['Pay rent', '2027-01-17', null, 'FREQ=MONTHLY;BYMONTHDAY=17'])
+		expect(said('Pay rent every 18')).toEqual(['Pay rent', '2026-12-18', null, 'FREQ=MONTHLY;BYMONTHDAY=18'])
+		expect(said('Bins every Monday and thu')).toEqual(['Bins', '2026-12-21', null, 'FREQ=WEEKLY;BYDAY=MO,TH'])
+		expect(said('Standup every weekday at 9am')).toEqual(['Standup', '2026-12-18', 9 * 60, 'FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR'])
+		expect(said('Water the plants every other week')).toEqual(['Water the plants', '2026-12-18', null, 'FREQ=WEEKLY;INTERVAL=2'])
+		expect(said('Stretch daily')).toEqual(['Stretch', '2026-12-18', null, 'FREQ=DAILY'])
+		expect(said('Review every 3 months starting 5 jan')).toEqual(['Review', '2027-01-05', null, 'FREQ=MONTHLY;INTERVAL=3'])
+		expect(said('Book club every last Thursday')).toEqual(['Book club', '2026-12-31', null, 'FREQ=MONTHLY;BYDAY=-1TH'])
+		expect(said('Close the books every last day')).toEqual(['Close the books', '2026-12-31', null, 'FREQ=MONTHLY;BYMONTHDAY=-1'])
+		expect(said('Card for Sam every 3 March')).toEqual(['Card for Sam', '2027-03-03', null, 'FREQ=YEARLY;BYMONTH=3;BYMONTHDAY=3'])
+		expect(said('Leap day every feb 29')).toEqual(['Leap day', '2028-02-29', null, 'FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=29'])
+		// The day said is where it counts from: the first Monday from 1 January.
+		expect(said('Bins every monday starting jan 1')).toEqual(['Bins', '2027-01-04', null, 'FREQ=WEEKLY;BYDAY=MO'])
+	})
+
+	it('leaves words that are no repeat as they are', () => {
+		expect(due('Stir every 5 minutes')).toMatchObject({title: 'Stir every 5 minutes', repeat: null})
+		expect(due('Party every 31 feb')).toMatchObject({repeat: null})
+		expect(due('Thank everyone')).toMatchObject({title: 'Thank everyone', due: null, repeat: null})
+		expect(due('Enjoy every sunny day')).toMatchObject({title: 'Enjoy every sunny day', repeat: null})
+	})
+
+	it('reads a repeat that was taken back, or whose date was, as words', () => {
+		expect(read('Pay rent every week', 'todoist', known, skip({repeat: true}), NOW)).toMatchObject({title: 'Pay rent every week', due: null, repeat: null})
+		expect(read('Pay rent every week', 'todoist', known, skip({due: true}), NOW)).toMatchObject({title: 'Pay rent every week', due: null, repeat: null})
 	})
 
 	it('doesn\'t take a number in the title for a date', () => {
