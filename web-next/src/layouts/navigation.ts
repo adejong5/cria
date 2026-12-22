@@ -1,3 +1,6 @@
+import {computed, type ComputedRef} from 'vue'
+import {useAi} from '@/client/queries/ai'
+
 /** The main screens, in the order the navigation shows them. */
 export const navigation = [
 	{name: 'inbox', label: 'Inbox', icon: 'M4 13l3-8h10l3 8v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-5zm0 0h5a3 3 0 0 0 6 0h5'},
@@ -14,6 +17,15 @@ export const secondaryNavigation = [
 	{name: 'settings', label: 'Settings'},
 	{name: 'about', label: 'About'},
 ] as const
+
+/** Asking a question about one's tasks: shown where the server has a language model that answers. */
+const ask = {name: 'ask', label: 'Ask'} as const
+
+/** What the sidebar has below the main screens, with what this server can do besides. */
+export function useSecondaryNavigation(): ComputedRef<ReadonlyArray<{name: string, label: string}>> {
+	const {ready} = useAi()
+	return computed(() => ready.value ? [ask, ...secondaryNavigation] : secondaryNavigation)
+}
 
 /** On a phone, the way to everything the sidebar has below the main screens. */
 const more = {name: 'more', label: 'More', icon: 'M5 12h.01M12 12h.01M19 12h.01'} as const

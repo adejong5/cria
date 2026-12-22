@@ -1,6 +1,6 @@
 import {computed, type ComputedRef, type MaybeRefOrGetter, toValue} from 'vue'
 import {useQuery} from '@tanstack/vue-query'
-import {criaAiParseTask, criaAiStatus, criaAiTranscribe} from '@/client/generated/sdk.gen'
+import {criaAiAsk, criaAiParseTask, criaAiStatus, criaAiTranscribe} from '@/client/generated/sdk.gen'
 import {type Day, isDay} from '@/tasks/days'
 import {minutesOf} from '@/tasks/edit'
 import {type Rule, ruleOf} from '@/tasks/repeat'
@@ -11,7 +11,7 @@ import {type Rule, ruleOf} from '@/tasks/repeat'
  * someone says. Asked once it is `wanted`, and then once in a while. A
  * server that can't be asked has neither.
  */
-export function useAi(wanted: MaybeRefOrGetter<boolean> = true): {ready: ComputedRef<boolean>, speech: ComputedRef<boolean>} {
+export function useAi(wanted: MaybeRefOrGetter<boolean> = true): {ready: ComputedRef<boolean>, speech: ComputedRef<boolean>, known: ComputedRef<boolean>} {
 	const status = useQuery({
 		queryKey: ['ai'],
 		queryFn: async () => (await criaAiStatus()).data,
@@ -22,6 +22,8 @@ export function useAi(wanted: MaybeRefOrGetter<boolean> = true): {ready: Compute
 	return {
 		ready: computed(() => status.data.value?.ready === true),
 		speech: computed(() => status.data.value?.speech === true),
+		// Whether the server has said: until then, nothing is known to be missing.
+		known: computed(() => status.data.value !== undefined || status.isError.value),
 	}
 }
 
@@ -83,5 +85,41 @@ export async function readSentence(text: string, list: number | undefined, zone:
 		priority: read.priority ? read.priority : null,
 		labels: (read.labels ?? []).flatMap(each => each.id === undefined ? [] : [{id: each.id, title: each.title ?? ''}]),
 		leftOut: (read.left_out ?? []).map(field => FIELDS[field] ?? field),
+	}
+}
+
+/** A task an answer is about. */
+export interface AnswerTask {
+	id: number
+	title: string
+	/** The name of the list it is in. */
+	list: string
+	done: boolean
+	due: {day: Day, minutes: number | null} | null
+}
+
+/** What the language model answered to a question, and the tasks that is about. */
+export interface Reply {
+	text: string
+	tasks: AnswerTask[]
+}
+
+/**
+ * Has the server's language model answer a question about the person's
+ * tasks. It looks them up as the person, and changes nothing. `zone` is
+ * where the person is: "today" and "last week" are theirs. Takes a
+ * while: the model is asked several times.
+ */
+export async function askQuestion(question: string, zone: string, signal?: AbortSignal): Promise<Reply> {
+	const answer = (await criaAiAsk({body: {question, timezone: zone}, signal})).data
+	return {
+		text: answer.answer ?? '',
+		tasks: (answer.tasks ?? []).flatMap(each => each.id === undefined ? [] : [{
+			id: each.id,
+			title: each.title ?? '',
+			list: each.list ?? '',
+			done: each.done === true,
+			due: isDay(each.due_date) ? {day: each.due_date, minutes: minutesOf(each.due_time ?? '')} : null,
+		}]),
 	}
 }

@@ -23,6 +23,7 @@ import (
 
 	"code.vikunja.io/api/pkg/config"
 	"code.vikunja.io/api/pkg/cria/ai"
+	"code.vikunja.io/api/pkg/cria/ask"
 	"code.vikunja.io/api/pkg/cria/schedule"
 	"code.vikunja.io/api/pkg/cria/sentence"
 	"code.vikunja.io/api/pkg/cria/speech"
@@ -30,12 +31,26 @@ import (
 	"code.vikunja.io/api/pkg/user"
 
 	"github.com/danielgtaylor/huma/v2"
+	"xorm.io/xorm"
 )
 
 // A name of its own in the API's schemas: upstream has a "Status" already.
 type criaAI struct {
 	ai.Status
 	Speech bool `json:"speech" readOnly:"true" doc:"Whether this server has speech-to-text set up: whether a clip of someone speaking can be sent to be written down. It doesn't need the language model."`
+}
+
+type criaAIAskInput struct {
+	Body struct {
+		// The length is ask.MaxQuestion: a tag can't name it.
+		Question string `json:"question" required:"true" minLength:"1" maxLength:"500" doc:"The question, in the user's words: \"what is overdue in House?\"."`
+		Timezone string `json:"timezone,omitempty" maxLength:"64" doc:"The IANA time zone the user is in, for what \"today\" and \"last week\" mean, and for the days in the answer. Left out: the time zone in the user's settings."`
+	}
+}
+
+// A name of its own in the API's schemas.
+type criaAnswer struct {
+	ask.Answer
 }
 
 type criaAITranscribeInput struct {
@@ -85,6 +100,17 @@ func RegisterCriaAIRoutes(api huma.API) {
 		DefaultStatus: http.StatusOK,
 	}, criaAIParseTask)
 
+	Register(api, huma.Operation{
+		OperationID: "cria-ai-ask",
+		Summary:     "Ask a question about your tasks",
+		Description: "Has the language model answer a question about the user's tasks. The model looks things up with tools that only read and that run as the user, so it sees what the user can see and changes nothing. Returns the answer as plain text and the tasks it is about; a task the model names that it wasn't given by its tools is dropped. The model is asked several times for one question, one question at a time for everyone, so an answer takes a while. Fails with 422 and code 90070 for a question of nothing but spaces, with 503 and code 90060 when the server has no language model, and with 502 and code 90061 when the model gave no answer. For users: a link share gets an error.",
+		Method:      http.MethodPost,
+		Path:        "/ai/ask",
+		Tags:        tags,
+		// Nothing is made.
+		DefaultStatus: http.StatusOK,
+	}, criaAIAsk)
+
 	transcribe := huma.Operation{
 		OperationID: "cria-ai-transcribe",
 		Summary:     "Write down what is said in a clip",
@@ -118,6 +144,63 @@ func criaAITranscribe(ctx context.Context, in *criaAITranscribeInput) (*singleBo
 	return &singleBody[criaTranscript]{Body: &criaTranscript{Text: text}}, nil
 }
 
+// criaZoneNamed is the time zone a request names, or nil when it names none.
+func criaZoneNamed(name string) (*time.Location, error) {
+	if name == "" {
+		return nil, nil
+	}
+	// "Local" is the server's own, and no place a user is in.
+	zone, err := time.LoadLocation(name)
+	if err != nil || name == "Local" {
+		return nil, &schedule.ErrInvalidTimezone{Name: name}
+	}
+	return zone, nil
+}
+
+// criaZoneOf is the time zone of a user's settings, or the server's.
+func criaZoneOf(s *xorm.Session, u *user.User) (*time.Location, error) {
+	full, err := user.GetUserByID(s, u.ID)
+	if err != nil {
+		return nil, err
+	}
+	if own, err := time.LoadLocation(full.Timezone); err == nil && full.Timezone != "" && full.Timezone != "Local" {
+		return own, nil
+	}
+	return config.GetTimeZone(), nil
+}
+
+func criaAIAsk(ctx context.Context, in *criaAIAskInput) (*singleBody[criaAnswer], error) {
+	u, err := criaUser(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !ai.Enabled() {
+		return nil, translateDomainError(&ai.ErrNotConfigured{})
+	}
+	zone, err := criaZoneNamed(in.Body.Timezone)
+	if err != nil {
+		return nil, translateDomainError(err)
+	}
+	// Before anything is looked up for it: a question of nothing but spaces is none.
+	if strings.TrimSpace(in.Body.Question) == "" {
+		return nil, translateDomainError(&ask.ErrNoQuestion{})
+	}
+	if zone == nil {
+		s := db.NewReadSession()
+		zone, err = criaZoneOf(s, u)
+		s.Close()
+		if err != nil {
+			return nil, translateDomainError(err)
+		}
+	}
+	// No database session is held while the model is asked: each of its tools has its own.
+	answer, err := ask.Question(ctx, ask.Asked{Text: in.Body.Question, User: u, Now: time.Now(), Zone: zone})
+	if err != nil {
+		return nil, translateDomainError(err)
+	}
+	return &singleBody[criaAnswer]{Body: &criaAnswer{Answer: *answer}}, nil
+}
+
 func criaAIParseTask(ctx context.Context, in *criaAIParseTaskInput) (*singleBody[criaTaskPreview], error) {
 	u, err := criaUser(ctx)
 	if err != nil {
@@ -126,12 +209,9 @@ func criaAIParseTask(ctx context.Context, in *criaAIParseTaskInput) (*singleBody
 	if !ai.Enabled() {
 		return nil, translateDomainError(&ai.ErrNotConfigured{})
 	}
-	var zone *time.Location
-	if in.Body.Timezone != "" {
-		// "Local" is the server's own, and no place a user is in.
-		if zone, err = time.LoadLocation(in.Body.Timezone); err != nil || in.Body.Timezone == "Local" {
-			return nil, translateDomainError(&schedule.ErrInvalidTimezone{Name: in.Body.Timezone})
-		}
+	zone, err := criaZoneNamed(in.Body.Timezone)
+	if err != nil {
+		return nil, translateDomainError(err)
 	}
 	// Before anything is looked up for it: a sentence of nothing but spaces is none.
 	if strings.TrimSpace(in.Body.Text) == "" {
@@ -155,13 +235,9 @@ func criaSentenceKnown(u *user.User, list int64, text string, zone *time.Locatio
 	s := db.NewReadSession()
 	defer s.Close()
 	if zone == nil {
-		zone = config.GetTimeZone()
-		full, err := user.GetUserByID(s, u.ID)
-		if err != nil {
+		var err error
+		if zone, err = criaZoneOf(s, u); err != nil {
 			return nil, nil, err
-		}
-		if own, err := time.LoadLocation(full.Timezone); err == nil && full.Timezone != "" && full.Timezone != "Local" {
-			zone = own
 		}
 	}
 	known, err := sentence.Gather(s, u, list, text)

@@ -30,6 +30,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"sync"
 	"time"
 
@@ -41,10 +42,10 @@ import (
 
 // Config keys, see docs/cria/config.md.
 const (
-	keyURL     = config.Key("cria.ai.url")
-	keyModel   = config.Key("cria.ai.model")
-	keyContext = config.Key("cria.ai.contextsize")
-	keyTimeout = config.Key("cria.ai.timeout")
+	keyURL         = config.Key("cria.ai.url")
+	keyModel       = config.Key("cria.ai.model")
+	keyContextSize = config.Key("cria.ai.contextsize")
+	keyTimeout     = config.Key("cria.ai.timeout")
 )
 
 const (
@@ -72,9 +73,22 @@ func Enabled() bool { return server.Enabled() }
 // Model is the name of the model that is asked, or empty when none is set.
 func Model() string { return server.ModelName() }
 
-// ContextSize is how many tokens of context the model is asked to keep, or
-// 0 for what the model server gives it.
-func ContextSize() int { return max(keyContext.GetInt(), 0) }
+// DefaultContextSize is the context the model is asked for where none is
+// set, in tokens: a size that the models Cria is for hold on a graphics
+// card of a usual size. It is asked for, and not left to the model server:
+// what a model server gives by itself can be half of it, and what doesn't
+// fit a context is dropped from the start of what the model is told,
+// without a word.
+const DefaultContextSize = 8192
+
+// ContextSize is how many tokens of context the model is asked to keep:
+// what is set, or DefaultContextSize.
+func ContextSize() int {
+	if size := keyContextSize.GetInt(); size > 0 {
+		return size
+	}
+	return DefaultContextSize
+}
 
 // Timeout is how long one answer may take.
 func Timeout() time.Duration {
@@ -180,10 +194,7 @@ func Chat(ctx context.Context, req Request) (*Message, error) {
 		defer cancel()
 	}
 
-	options := map[string]any{"temperature": 0}
-	if size := ContextSize(); size > 0 {
-		options["num_ctx"] = size
-	}
+	options := map[string]any{"temperature": 0, "num_ctx": ContextSize()}
 	body := map[string]any{
 		"model":    Model(),
 		"messages": req.Messages,
@@ -381,4 +392,32 @@ func forgetStatus() {
 	statusMu.Lock()
 	statusAt = time.Time{}
 	statusMu.Unlock()
+}
+
+// StandInContextSize sets the model's context, in tokens, for a test, and
+// returns the way back. See package aitest.
+func StandInContextSize(tokens int) (restore func()) {
+	old := keyContextSize.GetInt()
+	keyContextSize.Set(tokens)
+	return func() { keyContextSize.Set(old) }
+}
+
+// StandInTimeout sets how long an answer may take, in seconds, for a test,
+// and returns the way back. See package aitest.
+func StandInTimeout(seconds int) (restore func()) {
+	old := keyTimeout.GetInt()
+	keyTimeout.Set(seconds)
+	return func() { keyTimeout.Set(old) }
+}
+
+// Names are the names of things, each once and none empty, as the model is
+// told them or may say them.
+func Names[T any](all []T, of func(T) string) []string {
+	out := make([]string, 0, len(all))
+	for _, each := range all {
+		if name := of(each); name != "" && !slices.Contains(out, name) {
+			out = append(out, name)
+		}
+	}
+	return out
 }

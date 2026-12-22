@@ -204,24 +204,13 @@ func document(known *Known, text string) (string, error) {
 		Speaker  string   `json:"speaker,omitempty"`
 		Sentence string   `json:"sentence"`
 	}{
-		Lists:    titles(known.Lists, func(l List) string { return l.Title }),
-		Labels:   titles(known.Labels, func(l PreviewLabel) string { return l.Title }),
+		Lists:    ai.Names(known.Lists, func(l List) string { return l.Title }),
+		Labels:   ai.Names(known.Labels, func(l PreviewLabel) string { return l.Title }),
 		People:   people,
 		Speaker:  known.Self,
 		Sentence: text,
 	})
 	return string(out), err
-}
-
-// titles are the names of things, each once, as the model can say them.
-func titles[T any](all []T, of func(T) string) []string {
-	out := make([]string, 0, len(all))
-	for _, each := range all {
-		if title := of(each); title != "" && !slices.Contains(out, title) {
-			out = append(out, title)
-		}
-	}
-	return out
 }
 
 // schema is the form the model's answer has to have. What the person has
@@ -241,15 +230,15 @@ func schema(known *Known) map[string]any {
 	}
 	required := []string{"title", "notes", "due_date", "due_time", "repeat", "reminders_minutes_before", "priority"}
 	// A field with nothing to pick from is not asked for.
-	if lists := titles(known.Lists, func(l List) string { return l.Title }); len(lists) > 0 {
+	if lists := ai.Names(known.Lists, func(l List) string { return l.Title }); len(lists) > 0 {
 		properties["list"] = oneOf(append(lists, ""))
 		required = append(required, "list")
 	}
-	if labels := titles(known.Labels, func(l PreviewLabel) string { return l.Title }); len(labels) > 0 {
+	if labels := ai.Names(known.Labels, func(l PreviewLabel) string { return l.Title }); len(labels) > 0 {
 		properties["labels"] = severalOf(labels)
 		required = append(required, "labels")
 	}
-	if people := titles(known.People, func(p PreviewPerson) string { return p.Username }); len(people) > 0 {
+	if people := ai.Names(known.People, func(p PreviewPerson) string { return p.Username }); len(people) > 0 {
 		properties["assignees"] = severalOf(people)
 		required = append(required, "assignees")
 	}

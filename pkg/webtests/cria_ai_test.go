@@ -158,6 +158,77 @@ func TestCriaAITranscribe(t *testing.T) {
 	})
 }
 
+func TestCriaAIAsk(t *testing.T) {
+	e, err := setupTestEnv()
+	require.NoError(t, err)
+	me := humaTokenFor(t, &testuser1)
+	const path = "/api/v2/ai/ask"
+
+	t.Run("needs a login, a user and a model", func(t *testing.T) {
+		rec := humaRequest(t, e, http.MethodPost, path, `{"question":"what is overdue?"}`, me, "")
+		assert.Equal(t, http.StatusServiceUnavailable, rec.Code, rec.Body.String())
+		assert.Contains(t, rec.Body.String(), `"code":90060`)
+		f := aitest.Start(t)
+		rec = humaRequest(t, e, http.MethodPost, path, `{"question":"what is overdue?"}`, "", "")
+		assert.Equal(t, http.StatusUnauthorized, rec.Code, rec.Body.String())
+		share, err := auth.NewLinkShareJWTAuthtoken(&models.LinkSharing{ID: 1, Hash: "test", ProjectID: 1, Permission: models.PermissionRead, SharingType: models.SharingTypeWithoutPassword, SharedByID: 1})
+		require.NoError(t, err)
+		rec = humaRequest(t, e, http.MethodPost, path, `{"question":"what is overdue?"}`, share, "")
+		assert.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
+		assert.Zero(t, f.Questions())
+	})
+
+	t.Run("answers from what the user can see, with the tasks the answer is about", func(t *testing.T) {
+		f := aitest.Start(t)
+		f.Set(func(f *aitest.Fake) {
+			f.Answer = func(asked aitest.Asked) ai.Message {
+				if len(asked.Messages) == 2 {
+					// Task 34 is in a project of someone else's.
+					return ai.Message{Role: "assistant", ToolCalls: []ai.ToolCall{
+						{Function: ai.ToolFunction{Name: "search_tasks", Arguments: json.RawMessage(`{"overdue":true}`)}},
+						{Function: ai.ToolFunction{Name: "get_task", Arguments: json.RawMessage(`{"id":34}`)}},
+					}}
+				}
+				return aitest.Text("Three tasks are overdue.\nTASKS: #6 #34 #5")
+			}
+		})
+		rec := humaRequest(t, e, http.MethodPost, path, `{"question":"what is overdue?","timezone":"Europe/Berlin"}`, me, "")
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		var got struct {
+			Answer string `json:"answer"`
+			Tasks  []struct {
+				ID      int64  `json:"id"`
+				Title   string `json:"title"`
+				List    string `json:"list"`
+				DueDate string `json:"due_date"`
+			} `json:"tasks"`
+		}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
+		assert.Equal(t, "Three tasks are overdue.", got.Answer)
+		require.Len(t, got.Tasks, 2)
+		assert.Equal(t, int64(6), got.Tasks[0].ID)
+		assert.Equal(t, "task #6 lower due date", got.Tasks[0].Title)
+		assert.Equal(t, "Test1", got.Tasks[0].List)
+		assert.Equal(t, "2018-11-30", got.Tasks[0].DueDate)
+		assert.Equal(t, int64(5), got.Tasks[1].ID)
+		// The model was given the question as data, and asked twice.
+		assert.Equal(t, 2, f.Questions())
+	})
+
+	t.Run("nothing to answer, a place that is none, and a model that is down", func(t *testing.T) {
+		f := aitest.Start(t)
+		for _, body := range []string{`{}`, `{"question":""}`, `{"question":"   "}`, `{"question":"` + strings.Repeat("x", 501) + `"}`, `{"question":"x","timezone":"Mars/Olympus"}`} {
+			rec := humaRequest(t, e, http.MethodPost, path, body, me, "")
+			assert.Equal(t, http.StatusUnprocessableEntity, rec.Code, body+": "+rec.Body.String())
+		}
+		assert.Zero(t, f.Questions())
+		f.Set(func(f *aitest.Fake) { f.Status = http.StatusInternalServerError })
+		rec := humaRequest(t, e, http.MethodPost, path, `{"question":"x"}`, me, "")
+		assert.Equal(t, http.StatusBadGateway, rec.Code, rec.Body.String())
+		assert.Contains(t, rec.Body.String(), `"code":90061`)
+	})
+}
+
 func TestCriaAIParseTask(t *testing.T) {
 	e, err := setupTestEnv()
 	require.NoError(t, err)

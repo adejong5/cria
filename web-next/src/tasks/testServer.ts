@@ -113,7 +113,13 @@ export interface World {
 	 * the server has none.
 	 * Without one the server has no AI, and being asked about it isn't noted in `asked`.
 	 */
-	ai?: {ready: boolean, reads?: (text: string, list: number | undefined, zone: string | undefined) => Record<string, unknown>, hears?: string}
+	ai?: {
+		ready: boolean
+		reads?: (text: string, list: number | undefined, zone: string | undefined) => Record<string, unknown>
+		hears?: string
+		/** What it answers to a question: the text, and the tasks that is about. */
+		answers?: (question: string) => {answer: string, tasks?: Record<string, unknown>[]}
+	}
 	/** The state of each task's calendar event, by the task's id. */
 	events?: Record<number, {state: string, link?: string, user_id?: number}>
 	/** The person's Google account, as the server has it. Left out: this server can't link any. */
@@ -388,6 +394,14 @@ export function server(world: World) {
 		}
 		if (get && path === '/ai') {
 			return json({enabled: true, ready: world.ai?.ready === true, model: 'stand-in:1b', speech: world.ai?.hears !== undefined})
+		}
+		if (input.method === 'POST' && path === '/ai/ask') {
+			await world.holdsChange?.(path, body)
+			sent.push({method: input.method, path, body})
+			if (world.refuses?.(path, input.method)) {
+				return problem(502, 'the language model gave no answer, try again later', 90061)
+			}
+			return json({tasks: [], ...world.ai?.answers?.((body as {question: string}).question)})
 		}
 		if (input.method === 'POST' && path === '/ai/transcribe') {
 			// What is noted of a clip is its kind and how much there is of it.

@@ -36,15 +36,20 @@ Cria writes down what you said and has the AI read it, as above: you see the chi
 
 ## Ask about your tasks
 
-<Status milestone="ai" />
+<Status />
 
-Ask a question in plain words:
+Open **Ask** (in the sidebar, or under **More** on a phone) and ask a question in plain words:
 
 - "What did we finish last week?"
 - "What's overdue in House?"
 - "What's on for Saturday?"
+- "How many things are assigned to me?"
 
-Cria looks up the answer in your tasks and links to the ones it mentions. It can only see what you can see.
+Cria looks up the answer in your tasks, says it in a sentence or two, and lists the tasks it is about under it. Tap one to open it. An answer takes a little while, up to half a minute.
+
+- It can only see what you can see, and it can't change anything: asking it to finish or delete a task does nothing.
+- The answer is written by the AI. It is usually right about which tasks match, and the list under the answer is taken from your real tasks, but check what matters.
+- Only the last answer is shown, and nothing of it is kept.
 
 ## Find a time
 
