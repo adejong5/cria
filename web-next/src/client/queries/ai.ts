@@ -13,7 +13,7 @@ import {type Rule, ruleOf} from '@/tasks/repeat'
  * someone says. Asked once it is `wanted`, and then once in a while. A
  * server that can't be asked has neither.
  */
-export function useAi(wanted: MaybeRefOrGetter<boolean> = true): {ready: ComputedRef<boolean>, speech: ComputedRef<boolean>} {
+export function useAi(wanted: MaybeRefOrGetter<boolean> = true): {ready: ComputedRef<boolean>, speech: ComputedRef<boolean>, known: ComputedRef<boolean>} {
 	const status = useQuery({
 		queryKey: ['ai'],
 		queryFn: async () => (await criaAiStatus()).data,
@@ -24,6 +24,8 @@ export function useAi(wanted: MaybeRefOrGetter<boolean> = true): {ready: Compute
 	return {
 		ready: computed(() => status.data.value?.ready === true),
 		speech: computed(() => status.data.value?.speech === true),
+		// Whether the server has said: until then, nothing is known to be missing.
+		known: computed(() => status.data.value !== undefined || status.isError.value),
 	}
 }
 

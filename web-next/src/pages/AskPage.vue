@@ -3,8 +3,10 @@
 		<h1 class="px-1 text-2xl font-semibold">
 			Ask
 		</h1>
+		<!-- Nothing is said to be missing before the server has said whether it is. -->
+		<template v-if="!known" />
 		<p
-			v-if="!ready"
+			v-else-if="!ready"
 			class="px-1 text-muted"
 			data-ask="off"
 		>
@@ -113,7 +115,7 @@ import {useNow} from '@/tasks/now'
 // The server's limit: ask.MaxQuestion.
 const MAX_QUESTION = 500
 
-const {ready} = useAi()
+const {ready, known} = useAi()
 const {zone, today} = useNow()
 const field = useTemplateRef<HTMLInputElement>('field')
 
