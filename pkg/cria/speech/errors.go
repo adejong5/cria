@@ -17,6 +17,7 @@
 package speech
 
 import (
+	"fmt"
 	"net/http"
 
 	"code.vikunja.io/api/pkg/cria/ai"
@@ -72,12 +73,14 @@ func (err *ErrNotAudio) HTTPError() web.HTTPError {
 	return web.HTTPError{HTTPCode: http.StatusUnsupportedMediaType, Code: ai.ErrCodeNotAudio, Message: err.Error()}
 }
 
-// ErrTooLong means a clip has more bytes than MaxClip.
-type ErrTooLong struct{}
+// ErrTooLarge means a clip has more bytes than MaxClip.
+type ErrTooLarge struct{}
 
-func (*ErrTooLong) Error() string { return "the clip is too long" }
+func (*ErrTooLarge) Error() string {
+	return fmt.Sprintf("the clip is larger than %d MB", MaxClip>>20)
+}
 
 // HTTPError holds the http error description
-func (err *ErrTooLong) HTTPError() web.HTTPError {
-	return web.HTTPError{HTTPCode: http.StatusRequestEntityTooLarge, Code: ai.ErrCodeClipTooLong, Message: err.Error()}
+func (err *ErrTooLarge) HTTPError() web.HTTPError {
+	return web.HTTPError{HTTPCode: http.StatusRequestEntityTooLarge, Code: ai.ErrCodeClipTooLarge, Message: err.Error()}
 }

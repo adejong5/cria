@@ -113,7 +113,7 @@ func TestTranscribe(t *testing.T) {
 		_, err := speech.Transcribe(context.Background(), 1, bytes.NewReader(nil), "audio/webm")
 		require.ErrorAs(t, err, new(*speech.ErrNotAudio))
 		_, err = speech.Transcribe(context.Background(), 1, bytes.NewReader(append([]byte(webm), make([]byte, speech.MaxClip)...)), "audio/webm")
-		require.ErrorAs(t, err, new(*speech.ErrTooLong))
+		require.ErrorAs(t, err, new(*speech.ErrTooLarge))
 		// A file with another content under an audio's name is not passed on.
 		for kind, body := range map[string]string{
 			"audio/webm": "<html><script>", "audio/ogg": webm + "...", "audio/mp4": "ftyp at the wrong place", "audio/wav": "RIFF....AVI ",
@@ -193,7 +193,7 @@ func TestTranscribe(t *testing.T) {
 		_, err = speech.Transcribe(context.Background(), 2, bytes.NewReader([]byte("<html>")), "audio/webm")
 		require.ErrorAs(t, err, new(*speech.ErrNotAudio))
 		_, err = speech.Transcribe(context.Background(), 2, bytes.NewReader(append([]byte(webm), make([]byte, speech.MaxClip)...)), "audio/webm")
-		require.ErrorAs(t, err, new(*speech.ErrTooLong))
+		require.ErrorAs(t, err, new(*speech.ErrTooLarge))
 
 		// Another person's clip waits, and its sender hangs up: that is the sender's own error.
 		ctx, cancel := context.WithCancel(context.Background())
