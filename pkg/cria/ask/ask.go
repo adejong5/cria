@@ -48,7 +48,8 @@ import (
 )
 
 const (
-	// MaxQuestion is the longest question, in characters.
+	// MaxQuestion is the longest question, in characters. The route's
+	// schema (cria_ai.go) and the app's field (AskPage.vue) say the same.
 	MaxQuestion = 500
 	// maxTurns is how often the model is asked for one question: the
 	// last time it has no tools left, and has to answer.
@@ -206,6 +207,18 @@ func gather(s *xorm.Session, u *user.User) (*has, error) {
 }
 
 // names are the titles of things, each once.
+// idsNamed are the ids of all that have a name, capitals aside, as a filter
+// takes several: "3,7". Empty when nothing has it.
+func idsNamed[T any](all []T, name string, of func(T) (int64, string)) string {
+	var ids []string
+	for _, each := range all {
+		if id, title := of(each); strings.EqualFold(strings.TrimSpace(title), name) {
+			ids = append(ids, strconv.FormatInt(id, 10))
+		}
+	}
+	return strings.Join(ids, ",")
+}
+
 func names[T any](all []T, of func(T) string) []string {
 	out := make([]string, 0, len(all))
 	for _, each := range all {
@@ -301,6 +314,34 @@ type looking struct {
 	room  int
 }
 
+// listsOf are the titles of the lists that tasks are in. The tasks were
+// found as the person who asks, so their lists are ones that person sees:
+// also one that is archived, or past the lists the model is told of, which
+// is read here.
+func (l *looking) listsOf(s *xorm.Session, tasks []*models.Task) (map[int64]string, error) {
+	titles := map[int64]string{}
+	for _, list := range l.known.lists {
+		titles[list.ID] = strings.TrimSpace(list.Title)
+	}
+	var others []int64
+	for _, task := range tasks {
+		if _, known := titles[task.ProjectID]; !known && !slices.Contains(others, task.ProjectID) {
+			others = append(others, task.ProjectID)
+		}
+	}
+	if len(others) == 0 {
+		return titles, nil
+	}
+	var read []*models.Project
+	if err := s.In("id", others).Cols("id", "title").Find(&read); err != nil {
+		return nil, fmt.Errorf("the lists of %d tasks: %w", len(tasks), err)
+	}
+	for _, list := range read {
+		titles[list.ID] = strings.TrimSpace(list.Title)
+	}
+	return titles, nil
+}
+
 // rows makes of tasks what the model is given, and notes them as found:
 // ones an answer may name once the result is given (see use). Whether a task has a time is its schedule's to say.
 func (l *looking) rows(s *xorm.Session, tasks []*models.Task, notes bool) ([]found, error) {
@@ -317,9 +358,9 @@ func (l *looking) rows(s *xorm.Session, tasks []*models.Task, notes bool) ([]fou
 		timed[each.TaskID] = each.HasTime
 		repeats[each.TaskID] = each.Rule != ""
 	}
-	titles := map[int64]string{}
-	for _, list := range l.known.lists {
-		titles[list.ID] = strings.TrimSpace(list.Title)
+	titles, err := l.listsOf(s, tasks)
+	if err != nil {
+		return nil, err
 	}
 	out := make([]found, 0, len(tasks))
 	for _, task := range tasks {
@@ -403,19 +444,22 @@ func (l *looking) filter(q *search) (filter, sort, order string, problem string)
 	}
 	day("done_at", ">=", doneFrom, false)
 	day("done_at", "<", doneTo, true)
+	// A name is not one of a kind: two lists under different parents can
+	// have one, and two people's labels. The model is told a name once, and
+	// a search by it is a search in every list, or by every label, of it.
 	if name := strings.TrimSpace(q.List); name != "" {
-		at := slices.IndexFunc(l.known.lists, func(p *models.Project) bool { return strings.EqualFold(strings.TrimSpace(p.Title), name) })
-		if at < 0 {
+		ids := idsNamed(l.known.lists, name, func(p *models.Project) (int64, string) { return p.ID, p.Title })
+		if ids == "" {
 			return "", "", "", fmt.Sprintf("there is no list %q", cut(name, maxTitle))
 		}
-		parts = append(parts, "project = "+strconv.FormatInt(l.known.lists[at].ID, 10))
+		parts = append(parts, "project in "+ids)
 	}
 	if name := strings.TrimSpace(q.Label); name != "" {
-		at := slices.IndexFunc(l.known.labels, func(each *models.Label) bool { return strings.EqualFold(strings.TrimSpace(each.Title), name) })
-		if at < 0 {
+		ids := idsNamed(l.known.labels, name, func(each *models.Label) (int64, string) { return each.ID, each.Title })
+		if ids == "" {
 			return "", "", "", fmt.Sprintf("there is no label %q", cut(name, maxTitle))
 		}
-		parts = append(parts, "labels = "+strconv.FormatInt(l.known.labels[at].ID, 10))
+		parts = append(parts, "labels in "+ids)
 	}
 	if who := strings.TrimSpace(q.Assignee); who != "" {
 		if strings.EqualFold(who, "me") {
@@ -479,12 +523,24 @@ func (l *looking) get(id int64) any {
 	}
 	s := db.NewReadSession()
 	defer s.Close()
+	// A task that isn't there and one that isn't the asker's to see are the
+	// same to the model. Anything else that goes wrong is the server's to know.
+	failed := func(err error) any {
+		if !models.IsErrTaskDoesNotExist(err) && !models.IsErrGenericForbidden(err) {
+			log.Errorf("[Cria AI] Reading task %d for a question failed: %s", id, err)
+		}
+		return missing
+	}
 	task := &models.Task{ID: id}
-	if can, _, err := task.CanRead(s, l.asked.User); err != nil || !can {
+	can, _, err := task.CanRead(s, l.asked.User)
+	if err != nil {
+		return failed(err)
+	}
+	if !can {
 		return missing
 	}
 	if err := task.ReadOne(s, l.asked.User); err != nil {
-		return missing
+		return failed(err)
 	}
 	rows, err := l.rows(s, []*models.Task{task}, true)
 	if err != nil {

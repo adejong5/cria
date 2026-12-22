@@ -42,6 +42,7 @@ type criaAI struct {
 
 type criaAIAskInput struct {
 	Body struct {
+		// The length is ask.MaxQuestion: a tag can't name it.
 		Question string `json:"question" required:"true" minLength:"1" maxLength:"500" doc:"The question, in the user's words: \"what is overdue in House?\"."`
 		Timezone string `json:"timezone,omitempty" maxLength:"64" doc:"The IANA time zone the user is in, for what \"today\" and \"last week\" mean, and for the days in the answer. Left out: the time zone in the user's settings."`
 	}

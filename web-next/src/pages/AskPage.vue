@@ -110,6 +110,7 @@ import {useNow} from '@/tasks/now'
 // model. The last answer is shown; nothing of it is kept.
 
 /** The longest question the server takes. */
+// The server's limit: ask.MaxQuestion.
 const MAX_QUESTION = 500
 
 const {ready} = useAi()
@@ -123,9 +124,13 @@ const reply = ref<Reply | null>(null)
 const asking = ref(false)
 const problem = ref('')
 
+// A question keeps the model busy, which answers one at a time for
+// everyone: one whose asker has left the page is given up.
 let gone = false
+const leaving = new AbortController()
 onBeforeUnmount(() => {
 	gone = true
+	leaving.abort()
 })
 
 async function ask(): Promise<void> {
@@ -136,7 +141,7 @@ async function ask(): Promise<void> {
 	asking.value = true
 	problem.value = ''
 	try {
-		const answer = await askQuestion(text, zone.value)
+		const answer = await askQuestion(text, zone.value, leaving.signal)
 		reply.value = answer
 		asked.value = text
 		question.value = ''

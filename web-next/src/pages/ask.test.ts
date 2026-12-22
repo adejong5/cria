@@ -153,6 +153,24 @@ describe('asking about one\'s tasks', () => {
 		expect(wrapper.find('[data-ask="answer"]').text()).toBe('The second answer.')
 	})
 
+	it('gives a question up when the page is left before it is answered', async () => {
+		let letGo = () => {}
+		const waits = new Promise<void>(resolve => {
+			letGo = resolve
+		})
+		const {wrapper} = await open('/ask', {...home({ready: true, answers: () => ({answer: 'Too late.'})}), holdsChange: () => waits})
+		// What the page asks the server with, as the browser would see it.
+		const asked = vi.spyOn(globalThis, 'fetch')
+		await ask(wrapper, 'one?')
+		const signals = asked.mock.calls.map(([input]) => input as Request).filter(input => new URL(input.url).pathname.endsWith('/ai/ask')).map(input => input.signal)
+		expect(signals).toHaveLength(1)
+		expect(signals[0]?.aborted).toBe(false)
+		wrapper.unmount()
+		expect(signals[0]?.aborted).toBe(true)
+		letGo()
+		await flushPromises()
+	})
+
 	it('says so when the model gives no answer, and keeps the question to ask again', async () => {
 		const {wrapper} = await open('/ask', {...home({ready: true}), refuses: path => path === '/ai/ask'})
 		await ask(wrapper, 'what is overdue?')

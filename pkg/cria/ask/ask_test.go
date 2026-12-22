@@ -199,6 +199,40 @@ func TestQuestion(t *testing.T) {
 		assert.JSONEq(t, `{"total":3}`, found[7])
 	})
 
+	t.Run("a name that two lists have is both of them, and a task says its list also when the model isn't told of it", func(t *testing.T) {
+		count := func(call string) int64 {
+			_, asked, err := talk(t, f, me, "x", uses(call), aitest.Text("Fine.\nTASKS: none"))
+			require.NoError(t, err)
+			var got struct {
+				Total int64 `json:"total"`
+			}
+			require.NoError(t, json.Unmarshal([]byte(results(asked)[0]), &got))
+			return got.Total
+		}
+		one := count(`search_tasks {"list":"Test1","status":"any","count_only":true}`)
+		other := count(`search_tasks {"list":"Test3","status":"any","count_only":true}`)
+		require.Positive(t, other)
+		// Another of the asker's lists gets the same name.
+		s := db.NewSession()
+		_, err := s.Table("projects").Where("id = ?", 3).Update(map[string]any{"title": " test1 "})
+		require.NoError(t, err)
+		require.NoError(t, s.Commit())
+		s.Close()
+		defer func() {
+			s := db.NewSession()
+			defer s.Close()
+			_, err := s.Table("projects").Where("id = ?", 3).Update(map[string]any{"title": "Test3"})
+			require.NoError(t, err)
+			require.NoError(t, s.Commit())
+		}()
+		assert.Equal(t, one+other, count(`search_tasks {"list":"Test1","status":"any","count_only":true}`))
+
+		// Task 36 is in a list that is archived: one the model is told nothing of, and the task still says where it is.
+		_, asked, err := talk(t, f, me, "x", uses(`get_task {"id":36}`), aitest.Text("Fine.\nTASKS: #36"))
+		require.NoError(t, err)
+		assert.Contains(t, results(asked)[0], `"list":"Test22 archived individually"`)
+	})
+
 	t.Run("finished ever, as a model says it, is no range of days", func(t *testing.T) {
 		_, asked, err := talk(t, f, me, "x",
 			uses(

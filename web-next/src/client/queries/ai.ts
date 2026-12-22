@@ -108,8 +108,8 @@ export interface Reply {
  * where the person is: "today" and "last week" are theirs. Takes a
  * while: the model is asked several times.
  */
-export async function askQuestion(question: string, zone: string): Promise<Reply> {
-	const answer = (await criaAiAsk({body: {question, timezone: zone}})).data
+export async function askQuestion(question: string, zone: string, signal?: AbortSignal): Promise<Reply> {
+	const answer = (await criaAiAsk({body: {question, timezone: zone}, signal})).data
 	return {
 		text: answer.answer ?? '',
 		tasks: (answer.tasks ?? []).flatMap(each => each.id === undefined ? [] : [{
