@@ -233,6 +233,18 @@ func TestQuestion(t *testing.T) {
 		assert.Contains(t, results(asked)[0], `"list":"Test22 archived individually"`)
 	})
 
+	t.Run("overdue and done together is said to be neither", func(t *testing.T) {
+		_, asked, err := talk(t, f, me, "x",
+			uses(`search_tasks {"overdue":true,"status":"done"}`, `search_tasks {"overdue":true,"done_from":"2026-12-01"}`, `search_tasks {"overdue":true,"status":"any"}`),
+			aitest.Text("Fine.\nTASKS: none"))
+		require.NoError(t, err)
+		found := results(asked)
+		const both = `{"error":"overdue tasks are not done: search for overdue, or for done, not both"}`
+		assert.JSONEq(t, both, found[0])
+		assert.JSONEq(t, both, found[1])
+		assert.Equal(t, []int64{6, 5, 28}, ids(t, found[2]))
+	})
+
 	t.Run("finished ever, as a model says it, is no range of days", func(t *testing.T) {
 		_, asked, err := talk(t, f, me, "x",
 			uses(
@@ -334,7 +346,7 @@ func TestQuestion(t *testing.T) {
 		from := f.Questions()
 		count := `search_tasks {"count_only":true}`
 		many := uses(count, count, count, count, count, count)
-		many.Content = "Still looking. #1"
+		many.Content = "Still looking.\nTASKS: #1"
 		got, asked, err := talk(t, f, me, "x", many)
 		require.NoError(t, err)
 		assert.Equal(t, 5, f.Questions()-from)
@@ -418,6 +430,20 @@ func TestQuestion(t *testing.T) {
 		assert.NotContains(t, got.Text, "TASKS")
 		assert.LessOrEqual(t, len(got.Tasks), 30)
 		assert.NotEmpty(t, got.Tasks)
+
+		// A number in the words is the words' own: it is left there, and is no task of the answer.
+		got, _, err = talk(t, f, me, "x", uses(`search_tasks {"status":"any"}`),
+			aitest.Text("\"task #5 higher due date\" is the oldest (#6), before invoice #4521 [#1, #2].\nTASKS: #6"))
+		require.NoError(t, err)
+		assert.Equal(t, "\"task #5 higher due date\" is the oldest, before invoice #4521.", got.Text)
+		require.Len(t, got.Tasks, 1)
+		assert.Equal(t, int64(6), got.Tasks[0].ID)
+		// Without the line, the ids it put in brackets are the tasks.
+		got, _, err = talk(t, f, me, "x", uses(`search_tasks {"status":"any"}`), aitest.Text("task #5 is the oldest (#6)."))
+		require.NoError(t, err)
+		assert.Equal(t, "task #5 is the oldest.", got.Text)
+		require.Len(t, got.Tasks, 1)
+		assert.Equal(t, int64(6), got.Tasks[0].ID)
 
 		// Tasks and no words: said in words of the server's.
 		got, _, err = talk(t, f, me, "x", uses(`search_tasks {"overdue":true}`), aitest.Text("tasks: #6"))
