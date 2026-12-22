@@ -193,6 +193,27 @@ func TestRead(t *testing.T) {
 		require.Len(t, got.Labels, 1)
 		assert.Equal(t, int64(9), got.Labels[0].ID)
 
+		// A label and a person the sentence says are told before the others too.
+		last := many.Labels[199].Title
+		_, err = sentence.Read(ctx, many, sentence.Asked{Text: "x for user059, label " + last, Now: now, Zone: zone})
+		require.NoError(t, err)
+		f.Set(func(f *aitest.Fake) { asked = f.Asked[len(f.Asked)-1] })
+		var saidFirst struct {
+			Labels []string `json:"labels"`
+			People []struct {
+				Username string `json:"username"`
+			} `json:"people"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(asked.Messages[1].Content), &saidFirst))
+		assert.Equal(t, "199 "+strings.Repeat("o", 116), saidFirst.Labels[0])
+		assert.Equal(t, "user059", saidFirst.People[0].Username)
+
+		// A sentence of signs that JSON writes longer takes its room from the names.
+		_, err = sentence.Read(ctx, many, sentence.Asked{Text: strings.Repeat("<", 1000), Now: now, Zone: zone})
+		require.NoError(t, err)
+		f.Set(func(f *aitest.Fake) { asked = f.Asked[len(f.Asked)-1] })
+		assert.Less(t, len(asked.Messages[0].Content)+len(asked.Messages[1].Content)+len(asked.Format), (8192-1000)*5/2)
+
 		// Signs that JSON writes longer are counted as they are written.
 		signs := household()
 		signs.Lists = nil

@@ -29,6 +29,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -229,43 +230,72 @@ const maxName = 120
 // told (see told).
 func (k *Known) fitted(text string, defaultList int64, room int) *Known {
 	out := *k
-	size := func(l List) int { return ai.NameSize(l.Title) }
-	out.Lists = make([]List, 0, len(k.Lists))
-	for _, list := range k.Lists {
-		list.Title = told(list.Title)
-		out.Lists = append(out.Lists, list)
-	}
-	if len(ai.Fitting(out.Lists, room/8, size)) < len(out.Lists) {
-		// Not all of them: the ones that can be taken first, in their order.
-		first, others := make([]List, 0, len(k.Lists)), []List{}
-		for i, list := range k.Lists {
-			if list.ID == defaultList || says(text, list.Title) {
-				first = append(first, out.Lists[i])
-			} else {
-				others = append(others, out.Lists[i])
-			}
-		}
-		out.Lists = ai.Fitting(append(first, others...), room/8, size)
-	}
-	out.Labels = make([]PreviewLabel, 0, len(k.Labels))
-	for _, label := range k.Labels {
-		label.Title = told(label.Title)
-		out.Labels = append(out.Labels, label)
-	}
-	out.Labels = ai.Fitting(out.Labels, room/10, func(l PreviewLabel) int { return ai.NameSize(l.Title) })
-	out.People = make([]PreviewPerson, 0, len(k.People))
-	for _, person := range k.People {
-		person.Name = told(person.Name)
-		out.People = append(out.People, person)
-	}
-	// The username twice, the name once, and what JSON writes around them.
-	out.People = ai.Fitting(out.People, room/6, func(p PreviewPerson) int { return 2*ai.NameSize(p.Username) + ai.NameSize(p.Name) + 24 })
+	out.Lists = toldFirst(k.Lists, room/listShare,
+		func(l List) List { l.Title = told(l.Title); return l },
+		func(l List) int { return ai.NameSize(l.Title) },
+		func(l List) bool { return l.ID == defaultList || says(text, l.Title) })
+	out.Labels = toldFirst(k.Labels, room/labelShare,
+		func(l PreviewLabel) PreviewLabel { l.Title = told(l.Title); return l },
+		func(l PreviewLabel) int { return ai.NameSize(l.Title) },
+		func(l PreviewLabel) bool { return says(text, l.Title) })
+	out.People = toldFirst(k.People, room/peopleShare,
+		func(p PreviewPerson) PreviewPerson { p.Name = told(p.Name); return p },
+		// The username as data and as what the answer may say, the name
+		// once, and the keys and braces JSON writes around a person.
+		func(p PreviewPerson) int { return 2*ai.NameSize(p.Username) + ai.NameSize(p.Name) + personSize },
+		func(p PreviewPerson) bool { return says(text, p.Username) || (p.Name != "" && says(text, p.Name)) })
 	return &out
 }
 
-// schemaSize is about how many characters the answer's schema takes
-// without any names in it.
-const schemaSize = 700
+// The shares of the room that lists, labels and people get, as the room
+// divided by each. A list's and a label's name is told twice, as data and
+// as what the answer may say, and a person's size counts both tellings
+// already. So 2/listShare + 2/labelShare + 1/peopleShare has to stay
+// under 1 for the instructions to stay in the context: it is 0.62 here,
+// and the rest is left over for what the counting misses.
+const (
+	listShare   = 8
+	labelShare  = 10
+	peopleShare = 6
+	// personSize is what JSON writes around a person's names, in characters:
+	// {"username":,"name":}, and the commas.
+	personSize = 24
+)
+
+// toldFirst is some of what the person has as the model is told it: each
+// as short makes it, and when not all fit in most characters, the ones
+// the sentence says before the others, each in their order. What is said
+// can be taken, so it is not what is left out.
+func toldFirst[T any](all []T, most int, short func(T) T, size func(T) int, said func(T) bool) []T {
+	out := make([]T, 0, len(all))
+	for _, each := range all {
+		out = append(out, short(each))
+	}
+	if len(ai.Fitting(out, most, size)) == len(out) {
+		return out
+	}
+	first, others := make([]T, 0, len(all)), make([]T, 0, len(all))
+	for i, each := range all {
+		// Asked of the whole name: the sentence can say more than is told.
+		if said(each) {
+			first = append(first, out[i])
+		} else {
+			others = append(others, out[i])
+		}
+	}
+	return ai.Fitting(append(first, others...), most, size)
+}
+
+// schemaSize is how many characters the answer's schema takes without
+// any names in it: as it is for someone with one list, one label and one
+// person of no name, so that it follows the schema.
+var schemaSize = sync.OnceValue(func() int {
+	written, err := json.Marshal(schema(&Known{Lists: []List{{}}, Labels: []PreviewLabel{{}}, People: []PreviewPerson{{}}}))
+	if err != nil {
+		return 1000
+	}
+	return len(written)
+})
 
 // told is a name as the model is told it.
 func told(name string) string { return ai.Told(name, maxName) }
@@ -352,7 +382,7 @@ func Read(ctx context.Context, known *Known, asked Asked) (*Preview, error) {
 	// The model is told what fits. Its answer is checked against all the
 	// person has: with their names whole, as they are given back.
 	system := prompt(now)
-	fitted := known.fitted(text, asked.List, max(0, ai.Holds()-len(system)-len(text)-schemaSize))
+	fitted := known.fitted(text, asked.List, max(0, ai.Holds()-len(system)-ai.NameSize(text)-ai.NameSize(known.Self)-schemaSize()))
 	given, err := document(fitted, text)
 	if err != nil {
 		return nil, err
