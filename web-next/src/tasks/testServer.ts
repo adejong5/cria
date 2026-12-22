@@ -419,7 +419,7 @@ export function server(world: World) {
 		if (path === '/ai/schedule/hours' && (input.method === 'GET' || input.method === 'PUT')) {
 			const hours = {sleep_from: 1320, sleep_to: 420, work_from: 540, work_to: 1020, work_days: [], timezone: '', shared_with: [], ...world.ai?.hours}
 			if (input.method === 'GET') {
-				return json(hours)
+				return world.refuses?.(path, input.method) ? problem(500, 'Internal Server Error') : json(hours)
 			}
 			await world.holdsChange?.(path, body)
 			sent.push({method: input.method, path, body})

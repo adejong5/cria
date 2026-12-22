@@ -194,12 +194,6 @@ func Find(ctx context.Context, asked Asked) (*Times, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Counted once it is known to be a task the person may ask for: one
-	// that was refused is none. Nothing of anyone's calendar was read yet,
-	// and nobody was told whose time is shared with whom.
-	if tooOften(asked.User.ID, time.Now()) {
-		return nil, &ErrTooOften{}
-	}
 	for _, owner := range known.met {
 		// Tied when it can be: one that couldn't be is tied the next time its person asks.
 		if err := bind(owner, known.asker); err != nil {
@@ -281,6 +275,12 @@ func gather(s *xorm.Session, asked Asked, length time.Duration) (*about, error) 
 	}
 	if !can {
 		return nil, models.ErrGenericForbidden{}
+	}
+	// Counted once it is known to be a task the person may ask for, and
+	// before anything more is read: one that was refused is none, and one
+	// too many costs nothing.
+	if tooOften(asked.User.ID, time.Now()) {
+		return nil, &ErrTooOften{}
 	}
 	// The task and who it is given to: nothing else of it is used.
 	simple, err := models.GetTaskByIDSimple(s, asked.TaskID)

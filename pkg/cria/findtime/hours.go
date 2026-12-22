@@ -30,6 +30,7 @@ import (
 
 	"code.vikunja.io/api/pkg/cria/schedule"
 	"code.vikunja.io/api/pkg/db"
+	"code.vikunja.io/api/pkg/log"
 	"code.vikunja.io/api/pkg/migration"
 	"code.vikunja.io/api/pkg/models"
 	"code.vikunja.io/api/pkg/user"
@@ -294,8 +295,12 @@ type span struct{ start, end time.Time }
 // tasks, for a person who is in zone unless their hours say where.
 func (h *Hours) taken(from, to time.Time, zone *time.Location) []span {
 	if h.Timezone != "" {
-		if own, err := time.LoadLocation(h.Timezone); err == nil {
+		// As it was checked when it was saved. One that is no place any more
+		// (the list of places changes) leaves where who asks is.
+		if own, err := schedule.ZoneNamed(h.Timezone); err == nil {
 			zone = own
+		} else {
+			log.Errorf("[Cria AI] The time zone of user %d's hours is none any more: %s", h.UserID, err)
 		}
 	}
 	var out []span

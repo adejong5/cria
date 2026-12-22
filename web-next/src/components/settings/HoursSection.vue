@@ -1,77 +1,95 @@
 <template>
 	<SettingsSection
-		v-if="ready && hours.data.value"
+		v-if="ready && (hours.data.value || hours.isError.value)"
 		name="hours"
 		title="Hours kept free of tasks"
 		:saved="said"
 		:failed="problem"
 	>
-		<p class="text-sm text-muted">
-			"Find a time" on a task suggests no time in these hours.
-		</p>
-		<div class="flex flex-wrap gap-4">
-			<label
-				v-for="each in TIMES"
-				:key="each.field"
-				class="flex flex-col gap-1 text-sm font-medium"
+		<p
+			v-if="!hours.data.value"
+			class="flex flex-wrap items-center gap-3 text-danger"
+			role="alert"
+			data-hours-failed
+		>
+			{{ sayProblem(hours.error.value, 'Your hours couldn\'t be loaded.') }}
+			<CButton
+				:busy="hours.isFetching.value"
+				@click="hours.refetch()"
 			>
-				{{ each.label }}
-				<input
-					type="time"
-					class="min-h-tap rounded-control border border-border-strong bg-surface px-3 text-base font-normal text-text"
-					:value="clockOf(hours.data.value[each.field])"
-					:data-hours="each.field"
-					@change="setTime(each.field, $event.target as HTMLInputElement)"
-				>
-			</label>
-		</div>
-		<fieldset class="flex flex-col gap-1">
-			<legend class="mb-1 text-sm font-medium">
-				Days I work
-			</legend>
-			<div class="flex flex-wrap gap-x-4">
+				Try again
+			</CButton>
+		</p>
+		<template v-else>
+			<p class="text-sm text-muted">
+				"Find a time" on a task suggests no time in these hours.
+			</p>
+			<div class="flex flex-wrap gap-4">
 				<label
-					v-for="day in DAYS"
-					:key="day.n"
-					class="flex min-h-tap cursor-pointer items-center gap-2"
+					v-for="each in TIMES"
+					:key="each.field"
+					class="flex flex-col gap-1 text-sm font-medium"
 				>
+					{{ each.label }}
 					<input
-						type="checkbox"
-						class="size-5"
-						:checked="hours.data.value.work_days.includes(day.n)"
-						:data-hours-day="day.n"
-						@change="setDay(day.n, ($event.target as HTMLInputElement).checked)"
+						type="time"
+						class="min-h-tap rounded-control border border-border-strong bg-surface px-3 text-base font-normal text-text"
+						:value="clockOf(hours.data.value[each.field])"
+						:data-hours="each.field"
+						@change="setTime(each.field, $event.target as HTMLInputElement)"
 					>
-					{{ day.label }}
 				</label>
 			</div>
-			<p class="text-sm text-muted">
-				With no day chosen, no working hours are kept free. Sleep and wake the same time: no sleeping hours.
-			</p>
-		</fieldset>
-		<label class="flex flex-col gap-1 text-sm font-medium">
-			People who may find a time for tasks that are given to me
-			<input
-				type="text"
-				class="min-h-tap rounded-control border border-border-strong bg-surface px-3 text-base font-normal text-text"
-				autocapitalize="none"
-				autocomplete="off"
-				spellcheck="false"
-				placeholder="Usernames, with commas between them"
-				:value="hours.data.value.shared_with.join(', ')"
-				data-hours-shared
-				@change="setShared($event.target as HTMLInputElement)"
-			>
-			<span class="font-normal text-muted">
-				They see times when you are free, by your calendars, your tasks with a time and these hours, and never what you are doing at another time. For anyone else, nothing of yours is looked at. Write each username exactly: Cria doesn't say whether a name is someone's.
-			</span>
-		</label>
+			<fieldset class="flex flex-col gap-1">
+				<legend class="mb-1 text-sm font-medium">
+					Days I work
+				</legend>
+				<div class="flex flex-wrap gap-x-4">
+					<label
+						v-for="day in DAYS"
+						:key="day.n"
+						class="flex min-h-tap cursor-pointer items-center gap-2"
+					>
+						<input
+							type="checkbox"
+							class="size-5"
+							:checked="hours.data.value.work_days.includes(day.n)"
+							:data-hours-day="day.n"
+							@change="setDay(day.n, ($event.target as HTMLInputElement).checked)"
+						>
+						{{ day.label }}
+					</label>
+				</div>
+				<p class="text-sm text-muted">
+					With no day chosen, no working hours are kept free. Sleep and wake the same time: no sleeping hours.
+				</p>
+			</fieldset>
+			<label class="flex flex-col gap-1 text-sm font-medium">
+				People who may find a time for tasks that are given to me
+				<input
+					type="text"
+					class="min-h-tap rounded-control border border-border-strong bg-surface px-3 text-base font-normal text-text"
+					autocapitalize="none"
+					autocomplete="off"
+					spellcheck="false"
+					placeholder="Usernames, with commas between them"
+					:value="hours.data.value.shared_with.join(', ')"
+					data-hours-shared
+					@change="setShared($event.target as HTMLInputElement)"
+				>
+				<span class="font-normal text-muted">
+					They see times when you are free, by your calendars, your tasks with a time and these hours, and never what you are doing at another time. For anyone else, nothing of yours is looked at. Write each username exactly: Cria doesn't say whether a name is someone's.
+				</span>
+			</label>
+		</template>
 	</SettingsSection>
 </template>
 
 <script setup lang="ts">
+import {sayProblem} from '@/client/problem'
 import {type Hours, useAi, useHours, useSaveHours} from '@/client/queries/ai'
 import SettingsSection from '@/components/settings/SettingsSection.vue'
+import CButton from '@/components/ui/CButton.vue'
 import {useAttempt} from '@/settings/attempt'
 import {clockOf, minutesOf} from '@/tasks/edit'
 import {useNow} from '@/tasks/now'

@@ -287,6 +287,18 @@ describe('hours kept free of tasks', () => {
 		expect(wrapper.findAll('[data-hours-day]').filter(each => (each.element as HTMLInputElement).checked)).toHaveLength(2)
 	})
 
+	it('say so when they couldn\'t be loaded, and can be asked for again', async () => {
+		let down = true
+		const {wrapper} = await open(home({}, {ai: {ready: true}, refuses: (path, method) => down && path === '/ai/schedule/hours' && method === 'GET'}))
+		expect(wrapper.find('[data-hours]').exists()).toBe(false)
+		expect(wrapper.find('[data-hours-failed]').exists()).toBe(true)
+		down = false
+		await wrapper.find('[data-hours-failed] button').trigger('click')
+		await flushPromises()
+		expect(wrapper.find('[data-hours-failed]').exists()).toBe(false)
+		expect((wrapper.find('[data-hours="sleep_from"]').element as HTMLInputElement).value).toBe('22:00')
+	})
+
 	it('names the people who may find a time for the person', async () => {
 		const {wrapper, sent} = await open(home({}, {ai: {ready: true}}))
 		const shared = wrapper.find('[data-hours-shared]')
@@ -305,7 +317,7 @@ describe('hours kept free of tasks', () => {
 	})
 
 	it('show what was there again when a change isn\'t saved, or is no time', async () => {
-		const {wrapper, sent} = await open(home({}, {ai: {ready: true}, refuses: path => path === '/ai/schedule/hours'}))
+		const {wrapper, sent} = await open(home({}, {ai: {ready: true}, refuses: (path, method) => path === '/ai/schedule/hours' && method === 'PUT'}))
 		const field = wrapper.find('[data-hours="work_to"]')
 		await field.setValue('18:00')
 		await flushPromises()
