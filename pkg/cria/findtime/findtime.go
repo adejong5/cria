@@ -124,6 +124,8 @@ const (
 var asks = struct {
 	sync.Mutex
 	at map[int64][]time.Time
+	// swept is when those who haven't asked in a while were last let go of.
+	swept time.Time
 }{at: map[int64][]time.Time{}}
 
 // tooOften counts a person's asking now, and says whether it is one too
@@ -142,8 +144,9 @@ func tooOften(userID int64, now time.Time) bool {
 		return true
 	}
 	asks.at[userID] = append(recent, now)
-	// Those who haven't asked in a while are not kept.
-	if len(asks.at) > 10000 {
+	// Those who haven't asked in a while are not kept: looked for once in a while, not at every asking.
+	if now.Sub(asks.swept) >= askWindow {
+		asks.swept = now
 		for id, times := range asks.at {
 			if len(times) == 0 || now.Sub(times[len(times)-1]) >= askWindow {
 				delete(asks.at, id)
