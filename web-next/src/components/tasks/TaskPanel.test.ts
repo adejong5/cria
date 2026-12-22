@@ -1336,6 +1336,14 @@ describe('finding a time for a task', () => {
 		expect(changes(sent)).toEqual(['POST /ai/schedule {"task_id":5,"timezone":"America/Chicago","minutes":180}'])
 	})
 
+	it('isn\'t offered for a task that takes longer than a time is found for', async () => {
+		const world = finding(() => times)
+		world.tasks = [{...world.tasks![0]!, due_date: '2026-12-24T15:00:00Z', end_date: '2026-12-25T01:00:00Z'}]
+		world.schedules = {5: {has_time: true, timezone: 'America/Chicago'}}
+		const {wrapper} = await open(world)
+		expect(wrapper.find('[data-find]').exists()).toBe(false)
+	})
+
 	it('sets when the task is due, and when it ends, to the time that is taken', async () => {
 		const {wrapper, sent} = await open(finding(() => times))
 		await look(wrapper)

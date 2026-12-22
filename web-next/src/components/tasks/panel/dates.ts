@@ -1,6 +1,6 @@
 import {computed, type ComputedRef, type Ref} from 'vue'
 import type {Schedule} from '@/client/generated/types.gen'
-import {MAX_MINUTES, MIN_MINUTES} from '@/client/queries/ai'
+import {MIN_MINUTES} from '@/client/queries/ai'
 import type {Fields, Timing} from '@/client/queries/task'
 import {type Day, dayLabel, knownZone} from '@/tasks/days'
 import {type Anchor, dateOf, type When, whenOf} from '@/tasks/edit'
@@ -26,15 +26,15 @@ export function useTaskDates(
 	const end = computed(() => whenOf(task.value?.end_date, hasTime.value, zone.value))
 	/**
 	 * How long the task takes, in minutes: from when it is due until it ends,
-	 * for one with a time of day that ends later. Between a quarter of an hour
-	 * and eight hours, which is what a time can be found for.
+	 * for one with a time of day that ends later. A quarter of an hour at the
+	 * least, which is the shortest a time is found for.
 	 */
 	const length = computed(() => {
 		const from = instantOf(task.value?.due_date), to = instantOf(task.value?.end_date)
 		if (!hasTime.value || !from || !to || to <= from) {
 			return undefined
 		}
-		return Math.min(MAX_MINUTES, Math.max(MIN_MINUTES, Math.round((to.getTime() - from.getTime()) / 60000)))
+		return Math.max(MIN_MINUTES, Math.round((to.getTime() - from.getTime()) / 60000))
 	})
 	/** The dates the task has: a reminder can count from these. */
 	const dated = computed<Anchor[]>(() => (['due_date', 'start_date', 'end_date'] as const).filter(field => instantOf(task.value?.[field]) !== null))

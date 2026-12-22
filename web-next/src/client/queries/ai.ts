@@ -143,11 +143,6 @@ export interface FoundTimes {
 	untilDue: boolean
 }
 
-/**
- * Has the server find times for a task: when everyone it is given to
- * is free, of which the model picks up to three. Nothing is changed.
- * It takes a while: calendars are read, and the model is asked.
- */
 /** The shortest and the longest a time is found for, in minutes: findtime.MinMinutes and findtime.MaxMinutes on the server. */
 export const MIN_MINUTES = 15
 export const MAX_MINUTES = 480
@@ -156,6 +151,11 @@ export const MAX_MINUTES = 480
 const FIND_BUSY = 90077
 const AGAIN_AFTER = 400
 
+/**
+ * Has the server find times for a task: when everyone it is given to
+ * is free, of which the model picks up to three. Nothing is changed.
+ * It takes a while: calendars are read, and the model is asked.
+ */
 export async function findTimes(task: number, zone: string, minutes?: number, signal?: AbortSignal): Promise<FoundTimes> {
 	const ask = async () => (await criaAiSchedule({body: {task_id: task, timezone: zone, ...(minutes === undefined ? {} : {minutes})}, signal})).data
 	const found = await ask().catch(async (error: unknown) => {

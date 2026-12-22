@@ -119,9 +119,9 @@ export interface World {
 		hears?: string
 		/** What it answers to a question: the text, and the tasks that is about. */
 		answers?: (question: string) => {answer: string, tasks?: Record<string, unknown>[]}
-		/** The times it finds for a task, and whose calendar it couldn't look at. */
 		/** How many times it first says a time is being found already. */
 		busy?: number
+		/** The times it finds for a task, and whose calendar it couldn't look at. */
 		finds?: (task: number, zone: string | undefined) => {slots: {start: string, end: string, reason?: string}[], calendars_missing?: string[], not_sharing?: string[], until_due?: boolean}
 		/** The person's hours, as the server has them. Left out: what someone who saved none has. */
 		hours?: Record<string, unknown>
