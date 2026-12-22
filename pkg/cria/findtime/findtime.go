@@ -25,7 +25,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"code.vikunja.io/api/pkg/cria"
 	"code.vikunja.io/api/pkg/cria/ai"
@@ -542,8 +541,8 @@ func pick(ctx context.Context, asked Asked, known *about, offered []span) ([]Slo
 		Priority string `json:"priority,omitempty"`
 	}
 	said := taskSaid{
-		Title:    cut(strings.TrimSpace(known.task.Title), maxTitle),
-		Notes:    cut(cria.PlainText(known.task.Description), maxNotes),
+		Title:    ai.Cut(strings.TrimSpace(known.task.Title), maxTitle),
+		Notes:    ai.Cut(cria.PlainText(known.task.Description), maxNotes),
 		Priority: priorities[known.task.Priority],
 	}
 	if due := known.task.DueDate; !due.IsZero() {
@@ -614,7 +613,7 @@ func pick(ctx context.Context, asked Asked, known *about, offered []span) ([]Slo
 		}
 		taken[each.Slot] = true
 		of := offered[each.Slot-1]
-		out = append(out, Slot{Start: of.start, End: of.end, Reason: cut(strings.Join(strings.Fields(each.Why), " "), maxReason)})
+		out = append(out, Slot{Start: of.start, End: of.end, Reason: ai.Cut(strings.Join(strings.Fields(each.Why), " "), maxReason)})
 	}
 	// The times are there whatever the model made of them.
 	if len(out) == 0 {
@@ -623,12 +622,4 @@ func pick(ctx context.Context, asked Asked, known *about, offered []span) ([]Slo
 		}
 	}
 	return out, nil
-}
-
-// cut is a text of at most limit characters.
-func cut(text string, limit int) string {
-	if utf8.RuneCountInString(text) <= limit {
-		return text
-	}
-	return string([]rune(text)[:limit])
 }

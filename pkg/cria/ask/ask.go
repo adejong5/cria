@@ -81,9 +81,6 @@ const (
 	// minGiven is what the tools may give however small the context: a
 	// search's worth.
 	minGiven = 2000
-	// keptFree is how much of the context, in tokens, is left for the
-	// model's own turns and its answer.
-	keptFree = 1000
 )
 
 // room is how many characters the tools may give the model for a question
@@ -91,33 +88,12 @@ const (
 // that all of it fits in the model's context. JSON comes to a token every
 // two and a half characters, or fewer tokens than that.
 func room(said int) int {
-	return min(maxGiven, max(minGiven, holds()-said))
-}
-
-// holds is how many characters the model's context has for what it is
-// told and given.
-func holds() int {
-	return (ai.ContextSize() - keptFree) * 5 / 2
+	return min(maxGiven, max(minGiven, ai.Holds()-said))
 }
 
 // told is the name of a list or a label as the model is told it: no
 // longer than a task's title is.
-func told(title string) string { return cut(strings.TrimSpace(title), maxTitle) }
-
-// fitting are the first of the names that are no longer than most
-// characters together, as JSON writes them. Someone with very many lists
-// of long names has the model told the first of them: what it is told has
-// to leave the context room for what it finds, and for its instructions,
-// which a context that is too full drops without a word.
-func fitting(names []string, most int) []string {
-	for i, name := range names {
-		// The name, its quotes and its comma.
-		if most -= len(name) + 3; most < 0 {
-			return names[:i]
-		}
-	}
-	return names
-}
+func told(title string) string { return ai.Told(title, maxTitle) }
 
 // Asked is a question, and who asks it when and where.
 type Asked struct {
@@ -279,10 +255,10 @@ func tools(known *has) []ai.Tool {
 		"done_to":    day("Only for a question that names when tasks were finished: finished on this day or earlier"),
 	}
 	// A third of the context for the lists at the most, and a sixth for the labels.
-	if lists := fitting(ai.Names(known.lists, func(p *models.Project) string { return told(p.Title) }), holds()/3); len(lists) > 0 {
+	if lists := ai.Fitting(ai.Names(known.lists, func(p *models.Project) string { return told(p.Title) }), ai.Holds()/3, ai.NameSize); len(lists) > 0 {
 		properties["list"] = oneOf("Only tasks in this list.", lists)
 	}
-	if labels := fitting(ai.Names(known.labels, func(l *models.Label) string { return told(l.Title) }), holds()/6); len(labels) > 0 {
+	if labels := ai.Fitting(ai.Names(known.labels, func(l *models.Label) string { return told(l.Title) }), ai.Holds()/6, ai.NameSize); len(labels) > 0 {
 		properties["label"] = oneOf("Only tasks with this label.", labels)
 	}
 	return []ai.Tool{
@@ -391,7 +367,7 @@ func (l *looking) rows(s *xorm.Session, tasks []*models.Task, notes bool) ([]fou
 	out := make([]found, 0, len(tasks))
 	for _, task := range tasks {
 		row := AnswerTask{ID: task.ID, Title: strings.TrimSpace(task.Title), ListID: task.ProjectID, List: titles[task.ProjectID], Done: task.Done}
-		each := found{ID: task.ID, Title: cut(row.Title, maxTitle), List: row.List, Done: task.Done, Priority: priorities[task.Priority], Repeats: repeats[task.ID]}
+		each := found{ID: task.ID, Title: ai.Cut(row.Title, maxTitle), List: row.List, Done: task.Done, Priority: priorities[task.Priority], Repeats: repeats[task.ID]}
 		if !task.DueDate.IsZero() {
 			due := task.DueDate.In(l.asked.Zone)
 			row.DueDate, each.Due = due.Format(time.DateOnly), due.Format(time.DateOnly)
@@ -408,10 +384,10 @@ func (l *looking) rows(s *xorm.Session, tasks []*models.Task, notes bool) ([]fou
 			each.Assignees = append(each.Assignees, person.Username)
 		}
 		for _, label := range task.Labels {
-			each.Labels = append(each.Labels, cut(strings.TrimSpace(label.Title), maxTitle))
+			each.Labels = append(each.Labels, told(label.Title))
 		}
 		if notes {
-			each.Notes = cut(cria.PlainText(task.Description), maxNotes)
+			each.Notes = ai.Cut(cria.PlainText(task.Description), maxNotes)
 		}
 		l.pending[task.ID] = row
 		out = append(out, each)
@@ -480,14 +456,14 @@ func (l *looking) filter(q *search) (filter, sort, order string, problem string)
 	if name := strings.TrimSpace(q.List); name != "" {
 		ids := idsNamed(l.known.lists, name, func(p *models.Project) (int64, string) { return p.ID, p.Title })
 		if ids == "" {
-			return "", "", "", fmt.Sprintf("there is no list %q", cut(name, maxTitle))
+			return "", "", "", fmt.Sprintf("there is no list %q", ai.Cut(name, maxTitle))
 		}
 		parts = append(parts, "project in "+ids)
 	}
 	if name := strings.TrimSpace(q.Label); name != "" {
 		ids := idsNamed(l.known.labels, name, func(each *models.Label) (int64, string) { return each.ID, each.Title })
 		if ids == "" {
-			return "", "", "", fmt.Sprintf("there is no label %q", cut(name, maxTitle))
+			return "", "", "", fmt.Sprintf("there is no label %q", ai.Cut(name, maxTitle))
 		}
 		parts = append(parts, "labels in "+ids)
 	}
@@ -524,7 +500,7 @@ func (l *looking) lookUp(q *search) any {
 		// all that belongs to it, and not used. That is what a count costs.
 		perPage = 1
 	}
-	result, _, total, err := tasks.ReadAll(s, l.asked.User, cut(strings.TrimSpace(q.Text), maxTitle), 1, perPage)
+	result, _, total, err := tasks.ReadAll(s, l.asked.User, ai.Cut(strings.TrimSpace(q.Text), maxTitle), 1, perPage)
 	if err != nil {
 		// The kind of error only: its words can hold what the model wrote, and that is from the question.
 		log.Errorf("[Cria AI] A search for a question failed (%T)", err)
@@ -773,7 +749,7 @@ func (l *looking) answer(said string) (*Answer, error) {
 		}
 		return ""
 	})
-	out.Text = cut(strings.Join(strings.Fields(text), " "), maxAnswer)
+	out.Text = ai.Cut(strings.Join(strings.Fields(text), " "), maxAnswer)
 	if out.Text == "" {
 		if len(out.Tasks) == 0 {
 			log.Errorf("[Cria AI] The model's answer to a question was empty")
@@ -782,12 +758,4 @@ func (l *looking) answer(said string) (*Answer, error) {
 		out.Text = "Here is what I found."
 	}
 	return out, nil
-}
-
-// cut is text, no longer than limit characters.
-func cut(text string, limit int) string {
-	if utf8.RuneCountInString(text) <= limit {
-		return text
-	}
-	return string([]rune(text)[:limit])
 }

@@ -19,6 +19,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -354,5 +355,130 @@ func TestRead(t *testing.T) {
 		f.Set(func(f *aitest.Fake) { f.Status = http.StatusBadGateway })
 		_, err = sentence.Read(ctx, household(), sentence.Asked{Text: "x", Now: now, Zone: zone})
 		require.ErrorAs(t, err, new(*ai.ErrUnavailable))
+	})
+}
+
+// TestReadFits is of someone with very many lists, labels and people of
+// long names: what the model is told of them leaves it its context.
+func TestReadFits(t *testing.T) {
+	ctx := context.Background()
+	now, zone := tuesday(t)
+	f := aitest.Start(t)
+	aitest.ContextSize(t, 0)
+	// What a context of the usual size holds, with room for the answer.
+	const holds = (8192 - 1000) * 5 / 2
+
+	type given struct {
+		Lists  []string `json:"lists"`
+		Labels []string `json:"labels"`
+		People []struct {
+			Username string `json:"username"`
+		} `json:"people"`
+	}
+	// read has the model say the fields for a sentence, and returns what
+	// was read, what the model was given, and how much it was told in all.
+	read := func(t *testing.T, known *sentence.Known, list int64, says string, fields map[string]any) (*sentence.Preview, given, int) {
+		t.Helper()
+		f.Set(func(f *aitest.Fake) {
+			f.Answer = func(aitest.Asked) ai.Message { return aitest.JSON(t, answer(fields)) }
+		})
+		got, err := sentence.Read(ctx, known, sentence.Asked{Text: says, List: list, Now: now, Zone: zone})
+		require.NoError(t, err)
+		var asked aitest.Asked
+		f.Set(func(f *aitest.Fake) { asked = f.Asked[len(f.Asked)-1] })
+		var was given
+		require.NoError(t, json.Unmarshal([]byte(asked.Messages[1].Content), &was))
+		return got, was, len(asked.Messages[0].Content) + len(asked.Messages[1].Content) + len(asked.Format)
+	}
+	// many has two hundred lists and labels and sixty people.
+	many := func() *sentence.Known {
+		known := household()
+		known.Lists, known.Labels, known.People = nil, nil, nil
+		for i := range 200 {
+			known.Lists = append(known.Lists, sentence.List{ID: int64(i + 1), Title: fmt.Sprintf("%03d %s", i, strings.Repeat("a", 240))})
+			known.Labels = append(known.Labels, sentence.PreviewLabel{ID: int64(i + 1), Title: fmt.Sprintf("%03d %s", i, strings.Repeat("o", 240))})
+		}
+		for i := range 60 {
+			known.People = append(known.People, sentence.PreviewPerson{ID: int64(i + 1), Username: fmt.Sprintf("user%03d", i), Name: strings.Repeat("n", 200)})
+		}
+		return known
+	}
+	firstList, firstLabel := "000 "+strings.Repeat("a", 116), "000 "+strings.Repeat("o", 116)
+	// alike has two lists and two labels that are the same as far as they are told.
+	long := strings.Repeat("b", 119) + " "
+	alike := func() *sentence.Known {
+		known := household()
+		known.Lists = append(known.Lists, sentence.List{ID: 7, Title: long + "one"}, sentence.List{ID: 8, Title: long + "two"})
+		known.Labels = append(known.Labels, sentence.PreviewLabel{ID: 8, Title: long + "one"}, sentence.PreviewLabel{ID: 9, Title: long + "two"})
+		return known
+	}
+
+	t.Run("the first of them are told, cut, and it all fits", func(t *testing.T) {
+		known := many()
+		_, was, told := read(t, known, 0, "x", nil)
+		assert.Less(t, told, holds)
+		assert.NotEmpty(t, was.Lists)
+		assert.Less(t, len(was.Lists), 200)
+		assert.Equal(t, firstList, was.Lists[0])
+		assert.NotEmpty(t, was.Labels)
+		assert.NotEmpty(t, was.People)
+		assert.Len(t, known.Lists, 200, "what the person has is left as it is")
+		assert.Len(t, known.Lists[0].Title, 244)
+	})
+
+	t.Run("a model with more room is told more of them", func(t *testing.T) {
+		_, small, _ := read(t, many(), 0, "x", nil)
+		aitest.ContextSize(t, 32000)
+		defer aitest.ContextSize(t, 0)
+		_, large, _ := read(t, many(), 0, "x", nil)
+		assert.Greater(t, len(large.Lists), len(small.Lists))
+	})
+
+	t.Run("a list and a label are found by their cut names, and given back whole", func(t *testing.T) {
+		known := many()
+		got, _, _ := read(t, known, 0, "x in "+known.Lists[0].Title, map[string]any{"title": "X", "list": firstList, "labels": []string{firstLabel}})
+		assert.Equal(t, int64(1), got.ListID)
+		require.Len(t, got.Labels, 1)
+		assert.Equal(t, known.Labels[0], got.Labels[0])
+		assert.Empty(t, got.LeftOut)
+	})
+
+	t.Run("what the sentence says is told before the rest", func(t *testing.T) {
+		known := many()
+		_, was, _ := read(t, known, 199, "x in "+known.Lists[199].Title+" for user059, label "+known.Labels[199].Title, nil)
+		// The list the task goes to anyway, and the one that is said.
+		assert.Equal(t, []string{"198 " + strings.Repeat("a", 116), "199 " + strings.Repeat("a", 116), firstList}, was.Lists[:3])
+		assert.Equal(t, "199 "+strings.Repeat("o", 116), was.Labels[0])
+		assert.Equal(t, "user059", was.People[0].Username)
+	})
+
+	t.Run("a name cut at a space is told without it, and found", func(t *testing.T) {
+		got, was, _ := read(t, alike(), 2, "x in "+long+"two", map[string]any{"title": "X", "list": strings.Repeat("b", 119)})
+		assert.Contains(t, was.Lists, strings.Repeat("b", 119))
+		assert.Equal(t, int64(8), got.ListID)
+		assert.Empty(t, got.LeftOut)
+	})
+
+	t.Run("of two lists alike as told, the one said whole, also before the one the task goes to", func(t *testing.T) {
+		got, _, _ := read(t, alike(), 7, "x in "+long+"two", map[string]any{"title": "X", "list": strings.Repeat("b", 119)})
+		assert.Equal(t, int64(8), got.ListID)
+	})
+
+	t.Run("of two labels alike as told, the one said whole", func(t *testing.T) {
+		got, _, _ := read(t, alike(), 2, "x, label "+long+"two", map[string]any{"title": "X", "labels": []string{strings.Repeat("b", 119)}})
+		require.Len(t, got.Labels, 1)
+		assert.Equal(t, int64(9), got.Labels[0].ID)
+	})
+
+	t.Run("signs that JSON writes longer are counted as written, in names and in the sentence", func(t *testing.T) {
+		_, _, told := read(t, many(), 0, strings.Repeat("<", 1000), nil)
+		assert.Less(t, told, holds)
+		signs := household()
+		signs.Lists = nil
+		for i := range 200 {
+			signs.Lists = append(signs.Lists, sentence.List{ID: int64(i + 1), Title: fmt.Sprintf("%03d %s", i, strings.Repeat("<", 110))})
+		}
+		_, _, told = read(t, signs, 0, "x", nil)
+		assert.Less(t, told, holds)
 	})
 }
