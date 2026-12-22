@@ -229,6 +229,141 @@ describe('reminders by email', () => {
 	})
 })
 
+describe('hours kept free of tasks', () => {
+	const hours = (sent: {method: string, path: string, body: unknown}[]) => sent.filter(each => each.path === '/ai/schedule/hours').map(each => each.body)
+
+	it('are there only where the server finds times', async () => {
+		const asked = vi.spyOn(globalThis, 'fetch')
+		const {wrapper} = await open(home())
+		expect(wrapper.find('[data-hours]').exists()).toBe(false)
+		// And not asked for either.
+		expect(asked.mock.calls.some(([input]) => String(input instanceof Request ? input.url : input).includes('/ai/schedule/hours'))).toBe(false)
+		asked.mockRestore()
+		const ready = await open(home({}, {ai: {ready: true}}))
+		expect((ready.wrapper.find('[data-hours="sleep_from"]').element as HTMLInputElement).value).toBe('22:00')
+		expect((ready.wrapper.find('[data-hours="sleep_to"]').element as HTMLInputElement).value).toBe('07:00')
+		expect(ready.wrapper.findAll('[data-hours-day]').filter(each => (each.element as HTMLInputElement).checked)).toHaveLength(0)
+	})
+
+	it('are saved as they are changed, in the time zone the person is in', async () => {
+		const {wrapper, sent} = await open(home({}, {ai: {ready: true}}))
+		await wrapper.find('[data-hours="sleep_from"]').setValue('23:30')
+		await flushPromises()
+		await wrapper.find('[data-hours-day="1"]').setValue(true)
+		await flushPromises()
+		await wrapper.find('[data-hours-day="5"]').setValue(true)
+		await flushPromises()
+		await wrapper.find('[data-hours-day="1"]').setValue(false)
+		await flushPromises()
+		const zone = (hours(sent)[0] as {timezone: string}).timezone
+		expect(zone).not.toBe('')
+		expect(hours(sent)).toEqual([
+			{sleep_from: 1410, sleep_to: 420, work_from: 540, work_to: 1020, work_days: [], timezone: zone, shared_with: []},
+			{sleep_from: 1410, sleep_to: 420, work_from: 540, work_to: 1020, work_days: [1], timezone: zone, shared_with: []},
+			{sleep_from: 1410, sleep_to: 420, work_from: 540, work_to: 1020, work_days: [1, 5], timezone: zone, shared_with: []},
+			{sleep_from: 1410, sleep_to: 420, work_from: 540, work_to: 1020, work_days: [5], timezone: zone, shared_with: []},
+		])
+		expect(wrapper.text()).toContain('Your hours are saved.')
+	})
+
+	it('keep a change that is made while another is being saved', async () => {
+		let letGo = () => {}
+		const waits = new Promise<void>(resolve => {
+			letGo = resolve
+		})
+		let held = false
+		const {wrapper, sent} = await open(home({}, {ai: {ready: true}, holdsChange: path => {
+			if (path !== '/ai/schedule/hours' || held) {
+				return undefined
+			}
+			held = true
+			return waits
+		}}))
+		await wrapper.find('[data-hours-day="1"]').setValue(true)
+		await wrapper.find('[data-hours-day="5"]').setValue(true)
+		letGo()
+		await flushPromises()
+		expect(hours(sent).map(each => (each as {work_days: number[]}).work_days)).toEqual([[1], [1, 5]])
+		expect(wrapper.findAll('[data-hours-day]').filter(each => (each.element as HTMLInputElement).checked)).toHaveLength(2)
+	})
+
+	it('keep a later change showing when the one before it wasn\'t saved', async () => {
+		let letGo: () => void = () => {}
+		const waits = new Promise<void>(resolve => {
+			letGo = resolve
+		})
+		let changes = 0
+		const {wrapper, sent} = await open(home({}, {
+			ai: {ready: true},
+			holdsChange: path => path === '/ai/schedule/hours' && changes === 0 ? waits : undefined,
+			// The first change only.
+			refuses: (path, method) => path === '/ai/schedule/hours' && method === 'PUT' && ++changes === 1,
+		}))
+		await wrapper.find('[data-hours-day="1"]').setValue(true)
+		await wrapper.find('[data-hours-day="5"]').setValue(true)
+		letGo()
+		await flushPromises()
+		// The later one is all of the hours as they showed, and was saved.
+		expect(hours(sent).map(each => (each as {work_days: number[]}).work_days)).toEqual([[1], [1, 5]])
+		expect(wrapper.findAll('[data-hours-day]').filter(each => (each.element as HTMLInputElement).checked)).toHaveLength(2)
+	})
+
+	it('stay in the time zone they were saved in, until the person says otherwise', async () => {
+		const {wrapper, sent} = await open(home({}, {ai: {ready: true, hours: {timezone: 'Pacific/Kiritimati'}}}))
+		expect(wrapper.find('[data-hours-zone]').text()).toContain('These hours are in Pacific/Kiritimati time.')
+		await wrapper.find('[data-hours-day="1"]').setValue(true)
+		await flushPromises()
+		expect((hours(sent)[0] as {timezone: string}).timezone).toBe('Pacific/Kiritimati')
+		await wrapper.find('[data-hours-zone] button').trigger('click')
+		await flushPromises()
+		const here = (hours(sent)[1] as {timezone: string}).timezone
+		expect(here).not.toBe('Pacific/Kiritimati')
+		expect(wrapper.find('[data-hours-zone]').text()).toBe(`These hours are in ${here} time.`)
+	})
+
+	it('say so when they couldn\'t be loaded, and can be asked for again', async () => {
+		let down = true
+		const {wrapper} = await open(home({}, {ai: {ready: true}, refuses: (path, method) => down && path === '/ai/schedule/hours' && method === 'GET'}))
+		expect(wrapper.find('[data-hours]').exists()).toBe(false)
+		expect(wrapper.find('[data-hours-failed]').exists()).toBe(true)
+		down = false
+		await wrapper.find('[data-hours-failed] button').trigger('click')
+		await flushPromises()
+		expect(wrapper.find('[data-hours-failed]').exists()).toBe(false)
+		expect((wrapper.find('[data-hours="sleep_from"]').element as HTMLInputElement).value).toBe('22:00')
+	})
+
+	it('names the people who may find a time for the person', async () => {
+		const {wrapper, sent} = await open(home({}, {ai: {ready: true}}))
+		const shared = wrapper.find('[data-hours-shared]')
+		expect((shared.element as HTMLInputElement).value).toBe('')
+		await shared.setValue(' sam, @robin  sam;')
+		await flushPromises()
+		expect((hours(sent)[0] as {shared_with: string[]}).shared_with).toEqual(['sam', 'robin'])
+		// As the server has them.
+		expect((shared.element as HTMLInputElement).value).toBe('robin, sam')
+
+		// Emptied: nobody.
+		await shared.setValue(' ')
+		await flushPromises()
+		expect((hours(sent)[1] as {shared_with: string[]}).shared_with).toEqual([])
+		expect((shared.element as HTMLInputElement).value).toBe('')
+	})
+
+	it('show what was there again when a change isn\'t saved, or is no time', async () => {
+		const {wrapper, sent} = await open(home({}, {ai: {ready: true}, refuses: (path, method) => path === '/ai/schedule/hours' && method === 'PUT'}))
+		const field = wrapper.find('[data-hours="work_to"]')
+		await field.setValue('18:00')
+		await flushPromises()
+		expect((field.element as HTMLInputElement).value).toBe('17:00')
+		expect(wrapper.text()).toContain('Try again')
+		await field.setValue('')
+		await flushPromises()
+		expect((field.element as HTMLInputElement).value).toBe('17:00')
+		expect(hours(sent)).toHaveLength(1)
+	})
+})
+
 describe('adding tasks and looks', () => {
 	it('saves the shortcuts where the classic app reads them, and keeps what else is kept there', async () => {
 		const {wrapper, sent} = await open(home({frontend: {color_schema: 'dark'}}))

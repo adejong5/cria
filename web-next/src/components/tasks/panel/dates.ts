@@ -23,6 +23,17 @@ export function useTaskDates(
 	const due = computed(() => whenOf(task.value?.due_date, hasTime.value, zone.value))
 	const start = computed(() => whenOf(task.value?.start_date, hasTime.value, zone.value))
 	const end = computed(() => whenOf(task.value?.end_date, hasTime.value, zone.value))
+	/**
+	 * How long the task takes, in minutes: from when it is due until it ends,
+	 * for one with a time of day that ends later.
+	 */
+	const length = computed(() => {
+		const from = instantOf(task.value?.due_date), to = instantOf(task.value?.end_date)
+		if (!hasTime.value || !from || !to || to <= from) {
+			return undefined
+		}
+		return Math.round((to.getTime() - from.getTime()) / 60000)
+	})
 	/** The dates the task has: a reminder can count from these. */
 	const dated = computed<Anchor[]>(() => (['due_date', 'start_date', 'end_date'] as const).filter(field => instantOf(task.value?.[field]) !== null))
 
@@ -33,6 +44,15 @@ export function useTaskDates(
 		// kind of time, in the same zone, is the task's date and nothing else.
 		const same = timed === (schedule.value?.has_time === true) && schedule.value?.timezone === zone.value
 		set({due_date: dateOf(when, zone.value)}, same ? undefined : {has_time: timed, timezone: zone.value})
+	}
+
+	/**
+	 * A stretch of time for the task: due at its start, until its end. The
+	 * end is what makes the task's calendar event as long as the stretch.
+	 */
+	function setStretch(from: When, to: When): void {
+		const same = schedule.value?.has_time === true && schedule.value.timezone === zone.value
+		set({due_date: dateOf(from, zone.value), end_date: dateOf(to, zone.value)}, same ? undefined : {has_time: true, timezone: zone.value})
 	}
 
 	/** The start or the end: at a time when the due date has one. */
@@ -72,5 +92,5 @@ export function useTaskDates(
 			: `A day in ${there}.`
 	})
 
-	return {zone, hasTime, due, start, end, dated, setDue, setOther, setZone, zones, dueHint}
+	return {zone, hasTime, due, start, end, length, dated, setDue, setStretch, setOther, setZone, zones, dueHint}
 }

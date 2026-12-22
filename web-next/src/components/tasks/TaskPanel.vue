@@ -115,6 +115,14 @@
 						:timed="hasTime"
 						:changed="task.updated"
 					/>
+					<FindTime
+						:task="id"
+						:zone="zone"
+						:here="mine"
+						:today="today"
+						:minutes="length"
+						@take="setStretch"
+					/>
 				</div>
 
 				<RepeatField
@@ -353,6 +361,7 @@ import PickMany, {type Option} from '@/components/tasks/panel/PickMany.vue'
 import RemindersField from '@/components/tasks/panel/RemindersField.vue'
 import RepeatField from '@/components/tasks/panel/RepeatField.vue'
 import SubtasksField from '@/components/tasks/panel/SubtasksField.vue'
+import FindTime from '@/components/tasks/panel/FindTime.vue'
 import WhenField from '@/components/tasks/panel/WhenField.vue'
 import CButton from '@/components/ui/CButton.vue'
 import CloseIcon from '@/components/ui/CloseIcon.vue'
@@ -525,7 +534,7 @@ function checkSubtask(subtask: Task, done: boolean): void {
 
 // Its dates, in the task's own time zone.
 
-const {zone, hasTime, due, start, end, dated, setDue, setOther, setZone, zones, dueHint} = useTaskDates(task, schedule, mine, today,
+const {zone, hasTime, due, start, end, length, dated, setDue, setStretch, setOther, setZone, zones, dueHint} = useTaskDates(task, schedule, mine, today,
 	(fields, timing) => void save(() => changes.set(props.id, fields, timing)))
 /** Whether "Start, end and time zone" is folded out. */
 const more = ref(false)

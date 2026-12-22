@@ -167,6 +167,16 @@ func touchTask(s *xorm.Session, taskID int64) (updated time.Time, err error) {
 	return updated, err
 }
 
+// ZoneNamed is the time zone a person names as where they are. "Local" is
+// the server's own, and no place a person is in.
+func ZoneNamed(name string) (*time.Location, error) {
+	zone, err := time.LoadLocation(name)
+	if err != nil || name == "Local" {
+		return nil, &ErrInvalidTimezone{Name: name}
+	}
+	return zone, nil
+}
+
 // location is a stored schedule's time zone, or the server's when the name no
 // longer loads (the zone database can change under a stored name).
 func location(name string) *time.Location {
