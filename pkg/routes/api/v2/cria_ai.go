@@ -35,10 +35,6 @@ type criaAI struct {
 	ai.Status
 }
 
-type criaAIStatusBody struct {
-	Body criaAI
-}
-
 type criaAIParseTaskInput struct {
 	Body struct {
 		Text     string `json:"text" required:"true" minLength:"1" maxLength:"1000" doc:"What the user said or typed: \"take the bins out every Tuesday night at 8, remind me an hour before\"."`
@@ -125,10 +121,10 @@ func criaSentenceKnown(u *user.User, list int64, zone *time.Location) (*sentence
 	return known, zone, err
 }
 
-func criaAIStatus(ctx context.Context, _ *struct{}) (*criaAIStatusBody, error) {
+func criaAIStatus(ctx context.Context, _ *struct{}) (*singleBody[criaAI], error) {
 	// For users: a link share isn't told how the server is set up.
 	if _, err := criaUser(ctx); err != nil {
 		return nil, err
 	}
-	return &criaAIStatusBody{Body: criaAI{Status: ai.CurrentStatus(ctx)}}, nil
+	return &singleBody[criaAI]{Body: &criaAI{Status: ai.CurrentStatus(ctx)}}, nil
 }

@@ -192,8 +192,11 @@ func TestGuessOnce(t *testing.T) {
 		says("Greens")
 		assert.Equal(t, "Greens", guessIn(store, shelves("Greens", "Dairy", "Bakery"), "kiwis"))
 		assert.Equal(t, before+3, f.Questions())
-		// As they were, the first answer is still there.
+		// As they were, the first answer is still there. Also when they are walked in another order.
 		assert.Equal(t, "Produce", guess(store, "kiwis"))
+		reordered := shelves("Produce", "Dairy", "Bakery")
+		reordered[0], reordered[2] = reordered[2], reordered[0]
+		assert.Equal(t, "Produce", guessIn(store, reordered, "kiwis"))
 		assert.Equal(t, before+3, f.Questions())
 	})
 
