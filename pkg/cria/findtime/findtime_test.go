@@ -463,6 +463,33 @@ func repeat(r rune, n int) []rune {
 	return out
 }
 
+func TestUserDeleted(t *testing.T) {
+	db.LoadAndAssertFixtures(t)
+	// User 1 shares with users 2 and 13, and user 3 with 13 and 2: 13 has the digits of 1 and 3 in it.
+	require.NoError(t, saveHours(t, 1, &findtime.Hours{SharedWith: []string{"user2", "user13"}}))
+	require.NoError(t, saveHours(t, 3, &findtime.Hours{SharedWith: []string{"user13", "user2"}}))
+	require.NoError(t, saveHours(t, 2, &findtime.Hours{SharedWith: []string{"user1"}}))
+
+	s := db.NewSession()
+	require.NoError(t, models.DeleteUser(s, &user.User{ID: 2}))
+	require.NoError(t, s.Commit())
+	s.Close()
+
+	s = db.NewSession()
+	defer s.Close()
+	theirs, err := s.Where("user_id = ?", 2).Count(&findtime.Hours{})
+	require.NoError(t, err)
+	assert.Zero(t, theirs)
+	// Who comes after them, with their id or not, has nothing shared with them.
+	for _, id := range []int64{1, 3} {
+		kept := &findtime.Hours{}
+		has, err := s.Where("user_id = ?", id).Get(kept)
+		require.NoError(t, err)
+		require.True(t, has)
+		assert.Equal(t, []int64{13}, kept.SharedIDs, "user %d", id)
+	}
+}
+
 func TestFindWithCalendars(t *testing.T) {
 	db.LoadAndAssertFixtures(t)
 	f := aitest.Start(t)
@@ -501,7 +528,8 @@ func TestFindWithCalendars(t *testing.T) {
 			asked = append(asked, userID)
 			lock.Unlock()
 			assert.Equal(t, at(22, 15, 0), from)
-			assert.Equal(t, now.Add(7*24*time.Hour), to)
+			// A week from the half hour, not from the minute: asked again soon, it is the same stretch.
+			assert.Equal(t, at(29, 15, 0), to)
 			if userID == 2 {
 				return &google.Events{Events: []*google.Event{
 					{Start: at(22, 16, 0), End: at(22, 17, 15)},

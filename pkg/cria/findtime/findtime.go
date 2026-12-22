@@ -331,7 +331,9 @@ func window(now time.Time, zone *time.Location, due time.Time, hasTime bool, len
 	if from.Before(now.Add(lead)) {
 		from = from.Add(step)
 	}
-	to = now.Add(horizon)
+	// Counted from the half hour, as the start is: asked again a minute
+	// later, the stretch is the same one, and calendars read for it are too.
+	to = from.Add(horizon)
 	if !due.IsZero() {
 		until := due
 		if !hasTime {
@@ -344,7 +346,7 @@ func window(now time.Time, zone *time.Location, due time.Time, hasTime bool, len
 			to, untilDue = until, true
 		}
 	}
-	if latest := now.Add(maxHorizon); to.After(latest) {
+	if latest := from.Add(maxHorizon); to.After(latest) {
 		to, untilDue = latest, false
 	}
 	return from, to, untilDue

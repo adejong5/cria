@@ -70,10 +70,13 @@ func init() {
 	}})
 	db.AddCriaTestTable((&Hours{}).TableName())
 
-	// A deleted user's hours go with them.
+	// A deleted user's hours go with them, and so does what others shared
+	// with them: nobody who comes after is to have it.
 	models.AddCriaUserDeleted(func(s *xorm.Session, userID int64) error {
-		_, err := s.Where("user_id = ?", userID).Delete(&Hours{})
-		return err
+		if _, err := s.Where("user_id = ?", userID).Delete(&Hours{}); err != nil {
+			return err
+		}
+		return unshare(s, userID)
 	})
 }
 
@@ -110,6 +113,27 @@ func HoursOf(s *xorm.Session, userID int64) (*Hours, error) {
 		slices.Sort(hours.SharedWith)
 	}
 	return hours, nil
+}
+
+// unshare takes a person out of everyone's list of those they share
+// their time with.
+func unshare(s *xorm.Session, userID int64) error {
+	// The list is JSON in a text column: rows that may have the id are
+	// found by its digits, and Go says which do.
+	var rows []*Hours
+	if err := s.Where("shared_ids LIKE ?", "%"+strconv.FormatInt(userID, 10)+"%").Find(&rows); err != nil {
+		return fmt.Errorf("those who share their time with user %d: %w", userID, err)
+	}
+	for _, row := range rows {
+		if !slices.Contains(row.SharedIDs, userID) {
+			continue
+		}
+		row.SharedIDs = slices.DeleteFunc(row.SharedIDs, func(id int64) bool { return id == userID })
+		if _, err := s.Where("user_id = ?", row.UserID).Cols("shared_ids").Update(row); err != nil {
+			return fmt.Errorf("the people user %d shares their time with: %w", row.UserID, err)
+		}
+	}
+	return nil
 }
 
 // hoursOfAll are the hours those of ids have saved, by person. Someone
