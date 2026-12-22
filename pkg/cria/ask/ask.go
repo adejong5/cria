@@ -74,15 +74,10 @@ const (
 	turnTime = time.Minute
 )
 
-// called is told of every tool call the model makes: a test's way to see
-// what a live model looked up.
-var called = func(ai.ToolCall) {}
-
-// maxGiven is the most the tools give the model for one question, in
-// characters. It is less where the model's context is small (room).
-var maxGiven = 12000
-
 const (
+	// maxGiven is the most the tools give the model for one question, in
+	// characters. It is less where the model's context is small (room).
+	maxGiven = 12000
 	// minGiven is what the tools may give however small the context: a
 	// search's worth.
 	minGiven = 2000
@@ -113,6 +108,12 @@ type Asked struct {
 	// Now is the moment "today" is counted from, and Zone where the person is.
 	Now  time.Time
 	Zone *time.Location
+	// MostGiven is the most the tools give the model for the question, in
+	// characters, or 0 for as much as the model's context has room for.
+	MostGiven int
+	// Looked is told of every tool call the model makes, when it is set:
+	// a way to see what a model looked up.
+	Looked func(name, arguments string)
 }
 
 // Answer is what the model said, and the tasks it is about.
@@ -564,7 +565,9 @@ func (l *looking) get(id int64) any {
 
 // use runs one tool the model asked for, and returns what it is told.
 func (l *looking) use(call ai.ToolCall) string {
-	called(call)
+	if l.asked.Looked != nil {
+		l.asked.Looked(call.Function.Name, string(call.Function.Arguments))
+	}
 	l.found = map[int64]AnswerTask{}
 	var result any
 	switch call.Function.Name {
@@ -663,6 +666,9 @@ func Question(ctx context.Context, asked Asked) (*Answer, error) {
 		return nil, err
 	}
 	l.room = room(len(messages[0].Content) + len(messages[1].Content) + len(described))
+	if l.asked.MostGiven > 0 {
+		l.room = l.asked.MostGiven
+	}
 	for turn := 1; turn <= maxTurns; turn++ {
 		req := ai.Request{Messages: messages, User: asked.User.ID, Limit: turnTime}
 		if turn < maxTurns {
@@ -710,7 +716,6 @@ func (l *looking) answer(said string) (*Answer, error) {
 	if listed == "" {
 		listed = strings.Join(strayIDs.FindAllString(text, -1), " ")
 	}
-	text = strayIDs.ReplaceAllString(text, "")
 	named := map[int64]bool{}
 	for _, match := range taskID.FindAllStringSubmatch(listed, -1) {
 		id, err := strconv.ParseInt(match[1], 10, 64)
@@ -722,6 +727,17 @@ func (l *looking) answer(said string) (*Answer, error) {
 			out.Tasks = append(out.Tasks, task)
 		}
 	}
+	// Brackets with nothing in them but the answer's own tasks point at
+	// those tasks, which show under the answer: out of the words. Others
+	// stay: "(#12)" can be the end of a title.
+	text = strayIDs.ReplaceAllStringFunc(text, func(group string) string {
+		for _, match := range taskID.FindAllStringSubmatch(group, -1) {
+			if id, err := strconv.ParseInt(match[1], 10, 64); err != nil || !named[id] {
+				return group
+			}
+		}
+		return ""
+	})
 	out.Text = cut(strings.Join(strings.Fields(text), " "), maxAnswer)
 	if out.Text == "" {
 		if len(out.Tasks) == 0 {

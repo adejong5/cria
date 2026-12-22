@@ -16,22 +16,5 @@
 
 package ask
 
-import "code.vikunja.io/api/pkg/cria/ai"
-
-// GiveAtMost changes how much the tools give the model for one question,
-// and returns the way back.
-func GiveAtMost(characters int) (restore func()) {
-	old := maxGiven
-	maxGiven = characters
-	return func() { maxGiven = old }
-}
-
-// Watch has every tool call the model makes told to see, and returns the way back.
-func Watch(see func(name, arguments string)) (restore func()) {
-	old := called
-	called = func(call ai.ToolCall) { see(call.Function.Name, string(call.Function.Arguments)) }
-	return func() { called = old }
-}
-
 // Room is how much the tools may give for a question of a size.
 func Room(said int) int { return room(said) }
