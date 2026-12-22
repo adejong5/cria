@@ -427,6 +427,10 @@ func (l *looking) filter(q *search) (filter, sort, order string, problem string)
 	if q.DoneFrom != "" || q.DoneTo != "" {
 		status = "done"
 	}
+	// Overdue is not done: with both, nothing would ever match, and the model would take that for none.
+	if q.Overdue && status == "done" {
+		return "", "", "", "overdue tasks are not done: search for overdue, or for done, not both"
+	}
 	sort, order = "due_date", "asc"
 	switch {
 	case q.Overdue:
@@ -686,13 +690,11 @@ func Question(ctx context.Context, asked Asked) (*Answer, error) {
 }
 
 var (
-	// The line an answer ends with, and an id wherever it is written.
+	// The line an answer ends with, and an id as it is written there.
 	tasksLine = regexp.MustCompile(`(?im)^\s*TASKS:.*$`)
 	taskID    = regexp.MustCompile(`#(\d{1,18})`)
-	// Ids in the text all the same: brackets with nothing but ids in them,
-	// and then single ones, each with the space before it.
+	// Ids in the words all the same: brackets with nothing but ids in them.
 	strayIDs = regexp.MustCompile(`\s*[(\[](?:\s*#\d+\s*(?:,|;|and|&)?)+\s*[)\]]`)
-	strayID  = regexp.MustCompile(`\s*#\d+`)
 )
 
 // answer makes of what the model said the text and its tasks: the ones
@@ -700,8 +702,17 @@ var (
 // talked into, and is dropped.
 func (l *looking) answer(said string) (*Answer, error) {
 	out := &Answer{Tasks: []AnswerTask{}}
+	// The tasks are the ones of the line the answer ends with. A "#12" in
+	// the words is left alone: it can be part of a title. Only a model that
+	// left the line out has its ids in brackets taken for it.
+	text := tasksLine.ReplaceAllString(said, "")
+	listed := strings.Join(tasksLine.FindAllString(said, -1), " ")
+	if listed == "" {
+		listed = strings.Join(strayIDs.FindAllString(text, -1), " ")
+	}
+	text = strayIDs.ReplaceAllString(text, "")
 	named := map[int64]bool{}
-	for _, match := range taskID.FindAllStringSubmatch(said, -1) {
+	for _, match := range taskID.FindAllStringSubmatch(listed, -1) {
 		id, err := strconv.ParseInt(match[1], 10, 64)
 		if err != nil || named[id] || len(out.Tasks) == maxNamed {
 			continue
@@ -711,7 +722,6 @@ func (l *looking) answer(said string) (*Answer, error) {
 			out.Tasks = append(out.Tasks, task)
 		}
 	}
-	text := strayID.ReplaceAllString(strayIDs.ReplaceAllString(tasksLine.ReplaceAllString(said, ""), ""), "")
 	out.Text = cut(strings.Join(strings.Fields(text), " "), maxAnswer)
 	if out.Text == "" {
 		if len(out.Tasks) == 0 {
