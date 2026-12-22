@@ -116,7 +116,7 @@ func shelvesKey(all []*Department) string {
 	return hex.EncodeToString(sum.Sum(nil)[:12])
 }
 
-// GuessOnce is Guess for one item of one store, asked once: the answer is
+// GuessOnce asks the model about one item of one store, once: the answer is
 // kept for a while, and the same item asked about meanwhile waits for the
 // one question that is out. So asking again costs the model nothing, by
 // whoever asks. who is the id of the user who asks: their questions go
@@ -125,7 +125,8 @@ func shelvesKey(all []*Department) string {
 // come is not kept.
 func GuessOnce(ctx context.Context, who, projectID int64, all []*Department, title string) (*Department, error) {
 	item := Normalize(title)
-	if len(all) == 0 || item == "" {
+	// The same as ask takes for an item: what the model isn't asked about has no answer to keep.
+	if len(all) == 0 || item == "" || utf8.RuneCountInString(item) > maxItem {
 		return nil, nil
 	}
 	key := strconv.FormatInt(projectID, 10) + ":" + shelvesKey(all) + ":" + item
@@ -188,9 +189,15 @@ func ForgetGuesses() {
 // Nothing is saved: what a person then puts the task in is what the store
 // remembers.
 func ask(ctx context.Context, all []*Department, title string, req ai.Request) (*Department, error) {
-	title = strings.TrimSpace(title)
-	if len(all) == 0 || title == "" || utf8.RuneCountInString(title) > maxItem {
+	// What counts as an item is the name as the store remembers it, the
+	// same for the answer that is kept under it (GuessOnce).
+	item := Normalize(title)
+	if len(all) == 0 || item == "" || utf8.RuneCountInString(item) > maxItem {
 		return nil, nil
+	}
+	// The model gets the name as it was written, unless that is much longer than the item is.
+	if title = strings.TrimSpace(title); utf8.RuneCountInString(title) > maxItem {
+		title = item
 	}
 	// The model picks by title. Titles are one of a kind in a store.
 	titles := make([]string, 0, len(all)+1)
