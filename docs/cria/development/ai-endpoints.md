@@ -60,10 +60,11 @@ How it works (`pkg/cria/speech`):
 
 - The clip is passed on to the [speech-to-text server](/self-hosting/whisper) as `POST /v1/audio/transcriptions`, with the model's name and, when set, the language.
 - Taken: the kinds of audio a browser's recorder makes (webm, ogg, mp4, aac, mp3, wav, flac), up to 10 MB. The request is refused before it is read whole when it is larger.
-- Clips go one at a time (`ai.Line`, as for the model), and a person can have one under way: a second at once is refused with 429 (code 90069), before it is read, so clips don't pile up in memory. One whose sender has left is dropped while it waits. A clip may take a minute, waiting included.
+- Clips go one at a time, and a person can have one in the line (`ai.Line.EnterOne`): a second at once is refused with 429 (code 90069). That keeps one person's clips from piling up while they wait. It doesn't keep an upload from being received: the request is read, up to its size limit, before the route runs. One whose sender has left is dropped while it waits. A clip may take a minute, waiting included.
+- A clip has to start the way audio of its kind does, so a file with another content isn't passed on to the speech server's decoder under an audio's name.
 - Nothing is kept: not the clip, and neither it nor the text is logged.
 
-It answers 415 (code 90067) for a clip that is empty or of a kind that isn't taken, 413 for one that is too large, 503 (90065) without a speech-to-text server, and 502 (90066) when that server gave no answer.
+It answers 415 (code 90067) for a clip that is empty, of a kind that isn't taken or that doesn't start as its kind does, 413 (code 90068) for one that is too large, 503 (90065) without a speech-to-text server, and 502 (90066) when that server gave no answer.
 
 Tests use the stand-in in `pkg/cria/speech/speechtest`.
 

@@ -128,32 +128,9 @@ func httpClient() *http.Client {
 	return client
 }
 
-// The line for the speech server: one clip at a time.
+// The line for the speech server: one clip at a time, and one of a
+// person's in the line at a time.
 var clips = ai.NewLine()
-
-// Who has a clip waiting or being written down. A person has one
-// microphone: a second clip at once is refused, so that nobody's clips
-// pile up in memory while they wait.
-var (
-	sendersMu sync.Mutex
-	senders   = map[int64]bool{}
-)
-
-// begin notes that a person has a clip under way, and returns what ends
-// it; false when they have one already.
-func begin(user int64) (end func(), ok bool) {
-	sendersMu.Lock()
-	defer sendersMu.Unlock()
-	if senders[user] {
-		return nil, false
-	}
-	senders[user] = true
-	return func() {
-		sendersMu.Lock()
-		delete(senders, user)
-		sendersMu.Unlock()
-	}, true
-}
 
 // The kinds of audio a browser's recorder makes, and the file name the
 // speech server tells them by.
@@ -183,10 +160,40 @@ func Kind(contentType string) string {
 	return kind
 }
 
+// startsLike is whether a clip starts the way audio of its kind does. It
+// is no proof that the rest is sound, only that a file with another
+// content isn't passed on under an audio's name.
+func startsLike(kind string, head []byte) bool {
+	has := func(at int, magic string) bool {
+		return len(head) >= at+len(magic) && string(head[at:at+len(magic)]) == magic
+	}
+	// A frame of MPEG audio starts with eleven set bits.
+	frame := len(head) >= 2 && head[0] == 0xFF && head[1]&0xE0 == 0xE0
+	switch kind {
+	case "audio/webm":
+		return has(0, "\x1A\x45\xDF\xA3")
+	case "audio/ogg":
+		return has(0, "OggS")
+	case "audio/mp4", "audio/x-m4a":
+		return has(4, "ftyp")
+	case "audio/wav", "audio/x-wav", "audio/wave":
+		return has(0, "RIFF") && has(8, "WAVE")
+	case "audio/flac":
+		return has(0, "fLaC")
+	case "audio/mpeg":
+		return has(0, "ID3") || frame
+	case "audio/aac":
+		return has(0, "ADIF") || frame
+	default:
+		return false
+	}
+}
+
 // Transcribe returns what is said in a clip, without the space around it;
 // empty when nothing was heard. Clips go one at a time, and a person can
 // have one under way: a second at once fails with ErrBusy. A clip of a
-// kind that isn't taken fails with ErrNotAudio, one over MaxClip with
+// kind that isn't taken, or that doesn't start as its kind does, fails
+// with ErrNotAudio, one over MaxClip with
 // ErrTooLong, and one the speech server gave no answer for with
 // ErrUnavailable. When who sent it goes away meanwhile (ctx is done), the
 // error is ctx's own, and nothing is logged.
@@ -199,12 +206,6 @@ func Transcribe(ctx context.Context, user int64, clip io.Reader, contentType str
 		return "", &ErrNotAudio{}
 	}
 	base, model, language := BaseURL(), Model(), Language()
-	end, ok := begin(user)
-	if !ok {
-		return "", &ErrBusy{}
-	}
-	defer end()
-
 	sender := ctx
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -217,14 +218,32 @@ func Transcribe(ctx context.Context, user int64, clip io.Reader, contentType str
 		log.Errorf("[Cria speech] %s", why)
 		return "", &ErrUnavailable{}
 	}
-	leave, err := clips.Enter(ctx, 0)
+	// A person has one microphone: a second clip of theirs at once is
+	// refused, so that only one of a person's clips waits here.
+	leave, err := clips.EnterOne(ctx, user)
+	if errors.Is(err, ai.ErrOneAtATime) {
+		return "", &ErrBusy{}
+	}
 	if err != nil {
 		return failed("The speech-to-text server was busy for too long")
 	}
 	defer leave()
 
+	// What a clip of this kind starts with is read first: what is passed
+	// on to the speech server's decoder is audio by more than its label.
+	head := make([]byte, 16)
+	n, err := io.ReadFull(clip, head)
+	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+		return "", fmt.Errorf("speech: read the start of the clip: %w", err)
+	}
+	head = head[:n]
+	if !startsLike(kind, head) {
+		return "", &ErrNotAudio{}
+	}
+	clip = io.MultiReader(bytes.NewReader(head), clip)
+
 	// The form is made only now that it is this clip's turn: a clip that
-	// waits is not held a second time.
+	// waits is not held a second time by this package.
 	var form bytes.Buffer
 	writer := multipart.NewWriter(&form)
 	part, err := writer.CreatePart(textproto.MIMEHeader{
@@ -240,9 +259,6 @@ func Transcribe(ctx context.Context, user int64, clip io.Reader, contentType str
 	}
 	if size > MaxClip {
 		return "", &ErrTooLong{}
-	}
-	if size == 0 {
-		return "", &ErrNotAudio{}
 	}
 	fields := map[string]string{"model": model, "response_format": "json"}
 	if language != "" {

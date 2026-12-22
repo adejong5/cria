@@ -18,6 +18,7 @@ package ai
 
 import (
 	"context"
+	"errors"
 	"sync"
 )
 
@@ -53,6 +54,46 @@ func (l *Line) Enter(ctx context.Context, user int64) (leave func(), err error) 
 		if leaveOwn, err = l.enterOwn(ctx, user); err != nil {
 			return nil, err
 		}
+	}
+	select {
+	case l.turn <- struct{}{}:
+		return func() {
+			<-l.turn
+			leaveOwn()
+		}, nil
+	case <-ctx.Done():
+		leaveOwn()
+		return nil, ctx.Err()
+	}
+}
+
+// ErrOneAtATime is EnterOne's error for a person who has a request in the
+// line already.
+var ErrOneAtATime = errors.New("the person has a request in the line already")
+
+// EnterOne is Enter for something a person does one of at a time: when
+// they have a request waiting or through already, it doesn't wait behind
+// that one, and fails with ErrOneAtATime at once.
+func (l *Line) EnterOne(ctx context.Context, user int64) (leave func(), err error) {
+	l.mu.Lock()
+	_, has := l.own[user]
+	if has {
+		l.mu.Unlock()
+		return nil, ErrOneAtATime
+	}
+	// Taken under the same lock: the person's line is theirs from here on.
+	own := &ownLine{turn: make(chan struct{}, 1), waiting: 1}
+	own.turn <- struct{}{}
+	l.own[user] = own
+	l.mu.Unlock()
+	leaveOwn := func() {
+		<-own.turn
+		l.mu.Lock()
+		own.waiting--
+		if own.waiting == 0 {
+			delete(l.own, user)
+		}
+		l.mu.Unlock()
 	}
 	select {
 	case l.turn <- struct{}{}:

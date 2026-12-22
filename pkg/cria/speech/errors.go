@@ -67,7 +67,8 @@ func (err *ErrUnavailable) HTTPError() web.HTTPError {
 	return web.HTTPError{HTTPCode: http.StatusBadGateway, Code: ErrCodeUnavailable, Message: err.Error()}
 }
 
-// ErrNotAudio means a clip is empty, or of a kind of audio that isn't taken.
+// ErrNotAudio means a clip is empty, of a kind of audio that isn't taken,
+// or doesn't start the way audio of its kind does.
 type ErrNotAudio struct{}
 
 func (*ErrNotAudio) Error() string {

@@ -96,16 +96,16 @@ func TestCriaAITranscribe(t *testing.T) {
 
 	t.Run("needs a login, and a user", func(t *testing.T) {
 		f := speechtest.Start(t)
-		rec := send(t, "", "clip", "audio/webm", []byte("audio"))
+		rec := send(t, "", "clip", "audio/webm", []byte("\x1A\x45\xDF\xA3audio"))
 		assert.Equal(t, http.StatusUnauthorized, rec.Code, rec.Body.String())
 		share, err := auth.NewLinkShareJWTAuthtoken(&models.LinkSharing{ID: 1, Hash: "test", ProjectID: 1, Permission: models.PermissionRead, SharingType: models.SharingTypeWithoutPassword, SharedByID: 1})
 		require.NoError(t, err)
-		rec = send(t, share, "clip", "audio/webm", []byte("audio"))
+		rec = send(t, share, "clip", "audio/webm", []byte("\x1A\x45\xDF\xA3audio"))
 		assert.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
 		assert.Empty(t, f.Got())
 	})
 	t.Run("says so while the server has no speech-to-text", func(t *testing.T) {
-		rec := send(t, me, "clip", "audio/webm", []byte("audio"))
+		rec := send(t, me, "clip", "audio/webm", []byte("\x1A\x45\xDF\xA3audio"))
 		assert.Equal(t, http.StatusServiceUnavailable, rec.Code, rec.Body.String())
 		assert.Contains(t, rec.Body.String(), `"code":90065`)
 	})
@@ -121,25 +121,26 @@ func TestCriaAITranscribe(t *testing.T) {
 			f.Hears = func(speechtest.Clip) string { return " Take the bins out every Tuesday. " }
 		})
 		// As a browser's recorder names what it made.
-		rec := send(t, me, "clip", "audio/webm;codecs=opus", []byte("some audio"))
+		rec := send(t, me, "clip", "audio/webm;codecs=opus", []byte("\x1A\x45\xDF\xA3some audio"))
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 		assert.Contains(t, rec.Body.String(), `"text":"Take the bins out every Tuesday."`)
 		got := f.Got()
 		require.Len(t, got, 1)
 		assert.Equal(t, "audio/webm", got[0].Kind)
-		assert.Equal(t, []byte("some audio"), got[0].Audio)
+		assert.Equal(t, []byte("\x1A\x45\xDF\xA3some audio"), got[0].Audio)
 	})
 	t.Run("refuses what is no clip", func(t *testing.T) {
 		f := speechtest.Start(t)
 		for name, rec := range map[string]*httptest.ResponseRecorder{
-			"another field": send(t, me, "file", "audio/webm", []byte("audio")),
-			"no audio":      send(t, me, "clip", "image/png", []byte("audio")),
+			"another field": send(t, me, "file", "audio/webm", []byte("\x1A\x45\xDF\xA3audio")),
+			"no audio":      send(t, me, "clip", "image/png", []byte("\x1A\x45\xDF\xA3audio")),
 		} {
 			assert.Equal(t, http.StatusUnprocessableEntity, rec.Code, name+": "+rec.Body.String())
 		}
 		for name, rec := range map[string]*httptest.ResponseRecorder{
-			"audio that isn't taken": send(t, me, "clip", "audio/midi", []byte("audio")),
-			"empty":                  send(t, me, "clip", "audio/webm", nil),
+			"audio that isn't taken":  send(t, me, "clip", "audio/midi", []byte("\x1A\x45\xDF\xA3audio")),
+			"empty":                   send(t, me, "clip", "audio/webm", nil),
+			"no audio under its name": send(t, me, "clip", "audio/webm", []byte("<html>")),
 		} {
 			assert.Equal(t, http.StatusUnsupportedMediaType, rec.Code, name+": "+rec.Body.String())
 			assert.Contains(t, rec.Body.String(), `"code":90067`, name)
@@ -151,7 +152,7 @@ func TestCriaAITranscribe(t *testing.T) {
 	t.Run("says so when the speech server gives no answer", func(t *testing.T) {
 		f := speechtest.Start(t)
 		f.Set(func(f *speechtest.Fake) { f.Status = http.StatusInternalServerError })
-		rec := send(t, me, "clip", "audio/webm", []byte("audio"))
+		rec := send(t, me, "clip", "audio/webm", []byte("\x1A\x45\xDF\xA3audio"))
 		assert.Equal(t, http.StatusBadGateway, rec.Code, rec.Body.String())
 		assert.Contains(t, rec.Body.String(), `"code":90066`)
 	})

@@ -355,3 +355,42 @@ func TestLiveModel(t *testing.T) {
 	require.NoError(t, json.Unmarshal(answer.ToolCalls[0].Function.Arguments, &args))
 	score.Check("the list asked about", "House", args.List)
 }
+
+func TestLineEnterOne(t *testing.T) {
+	line := ai.NewLine()
+	leave, err := line.EnterOne(ctx, 1)
+	require.NoError(t, err)
+
+	// The same person's second is refused at once, and doesn't wait.
+	_, err = line.EnterOne(ctx, 1)
+	require.ErrorIs(t, err, ai.ErrOneAtATime)
+
+	// Another person's waits its turn, and is dropped when they leave.
+	gone, cancel := context.WithCancel(ctx)
+	waited := make(chan error, 1)
+	go func() {
+		_, err := line.EnterOne(gone, 2)
+		waited <- err
+	}()
+	cancel()
+	require.ErrorIs(t, <-waited, context.Canceled)
+	// Having left, they can come again: and wait for the first to be through.
+	entered := make(chan func(), 1)
+	go func() {
+		leave, err := line.EnterOne(ctx, 2)
+		assert.NoError(t, err)
+		entered <- leave
+	}()
+	select {
+	case <-entered:
+		t.Fatal("two were let through at once")
+	case <-time.After(20 * time.Millisecond):
+	}
+	leave()
+	(<-entered)()
+
+	// And the first person again, now that theirs is through.
+	leave, err = line.EnterOne(ctx, 1)
+	require.NoError(t, err)
+	leave()
+}

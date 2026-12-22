@@ -50,7 +50,13 @@ func (u unread) Read([]byte) (int, error) {
 	return 0, io.EOF
 }
 
-func clip() *bytes.Reader { return bytes.NewReader([]byte("not really audio")) }
+// webm is how a webm file starts, and all the stand-in needs of one.
+const webm = "\x1A\x45\xDF\xA3"
+
+func clip() *bytes.Reader { return bytes.NewReader([]byte(webm + " and so on")) }
+
+// audio is a clip of a kind, starting as that kind does.
+func audio(start, rest string) *bytes.Reader { return bytes.NewReader([]byte(start + rest)) }
 
 func TestTranscribe(t *testing.T) {
 	t.Run("sends the clip as the transcription API takes it", func(t *testing.T) {
@@ -63,14 +69,14 @@ func TestTranscribe(t *testing.T) {
 		assert.Equal(t, "Take the bins out every Tuesday.", text)
 		assert.Equal(t, []speechtest.Clip{{
 			Path: "/v1/audio/transcriptions", Model: speechtest.Model, Format: "json",
-			Name: "clip.webm", Kind: "audio/webm", Audio: []byte("not really audio"),
+			Name: "clip.webm", Kind: "audio/webm", Audio: []byte(webm + " and so on"),
 		}}, f.Got())
 	})
 
 	t.Run("names the language when one is set, and the file by its kind", func(t *testing.T) {
 		f := speechtest.Start(t)
 		t.Cleanup(speech.SetLanguage("en"))
-		_, err := speech.Transcribe(context.Background(), 1, clip(), "audio/mp4")
+		_, err := speech.Transcribe(context.Background(), 1, audio("\x00\x00\x00\x20ftypM4A ", "..."), "audio/mp4")
 		require.NoError(t, err)
 		got := f.Got()
 		require.Len(t, got, 1)
@@ -101,24 +107,39 @@ func TestTranscribe(t *testing.T) {
 		}
 		_, err := speech.Transcribe(context.Background(), 1, bytes.NewReader(nil), "audio/webm")
 		require.ErrorAs(t, err, new(*speech.ErrNotAudio))
-		_, err = speech.Transcribe(context.Background(), 1, bytes.NewReader(make([]byte, speech.MaxClip+1)), "audio/webm")
+		_, err = speech.Transcribe(context.Background(), 1, bytes.NewReader(append([]byte(webm), make([]byte, speech.MaxClip)...)), "audio/webm")
 		require.ErrorAs(t, err, new(*speech.ErrTooLong))
+		// A file with another content under an audio's name is not passed on.
+		for kind, body := range map[string]string{
+			"audio/webm": "<html><script>", "audio/ogg": webm + "...", "audio/mp4": "ftyp at the wrong place", "audio/wav": "RIFF....AVI ",
+			"audio/flac": "flac", "audio/mpeg": "MZ\x90\x00", "audio/aac": "\xFF\x00", "audio/x-m4a": "",
+		} {
+			_, err := speech.Transcribe(context.Background(), 1, bytes.NewReader([]byte(body)), kind)
+			require.ErrorAs(t, err, new(*speech.ErrNotAudio), kind)
+		}
 		assert.Empty(t, f.Got())
-		_, err = speech.Transcribe(context.Background(), 1, bytes.NewReader(make([]byte, speech.MaxClip)), "audio/webm")
+		for kind, start := range map[string]string{
+			"audio/wav": "RIFF\x24\x00\x00\x00WAVE", "audio/flac": "fLaC", "audio/mpeg": "ID3\x04", "audio/aac": "\xFF\xF1", "audio/x-wav": "RIFF....WAVE",
+		} {
+			_, err := speech.Transcribe(context.Background(), 1, audio(start, "..."), kind)
+			require.NoError(t, err, kind)
+		}
+		f.Set(func(f *speechtest.Fake) { f.Clips = nil })
+		_, err = speech.Transcribe(context.Background(), 1, bytes.NewReader(append([]byte(webm), make([]byte, speech.MaxClip-len(webm))...)), "audio/webm")
 		require.NoError(t, err)
 	})
 
 	t.Run("gives back nothing when nothing was heard, and no more than the task reader takes", func(t *testing.T) {
 		f := speechtest.Start(t)
 		f.Set(func(f *speechtest.Fake) { f.Hears = func(speechtest.Clip) string { return " \n" } })
-		text, err := speech.Transcribe(context.Background(), 1, clip(), "audio/ogg")
+		text, err := speech.Transcribe(context.Background(), 1, audio("OggS", "..."), "audio/ogg")
 		require.NoError(t, err)
 		assert.Empty(t, text)
 
 		f.Set(func(f *speechtest.Fake) {
 			f.Hears = func(speechtest.Clip) string { return strings.Repeat("ö", speech.MaxText+50) }
 		})
-		text, err = speech.Transcribe(context.Background(), 1, clip(), "audio/ogg")
+		text, err = speech.Transcribe(context.Background(), 1, audio("OggS", "..."), "audio/ogg")
 		require.NoError(t, err)
 		assert.Equal(t, strings.Repeat("ö", speech.MaxText), text)
 	})
@@ -154,7 +175,7 @@ func TestTranscribe(t *testing.T) {
 		})
 		first := make(chan string, 1)
 		go func() {
-			text, _ := speech.Transcribe(context.Background(), 1, bytes.NewReader([]byte("first")), "audio/webm")
+			text, _ := speech.Transcribe(context.Background(), 1, audio(webm, "first"), "audio/webm")
 			first <- text
 		}()
 		require.Eventually(t, func() bool { return len(f.Got()) == 1 }, time.Second, time.Millisecond)
@@ -176,10 +197,10 @@ func TestTranscribe(t *testing.T) {
 		assert.Len(t, f.Got(), 1)
 
 		release()
-		assert.Equal(t, "first", <-first)
+		assert.Equal(t, webm+"first", <-first)
 		// Once it is through, the person's next clip is taken.
-		text, err := speech.Transcribe(context.Background(), 1, bytes.NewReader([]byte("third")), "audio/webm")
+		text, err := speech.Transcribe(context.Background(), 1, audio(webm, "third"), "audio/webm")
 		require.NoError(t, err)
-		assert.Equal(t, "third", text)
+		assert.Equal(t, webm+"third", text)
 	})
 }
