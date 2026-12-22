@@ -1359,6 +1359,22 @@ describe('finding a time for a task', () => {
 		expect(sent.filter(each => each.path === '/ai/schedule')).toHaveLength(1)
 		expect(offered(wrapper)).toHaveLength(2)
 
+		// The panel going on to another task gives the looking up: the next task can be asked for at once.
+		const held = await open(finding(() => times, {
+			tasks: [{id: 5, title: 'Water the plants', project_id: 2}, {id: 6, title: 'Feed the cat', project_id: 2}],
+			holdsChange: (path, body) => path === '/ai/schedule' && (body as {task_id: number}).task_id === 5 ? new Promise<void>(() => {}) : undefined,
+		}))
+		await look(held.wrapper)
+		expect(held.wrapper.find('[data-find] [role="status"]').exists()).toBe(true)
+		const givenUp = vi.spyOn(AbortController.prototype, 'abort')
+		await held.wrapper.setProps({id: 6})
+		await flushPromises()
+		expect(givenUp).toHaveBeenCalled()
+		givenUp.mockRestore()
+		expect(held.wrapper.find('[data-find] [role="status"]').exists()).toBe(false)
+		await look(held.wrapper)
+		expect(offered(held.wrapper)).toHaveLength(2)
+
 		const down = await open(finding(() => times, {refuses: path => path === '/ai/schedule'}))
 		await look(down.wrapper)
 		expect(down.wrapper.find('[data-find] [role="alert"]').text()).toBe('The server has a problem. Try again in a moment.')

@@ -200,12 +200,7 @@ func criaZoneNamed(name string) (*time.Location, error) {
 	if name == "" {
 		return nil, nil
 	}
-	// "Local" is the server's own, and no place a user is in.
-	zone, err := time.LoadLocation(name)
-	if err != nil || name == "Local" {
-		return nil, &schedule.ErrInvalidTimezone{Name: name}
-	}
-	return zone, nil
+	return schedule.ZoneNamed(name)
 }
 
 // criaZoneOf is the time zone of a user's settings, or the server's.

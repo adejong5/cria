@@ -114,12 +114,19 @@ const looking = ref(false)
 const problem = ref('')
 const found = ref<FoundTimes | null>(null)
 
-// Looking takes a while, and keeps the model busy: given up when the panel closes.
-const leaving = new AbortController()
-onBeforeUnmount(() => leaving.abort())
+// Looking takes a while, keeps the model busy, and is one at a time for a
+// person on the server: given up when the panel closes or shows another task.
+let asking: AbortController | undefined
+function giveUp(): void {
+	asking?.abort()
+	asking = undefined
+	looking.value = false
+}
+onBeforeUnmount(giveUp)
 
 // Another task's times are not this one's.
 watch(() => props.task, () => {
+	giveUp()
 	found.value = null
 	problem.value = ''
 })
@@ -128,21 +135,26 @@ async function look(): Promise<void> {
 	if (looking.value) {
 		return
 	}
-	const task = props.task
+	const mine = new AbortController()
+	asking = mine
 	looking.value = true
 	problem.value = ''
 	found.value = null
 	try {
-		const times = await findTimes(task, props.zone, leaving.signal)
-		if (task === props.task) {
+		const times = await findTimes(props.task, props.zone, mine.signal)
+		if (asking === mine) {
 			found.value = times
 		}
 	} catch (error) {
-		if (task === props.task) {
+		if (asking === mine) {
 			problem.value = sayProblem(error, 'No time could be looked for.')
 		}
 	} finally {
-		looking.value = false
+		// One given up for another task is not this task's looking.
+		if (asking === mine) {
+			asking = undefined
+			looking.value = false
+		}
 	}
 }
 

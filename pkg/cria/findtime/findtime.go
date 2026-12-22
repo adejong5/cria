@@ -74,6 +74,8 @@ const (
 	maxReason = 140
 	// pickTime is how long the model may take to pick.
 	pickTime = time.Minute
+	// sqlTime is how a time is written for the database to compare with.
+	sqlTime = "2006-01-02 15:04:05"
 )
 
 // Asked is the task a time is wanted for, and who asks when and where.
@@ -309,8 +311,8 @@ func plannedTasks(s *xorm.Session, ids []int64, not int64, from, to time.Time) (
 		And(builder.Neq{"tasks.id": not}).
 		// A day's margin: how a time is stored depends on the database and
 		// its time zone. Which are in the stretch is for Go to say, below.
-		And(builder.Gte{"tasks.due_date": from.Add(-24 * time.Hour)}).
-		And(builder.Lt{"tasks.due_date": to.Add(24 * time.Hour)}).
+		And(builder.Gte{"tasks.due_date": from.UTC().Add(-24 * time.Hour).Format(sqlTime)}).
+		And(builder.Lt{"tasks.due_date": to.UTC().Add(24 * time.Hour).Format(sqlTime)}).
 		And(builder.Or(
 			builder.In("tasks.id", assignedToThem),
 			builder.And(builder.In("tasks.created_by_id", ids), builder.NotIn("tasks.id", assignedToAnyone)),

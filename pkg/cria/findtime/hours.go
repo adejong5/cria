@@ -117,41 +117,49 @@ func SaveHours(userID int64, hours *Hours) error {
 	}
 	hours.UserID = userID
 	slices.Sort(hours.WorkDays)
-	err := saveHours(hours)
-	if err == nil {
-		return nil
+	added, err := saveHours(hours)
+	if err == nil || !added {
+		return err
 	}
-	// Two first saves at once: the other made the row this one found none of. It is there now.
+	// Adding a row failed. Two first saves at once: the other made the row
+	// this one found none of, and it is there now. Told by the row and not
+	// by the words of the error, which not every database has name the table.
 	s := db.NewReadSession()
 	has, existErr := s.Where("user_id = ?", userID).Exist(&Hours{})
 	s.Close()
 	if existErr != nil || !has {
 		return err
 	}
-	return saveHours(hours)
+	_, err = saveHours(hours)
+	return err
 }
 
 // saveHours writes hours, each try in a transaction of its own: one that
-// failed can't be gone on with.
-func saveHours(hours *Hours) error {
+// failed can't be gone on with. added says that it was a row of its own
+// the try was adding, for a person it found none of.
+func saveHours(hours *Hours) (added bool, err error) {
 	s, err := db.NewWriteSession()
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer s.Close()
 	has, err := s.Where("user_id = ?", hours.UserID).Exist(&Hours{})
-	if err == nil && has {
+	if err != nil {
+		_ = s.Rollback()
+		return false, err
+	}
+	if has {
 		_, err = s.Where("user_id = ?", hours.UserID).
 			Cols("sleep_from", "sleep_to", "work_from", "work_to", "work_days", "timezone", "shared").
 			Update(hours)
-	} else if err == nil {
+	} else {
 		_, err = s.Insert(hours)
 	}
 	if err != nil {
 		_ = s.Rollback()
-		return err
+		return !has, err
 	}
-	return s.Commit()
+	return !has, s.Commit()
 }
 
 // check says what is wrong with hours as they were sent.
@@ -172,9 +180,8 @@ func (h *Hours) check() error {
 		seen[day] = true
 	}
 	if h.Timezone != "" {
-		// "Local" is the server's own, and no place a person is in.
-		if _, err := time.LoadLocation(h.Timezone); err != nil || h.Timezone == "Local" {
-			return &schedule.ErrInvalidTimezone{Name: h.Timezone}
+		if _, err := schedule.ZoneNamed(h.Timezone); err != nil {
+			return err
 		}
 	}
 	return nil
