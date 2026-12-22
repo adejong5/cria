@@ -119,7 +119,10 @@ func TestChat(t *testing.T) {
 		f.Set(func(f *aitest.Fake) { f.Status = http.StatusInternalServerError })
 		_, err := ai.Chat(ctx, ai.Request{})
 		require.ErrorAs(t, err, new(*ai.ErrUnavailable))
-		f.Set(func(f *aitest.Fake) { f.Status = 0 })
+		f.Set(func(f *aitest.Fake) { f.Status, f.Raw = 0, "<html>a proxy's page</html>" })
+		_, err = ai.Chat(ctx, ai.Request{})
+		require.ErrorAs(t, err, new(*ai.ErrUnavailable))
+		f.Set(func(f *aitest.Fake) { f.Raw = "" })
 	})
 
 	t.Run("questions go one after another", func(t *testing.T) {
@@ -213,10 +216,14 @@ func TestStatus(t *testing.T) {
 		assert.True(t, ai.CurrentStatus(ctx).Ready)
 		f.Set(func(f *aitest.Fake) { f.Status = 0 })
 	})
-	t.Run("a server that doesn't answer is not ready", func(t *testing.T) {
+	t.Run("a server that doesn't answer, or answers no JSON, is not ready", func(t *testing.T) {
 		defer ai.SetModel("away:1b")()
 		f.Set(func(f *aitest.Fake) { f.Status = http.StatusBadGateway })
 		assert.Equal(t, ai.Status{Enabled: true, Ready: false, Model: "away:1b"}, ai.CurrentStatus(ctx))
+		defer ai.SetModel("page:1b")()
+		f.Set(func(f *aitest.Fake) { f.Status, f.Raw = 0, "<html>a proxy's page</html>" })
+		assert.Equal(t, ai.Status{Enabled: true, Ready: false, Model: "page:1b"}, ai.CurrentStatus(ctx))
+		f.Set(func(f *aitest.Fake) { f.Raw = "" })
 	})
 }
 
