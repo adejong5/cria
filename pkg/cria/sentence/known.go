@@ -16,8 +16,11 @@
 package sentence
 
 import (
+	"cmp"
 	"fmt"
+	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"code.vikunja.io/api/pkg/models"
 	"code.vikunja.io/api/pkg/user"
@@ -53,7 +56,7 @@ func Gather(s *xorm.Session, u *user.User, defaultList int64, text string) (*Kno
 	if !ok {
 		return nil, fmt.Errorf("projects.ReadAll returned unexpected type %T", found)
 	}
-	var asked []*models.Project
+	var first, named []*models.Project
 	for _, project := range projects {
 		// A saved filter has an id below zero, and takes no tasks.
 		if project.ID <= 0 || project.IsArchived || project.MaxPermission == nil || *project.MaxPermission < models.PermissionWrite {
@@ -63,11 +66,18 @@ func Gather(s *xorm.Session, u *user.User, defaultList int64, text string) (*Kno
 		known.Lists = append(known.Lists, List{ID: project.ID, Title: title})
 		switch {
 		case project.ID == defaultList:
-			asked = append([]*models.Project{project}, asked...)
+			first = append(first, project)
 		case says(text, title):
-			asked = append(asked, project)
+			named = append(named, project)
 		}
 	}
+	// A short name ("A", "Home") is in many sentences that don't mean it.
+	// Where more lists are named than are asked about, the longer names
+	// go first: they are the ones a sentence has on purpose.
+	slices.SortStableFunc(named, func(a, b *models.Project) int {
+		return cmp.Compare(utf8.RuneCountInString(strings.TrimSpace(b.Title)), utf8.RuneCountInString(strings.TrimSpace(a.Title)))
+	})
+	asked := slices.Concat(first, named)
 
 	labels, _, _, err := models.GetLabelsForUser(s, u, nil, 1, maxLabels)
 	if err != nil {
