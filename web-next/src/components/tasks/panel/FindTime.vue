@@ -100,8 +100,10 @@ import type {When} from '@/tasks/edit'
  */
 const props = defineProps<{
 	task: number
-	/** The time zone the task's dates are meant in. */
+	/** The time zone the task's dates are meant in: the times show, and are taken, in it. */
 	zone: string
+	/** The time zone the person is in: their night and their hours go by it. */
+	here: string
 	today: Day
 }>()
 
@@ -140,7 +142,7 @@ async function look(): Promise<void> {
 	problem.value = ''
 	found.value = null
 	try {
-		const times = await findTimes(props.task, props.zone, mine.signal)
+		const times = await findTimes(props.task, props.here, mine.signal)
 		if (asking === mine) {
 			found.value = times
 		}

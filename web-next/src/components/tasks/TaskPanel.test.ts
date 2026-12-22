@@ -1320,6 +1320,17 @@ describe('finding a time for a task', () => {
 		expect(wrapper.find('[data-find="time"]').exists()).toBe(false)
 	})
 
+	it('looks where the person is, and shows the times where the task is', async () => {
+		const asked: unknown[] = []
+		const {wrapper} = await open(finding((task, zone) => {
+			asked.push(zone)
+			return times
+		}, {schedules: {5: {has_time: true, timezone: 'Europe/Berlin'}}}))
+		await look(wrapper)
+		expect(asked).toEqual(['America/Chicago'])
+		expect(offered(wrapper)[0]?.[0]).toMatch(/, 4:00 PM to 5:00 PM$/)
+	})
+
 	it('says whose calendar couldn\'t be looked at, and when no time is free', async () => {
 		const {wrapper} = await open(finding(() => ({...times, calendars_missing: ['sam']})))
 		await look(wrapper)

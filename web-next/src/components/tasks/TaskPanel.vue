@@ -118,6 +118,7 @@
 					<FindTime
 						:task="id"
 						:zone="zone"
+						:here="mine"
 						:today="today"
 						@take="setStretch"
 					/>
