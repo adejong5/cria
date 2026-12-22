@@ -734,6 +734,8 @@ var (
 	// answer's own words that begins "Tasks:" is none.
 	tasksLine = regexp.MustCompile(`(?i)(?:^|\n)[ \t]*TASKS:[ \t]*(?:none|(?:#?\d+[ \t,;]*)*)\.?\s*$`)
 	taskID    = regexp.MustCompile(`#(\d{1,18})`)
+	// On the line, an id is one with its sign or without.
+	lineID = regexp.MustCompile(`#?(\d{1,18})`)
 	// Ids in the words all the same: brackets with nothing but ids in them.
 	strayIDs = regexp.MustCompile(`\s*[(\[](?:\s*#\d+\s*(?:,|;|and|&)?)+\s*[)\]]`)
 )
@@ -746,15 +748,14 @@ func (l *looking) answer(said string) (*Answer, error) {
 	// The tasks are the ones of the line the answer ends with. A "#12" in
 	// the words is left alone: it can be part of a title. Only a model that
 	// left the line out has its ids in brackets taken for it.
-	text, listed := said, tasksLine.FindString(said)
+	text, listed, ids := said, tasksLine.FindString(said), lineID
 	if listed != "" {
 		text = said[:len(said)-len(listed)]
-	}
-	if listed == "" {
-		listed = strings.Join(strayIDs.FindAllString(text, -1), " ")
+	} else {
+		listed, ids = strings.Join(strayIDs.FindAllString(text, -1), " "), taskID
 	}
 	named := map[int64]bool{}
-	for _, match := range taskID.FindAllStringSubmatch(listed, -1) {
+	for _, match := range ids.FindAllStringSubmatch(listed, -1) {
 		id, err := strconv.ParseInt(match[1], 10, 64)
 		if err != nil || named[id] || len(out.Tasks) == maxNamed {
 			continue
