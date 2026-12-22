@@ -664,6 +664,25 @@ export type CreateUserBody = {
     username?: string;
 };
 
+export type CriaAi = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    /**
+     * Whether this server has a language model set up. While false, the AI features are off.
+     */
+    readonly enabled?: boolean;
+    /**
+     * The name of the model, empty while AI is off.
+     */
+    readonly model?: string;
+    /**
+     * Whether the model server answers and has the model. Asked at most every 30 seconds.
+     */
+    readonly ready?: boolean;
+};
+
 export type CriaCalendarEvent = {
     /**
      * Whether the event is for whole days, without times.
@@ -7266,6 +7285,31 @@ export type AdminUsersPatchStatusResponses = {
 };
 
 export type AdminUsersPatchStatusResponse = AdminUsersPatchStatusResponses[keyof AdminUsersPatchStatusResponses];
+
+export type CriaAiStatusData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/ai';
+};
+
+export type CriaAiStatusErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type CriaAiStatusError = CriaAiStatusErrors[keyof CriaAiStatusErrors];
+
+export type CriaAiStatusResponses = {
+    /**
+     * OK
+     */
+    200: CriaAi;
+};
+
+export type CriaAiStatusResponse = CriaAiStatusResponses[keyof CriaAiStatusResponses];
 
 export type AuthOpenidCallbackData = {
     /**

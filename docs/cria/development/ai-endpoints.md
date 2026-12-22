@@ -4,6 +4,14 @@
 
 The AI features are endpoints in Cria's Go backend, on `/api/v2` like every Cria route. They run as the calling user, so Vikunja's permissions apply to everything the model sees. The exact paths are settled when Step 4 is built; this page describes the plan.
 
+## The model
+
+`pkg/cria/ai` is the one way to the model: `ai.Chat` sends one question to Ollama's `/api/chat`, with a JSON schema for the answer or tools the model may call, thinking off and temperature 0. Questions go one at a time and wait their turn, within the time limit. A question says who asks (`Request.User`): one person's questions go one after another before they wait with everyone's, so one person has one place in the line however much they ask at once. A question that is still waiting is dropped when who asked leaves. Nothing that was asked or answered is logged.
+
+`GET /api/v2/ai` says whether a model is set up and there (`enabled`, `ready`, `model`). Clients show the AI features only while `ready` is true.
+
+Tests use `pkg/cria/ai/aitest`: `aitest.Start(t)` is a stand-in Ollama that answers what the test tells it to. A test whose name has `Live` in it and that begins with `aitest.Live(t)` runs against a real model when `CRIA_AI_LIVE_URL` and `CRIA_AI_LIVE_MODEL` are set, and is skipped otherwise; those tests are the set a model is judged by, and count what it got right with `aitest.NewScore`.
+
 ## Parse a task
 
 Turns a sentence into a task preview. Nothing is saved.
