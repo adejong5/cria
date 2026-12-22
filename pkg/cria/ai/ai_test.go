@@ -123,28 +123,22 @@ func TestChat(t *testing.T) {
 	})
 
 	t.Run("questions go one after another", func(t *testing.T) {
+		// Counted where the model is: how many questions it has at once.
 		var mu sync.Mutex
 		running, most := 0, 0
 		f.Set(func(f *aitest.Fake) {
 			f.Answer = func(aitest.Asked) ai.Message {
 				mu.Lock()
-				defer mu.Unlock()
+				running++
+				most = max(most, running)
+				mu.Unlock()
+				time.Sleep(time.Millisecond)
+				mu.Lock()
+				running--
+				mu.Unlock()
 				return aitest.Text("{}")
 			}
 		})
-		// The stand-in answers one request at a time itself, so what is
-		// counted is how many calls are past the queue at once.
-		restore := ai.OnTurn(func(begins bool) {
-			mu.Lock()
-			defer mu.Unlock()
-			if begins {
-				running++
-				most = max(most, running)
-			} else {
-				running--
-			}
-		})
-		defer restore()
 		var wait sync.WaitGroup
 		for range 5 {
 			wait.Add(1)
@@ -194,9 +188,9 @@ func TestChat(t *testing.T) {
 		third := ask(ctx, 1, "one's third")
 		require.Eventually(t, func() bool { return ai.Waiting(1) == 3 }, time.Second, time.Millisecond)
 		other := ask(ctx, 2, "two's")
-		require.Eventually(t, func() bool { return ai.Waiting(2) == 1 }, time.Second, time.Millisecond)
-		// The other person's is through its own line, and a step from waiting with everyone's.
-		time.Sleep(20 * time.Millisecond)
+		// The other person's waits with everyone's: the first person's two wait behind their own.
+		require.Eventually(t, func() bool { return ai.WaitingTurn() == 1 }, time.Second, time.Millisecond)
+		assert.Equal(t, 1, ai.Waiting(2))
 		letGo()
 		for _, done := range []chan error{first, second, third, other} {
 			require.NoError(t, <-done)

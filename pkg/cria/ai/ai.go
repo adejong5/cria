@@ -32,6 +32,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"code.vikunja.io/api/pkg/config"
@@ -227,8 +228,8 @@ func enter(ctx context.Context, user int64) (leave func(), err error) {
 	}
 }
 
-// onTurn is told when a question's turn begins and ends: for tests.
-var onTurn func(begins bool)
+// waitingTurn is how many questions wait their turn with everyone's.
+var waitingTurn atomic.Int64
 
 // Chat asks the model and returns its answer: text (JSON, with a schema)
 // or the tools it asks for. Questions wait their turn: first for the
@@ -261,14 +262,13 @@ func Chat(ctx context.Context, req Request) (*Message, error) {
 		}
 		defer leave()
 	}
+	waitingTurn.Add(1)
 	select {
 	case turn <- struct{}{}:
+		waitingTurn.Add(-1)
 		defer func() { <-turn }()
-		if onTurn != nil {
-			onTurn(true)
-			defer onTurn(false)
-		}
 	case <-ctx.Done():
+		waitingTurn.Add(-1)
 		return busy()
 	}
 	// The model is asked from here on.
@@ -392,6 +392,8 @@ var (
 	lastStatus Status
 	lastBase   string
 	statusAt   time.Time
+	// lastMissing is why the model wasn't there when last asked, or empty.
+	lastMissing string
 	// asking makes one question of many that come at once.
 	asking singleflight.Group
 )
@@ -414,10 +416,20 @@ func CurrentStatus(ctx context.Context) Status {
 	statusMu.Unlock()
 
 	asked := asking.DoChan(base+" "+model, func() (any, error) {
-		status := Status{Enabled: true, Model: model, Ready: hasModel(context.WithoutCancel(ctx), base, model)}
+		missing := whyNotReady(context.WithoutCancel(ctx), base, model)
+		status := Status{Enabled: true, Model: model, Ready: missing == ""}
 		statusMu.Lock()
 		lastStatus, lastBase, statusAt = status, base, time.Now()
+		changed := missing != lastMissing
+		lastMissing = missing
 		statusMu.Unlock()
+		// Said when it changes, not every half minute for as long as it lasts.
+		switch {
+		case changed && missing != "":
+			log.Errorf("[Cria AI] The AI features are off for now: %s", missing)
+		case changed:
+			log.Infof("[Cria AI] The model server answers and has the model %q", model)
+		}
 		return status, nil
 	})
 	select {
@@ -433,7 +445,9 @@ func CurrentStatus(ctx context.Context) Status {
 // statusTime is how long the model server may take to say which models it has.
 const statusTime = 5 * time.Second
 
-func hasModel(ctx context.Context, base, model string) bool {
+// whyNotReady asks the model server which models it has, and says why the
+// model can't be asked: empty when it can.
+func whyNotReady(ctx context.Context, base, model string) string {
 	ctx, cancel := context.WithTimeout(ctx, statusTime)
 	defer cancel()
 	var answer struct {
@@ -442,17 +456,15 @@ func hasModel(ctx context.Context, base, model string) bool {
 		} `json:"models"`
 	}
 	if err := call(ctx, http.MethodGet, base+"/api/tags", nil, &answer); err != nil {
-		log.Errorf("[Cria AI] Asking the model server for its models: %s", err)
-		return false
+		return fmt.Sprintf("asking the model server for its models: %s", err)
 	}
 	for _, each := range answer.Models {
 		// A name without a tag is its "latest".
 		if each.Name == model || each.Name == model+":latest" {
-			return true
+			return ""
 		}
 	}
-	log.Errorf("[Cria AI] The model server does not have the model %q", model)
-	return false
+	return fmt.Sprintf("the model server does not have the model %q", model)
 }
 
 // StandIn points the package at a model server and a model, and returns
