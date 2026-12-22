@@ -90,7 +90,7 @@ func criaAIParseTask(ctx context.Context, in *criaAIParseTaskInput) (*singleBody
 			return nil, translateDomainError(&schedule.ErrInvalidTimezone{Name: in.Body.Timezone})
 		}
 	}
-	known, zone, err := criaSentenceKnown(u, in.Body.ListID, zone)
+	known, zone, err := criaSentenceKnown(u, in.Body.ListID, in.Body.Text, zone)
 	if err != nil {
 		return nil, translateDomainError(err)
 	}
@@ -104,7 +104,7 @@ func criaAIParseTask(ctx context.Context, in *criaAIParseTaskInput) (*singleBody
 
 // criaSentenceKnown collects what the user has to pick from, and the time
 // zone of their settings when the request names none.
-func criaSentenceKnown(u *user.User, list int64, zone *time.Location) (*sentence.Known, *time.Location, error) {
+func criaSentenceKnown(u *user.User, list int64, text string, zone *time.Location) (*sentence.Known, *time.Location, error) {
 	s := db.NewReadSession()
 	defer s.Close()
 	if zone == nil {
@@ -117,7 +117,7 @@ func criaSentenceKnown(u *user.User, list int64, zone *time.Location) (*sentence
 			zone = own
 		}
 	}
-	known, err := sentence.Gather(s, u, list)
+	known, err := sentence.Gather(s, u, list, text)
 	return known, zone, err
 }
 

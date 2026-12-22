@@ -30,43 +30,48 @@ const (
 	maxLists  = 200
 	maxLabels = 200
 	// maxPeople is how many people the model is given to pick from, and
-	// maxListsAsked how many lists are asked whom their tasks can be given to.
+	// maxListsAsked how many lists are asked whom their tasks can be given
+	// to: asking one takes several queries.
 	maxPeople     = 60
-	maxListsAsked = 40
+	maxListsAsked = 6
 )
 
-// Gather collects what a person has to pick from, as that person: the
-// lists they can add tasks to, the labels they can use, and whom the tasks
-// of those lists can be given to. The list a task goes to by default is
-// asked about first.
-func Gather(s *xorm.Session, u *user.User, defaultList int64) (*Known, error) {
+// Gather collects what a person has to pick from for a sentence, as that
+// person: the lists they can add tasks to, the labels they can use, and
+// whom a task can be given to. That is asked of the lists the task can
+// end up in: the one it goes to by default, first, and the ones the
+// sentence names. A list the sentence doesn't name is never the task's
+// (see check), so who its tasks can be given to is not asked.
+func Gather(s *xorm.Session, u *user.User, defaultList int64, text string) (*Known, error) {
 	known := &Known{PeopleOf: map[int64]map[int64]bool{}, Self: u.Username}
 
 	found, _, _, err := (&models.Project{Expand: models.ProjectExpandableRights}).ReadAll(s, u, "", 1, maxLists)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("the lists of user %d: %w", u.ID, err)
 	}
 	projects, ok := found.([]*models.Project)
 	if !ok {
 		return nil, fmt.Errorf("projects.ReadAll returned unexpected type %T", found)
 	}
-	writable := make([]*models.Project, 0, len(projects))
+	var asked []*models.Project
 	for _, project := range projects {
 		// A saved filter has an id below zero, and takes no tasks.
 		if project.ID <= 0 || project.IsArchived || project.MaxPermission == nil || *project.MaxPermission < models.PermissionWrite {
 			continue
 		}
-		known.Lists = append(known.Lists, List{ID: project.ID, Title: strings.TrimSpace(project.Title)})
-		if project.ID == defaultList {
-			writable = append([]*models.Project{project}, writable...)
-		} else {
-			writable = append(writable, project)
+		title := strings.TrimSpace(project.Title)
+		known.Lists = append(known.Lists, List{ID: project.ID, Title: title})
+		switch {
+		case project.ID == defaultList:
+			asked = append([]*models.Project{project}, asked...)
+		case says(text, title):
+			asked = append(asked, project)
 		}
 	}
 
 	labels, _, _, err := models.GetLabelsForUser(s, u, nil, 1, maxLabels)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("the labels of user %d: %w", u.ID, err)
 	}
 	seen := map[int64]bool{}
 	var others []PreviewLabel
@@ -86,13 +91,13 @@ func Gather(s *xorm.Session, u *user.User, defaultList int64) (*Known, error) {
 	known.Labels = append(known.Labels, others...)
 
 	people := map[int64]bool{}
-	for i, project := range writable {
+	for i, project := range asked {
 		if i == maxListsAsked {
 			break
 		}
 		users, err := models.ListUsersFromProject(s, project, u, "")
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("the people of list %d: %w", project.ID, err)
 		}
 		of := make(map[int64]bool, len(users))
 		for _, each := range users {

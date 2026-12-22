@@ -444,24 +444,71 @@ function backToTyped(): void {
 	field.value?.focus()
 }
 
-/** What is saved of what the model read: the line is the title, as it is now. */
-function wantedOf(read: Sentence, list: number): {wanted: Added, dayAlone: boolean, repeats: boolean} {
+type Saved = {wanted: Added, dayAlone: boolean, repeats: boolean}
+
+/**
+ * What is saved of a line that was read, by either reader. Without a day
+ * of its own it is due the day the line is for, where it is for one.
+ */
+function savedOf(read: {
+	list: number, title: string, due: {day: string, minutes: number | null} | null,
+	/** The rule it repeats by, or empty. */
+	repeat: string,
+	priority: number | null, people: number[], labels: Array<number | string>, notes?: string, reminders?: number[],
+}): Saved {
 	const due = read.due ?? (props.due === undefined ? null : {day: props.due, minutes: null})
 	return {
 		wanted: {
-			list,
-			title: line.value.trim(),
+			list: read.list,
+			title: read.title,
 			...(due ? {due: {...due, zone: zone.value}} : {}),
-			...(read.due && read.repeat ? {repeat: read.repeat} : {}),
+			...(due && read.repeat ? {repeat: read.repeat} : {}),
 			...(read.priority !== null ? {priority: read.priority} : {}),
-			people: read.people.map(person => person.id),
-			labels: read.labels.map(label => label.id),
-			...(read.notes ? {notes: asHtml(read.notes, [])} : {}),
-			...(read.due && read.reminders.length ? {reminders: read.reminders} : {}),
+			people: read.people,
+			labels: read.labels,
+			...(read.notes ? {notes: read.notes} : {}),
+			...(due && read.reminders?.length ? {reminders: read.reminders} : {}),
 		},
 		dayAlone: due?.minutes === null,
-		repeats: read.due !== null && read.repeat !== '',
+		repeats: read.repeat !== '',
 	}
+}
+
+/** What is saved of what the model read: the line is the title, as it is now. Its list, labels and people are ones there are. */
+function savedOfPreview(read: Sentence, list: number): Saved {
+	return savedOf({
+		list, title: line.value.trim(), due: read.due, repeat: read.repeat, priority: read.priority,
+		people: read.people.map(person => person.id), labels: read.labels.map(label => label.id),
+		notes: read.notes ? asHtml(read.notes, []) : '', reminders: read.reminders,
+	})
+}
+
+/** What is saved of the line as the quick reader reads it, or nothing when it can't be saved: `problem` then says why. */
+async function savedOfLine(): Promise<Saved | undefined> {
+	const wanted = reading(true)
+	// Which labels there are has to be known: saved before that, one that exists would be made again.
+	if (wanted.labels.length && !labels.isSuccess.value && !(await labels.refetch({cancelRefetch: false})).isSuccess) {
+		problem.value = 'Your labels couldn\'t be loaded, so the task wasn\'t added. Try again, or take the labels out.'
+		return undefined
+	}
+	// And who the list's tasks can be given to: saved before that, the task would go to nobody.
+	if (wanted.people.length && !people.isSuccess.value && !(await people.refetch({cancelRefetch: false})).isSuccess) {
+		problem.value = 'The people of this list couldn\'t be loaded, so the task wasn\'t added. Try again, or take the names out.'
+		return undefined
+	}
+	// Read at the moment it is saved, not when the last key was pressed.
+	const read = reading()
+	// The list is the one that was read, as the chips say it: a line that is
+	// nothing but "#House" is a title, and goes where the line is for.
+	const to = listFor(read.list)
+	if (to === undefined) {
+		return undefined
+	}
+	return savedOf({
+		list: to, title: read.title, due: read.due, repeat: read.repeat ? rruleOf(read.repeat) : '', priority: read.priority,
+		people: read.people.map(name => personNamed(name)?.id).filter(each => each !== undefined),
+		labels: read.labels.map(name => labelNamed(name)?.id ?? name),
+	})
 }
 
 async function submit(): Promise<void> {
@@ -473,44 +520,9 @@ async function submit(): Promise<void> {
 	busy.value = true
 	problem.value = ''
 	try {
-		let saved: {wanted: Added, dayAlone: boolean, repeats: boolean}
-		if (preview.value) {
-			// What the model read, as the chips say it. Its list, labels and people are ones there are.
-			saved = wantedOf(preview.value, goesTo.value)
-		} else {
-			const wanted = reading(true)
-			// Which labels there are has to be known: saved before that, one that exists would be made again.
-			if (wanted.labels.length && !labels.isSuccess.value && !(await labels.refetch({cancelRefetch: false})).isSuccess) {
-				problem.value = 'Your labels couldn\'t be loaded, so the task wasn\'t added. Try again, or take the labels out.'
-				return
-			}
-			// And who the list's tasks can be given to: saved before that, the task would go to nobody.
-			if (wanted.people.length && !people.isSuccess.value && !(await people.refetch({cancelRefetch: false})).isSuccess) {
-				problem.value = 'The people of this list couldn\'t be loaded, so the task wasn\'t added. Try again, or take the names out.'
-				return
-			}
-			// Read at the moment it is saved, not when the last key was pressed.
-			const read = reading()
-			// The list is the one that was read, as the chips say it: a line that is
-			// nothing but "#House" is a title, and goes where the line is for.
-			const to = listFor(read.list)
-			if (to === undefined) {
-				return
-			}
-			const due = read.due ?? (props.due === undefined ? null : {day: props.due, minutes: null})
-			saved = {
-				wanted: {
-					list: to,
-					title: read.title,
-					...(due ? {due: {...due, zone: zone.value}} : {}),
-					...(due && read.repeat ? {repeat: rruleOf(read.repeat)} : {}),
-					...(read.priority !== null ? {priority: read.priority} : {}),
-					people: read.people.map(name => personNamed(name)?.id).filter(each => each !== undefined),
-					labels: read.labels.map(name => labelNamed(name)?.id ?? name),
-				},
-				dayAlone: due?.minutes === null,
-				repeats: read.repeat !== null,
-			}
+		const saved = preview.value ? savedOfPreview(preview.value, goesTo.value) : await savedOfLine()
+		if (!saved) {
+			return
 		}
 		const list = saved.wanted.list
 		const {missed} = await adding.mutateAsync(saved.wanted)

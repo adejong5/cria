@@ -24,7 +24,7 @@ Tests use `pkg/cria/ai/aitest`: `aitest.Start(t)` is a stand-in Ollama that answ
 
 How it is read (`pkg/cria/sentence`):
 
-- `Gather` collects, as the user, the lists they can add tasks to, the labels they can use, and whom the tasks of those lists can be given to.
+- `Gather` collects, as the user, the lists they can add tasks to, the labels they can use, and whom a task can be given to. That is asked only of the lists the task can end up in: the one it goes to by default and the ones the sentence names.
 - One question to the model, with the answer's JSON schema. The instructions hold the fields, today's date and time where the user is, and the next 14 days with their weekdays. The sentence and the user's lists, labels and people go in the user's turn as a JSON document, apart from the instructions: they are people's words, other people's too in a shared list. In the schema they are enums, so the model can name nothing that isn't there.
 - Go checks every field of the answer. A list has to be one of the user's, and named in the sentence: one picked from what the task is about is a guess, and dropped. A day has to exist, a time has to be one, a repeat has to be a rule the schedule endpoint takes (`schedule.ParseRule`), a reminder needs a day to count from, and a person has to be someone the tasks of the task's list can be given to. A task that repeats, or has a time, without a day gets the day that follows: the rule's first from today, or today.
 - A field that doesn't hold is left as if nothing was said, and named in `left_out`. Nothing is guessed in its place.

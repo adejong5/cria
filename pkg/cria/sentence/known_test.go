@@ -32,11 +32,11 @@ func TestGather(t *testing.T) {
 	db.LoadAndAssertFixtures(t)
 	s := db.NewSession()
 	defer s.Close()
-	gather := func(t *testing.T, userID, list int64) *sentence.Known {
+	gather := func(t *testing.T, userID, list int64, text string) *sentence.Known {
 		t.Helper()
 		u, err := user.GetUserByID(s, userID)
 		require.NoError(t, err)
-		known, err := sentence.Gather(s, u, list)
+		known, err := sentence.Gather(s, u, list, text)
 		require.NoError(t, err)
 		return known
 	}
@@ -53,8 +53,8 @@ func TestGather(t *testing.T) {
 		return
 	}
 
-	t.Run("the lists a person can add tasks to, their labels, and whom those lists' tasks can be given to", func(t *testing.T) {
-		known := gather(t, 1, 1)
+	t.Run("the lists a person can add tasks to, their labels, and whom a task can be given to", func(t *testing.T) {
+		known := gather(t, 1, 1, "water the plants in test13 or Test 29, please")
 		lists, labels, people := ids(known)
 		assert.Equal(t, "user1", known.Self)
 		assert.Contains(t, lists, int64(1))
@@ -71,17 +71,37 @@ func TestGather(t *testing.T) {
 		// The list a task goes to is asked about first: its people come first.
 		assert.Equal(t, int64(1), people[0])
 		assert.Equal(t, map[int64]bool{1: true}, known.PeopleOf[1], "a list of their own, shared with nobody")
-		assert.True(t, known.PeopleOf[13][2], "a list that is shared")
-		assert.Len(t, known.PeopleOf, len(lists), "every list is asked about")
+		assert.True(t, known.PeopleOf[13][2], "a list that is shared, and named")
+		// Only the lists the task can end up in are asked about: the default and the ones that are named.
+		// "test13" has "test1" in it too, which is the default here.
+		asked := make([]int64, 0, len(known.PeopleOf))
+		for id := range known.PeopleOf {
+			asked = append(asked, id)
+		}
+		assert.ElementsMatch(t, []int64{1, 13, 29}, asked)
+	})
+
+	t.Run("no list named: only the one the task goes to is asked about", func(t *testing.T) {
+		known := gather(t, 1, 19, "water the plants")
+		assert.Len(t, known.PeopleOf, 1)
+		assert.Contains(t, known.PeopleOf, int64(19))
+		assert.Empty(t, gather(t, 1, 0, "water the plants").PeopleOf)
+	})
+
+	t.Run("many lists named: no more are asked about than a few, the default first", func(t *testing.T) {
+		// Every one of user 1's lists is a "Test" with a number.
+		known := gather(t, 1, 19, "test1 test2 test3 test4 test5 test6 test7 test8 test9 test10 test11 test12")
+		assert.Len(t, known.PeopleOf, 6)
+		assert.Contains(t, known.PeopleOf, int64(19))
 	})
 
 	t.Run("the list a task goes to is asked about first, whichever it is", func(t *testing.T) {
-		_, _, people := ids(gather(t, 1, 19))
+		_, _, people := ids(gather(t, 1, 19, "water the plants in test1"))
 		assert.Equal(t, []int64{1, 2, 3}, people[:3])
 	})
 
 	t.Run("another person has other lists and labels", func(t *testing.T) {
-		lists, labels, _ := ids(gather(t, 13, 0))
+		lists, labels, _ := ids(gather(t, 13, 0, ""))
 		assert.Equal(t, []int64{14, 19, 20, 29}, lists)
 		assert.Equal(t, []int64{6, 13, 8}, labels)
 	})
