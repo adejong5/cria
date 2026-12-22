@@ -311,6 +311,14 @@ func check(known *Known, defaultList int64, text string, model *said, now time.T
 
 	if name := strings.TrimSpace(model.List); name != "" {
 		list, ok := named(known.Lists, name, func(l List) string { return l.Title })
+		// Two lists of one name: the one the task goes to anyway is the one meant.
+		if ok && defaultList != list.ID {
+			for _, own := range known.Lists {
+				if own.ID == defaultList && strings.EqualFold(own.Title, list.Title) {
+					list = own
+				}
+			}
+		}
 		switch {
 		case !ok:
 			leaveOut(FieldList)
@@ -471,7 +479,8 @@ func named[T any](all []T, name string, of func(T) string) (found T, ok bool) {
 
 // says is whether a sentence has a name in it: its letters and digits, in
 // their order, without minding capitals, spaces or signs. A name without
-// letters or digits can't be said, and is left to the model.
+// letters or digits (a sign, a picture) is said when the sentence has it
+// as it is written.
 func says(text, name string) bool {
 	plain := func(s string) string {
 		return strings.Map(func(r rune) rune {
@@ -481,8 +490,11 @@ func says(text, name string) bool {
 			return -1
 		}, s)
 	}
-	name = plain(name)
-	return name == "" || strings.Contains(plain(text), name)
+	if said := plain(name); said != "" {
+		return strings.Contains(plain(text), said)
+	}
+	name = strings.TrimSpace(name)
+	return name != "" && strings.Contains(text, name)
 }
 
 // cut is text, no longer than limit characters.

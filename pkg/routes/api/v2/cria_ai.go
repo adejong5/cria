@@ -18,6 +18,7 @@ package apiv2
 import (
 	"context"
 	"net/http"
+	"strings"
 	"time"
 
 	"code.vikunja.io/api/pkg/config"
@@ -89,6 +90,10 @@ func criaAIParseTask(ctx context.Context, in *criaAIParseTaskInput) (*singleBody
 		if zone, err = time.LoadLocation(in.Body.Timezone); err != nil || in.Body.Timezone == "Local" {
 			return nil, translateDomainError(&schedule.ErrInvalidTimezone{Name: in.Body.Timezone})
 		}
+	}
+	// Before anything is looked up for it: a sentence of nothing but spaces is none.
+	if strings.TrimSpace(in.Body.Text) == "" {
+		return nil, translateDomainError(&sentence.ErrNoSentence{})
 	}
 	known, zone, err := criaSentenceKnown(u, in.Body.ListID, in.Body.Text, zone)
 	if err != nil {

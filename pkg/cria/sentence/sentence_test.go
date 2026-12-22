@@ -157,6 +157,31 @@ func TestRead(t *testing.T) {
 		assert.Equal(t, []string{sentence.FieldList}, got.LeftOut)
 	})
 
+	t.Run("a list whose name has no letters, and two lists of one name", func(t *testing.T) {
+		known := household()
+		known.Lists = append(known.Lists, sentence.List{ID: 5, Title: "🛒"}, sentence.List{ID: 6, Title: "groceries"})
+		known.PeopleOf[6] = map[int64]bool{1: true}
+		readIn := func(list int64, says string, fields map[string]any) *sentence.Preview {
+			f.Set(func(f *aitest.Fake) {
+				f.Answer = func(aitest.Asked) ai.Message { return aitest.JSON(t, answer(fields)) }
+			})
+			got, err := sentence.Read(ctx, known, sentence.Asked{Text: says, List: list, Now: now, Zone: zone})
+			require.NoError(t, err)
+			return got
+		}
+		// A name of signs is named when the sentence has it as it is, and a guess otherwise.
+		assert.Zero(t, readIn(2, "buy oat milk", map[string]any{"title": "Buy oat milk", "list": "🛒"}).ListID)
+		assert.Equal(t, int64(5), readIn(2, "oat milk in 🛒", map[string]any{"title": "Oat milk", "list": "🛒"}).ListID)
+
+		// Two lists of one name: the first, unless the task goes to the other anyway.
+		assert.Equal(t, int64(3), readIn(2, "eggs in groceries", map[string]any{"title": "Eggs", "list": "Groceries"}).ListID)
+		got := readIn(6, "eggs in groceries for sam", map[string]any{"title": "Eggs", "list": "Groceries", "assignees": []string{"sam"}})
+		assert.Equal(t, int64(6), got.ListID)
+		// And who it can be given to is that list's.
+		assert.Empty(t, got.Assignees)
+		assert.Equal(t, []string{sentence.FieldAssignees}, got.LeftOut)
+	})
+
 	t.Run("the day and the time", func(t *testing.T) {
 		got := read(t, "x", map[string]any{"title": "X", "due_date": "2026-12-25"})
 		assert.Equal(t, "2026-12-25", got.DueDate)
