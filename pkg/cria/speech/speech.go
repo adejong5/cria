@@ -160,6 +160,35 @@ func Kind(contentType string) string {
 	return kind
 }
 
+// looked is what is wrong with a clip of a kind, by its size and by what
+// it starts with: nil for one that can be passed on. It leaves the clip
+// at its start.
+func looked(clip io.ReadSeeker, kind string) error {
+	size, err := clip.Seek(0, io.SeekEnd)
+	if err != nil {
+		return fmt.Errorf("speech: measure the clip: %w", err)
+	}
+	if size > MaxClip {
+		return &ErrTooLong{}
+	}
+	if _, err := clip.Seek(0, io.SeekStart); err != nil {
+		return fmt.Errorf("speech: go to the start of the clip: %w", err)
+	}
+	// What is passed on to the speech server's decoder is audio by more than its label.
+	head := make([]byte, 16)
+	n, err := io.ReadFull(clip, head)
+	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+		return fmt.Errorf("speech: read the start of the clip: %w", err)
+	}
+	if !startsLike(kind, head[:n]) {
+		return &ErrNotAudio{}
+	}
+	if _, err := clip.Seek(0, io.SeekStart); err != nil {
+		return fmt.Errorf("speech: go to the start of the clip: %w", err)
+	}
+	return nil
+}
+
 // startsLike is whether a clip starts the way audio of its kind does. It
 // is no proof that the rest is sound, only that a file with another
 // content isn't passed on under an audio's name.
@@ -197,7 +226,7 @@ func startsLike(kind string, head []byte) bool {
 // ErrTooLong, and one the speech server gave no answer for with
 // ErrUnavailable. When who sent it goes away meanwhile (ctx is done), the
 // error is ctx's own, and nothing is logged.
-func Transcribe(ctx context.Context, user int64, clip io.Reader, contentType string) (string, error) {
+func Transcribe(ctx context.Context, user int64, clip io.ReadSeeker, contentType string) (string, error) {
 	if !Enabled() {
 		return "", &ErrNotConfigured{}
 	}
@@ -220,27 +249,22 @@ func Transcribe(ctx context.Context, user int64, clip io.Reader, contentType str
 	}
 	// A person has one microphone: a second clip of theirs at once is
 	// refused, so that only one of a person's clips waits here.
-	leave, err := clips.EnterOne(ctx, user)
-	if errors.Is(err, ai.ErrOneAtATime) {
+	place, err := clips.Hold(user)
+	if err != nil {
 		return "", &ErrBusy{}
 	}
+	// What can be said of a clip without the speech server is said before
+	// it waits: one that is refused holds up nobody, and is refused for
+	// what it is however long the line.
+	if err := looked(clip, kind); err != nil {
+		place.Leave()
+		return "", err
+	}
+	leave, err := place.Enter(ctx)
 	if err != nil {
 		return failed("The speech-to-text server was busy for too long")
 	}
 	defer leave()
-
-	// What a clip of this kind starts with is read first: what is passed
-	// on to the speech server's decoder is audio by more than its label.
-	head := make([]byte, 16)
-	n, err := io.ReadFull(clip, head)
-	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
-		return "", fmt.Errorf("speech: read the start of the clip: %w", err)
-	}
-	head = head[:n]
-	if !startsLike(kind, head) {
-		return "", &ErrNotAudio{}
-	}
-	clip = io.MultiReader(bytes.NewReader(head), clip)
 
 	// The form is made only now that it is this clip's turn: a clip that
 	// waits is not held a second time by this package.

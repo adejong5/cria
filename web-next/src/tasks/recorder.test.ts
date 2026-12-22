@@ -86,12 +86,23 @@ describe('recording a clip', () => {
 
 	it('gives what there was of a clip that ended by itself, and doesn\'t wait for an end that came already', async () => {
 		const {stop, made} = microphone()
-		const recording = await record(() => {})
-		// The microphone was unplugged: the browser ends the recording.
+		const over = vi.fn()
+		const recording = await record(over)
+		// The microphone was unplugged: the browser ends the recording, and who asked for it is told.
 		made[0]?.stop()
 		expect(stop).toHaveBeenCalledOnce()
+		expect(over).toHaveBeenCalledOnce()
 		const clip = await recording.stop()
 		expect(await clip.text()).toBe('onetwo')
+		expect(over).toHaveBeenCalledOnce()
+	})
+
+	it('doesn\'t say a clip is over that was ended, or thrown away, by who asked for it', async () => {
+		microphone()
+		const over = vi.fn()
+		await (await record(over)).stop();
+		(await record(over)).cancel()
+		expect(over).not.toHaveBeenCalled()
 	})
 
 	it('throws the clip away when it is cancelled, and lets the microphone go', async () => {

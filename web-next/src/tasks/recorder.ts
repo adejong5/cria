@@ -27,11 +27,13 @@ export interface Recording {
 }
 
 /**
- * Starts recording. The browser asks the person the first time. `full`
- * is called when the clip is as long as one may be: it is for the caller
- * to stop it then.
+ * Starts recording. The browser asks the person the first time. `over`
+ * is called when the clip is over without the caller having ended it:
+ * it is as long as one may be, or the browser ended it (the microphone
+ * was unplugged, or taken back). It is for the caller to take the clip
+ * then, with stop().
  */
-export async function record(full: () => void): Promise<Recording> {
+export async function record(over: () => void): Promise<Recording> {
 	let stream: MediaStream
 	try {
 		stream = await navigator.mediaDevices.getUserMedia({audio: true})
@@ -57,7 +59,7 @@ export async function record(full: () => void): Promise<Recording> {
 			parts.push(event.data)
 		}
 	}
-	const timer = setTimeout(full, MAX_SECONDS * 1000)
+	const timer = setTimeout(over, MAX_SECONDS * 1000)
 	let ended = false
 	const end = () => {
 		if (!ended) {
@@ -69,20 +71,26 @@ export async function record(full: () => void): Promise<Recording> {
 	// It can end by itself: the microphone is unplugged, or taken back. The
 	// clip is then what there was until then, whenever it is asked for.
 	let thrownAway = false
+	let asked = false
 	const stopped = new Promise<Blob>(resolve => {
 		recorder.onstop = () => {
 			end()
+			if (!asked) {
+				over()
+			}
 			resolve(new Blob(thrownAway ? [] : parts, {type: recorder.mimeType || kind || 'audio/webm'}))
 		}
 	})
 	return {
 		stop() {
+			asked = true
 			if (recorder.state !== 'inactive') {
 				recorder.stop()
 			}
 			return stopped
 		},
 		cancel() {
+			asked = true
 			thrownAway = true
 			recorder.ondataavailable = null
 			if (recorder.state !== 'inactive') {

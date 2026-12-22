@@ -19,16 +19,8 @@ package speech
 import (
 	"net/http"
 
+	"code.vikunja.io/api/pkg/cria/ai"
 	"code.vikunja.io/api/pkg/web"
-)
-
-// Cria's error codes start at 90000, clear of upstream's. Speech has 90065 on.
-const (
-	ErrCodeNotConfigured = 90065
-	ErrCodeUnavailable   = 90066
-	ErrCodeNotAudio      = 90067
-	ErrCodeTooLong       = 90068
-	ErrCodeBusy          = 90069
 )
 
 // ErrBusy means the person has a clip under way already: one at a time.
@@ -40,7 +32,7 @@ func (*ErrBusy) Error() string {
 
 // HTTPError holds the http error description
 func (err *ErrBusy) HTTPError() web.HTTPError {
-	return web.HTTPError{HTTPCode: http.StatusTooManyRequests, Code: ErrCodeBusy, Message: err.Error()}
+	return web.HTTPError{HTTPCode: http.StatusTooManyRequests, Code: ai.ErrCodeSpeechBusy, Message: err.Error()}
 }
 
 // ErrNotConfigured means the server has no speech-to-text server set up.
@@ -50,7 +42,7 @@ func (*ErrNotConfigured) Error() string { return "this server has no speech-to-t
 
 // HTTPError holds the http error description
 func (err *ErrNotConfigured) HTTPError() web.HTTPError {
-	return web.HTTPError{HTTPCode: http.StatusServiceUnavailable, Code: ErrCodeNotConfigured, Message: err.Error()}
+	return web.HTTPError{HTTPCode: http.StatusServiceUnavailable, Code: ai.ErrCodeSpeechNotConfigured, Message: err.Error()}
 }
 
 // ErrUnavailable means the speech-to-text server gave no answer that can
@@ -64,7 +56,7 @@ func (*ErrUnavailable) Error() string {
 
 // HTTPError holds the http error description
 func (err *ErrUnavailable) HTTPError() web.HTTPError {
-	return web.HTTPError{HTTPCode: http.StatusBadGateway, Code: ErrCodeUnavailable, Message: err.Error()}
+	return web.HTTPError{HTTPCode: http.StatusBadGateway, Code: ai.ErrCodeSpeechUnavailable, Message: err.Error()}
 }
 
 // ErrNotAudio means a clip is empty, of a kind of audio that isn't taken,
@@ -77,7 +69,7 @@ func (*ErrNotAudio) Error() string {
 
 // HTTPError holds the http error description
 func (err *ErrNotAudio) HTTPError() web.HTTPError {
-	return web.HTTPError{HTTPCode: http.StatusUnsupportedMediaType, Code: ErrCodeNotAudio, Message: err.Error()}
+	return web.HTTPError{HTTPCode: http.StatusUnsupportedMediaType, Code: ai.ErrCodeNotAudio, Message: err.Error()}
 }
 
 // ErrTooLong means a clip has more bytes than MaxClip.
@@ -87,5 +79,5 @@ func (*ErrTooLong) Error() string { return "the clip is too long" }
 
 // HTTPError holds the http error description
 func (err *ErrTooLong) HTTPError() web.HTTPError {
-	return web.HTTPError{HTTPCode: http.StatusRequestEntityTooLarge, Code: ErrCodeTooLong, Message: err.Error()}
+	return web.HTTPError{HTTPCode: http.StatusRequestEntityTooLarge, Code: ai.ErrCodeClipTooLong, Message: err.Error()}
 }

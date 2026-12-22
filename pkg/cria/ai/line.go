@@ -55,6 +55,13 @@ func (l *Line) Enter(ctx context.Context, user int64) (leave func(), err error) 
 			return nil, err
 		}
 	}
+	return l.wait(ctx, leaveOwn)
+}
+
+// wait waits with everyone's for the turn, for a request that is through
+// its person's own line. leaveOwn gives that place up: with the turn, or
+// when ctx is done before it comes.
+func (l *Line) wait(ctx context.Context, leaveOwn func()) (leave func(), err error) {
 	select {
 	case l.turn <- struct{}{}:
 		return func() {
@@ -67,45 +74,56 @@ func (l *Line) Enter(ctx context.Context, user int64) (leave func(), err error) 
 	}
 }
 
-// ErrOneAtATime is EnterOne's error for a person who has a request in the
-// line already.
+// gone takes a request out of its person's own line, and the line away
+// with the last of them.
+func (l *Line) gone(user int64, own *ownLine) {
+	l.mu.Lock()
+	own.waiting--
+	if own.waiting == 0 {
+		delete(l.own, user)
+	}
+	l.mu.Unlock()
+}
+
+// ErrOneAtATime is Hold's error for a person who has a request in the line
+// already.
 var ErrOneAtATime = errors.New("the person has a request in the line already")
 
-// EnterOne is Enter for something a person does one of at a time: when
-// they have a request waiting or through already, it doesn't wait behind
-// that one, and fails with ErrOneAtATime at once.
-func (l *Line) EnterOne(ctx context.Context, user int64) (leave func(), err error) {
+// Place is a person's one place in a line, held before its turn is waited
+// for: what is checked meanwhile holds up nobody else.
+type Place struct {
+	line  *Line
+	leave func()
+}
+
+// Hold is for something a person does one of at a time. It takes their
+// place without waiting, and fails with ErrOneAtATime when they have a
+// request waiting or through already. The place is given up by Leave, or
+// by what Enter returns.
+func (l *Line) Hold(user int64) (*Place, error) {
 	l.mu.Lock()
-	_, has := l.own[user]
-	if has {
-		l.mu.Unlock()
+	defer l.mu.Unlock()
+	if _, has := l.own[user]; has {
 		return nil, ErrOneAtATime
 	}
 	// Taken under the same lock: the person's line is theirs from here on.
 	own := &ownLine{turn: make(chan struct{}, 1), waiting: 1}
 	own.turn <- struct{}{}
 	l.own[user] = own
-	l.mu.Unlock()
-	leaveOwn := func() {
+	return &Place{line: l, leave: func() {
 		<-own.turn
-		l.mu.Lock()
-		own.waiting--
-		if own.waiting == 0 {
-			delete(l.own, user)
-		}
-		l.mu.Unlock()
-	}
-	select {
-	case l.turn <- struct{}{}:
-		return func() {
-			<-l.turn
-			leaveOwn()
-		}, nil
-	case <-ctx.Done():
-		leaveOwn()
-		return nil, ctx.Err()
-	}
+		l.gone(user, own)
+	}}, nil
 }
+
+// Enter waits for the turn, as Line.Enter does. When ctx is done before it
+// comes, the place is given up.
+func (p *Place) Enter(ctx context.Context) (leave func(), err error) {
+	return p.line.wait(ctx, p.leave)
+}
+
+// Leave gives the place up without its turn.
+func (p *Place) Leave() { p.leave() }
 
 // enterOwn waits in a person's own line until their request before this
 // one is through.
@@ -118,22 +136,14 @@ func (l *Line) enterOwn(ctx context.Context, user int64) (leave func(), err erro
 	}
 	own.waiting++
 	l.mu.Unlock()
-	left := func() {
-		l.mu.Lock()
-		own.waiting--
-		if own.waiting == 0 {
-			delete(l.own, user)
-		}
-		l.mu.Unlock()
-	}
 	select {
 	case own.turn <- struct{}{}:
 		return func() {
 			<-own.turn
-			left()
+			l.gone(user, own)
 		}, nil
 	case <-ctx.Done():
-		left()
+		l.gone(user, own)
 		return nil, ctx.Err()
 	}
 }

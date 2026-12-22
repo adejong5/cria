@@ -613,8 +613,10 @@ describe('the quick-add line, read by the server\'s language model', () => {
 
 describe('the quick-add line, said aloud', () => {
 	/** Stands in for the browser's microphone and recorder. `refused` is the person saying no. */
+	const made: {stop(): void}[] = []
 	function microphone(refused = false) {
 		const tracks = [{stop: vi.fn()}]
+		made.length = 0
 		class Recorder {
 			static isTypeSupported = (kind: string) => kind === 'audio/webm;codecs=opus'
 			state = 'inactive'
@@ -623,6 +625,7 @@ describe('the quick-add line, said aloud', () => {
 			onstop: (() => void) | null = null
 			constructor(_stream: unknown, options?: {mimeType?: string}) {
 				this.mimeType = options?.mimeType ?? ''
+				made.push(this)
 			}
 			start() {
 				this.state = 'recording'
@@ -704,6 +707,19 @@ describe('the quick-add line, said aloud', () => {
 		expect(sent.map(each => each.path)).toEqual(['/ai/transcribe'])
 		expect(value(wrapper)).toBe('Milk tomorrow')
 		expect(chips(wrapper)).toEqual(['due: Tomorrow'])
+	})
+
+	it('stops listening, and takes what was said, when the browser ends the recording by itself', async () => {
+		microphone()
+		const {wrapper} = await line(hearing('take the bins out', false))
+		await tap(wrapper)
+		expect(wrapper.find('[data-ai="mic"]').attributes('aria-pressed')).toBe('true')
+		// The microphone is unplugged.
+		made[0]?.stop()
+		await flushPromises()
+		expect(wrapper.find('[data-ai="mic"]').attributes('aria-pressed')).toBe('false')
+		expect(wrapper.find('[data-ai="listening"]').exists()).toBe(false)
+		expect(value(wrapper)).toBe('take the bins out')
 	})
 
 	it('says so when the microphone may not be used', async () => {

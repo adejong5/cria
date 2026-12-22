@@ -29,6 +29,12 @@ const (
 	ErrCodeUnavailable   = 90061
 	// ErrCodeNoSentence is package sentence's: nothing to read.
 	ErrCodeNoSentence = 90062
+	// Package speech's, for what is said aloud.
+	ErrCodeSpeechNotConfigured = 90065
+	ErrCodeSpeechUnavailable   = 90066
+	ErrCodeNotAudio            = 90067
+	ErrCodeClipTooLong         = 90068
+	ErrCodeSpeechBusy          = 90069
 )
 
 // ErrNotConfigured means the server has no language model set up.

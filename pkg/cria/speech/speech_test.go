@@ -42,11 +42,16 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// unread is a clip that must not be read: one that is refused, or waits.
+// unread is a clip that must not be looked at: one of a person who has one under way.
 type unread struct{ t *testing.T }
 
 func (u unread) Read([]byte) (int, error) {
-	u.t.Error("a clip that isn't its turn was read")
+	u.t.Error("a clip that is refused was read")
+	return 0, io.EOF
+}
+
+func (u unread) Seek(int64, int) (int64, error) {
+	u.t.Error("a clip that is refused was measured")
 	return 0, io.EOF
 }
 
@@ -184,11 +189,17 @@ func TestTranscribe(t *testing.T) {
 		_, err := speech.Transcribe(context.Background(), 1, unread{t}, "audio/webm")
 		require.ErrorAs(t, err, new(*speech.ErrBusy))
 
-		// Another person's clip waits, unread, and its sender hangs up: that is the sender's own error.
+		// Another person's that is no audio, or too large, is told so at once: it doesn't wait to be.
+		_, err = speech.Transcribe(context.Background(), 2, bytes.NewReader([]byte("<html>")), "audio/webm")
+		require.ErrorAs(t, err, new(*speech.ErrNotAudio))
+		_, err = speech.Transcribe(context.Background(), 2, bytes.NewReader(append([]byte(webm), make([]byte, speech.MaxClip)...)), "audio/webm")
+		require.ErrorAs(t, err, new(*speech.ErrTooLong))
+
+		// Another person's clip waits, and its sender hangs up: that is the sender's own error.
 		ctx, cancel := context.WithCancel(context.Background())
 		second := make(chan error, 1)
 		go func() {
-			_, err := speech.Transcribe(ctx, 2, unread{t}, "audio/webm")
+			_, err := speech.Transcribe(ctx, 2, clip(), "audio/webm")
 			second <- err
 		}()
 		cancel()
