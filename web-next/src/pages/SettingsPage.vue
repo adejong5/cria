@@ -7,6 +7,7 @@
 		<GeneralSection />
 		<AppSection />
 		<RemindersSection />
+		<HoursSection />
 		<nav
 			class="flex flex-col border-t border-border pt-6"
 			aria-label="More settings"
@@ -30,6 +31,7 @@
 import {RouterLink} from 'vue-router'
 import AppSection from '@/components/settings/AppSection.vue'
 import GeneralSection from '@/components/settings/GeneralSection.vue'
+import HoursSection from '@/components/settings/HoursSection.vue'
 import ProfileSection from '@/components/settings/ProfileSection.vue'
 import RemindersSection from '@/components/settings/RemindersSection.vue'
 import SecuritySection from '@/components/settings/SecuritySection.vue'

@@ -53,9 +53,22 @@ Cria looks up the answer in your tasks, says it in a sentence or two, and lists 
 
 ## Find a time
 
-<Status milestone="ai" />
+<Status />
 
-Ask Cria to find a time for a task. It works out the free slots from your shared Google calendars and the tasks already planned, then suggests two or three and explains why, like "Saturday morning, since it needs daylight". Pick one and the task gets that time, which also puts it on your calendar.
+Open a task and tap **Find a time** under its due date. Cria suggests up to three times when you, and everyone else the task is given to who shares their time with you, are free, each with a few words on why, like "Daylight for work outdoors". Tap one and the task is due then, which also puts it on your [calendar](/guide/calendar).
+
+What counts as taken, for you and for everyone who shares with you:
+
+- events in the Google calendars each person has linked and shows in Cria (events for a whole day don't count),
+- tasks that already have a time,
+- the hours each person sleeps and works.
+
+Set your own hours under **Settings**, in **Hours kept free of tasks**. Until you do, Cria takes it that you sleep from 10 pm to 7 am and keeps no working hours free. Your hours are in the time zone you were in when you first set them, and stay in it when you change them somewhere else: the settings say which it is, and let you move them to where you are.
+
+- Times are looked for until the task is due. A task with no due date, or one that is overdue, gets the week ahead.
+- Nothing of someone else's is looked at unless they have named you under **People who may find a time for tasks that are given to me**, in the same part of their settings. Otherwise Cria says under the times that they don't share with you, and the times may not suit them. Someone who shares shows only when they are free, never what they are doing. Usernames have to be written exactly, capitals too: Cria doesn't say whether a name is someone's.
+- If someone who shares hasn't linked a Google account, Cria says so under the times. Their tasks and hours still count.
+- The times themselves come from the calendars, tasks and hours, not from the AI. The AI only chooses which three to show and says why, and it sees nothing of anyone's calendar.
 
 ## Grocery departments
 
