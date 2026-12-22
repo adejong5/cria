@@ -49,12 +49,15 @@ const (
 	// guessTime is how long the model may take over a guess once it is
 	// asked. It is short: an item that isn't filed is no loss.
 	guessTime = 30 * time.Second
-	// guessKept is how long a guess is kept for.
-	guessKept = 10 * time.Minute
+	// guessTTL is how long a guess is kept for.
+	guessTTL = 10 * time.Minute
 )
 
-// guessesKept is how many guesses are kept.
-var guessesKept = 2000
+// maxGuesses is how many guesses are kept.
+var maxGuesses = 2000
+
+// clock is the time guesses are kept by.
+var clock = time.Now
 
 type keptGuess struct {
 	// department is the department's id, or 0 for none.
@@ -74,7 +77,7 @@ func kept(key string) (keptGuess, bool) {
 	guessMu.Lock()
 	defer guessMu.Unlock()
 	guess, ok := guesses[key]
-	return guess, ok && time.Now().Before(guess.until)
+	return guess, ok && clock().Before(guess.until)
 }
 
 // keep holds a guess under a key. When as many are kept as there may be,
@@ -83,8 +86,8 @@ func kept(key string) (keptGuess, bool) {
 func keep(key string, guess keptGuess) {
 	guessMu.Lock()
 	defer guessMu.Unlock()
-	if _, replaces := guesses[key]; !replaces && len(guesses) >= guessesKept {
-		now := time.Now()
+	if _, replaces := guesses[key]; !replaces && len(guesses) >= maxGuesses {
+		now := clock()
 		oldest, found := "", false
 		for k, each := range guesses {
 			if !now.Before(each.until) {
@@ -95,7 +98,7 @@ func keep(key string, guess keptGuess) {
 				oldest, found = k, true
 			}
 		}
-		if found && len(guesses) >= guessesKept {
+		if found && len(guesses) >= maxGuesses {
 			delete(guesses, oldest)
 		}
 	}
@@ -124,9 +127,9 @@ func shelvesKey(all []*Department) string {
 // asked is finished though who asked has left; an answer that didn't
 // come is not kept.
 func GuessOnce(ctx context.Context, who, projectID int64, all []*Department, title string) (*Department, error) {
-	item := Normalize(title)
-	// The same as ask takes for an item: what the model isn't asked about has no answer to keep.
-	if len(all) == 0 || item == "" || utf8.RuneCountInString(item) > maxItem {
+	// What the model isn't asked about has no answer to keep.
+	item, ok := askable(all, title)
+	if !ok {
 		return nil, nil
 	}
 	key := strconv.FormatInt(projectID, 10) + ":" + shelvesKey(all) + ":" + item
@@ -142,7 +145,7 @@ func GuessOnce(ctx context.Context, who, projectID int64, all []*Department, tit
 			if err != nil {
 				return nil, err
 			}
-			guess := keptGuess{until: time.Now().Add(guessKept)}
+			guess := keptGuess{until: clock().Add(guessTTL)}
 			if guessed != nil {
 				guess.department = guessed.ID
 			}
@@ -183,16 +186,23 @@ func ForgetGuesses() {
 	guessMu.Unlock()
 }
 
+// askable is whether the model is asked about a name at all, and the
+// item it is: the name as the store remembers it, which is also what an
+// answer is kept under. A store without departments has nothing to pick
+// from, and a name that is empty or too long is no item.
+func askable(all []*Department, title string) (item string, ok bool) {
+	item = Normalize(title)
+	return item, len(all) > 0 && item != "" && utf8.RuneCountInString(item) <= maxItem
+}
+
 // ask asks the language model which of a store's departments an item is
 // found in, as a question that says who asks and how it is to be asked. It
 // returns nil when the model names none, and for a title that is no item.
 // Nothing is saved: what a person then puts the task in is what the store
 // remembers.
 func ask(ctx context.Context, all []*Department, title string, req ai.Request) (*Department, error) {
-	// What counts as an item is the name as the store remembers it, the
-	// same for the answer that is kept under it (GuessOnce).
-	item := Normalize(title)
-	if len(all) == 0 || item == "" || utf8.RuneCountInString(item) > maxItem {
+	item, ok := askable(all, title)
+	if !ok {
 		return nil, nil
 	}
 	// The model gets the name as it was written, unless that is much longer than the item is.
@@ -209,7 +219,7 @@ func ask(ctx context.Context, all []*Department, title string, req ai.Request) (
 		Departments []string `json:"departments"`
 	}{title, titles})
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("guess: write the question: %w", err)
 	}
 	req.Messages = []ai.Message{
 		{Role: "system", Content: guessPrompt},

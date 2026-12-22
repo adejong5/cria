@@ -18,11 +18,13 @@ package apiv2
 
 import (
 	"context"
+	"errors"
 	"net/http"
 
 	"code.vikunja.io/api/pkg/cria/ai"
 	"code.vikunja.io/api/pkg/cria/departments"
 	"code.vikunja.io/api/pkg/db"
+	"code.vikunja.io/api/pkg/log"
 	"code.vikunja.io/api/pkg/models"
 	"code.vikunja.io/api/pkg/user"
 	"code.vikunja.io/api/pkg/web"
@@ -354,9 +356,16 @@ func criaDepartmentsSuggest(ctx context.Context, in *criaDepartmentSuggestInput)
 	// The model can take its time: the database is let go of first.
 	s.Close()
 	// Without the model's answer there is no suggestion, as without a model.
-	if guessed, err := departments.GuessOnce(ctx, who.ID, in.ProjectID, all, in.Title); err == nil && guessed != nil {
+	guessed, err := departments.GuessOnce(ctx, who.ID, in.ProjectID, all, in.Title)
+	switch {
+	case err == nil && guessed != nil:
 		out.Department = &criaStoreDepartment{Department: *guessed}
 		out.Source = "model"
+	case err == nil, ctx.Err() != nil, errors.As(err, new(*ai.ErrUnavailable)), errors.As(err, new(*ai.ErrNotConfigured)):
+		// No answer, which package ai has said why, or nobody left to hear one.
+	default:
+		// Something else went wrong: said here, so that it doesn't pass for "no suggestion".
+		log.Errorf("[Cria AI] Guessing a department in project %d failed: %s", in.ProjectID, err)
 	}
 	return &singleBody[criaDepartmentSuggestion]{Body: out}, nil
 }
