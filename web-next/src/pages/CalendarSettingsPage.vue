@@ -128,7 +128,7 @@
 					class="flex flex-wrap items-center gap-3 text-danger"
 					role="alert"
 				>
-					{{ sayProblem(calendars.error.value, 'Your calendars couldn\'t be loaded.') }}
+					{{ sayGoogleProblem(calendars.error.value, 'Your calendars couldn\'t be loaded.') }}
 					<CButton
 						:busy="calendars.isFetching.value"
 						@click="calendars.refetch()"
@@ -220,7 +220,7 @@
 import {computed, onMounted, ref, useId, watch} from 'vue'
 import {RouterLink, useRoute, useRouter} from 'vue-router'
 import {ApiProblem, sayProblem} from '@/client/problem'
-import {useCalendars, useGoogle, useGoogleChanges, useLinkChecked} from '@/client/queries/calendar'
+import {sayGoogleProblem, useCalendars, useGoogle, useGoogleChanges, useLinkChecked} from '@/client/queries/calendar'
 import CButton from '@/components/ui/CButton.vue'
 import CDialog from '@/components/ui/CDialog.vue'
 import {useToasts} from '@/components/ui/toasts'

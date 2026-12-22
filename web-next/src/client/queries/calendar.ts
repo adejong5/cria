@@ -3,7 +3,7 @@ import {type QueryClient, useMutation, useQuery, useQueryClient} from '@tanstack
 import {criaCalendarEvents, criaGoogleAuthUrl, criaGoogleCalendarsList, criaGoogleCalendarsShow, criaGoogleStatus, criaGoogleUnlink} from '@/client/generated/sdk.gen'
 import type {CriaCalendarEvent, CriaCalendarFailed, CriaGoogleCalendar} from '@/client/generated/types.gen'
 import {CALENDARS, EVENTS, GOOGLE, weekEventsKey} from '@/client/queries/keys'
-import {ApiProblem} from '@/client/problem'
+import {ApiProblem, sayProblem} from '@/client/problem'
 import {type Entry, rangeOf, WEEK_FRESH_FOR} from '@/calendar/week'
 import {cssColour} from '@/lists/colours'
 import type {Day} from '@/tasks/days'
@@ -56,6 +56,26 @@ export function needsLinkingAgain(error: unknown): boolean {
 /** Whether the answer says no account is linked: 404. */
 export function notLinked(error: unknown): boolean {
 	return error instanceof ApiProblem && error.status === 404
+}
+
+// The server's codes for what Google did: ErrCodeUnreachable and
+// ErrCodeAPIDisabled in pkg/cria/google/errors.go.
+const UNREACHABLE = 90023
+const API_DISABLED = 90028
+
+/**
+ * A sentence for an error of something that goes through Google. What
+ * Google did is said as that: it is not this server having a problem,
+ * and one of them is for whoever runs the server to put right.
+ */
+export function sayGoogleProblem(error: unknown, fallback: string): string {
+	if (error instanceof ApiProblem && error.code === API_DISABLED) {
+		return 'Google refuses this server\'s requests: the Google Calendar API isn\'t enabled for it. Whoever runs this server can enable it in its Google Cloud project.'
+	}
+	if (error instanceof ApiProblem && error.code === UNREACHABLE) {
+		return 'Google couldn\'t be reached, or didn\'t take the request. Try again in a moment.'
+	}
+	return sayProblem(error, fallback)
 }
 
 /** Whether calendars were asked for too often: 429. */

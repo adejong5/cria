@@ -23,6 +23,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 
 	"code.vikunja.io/api/pkg/cria"
 	"code.vikunja.io/api/pkg/db"
@@ -215,38 +216,94 @@ func showPrimary(ctx context.Context, userID int64) error {
 // Google being unreachable. what names the read in the log: a path can hold
 // a calendar's id, which is often someone's email address.
 func get(ctx context.Context, userID int64, what, path string, query url.Values, into any) error {
-	status, err := getStatus(ctx, userID, what, path, query, into)
+	status, reason, err := getStatus(ctx, userID, what, path, query, into)
 	if err != nil {
 		return err
 	}
 	if status != http.StatusOK {
-		log.Errorf("[Cria Google] Reading %s for user %d: status %d", what, userID, status)
+		log.Errorf("[Cria Google] Reading %s for user %d: %s", what, userID, refusal(status, reason))
+		if apiDisabled(reason) {
+			return &ErrAPIDisabled{}
+		}
 		return &ErrUnreachable{}
 	}
 	return nil
 }
 
+// reasonOf reads why Google refused from the body of its answer: the short
+// name Google gives the refusal ("accessNotConfigured", "rateLimitExceeded"),
+// and nothing else of the body, which can hold what was sent. It is empty
+// when the body names none.
+func reasonOf(body io.Reader) string {
+	var answer struct {
+		Error struct {
+			Status string `json:"status"`
+			Errors []struct {
+				Reason string `json:"reason"`
+			} `json:"errors"`
+			Details []struct {
+				Reason string `json:"reason"`
+			} `json:"details"`
+		} `json:"error"`
+	}
+	// An answer that is no such document names no reason.
+	if err := json.NewDecoder(io.LimitReader(body, 1<<16)).Decode(&answer); err != nil {
+		return ""
+	}
+	named := []string{}
+	for _, each := range answer.Error.Errors {
+		named = append(named, each.Reason)
+	}
+	for _, each := range answer.Error.Details {
+		named = append(named, each.Reason)
+	}
+	for _, reason := range append(named, answer.Error.Status) {
+		if reasonName.MatchString(reason) {
+			return reason
+		}
+	}
+	return ""
+}
+
+// A reason is a name of Google's making: letters, digits and underscores.
+// Anything else is not written to the log.
+var reasonName = regexp.MustCompile(`^[A-Za-z0-9_]{1,64}$`)
+
+// refusal says an answer that was not the wanted one, for the log.
+func refusal(status int, reason string) string {
+	if reason == "" {
+		return fmt.Sprintf("status %d", status)
+	}
+	return fmt.Sprintf("status %d (%s)", status, reason)
+}
+
+// apiDisabled reports whether a reason says the Calendar API is not enabled
+// for the project: Google's older name for it, and its newer one.
+func apiDisabled(reason string) bool {
+	return reason == "accessNotConfigured" || reason == "SERVICE_DISABLED"
+}
+
 // getStatus reads from the Calendar API as the user, and returns Google's
 // status: into is filled on a 200. It fails when there is no token to call
 // with, or no answer.
-func getStatus(ctx context.Context, userID int64, what, path string, query url.Values, into any) (int, error) {
+func getStatus(ctx context.Context, userID int64, what, path string, query url.Values, into any) (int, string, error) {
 	// A second try with a new token when Google refuses the first: a token
 	// can end before its time.
 	for try := 0; ; try++ {
 		token, err := accessToken(ctx, userID)
 		if err != nil {
-			return 0, err
+			return 0, "", err
 		}
-		status, err := getOnce(ctx, token, path, query, into)
+		status, reason, err := getOnce(ctx, token, path, query, into)
 		if err != nil {
 			log.Errorf("[Cria Google] Reading %s for user %d: %s", what, userID, describeErr(err))
-			return 0, &ErrUnreachable{}
+			return 0, "", &ErrUnreachable{}
 		}
 		if status == http.StatusUnauthorized && try == 0 {
 			dropToken(userID, token)
 			continue
 		}
-		return status, nil
+		return status, reason, nil
 	}
 }
 
@@ -257,25 +314,26 @@ func dropToken(userID int64, used string) {
 	}
 }
 
-func getOnce(ctx context.Context, token, path string, query url.Values, into any) (int, error) {
+// getOnce asks once. Of an answer that is not a 200 it returns the status
+// and Google's reason for it.
+func getOnce(ctx context.Context, token, path string, query url.Values, into any) (int, string, error) {
 	ctx, cancel := context.WithTimeout(ctx, callTime)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoints.calendar+path+"?"+query.Encode(), nil)
 	if err != nil {
-		return 0, err
+		return 0, "", err
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	resp, err := httpClient().Do(req)
 	if err != nil {
-		return 0, err
+		return 0, "", err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
-		return resp.StatusCode, nil
+		return resp.StatusCode, reasonOf(resp.Body), nil
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 8<<20)).Decode(into); err != nil {
-		return 0, fmt.Errorf("read the answer: %w", err)
+		return 0, "", fmt.Errorf("read the answer: %w", err)
 	}
-	return http.StatusOK, nil
+	return http.StatusOK, "", nil
 }

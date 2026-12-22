@@ -389,6 +389,35 @@ func TestCalendars(t *testing.T) {
 	})
 }
 
+func TestCalendarAPIDisabled(t *testing.T) {
+	db.LoadAndAssertFixtures(t)
+	f := googletest.Start(t)
+	f.Set(func(f *googletest.Fake) { f.APIDisabled = true })
+
+	// Linking asks Google for nothing of the Calendar API that it has to have.
+	require.Equal(t, google.OutcomeLinked, link(t, f, me))
+	_, err := google.Calendars(ctx, me)
+	require.ErrorAs(t, err, new(*google.ErrAPIDisabled), "said as what it is, not as Google being away")
+
+	f.Set(func(f *googletest.Fake) { f.APIDisabled = false })
+	_, err = google.Calendars(ctx, me)
+	require.NoError(t, err)
+}
+
+func TestReasonOf(t *testing.T) {
+	for body, reason := range map[string]string{
+		`{"error":{"code":403,"errors":[{"reason":"accessNotConfigured"}],"status":"PERMISSION_DENIED"}}`:             "accessNotConfigured",
+		`{"error":{"code":403,"details":[{"@type":"x"},{"reason":"SERVICE_DISABLED"}],"status":"PERMISSION_DENIED"}}`: "SERVICE_DISABLED",
+		`{"error":{"code":429,"status":"RESOURCE_EXHAUSTED"}}`:                                                        "RESOURCE_EXHAUSTED",
+		// Not a name: nothing of it is passed on.
+		`{"error":{"errors":[{"reason":"someone@example.com asked\nfor this"}]}}`: "",
+		`<html>Bad gateway</html>`: "",
+		``:                         "",
+	} {
+		assert.Equal(t, reason, google.ReasonOf(strings.NewReader(body)), body)
+	}
+}
+
 func TestUnlink(t *testing.T) {
 	db.LoadAndAssertFixtures(t)
 	f := googletest.Start(t)

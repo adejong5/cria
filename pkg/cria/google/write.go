@@ -316,7 +316,7 @@ func writeIf(ctx context.Context, userID int64, method, what, path string, query
 		if err != nil {
 			return err
 		}
-		status, err := writeOnce(ctx, token, method, path, query, etag, sent, into)
+		status, reason, err := writeOnce(ctx, token, method, path, query, etag, sent, into)
 		if err != nil {
 			log.Errorf("[Cria Google] Writing %s for user %d: %s", what, userID, describeErr(err))
 			return &ErrUnreachable{}
@@ -334,12 +334,14 @@ func writeIf(ctx context.Context, userID int64, method, what, path string, query
 		case status == http.StatusPreconditionFailed && etag != "":
 			return errEventChanged
 		}
-		log.Errorf("[Cria Google] Writing %s for user %d: status %d", what, userID, status)
+		log.Errorf("[Cria Google] Writing %s for user %d: %s", what, userID, refusal(status, reason))
 		return &ErrUnreachable{}
 	}
 }
 
-func writeOnce(ctx context.Context, token, method, path string, query url.Values, etag string, body []byte, into any) (int, error) {
+// writeOnce writes once. Of an answer that refuses the write it returns the
+// status and Google's reason for it.
+func writeOnce(ctx context.Context, token, method, path string, query url.Values, etag string, body []byte, into any) (int, string, error) {
 	ctx, cancel := context.WithTimeout(ctx, callTime)
 	defer cancel()
 	var reader io.Reader
@@ -348,7 +350,7 @@ func writeOnce(ctx context.Context, token, method, path string, query url.Values
 	}
 	req, err := http.NewRequestWithContext(ctx, method, endpoints.calendar+path+"?"+query.Encode(), reader)
 	if err != nil {
-		return 0, err
+		return 0, "", err
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	if body != nil {
@@ -359,17 +361,20 @@ func writeOnce(ctx context.Context, token, method, path string, query url.Values
 	}
 	resp, err := httpClient().Do(req)
 	if err != nil {
-		return 0, err
+		return 0, "", err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode >= http.StatusBadRequest {
+		return resp.StatusCode, reasonOf(resp.Body), nil
+	}
 	if into == nil || (resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated) {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
-		return resp.StatusCode, nil
+		return resp.StatusCode, "", nil
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(into); err != nil {
-		return 0, err
+		return 0, "", err
 	}
-	return resp.StatusCode, nil
+	return resp.StatusCode, "", nil
 }
 
 // Link is a user's link, as far as writing for them goes.

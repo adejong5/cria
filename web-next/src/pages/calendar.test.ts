@@ -314,7 +314,7 @@ describe('the calendar', () => {
 
 	it('says when Google can\'t be reached', async () => {
 		const {wrapper} = await open(home(account([], {eventsStatus: 502})))
-		expect(wrapper.find('[role="alert"]').text()).toContain('The server has a problem. Try again in a moment.')
+		expect(wrapper.find('[role="alert"]').text()).toContain('Google couldn\'t be reached, or didn\'t take the request. Try again in a moment.')
 	})
 
 	it('says when the account has to be linked again, and where', async () => {
@@ -391,6 +391,14 @@ describe('the calendar', () => {
 })
 
 describe('the Google Calendar settings', () => {
+	it('say what Google did when the calendars can\'t be listed, not that the server has a problem', async () => {
+		const disabled = await open(home(account([], {calendarsCode: 90028})), '/settings/calendar')
+		expect(disabled.wrapper.find('[role="alert"]').text()).toContain('the Google Calendar API isn\'t enabled for it')
+		disabled.wrapper.unmount()
+		const away = await open(home(account([], {calendarsCode: 90023})), '/settings/calendar')
+		expect(away.wrapper.find('[role="alert"]').text()).toContain('Google couldn\'t be reached, or didn\'t take the request.')
+	})
+
 	it('say what linking does before it is done, and go to Google for it', async () => {
 		const assign = vi.fn()
 		vi.stubGlobal('location', {...window.location, assign})

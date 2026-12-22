@@ -80,6 +80,9 @@ type Fake struct {
 	Gone map[string]bool
 	// Answer writes of events with this status instead.
 	WriteStatus int
+	// APIDisabled makes the calendar list answer as Google does when the
+	// Calendar API is not enabled in the client's project.
+	APIDisabled bool
 	// Called with an event's id when its guests are read, before the
 	// answer is sent: for a change at Google between a read and a write.
 	// It runs with the fake locked, and changes Own directly.
@@ -246,6 +249,10 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]any{"sub": f.Subject, "email": f.Email, "email_verified": true})
 	case "/calendar/users/me/calendarList":
 		if !f.authorized(w, r) {
+			return
+		}
+		if f.APIDisabled {
+			http.Error(w, `{"error":{"code":403,"message":"Google Calendar API has not been used in project 123 before or it is disabled.","errors":[{"domain":"usageLimits","reason":"accessNotConfigured"}],"status":"PERMISSION_DENIED"}}`, http.StatusForbidden)
 			return
 		}
 		f.Lists++

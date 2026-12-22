@@ -151,6 +151,8 @@ export interface StoredGoogle {
 	failed?: {calendar_id: string, reason: 'not_found' | 'unavailable' | 'truncated'}[]
 	/** What asking for events is answered with, in place of them: 429, 502. */
 	eventsStatus?: number
+	/** The server's code for why the calendars can't be listed, in place of them: 90023, 90028. */
+	calendarsCode?: number
 	/** Whether Google can't be reached to end the link. */
 	keepsLink?: boolean
 }
@@ -583,6 +585,9 @@ export function server(world: World) {
 			}
 			const calendars = [...google.calendars ?? []].sort((a, b) => Number(b.primary ?? false) - Number(a.primary ?? false))
 			if (get && path === '/google/calendars') {
+				if (google.calendarsCode) {
+					return problem(502, 'Google did not answer as wanted.', google.calendarsCode)
+				}
 				return json(calendars)
 			}
 			if (input.method === 'PUT' && path === '/google/calendars/shown') {
@@ -597,7 +602,7 @@ export function server(world: World) {
 			}
 			if (get && path === '/calendar/events') {
 				if (google.eventsStatus) {
-					return problem(google.eventsStatus, 'The calendars could not be read.')
+					return problem(google.eventsStatus, 'The calendars could not be read.', google.eventsStatus === 502 ? 90023 : undefined)
 				}
 				const from = Date.parse(url.searchParams.get('from') ?? '')
 				const to = Date.parse(url.searchParams.get('to') ?? '')
