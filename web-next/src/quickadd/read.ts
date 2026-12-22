@@ -177,7 +177,6 @@ export function listOf(line: string, style: Style, knownList: Known['list'], ski
 	return quoted(whole) ? null : labelsAndList(whole, style, knownList, skipped).list
 }
 
-/**
 /** When and where a line is read. */
 export interface Reading {
 	/** The moment "today" and "in two hours" count from, by this device's clock. Now, when it is left out. */
