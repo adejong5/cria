@@ -2,7 +2,7 @@
 
 <Status milestone="ai" />
 
-The AI features are endpoints in Cria's Go backend, on `/api/v2` like every Cria route. They run as the calling user, so Vikunja's permissions apply to everything the model sees. The exact paths are settled when Step 4 is built; this page describes the plan.
+The AI features are endpoints in Cria's Go backend, on `/api/v2` like every Cria route. They run as the calling user, so Vikunja's permissions apply to everything the model sees. A section without a path describes the plan for a part that isn't built yet.
 
 ## The model
 
@@ -14,12 +14,26 @@ Tests use `pkg/cria/ai/aitest`: `aitest.Start(t)` is a stand-in Ollama that answ
 
 ## Parse a task
 
-Turns a sentence into a task preview. Nothing is saved.
+`POST /api/v2/ai/parse-task` turns a sentence into a task to look at. Nothing is saved: the client shows the preview, and saves what the user confirms the way it saves any task.
 
-- One Ollama chat call with `format` set to a JSON schema, thinking off and temperature 0.
-- The prompt includes today's date, the user's time zone, the next 14 days with their weekday names, and the user's real lists, labels and people as enums, so the model picks from what exists.
-- Output: title, notes, list, due date and time, the due-time flag, recurrence as an RRULE, reminders as relative offsets, assignees, priority and labels.
-- Go code validates every field before it's returned.
+```json
+{"text": "take the bins out every Tuesday night at 8, remind me an hour before", "list_id": 3, "timezone": "Europe/Berlin"}
+```
+
+`list_id` is the list the task goes to when the sentence names none, and `timezone` where the user is; without it the time zone of their settings counts.
+
+How it is read (`pkg/cria/sentence`):
+
+- `Gather` collects, as the user, the lists they can add tasks to, the labels they can use, and whom a task can be given to. That is asked only of the lists the task can end up in: the one it goes to by default and the ones the sentence names.
+- One question to the model, with the answer's JSON schema. The instructions hold the fields, today's date and time where the user is, and the next 14 days with their weekdays. The sentence and the user's lists, labels and people go in the user's turn as a JSON document, apart from the instructions: they are people's words, other people's too in a shared list. In the schema they are enums, so the model can name nothing that isn't there.
+- Go checks every field of the answer. A list has to be one of the user's, and named in the sentence: one picked from what the task is about is a guess, and dropped. A day has to exist, a time has to be one, a repeat has to be a rule the schedule endpoint takes (`schedule.ParseRule`), a reminder needs a day to count from, and a person has to be someone the tasks of the task's list can be given to. A task that repeats, or has a time, without a day gets the day that follows: the rule's first from today, or today.
+- A field that doesn't hold is left as if nothing was said, and named in `left_out`. Nothing is guessed in its place.
+
+The answer: `title`, `notes`, `list_id` (0: none named), `due_date` (`YYYY-MM-DD`) and `due_time` (`HH:MM`, empty for a day without a time) in `timezone`, `repeat` (an RRULE), `reminders` (seconds before it is due), `assignees`, `priority`, `labels` and `left_out`.
+
+It answers 422 for a sentence that is missing or longer than 1,000 characters, 422 with code 90062 for one of only spaces, 503 (code 90060) without a language model, and 502 (90061) when the model gave no answer that can be used. The sentence is never logged.
+
+`TestLiveSentences` in `pkg/cria/sentence` is the test set: sentences as a household would say them, and the fields each should become.
 
 ## Ask about tasks
 

@@ -683,6 +683,25 @@ export type CriaAi = {
     readonly ready?: boolean;
 };
 
+export type CriaAiParseTaskInputBody = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    /**
+     * The list a task goes to when the sentence names none: the one the user is looking at. It decides whom the task can be given to. Left out or 0: nobody, unless the sentence names a list.
+     */
+    list_id?: number;
+    /**
+     * What the user said or typed: "take the bins out every Tuesday night at 8, remind me an hour before".
+     */
+    text: string;
+    /**
+     * The IANA time zone the user is in, for what "today" and "at 8" mean. Left out: the time zone in the user's settings.
+     */
+    timezone?: string;
+};
+
 export type CriaCalendarEvent = {
     /**
      * Whether the event is for whole days, without times.
@@ -1078,6 +1097,61 @@ export type CriaTaskDepartment = {
      * The task.
      */
     readonly task_id?: number;
+};
+
+export type CriaTaskPreview = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    /**
+     * Who it is for: people the tasks of its list can be given to.
+     */
+    readonly assignees?: Array<PreviewPerson> | null;
+    /**
+     * The day it is due, as YYYY-MM-DD in the time zone given, or empty. A task that repeats, or has a time, always has a day.
+     */
+    readonly due_date?: string;
+    /**
+     * The time it is due, as HH:MM in 24 hours in the time zone given, or empty for a task that is due on a day without a time.
+     */
+    readonly due_time?: string;
+    /**
+     * The labels named, of the labels the user has.
+     */
+    readonly labels?: Array<PreviewLabel> | null;
+    /**
+     * The fields the model answered something for that didn't hold (a list the user can't add to, a day that doesn't exist, a rule the server doesn't take), by their names here. They are left as if nothing was said: tell the user.
+     */
+    readonly left_out?: Array<string> | null;
+    /**
+     * The list the sentence names: one the user can add tasks to. 0 when it names none: the task goes where the client would put it.
+     */
+    readonly list_id?: number;
+    /**
+     * Details that are not the title. Mostly empty.
+     */
+    readonly notes?: string;
+    /**
+     * The priority as tasks have it: 4 (said as urgent), 3 (high), 2 (medium), or 0 when nothing was said.
+     */
+    readonly priority?: number;
+    /**
+     * The reminders asked for, each as seconds before the task is due. Only with a day it is due.
+     */
+    readonly reminders?: Array<number> | null;
+    /**
+     * How it repeats: an RRULE the schedule endpoint accepts, or empty.
+     */
+    readonly repeat?: string;
+    /**
+     * The IANA time zone the day and time were read in.
+     */
+    readonly timezone?: string;
+    /**
+     * What is to be done, without the parts that became other fields.
+     */
+    readonly title?: string;
 };
 
 export type DatabaseNotification = {
@@ -2157,6 +2231,32 @@ export type PasswordTokenRequest = {
      */
     readonly $schema?: string;
     email?: string;
+};
+
+export type PreviewLabel = {
+    /**
+     * The label's id.
+     */
+    readonly id?: number;
+    /**
+     * The label's title.
+     */
+    readonly title?: string;
+};
+
+export type PreviewPerson = {
+    /**
+     * The user's id.
+     */
+    readonly id?: number;
+    /**
+     * The user's name, empty when they have set none.
+     */
+    readonly name?: string;
+    /**
+     * The user's username.
+     */
+    readonly username?: string;
 };
 
 export type PreviewResult = {
@@ -5009,6 +5109,21 @@ export type CreateUserBodyWritable = {
     username?: string;
 };
 
+export type CriaAiParseTaskInputBodyWritable = {
+    /**
+     * The list a task goes to when the sentence names none: the one the user is looking at. It decides whom the task can be given to. Left out or 0: nobody, unless the sentence names a list.
+     */
+    list_id?: number;
+    /**
+     * What the user said or typed: "take the bins out every Tuesday night at 8, remind me an hour before".
+     */
+    text: string;
+    /**
+     * The IANA time zone the user is in, for what "today" and "at 8" mean. Left out: the time zone in the user's settings.
+     */
+    timezone?: string;
+};
+
 export type CriaCalendarEventsWritable = {
     /**
      * The calendars you chose to show, with their names and colors, including ones that have no event in the range.
@@ -7318,6 +7433,31 @@ export type CriaAiStatusResponses = {
 };
 
 export type CriaAiStatusResponse = CriaAiStatusResponses[keyof CriaAiStatusResponses];
+
+export type CriaAiParseTaskData = {
+    body: CriaAiParseTaskInputBodyWritable;
+    path?: never;
+    query?: never;
+    url: '/ai/parse-task';
+};
+
+export type CriaAiParseTaskErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type CriaAiParseTaskError = CriaAiParseTaskErrors[keyof CriaAiParseTaskErrors];
+
+export type CriaAiParseTaskResponses = {
+    /**
+     * OK
+     */
+    200: CriaTaskPreview;
+};
+
+export type CriaAiParseTaskResponse = CriaAiParseTaskResponses[keyof CriaAiParseTaskResponses];
 
 export type AuthOpenidCallbackData = {
     /**

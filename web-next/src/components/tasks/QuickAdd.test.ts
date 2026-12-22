@@ -432,6 +432,185 @@ describe('the quick-add line', () => {
 	})
 })
 
+describe('the quick-add line, read by the server\'s language model', () => {
+	// The model reads "Take the bins out every Tuesday night at 8 in house for sam, remind me an hour before".
+	const bins = {
+		title: 'Take the bins out', notes: 'The green one this week.', list_id: 3, due_date: '2026-12-22', due_time: '20:00',
+		repeat: 'FREQ=WEEKLY;BYDAY=TU', reminders: [3600, 86400], assignees: [{id: 2, username: 'sam', name: 'Sam Doe'}],
+		priority: 3, labels: [{id: 7, title: 'Errands'}], left_out: [],
+	}
+	const withAi = (reads: Record<string, unknown> = bins): World => ({...home(), ai: {ready: true, reads: () => reads}})
+	const ask = async (wrapper: VueWrapper) => {
+		await wrapper.find('[data-ai="ask"]').trigger('click')
+		await flushPromises()
+	}
+	const value = (wrapper: VueWrapper) => (wrapper.find('form input').element as HTMLInputElement).value
+
+	it('is offered only where the server has a model that answers', async () => {
+		const without = await line(home())
+		await type(without.wrapper, 'Milk')
+		expect(without.wrapper.find('[data-ai]').exists()).toBe(false)
+		without.wrapper.unmount()
+
+		resetSession()
+		const notReady = await line({...home(), ai: {ready: false}})
+		await type(notReady.wrapper, 'Milk')
+		expect(notReady.wrapper.find('[data-ai]').exists()).toBe(false)
+		notReady.wrapper.unmount()
+
+		resetSession()
+		const {wrapper} = await line(withAi())
+		expect(wrapper.find('[data-ai="ask"]').attributes('disabled')).toBeDefined()
+		await type(wrapper, 'Milk')
+		expect(wrapper.find('[data-ai="ask"]').attributes('disabled')).toBeUndefined()
+	})
+
+	it('shows what the model read as chips, the line as the title, and saves nothing until it is added', async () => {
+		const {wrapper, sent} = await line(withAi())
+		await type(wrapper, 'take the bins out every tuesday night at 8 in house for sam, remind me an hour before')
+		await ask(wrapper)
+		// Asked with the list the line is for, and where the person is.
+		expect(sent).toEqual([{method: 'POST', path: '/ai/parse-task', body: {
+			text: 'take the bins out every tuesday night at 8 in house for sam, remind me an hour before', list_id: 2, timezone: 'America/Chicago',
+		}}])
+		expect(value(wrapper)).toBe('Take the bins out')
+		expect(chips(wrapper)).toEqual([
+			'due: Tuesday 8:00 PM', 'repeat: Every Tuesday', 'reminder: Reminder: 1 hour before it is due', 'reminder: Reminder: 1 day before it is due',
+			'list: House', 'priority: P2', 'label: Errands', 'person: Sam Doe (sam)', 'notes: Note: The green one this week.',
+		])
+		expect(wrapper.find('[data-ai="read"]').text()).toContain('Read by AI. Check it, then add it.')
+		// The button to ask is gone while what was read is shown.
+		expect(wrapper.find('[data-ai="ask"]').exists()).toBe(false)
+
+		await add(wrapper)
+		expect(sent.slice(1)).toEqual([
+			{method: 'POST', path: '/projects/3/tasks', body: {
+				title: 'Take the bins out', due_date: '2026-12-23T02:00:00.000Z', priority: 3, assignees: [{id: 2}],
+				description: '<p>The green one this week.</p>',
+				reminders: [{relative_to: 'due_date', relative_period: -3600}, {relative_to: 'due_date', relative_period: -86400}],
+			}},
+			{method: 'PUT', path: '/tasks/1/schedule', body: {has_time: true, timezone: 'America/Chicago', rrule: 'FREQ=WEEKLY;BYDAY=TU', repeat_from: 'due'}},
+			{method: 'PUT', path: '/tasks/1/labels/bulk', body: {labels: [{id: 7}]}},
+		])
+		expect(value(wrapper)).toBe('')
+		expect(chips(wrapper)).toEqual([])
+		expect(wrapper.find('[data-ai="read"]').exists()).toBe(false)
+		expect(toasts()).toEqual(['Task added to House'])
+	})
+
+	it('takes away what a chip stands for, and what hangs on it', async () => {
+		const {wrapper, sent} = await line(withAi())
+		await type(wrapper, 'bins')
+		await ask(wrapper)
+		const remove = async (label: string) => {
+			await wrapper.find(`button[aria-label="${label}"]`).trigger('click')
+			await flushPromises()
+		}
+		await remove('Remove this reminder')
+		await remove('Remove the label Errands')
+		await remove('Remove the note')
+		await remove('Remove the priority')
+		expect(chips(wrapper)).toEqual(['due: Tuesday 8:00 PM', 'repeat: Every Tuesday', 'reminder: Reminder: 1 day before it is due', 'list: House', 'person: Sam Doe (sam)'])
+		// Who it is for was checked for that list.
+		await remove('Remove the list, and who it is for')
+		expect(chips(wrapper)).toEqual(['due: Tuesday 8:00 PM', 'repeat: Every Tuesday', 'reminder: Reminder: 1 day before it is due'])
+		// A repeat and a reminder count from the day.
+		await remove('Remove the date, with its repeat and its reminders')
+		expect(chips(wrapper)).toEqual([])
+
+		// The title can be changed, and is what is saved: in the list the line is for.
+		await type(wrapper, 'Take the bins out tomorrow')
+		await add(wrapper)
+		expect(sent.slice(1)).toEqual([{method: 'POST', path: '/projects/2/tasks', body: {title: 'Take the bins out tomorrow'}}])
+	})
+
+	it('goes back to what was typed, read the quick way', async () => {
+		const {wrapper, sent} = await line(withAi())
+		await type(wrapper, 'Milk tomorrow #House')
+		await ask(wrapper)
+		expect(value(wrapper)).toBe('Take the bins out')
+		await wrapper.find('[data-ai="back"]').trigger('click')
+		await flushPromises()
+		expect(value(wrapper)).toBe('Milk tomorrow #House')
+		expect(chips(wrapper)).toEqual(['due: Tomorrow', 'list: House'])
+		expect(wrapper.find('[data-ai="read"]').exists()).toBe(false)
+		expect(wrapper.find('[data-ai="ask"]').exists()).toBe(true)
+		await add(wrapper)
+		expect(sent[1]).toEqual({method: 'POST', path: '/projects/3/tasks', body: {title: 'Milk', due_date: '2026-12-19T06:00:00.000Z'}})
+	})
+
+	it('drops what was read when the line is cleared', async () => {
+		const {wrapper} = await line(withAi())
+		await type(wrapper, 'bins')
+		await ask(wrapper)
+		await type(wrapper, '')
+		expect(chips(wrapper)).toEqual([])
+		expect(wrapper.find('[data-ai="read"]').exists()).toBe(false)
+		await type(wrapper, 'Milk tomorrow')
+		expect(chips(wrapper)).toEqual(['due: Tomorrow'])
+	})
+
+	it('says what the model understood and couldn\'t use', async () => {
+		const {wrapper} = await line(withAi({title: 'Eggs', left_out: ['list_id', 'repeat', 'assignees']}))
+		await type(wrapper, 'eggs in the garage list every blue moon for kim')
+		await ask(wrapper)
+		expect(wrapper.find('[data-ai="read"]').text()).toContain('It couldn\'t use the list, the repeat and who it is for it understood.')
+		expect(chips(wrapper)).toEqual([])
+	})
+
+	it('reads a day without a time, a rule it has no words for, and goes to the day the line is for without one', async () => {
+		const {wrapper, sent} = await line(withAi({title: 'Rent', due_date: '2027-01-01', repeat: 'FREQ=MONTHLY;BYSETPOS=-1;BYDAY=MO,TU,WE,TH,FR', priority: 0}), {list: 2, due: '2026-12-18'})
+		await type(wrapper, 'rent on the last working day of every month')
+		await ask(wrapper)
+		expect(chips(wrapper)).toEqual(['due: 1 Jan 2027', 'repeat: Repeats'])
+		await add(wrapper)
+		expect(sent.slice(1)).toEqual([
+			{method: 'POST', path: '/projects/2/tasks', body: {title: 'Rent', due_date: '2027-01-01T06:00:00.000Z'}},
+			{method: 'PUT', path: '/tasks/1/schedule', body: {has_time: false, timezone: 'America/Chicago', rrule: 'FREQ=MONTHLY;BYSETPOS=-1;BYDAY=MO,TU,WE,TH,FR', repeat_from: 'due'}},
+		])
+
+		// Nothing said about a day, on Today's line: due today, as a line that is typed.
+		resetSession()
+		const today = await line(withAi({title: 'Call mom'}), {list: 2, due: '2026-12-18'})
+		await type(today.wrapper, 'call mom')
+		await ask(today.wrapper)
+		expect(chips(today.wrapper)).toEqual([])
+		await add(today.wrapper)
+		expect(today.sent[1]).toEqual({method: 'POST', path: '/projects/2/tasks', body: {title: 'Call mom', due_date: '2026-12-18T06:00:00.000Z'}})
+	})
+
+	it('keeps the line, and says so, when the model gives no answer', async () => {
+		const {wrapper, sent} = await line({...withAi(), refuses: path => path === '/ai/parse-task'})
+		await type(wrapper, 'Milk tomorrow')
+		await ask(wrapper)
+		expect(wrapper.find('[role="alert"]').text()).toBe('The server has a problem. Try again in a moment. You can still add it the way it is typed.')
+		expect(value(wrapper)).toBe('Milk tomorrow')
+		expect(chips(wrapper)).toEqual(['due: Tomorrow'])
+		await add(wrapper)
+		expect(sent[1]).toEqual({method: 'POST', path: '/projects/2/tasks', body: {title: 'Milk', due_date: '2026-12-19T06:00:00.000Z'}})
+		expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+	})
+
+	it('can\'t be changed or added while the model reads', async () => {
+		let letGo = () => {}
+		const waits = new Promise<void>(resolve => {
+			letGo = resolve
+		})
+		const {wrapper, sent} = await line({...withAi(), holdsChange: path => path === '/ai/parse-task' ? waits : undefined})
+		await type(wrapper, 'bins')
+		await wrapper.find('[data-ai="ask"]').trigger('click')
+		await flushPromises()
+		expect(wrapper.find('form input').attributes('readonly')).toBeDefined()
+		expect(wrapper.find('button[type="submit"]').attributes('disabled')).toBeDefined()
+		await add(wrapper)
+		expect(sent).toEqual([])
+		letGo()
+		await flushPromises()
+		expect(value(wrapper)).toBe('Take the bins out')
+		expect(wrapper.find('form input').attributes('readonly')).toBeUndefined()
+	})
+})
+
 describe('quick add from every screen', () => {
 	beforeEach(() => {
 		// happy-dom has no modal dialogs.

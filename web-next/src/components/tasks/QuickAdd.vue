@@ -18,11 +18,23 @@
 				autocomplete="off"
 				enterkeyhint="done"
 			>
+			<!-- Where the server has a language model: it reads the line, said the way anyone would say it. -->
+			<CButton
+				v-if="aiReady && !preview"
+				:busy="asking"
+				:disabled="!line.trim() || busy"
+				aria-label="Read it with AI"
+				title="Read it with AI"
+				data-ai="ask"
+				@click="askAi"
+			>
+				AI
+			</CButton>
 			<CButton
 				look="primary"
 				type="submit"
-				:busy="busy"
-				:disabled="!line.trim() || goesTo === undefined"
+				:busy="busy && !asking"
+				:disabled="!line.trim() || goesTo === undefined || asking"
 			>
 				Add
 			</CButton>
@@ -49,6 +61,24 @@
 				</CChip>
 			</li>
 		</ul>
+		<!-- What the language model read: nothing of it is saved until it is added. -->
+		<p
+			v-if="preview"
+			:id="id + '-ai'"
+			class="flex flex-wrap items-center gap-x-2 text-sm text-muted"
+			data-ai="read"
+		>
+			<span>{{ aiSays }}</span>
+			<button
+				type="button"
+				class="min-h-tap rounded-control px-1 text-primary-text underline focus-visible:outline-2 focus-visible:outline-primary-text"
+				:disabled="busy"
+				data-ai="back"
+				@click="backToTyped"
+			>
+				Back to what I typed
+			</button>
+		</p>
 		<p
 			v-if="line.trim() && goesTo === undefined"
 			:id="id + '-nowhere'"
@@ -71,16 +101,19 @@
 import {computed, onBeforeUnmount, ref, useId, useTemplateRef, watch} from 'vue'
 import {useSession} from '@/auth/session'
 import {sayProblem} from '@/client/problem'
+import {readSentence, type Sentence, useAiReady} from '@/client/queries/ai'
 import {useLabels} from '@/client/queries/labels'
 import {takesTasks, useLists} from '@/client/queries/lists'
 import {useListPeople} from '@/client/queries/people'
-import {useAddTask} from '@/client/queries/tasks'
+import {type Added, useAddTask} from '@/client/queries/tasks'
+import {asHtml} from '@/comments/text'
 import CButton from '@/components/ui/CButton.vue'
 import CChip from '@/components/ui/CChip.vue'
 import {useToasts} from '@/components/ui/toasts'
 import {listOf, read, type Read, sameName, type Skipped} from '@/quickadd/read'
 import {prefixesOf, styleOf} from '@/quickadd/style'
 import {type Day, dayIn, dayLabel, instantAt, minutesIn, timeIn} from '@/tasks/days'
+import {remindingOf, sayFrom} from '@/tasks/edit'
 import {useClock, useNow} from '@/tasks/now'
 import {rruleOf, sayRule} from '@/tasks/repeat'
 import {levelOf} from '@/tasks/task'
@@ -90,6 +123,12 @@ import {levelOf} from '@/tasks/task'
  * tomorrow at 5pm #Groceries". What is understood of it shows below as
  * chips before it is saved, and each can be taken back. What was typed
  * stays when the server doesn't take it.
+ *
+ * Where the server has a language model, the line can be given to it
+ * to read instead ("AI"): a whole sentence, with a repeat, reminders
+ * and who it is for. What it read shows as chips too, the line becomes
+ * the title, and nothing is saved until it is added. The quick reader
+ * stays what reads a line that is simply added.
  */
 const props = defineProps<{
 	/** What the line is for: "Add a task to Groceries". */
@@ -105,12 +144,12 @@ const props = defineProps<{
 }>()
 
 interface Chip {
-	kind: 'due' | 'repeat' | 'list' | 'priority' | 'label' | 'person'
+	kind: 'due' | 'repeat' | 'list' | 'priority' | 'label' | 'person' | 'reminder' | 'notes'
 	key: string
 	text: string
 	tone: 'plain' | 'primary' | 'accent'
 	remove: string
-	/** The label or the person, as it was typed. */
+	/** The label or the person, as it was typed. Of what the AI read: its id, or the reminder's seconds. */
 	name?: string
 }
 
@@ -136,12 +175,19 @@ const skipOf = (all: readonly Back[]): Skipped => ({
 const skipped = computed(() => skipOf(backs.value))
 const busy = ref(false)
 const problem = ref('')
+// What the language model read the line as, while that is what would be
+// saved: the line is its title then, and the quick reader reads nothing.
+const preview = ref<Sentence | null>(null)
+// The line as it was typed before the model read it: to go back to.
+const typed = ref('')
+const asking = ref(false)
 
 const {user} = useSession()
 const {zone, today} = useNow()
 const lists = useLists()
 const toasts = useToasts()
 const adding = useAddTask()
+const aiReady = useAiReady()
 
 const style = computed(() => styleOf(user.value?.settings?.frontend_settings))
 const listPrefix = computed(() => prefixesOf(style.value)?.project ?? '')
@@ -194,7 +240,7 @@ const found = computed(() => {
 
 // Where the task goes, by what was read of the whole line: the list it
 // names when it is read as one, or the list the line is for.
-const goesTo = computed(() => listFor(found.value.list))
+const goesTo = computed(() => preview.value ? preview.value.list ?? props.list : listFor(found.value.list))
 
 // The person's own label of that name before someone else's: another's
 // label, seen on a shared task, is theirs to rename.
@@ -203,12 +249,73 @@ function labelNamed(name: string) {
 	return all.find(label => label.created_by?.id === user.value?.id) ?? all[0]
 }
 
-function dueText(due: NonNullable<Read['due']>): string {
+function dueText(due: {day: Day, minutes: number | null}): string {
 	const day = dayLabel(due.day, today.value)
 	return due.minutes === null ? day : `${day} ${timeIn(instantAt(due.day, due.minutes, zone.value), zone.value)}`
 }
 
+/** The chips of what the language model read. */
+function chipsOf(read: Sentence): Chip[] {
+	const all: Chip[] = []
+	if (read.due) {
+		// A repeat and a reminder count from the day: they go with it.
+		const more = [...(read.repeat ? ['its repeat'] : []), ...(read.reminders.length ? ['its reminders'] : [])]
+		all.push({kind: 'due', key: 'due', text: dueText(read.due), tone: 'primary', remove: more.length ? `Remove the date, with ${more.join(' and ')}` : 'Remove the date'})
+		if (read.repeat) {
+			all.push({kind: 'repeat', key: 'repeat', text: read.rule ? sayRule(read.rule, read.due.day) : 'Repeats', tone: 'primary', remove: 'Remove the repeat'})
+		}
+		for (const seconds of read.reminders) {
+			const reminding = remindingOf({relative_to: 'due_date', relative_period: -seconds}, zone.value)
+			const says = reminding.kind === 'from' ? sayFrom(reminding) : ''
+			all.push({kind: 'reminder', key: `reminder:${seconds}`, text: `Reminder: ${says.charAt(0).toLowerCase()}${says.slice(1)}`, tone: 'plain', remove: 'Remove this reminder', name: String(seconds)})
+		}
+	}
+	if (read.list !== null) {
+		const list = read.list
+		// Who it is for was checked for this list: without it they go too.
+		all.push({kind: 'list', key: 'list', text: (lists.data.value ?? []).find(each => each.id === list)?.title ?? 'Another list', tone: 'plain', remove: read.people.length ? 'Remove the list, and who it is for' : 'Remove the list'})
+	}
+	if (read.priority !== null) {
+		all.push({kind: 'priority', key: 'priority', text: `P${levelOf(read.priority)}`, tone: 'accent', remove: 'Remove the priority'})
+	}
+	for (const label of read.labels) {
+		all.push({kind: 'label', key: `label:${label.id}`, text: label.title, tone: 'plain', remove: `Remove the label ${label.title}`, name: String(label.id)})
+	}
+	for (const person of read.people) {
+		const text = person.name && !sameName(person.name, person.username) ? `${person.name} (${person.username})` : person.username
+		all.push({kind: 'person', key: `person:${person.id}`, text, tone: 'plain', remove: `Don't assign ${person.username}`, name: String(person.id)})
+	}
+	if (read.notes) {
+		all.push({kind: 'notes', key: 'notes', text: `Note: ${read.notes.length > 60 ? `${read.notes.slice(0, 60)}…` : read.notes}`, tone: 'plain', remove: 'Remove the note'})
+	}
+	return all
+}
+
+/** What the language model read, without what one chip stands for. */
+function without(read: Sentence, chip: Chip): Sentence {
+	switch (chip.kind) {
+		case 'due': return {...read, due: null, repeat: '', rule: null, reminders: []}
+		case 'repeat': return {...read, repeat: '', rule: null}
+		case 'reminder': return {...read, reminders: read.reminders.filter(seconds => String(seconds) !== chip.name)}
+		case 'list': return {...read, list: null, people: []}
+		case 'priority': return {...read, priority: null}
+		case 'label': return {...read, labels: read.labels.filter(label => String(label.id) !== chip.name)}
+		case 'person': return {...read, people: read.people.filter(person => String(person.id) !== chip.name)}
+		case 'notes': return {...read, notes: ''}
+	}
+}
+
+// What is said under the chips of what the model read.
+const aiSays = computed(() => {
+	const left = preview.value?.leftOut ?? []
+	const couldNot = left.length ? ` It couldn't use ${left.length > 1 ? `${left.slice(0, -1).join(', ')} and ${left.at(-1)}` : left[0]} it understood.` : ''
+	return `Read by AI. Check it, then add it.${couldNot}`
+})
+
 const chips = computed<Chip[]>(() => {
+	if (preview.value) {
+		return chipsOf(preview.value)
+	}
 	const read = found.value
 	const all: Chip[] = []
 	if (read.due) {
@@ -241,6 +348,7 @@ const chips = computed<Chip[]>(() => {
 
 const describedBy = computed(() => [
 	chips.value.length ? id + '-read' : '',
+	preview.value ? id + '-ai' : '',
 	line.value.trim() && goesTo.value === undefined ? id + '-nowhere' : '',
 	problem.value ? id + '-problem' : '',
 ].filter(Boolean).join(' ') || undefined)
@@ -248,6 +356,12 @@ const describedBy = computed(() => [
 function takeBack(chip: Chip): void {
 	// While it is being saved the line stays as it is: what is saved is what is seen.
 	if (busy.value) {
+		return
+	}
+	// Of what the model read, it is simply gone: the line is the title, and holds none of it.
+	if (preview.value) {
+		preview.value = without(preview.value, chip)
+		field.value?.focus()
 		return
 	}
 	// The words the chip had read: the ones the title has more of without it.
@@ -268,6 +382,10 @@ const wordsOf = (text: string) => text.toLowerCase().split(/\s+/).filter(Boolean
 // What was taken back is taken back for those words: when they are gone
 // from the line (it was cleared, or typed over), the next ones are read anew.
 watch(line, now => {
+	// A line that is cleared is a new line: what the model read was of the old one.
+	if (preview.value && !now.trim()) {
+		preview.value = null
+	}
 	const there = wordsOf(now)
 	const still = backs.value.filter(back => there.length > 0 && back.words.every(word => there.includes(word)))
 	if (still.length !== backs.value.length) {
@@ -292,6 +410,107 @@ onBeforeUnmount(() => {
 	gone = true
 })
 
+/** Has the server's language model read the line. What it read is shown, and nothing is saved. */
+async function askAi(): Promise<void> {
+	const text = line.value.trim()
+	if (!text || busy.value) {
+		return
+	}
+	// The line stays as it is while it is read: what comes back is of this line.
+	busy.value = true
+	asking.value = true
+	problem.value = ''
+	try {
+		const read = await readSentence(text, props.list, zone.value)
+		typed.value = line.value
+		preview.value = read
+		line.value = read.title
+	} catch (error) {
+		problem.value = `${sayProblem(error, 'The AI couldn\'t read that.')} You can still add it the way it is typed.`
+	} finally {
+		busy.value = false
+		asking.value = false
+		field.value?.focus()
+	}
+}
+
+/** Away with what the model read: the line is what was typed again, read the quick way. */
+function backToTyped(): void {
+	if (busy.value) {
+		return
+	}
+	preview.value = null
+	line.value = typed.value
+	field.value?.focus()
+}
+
+type Saved = {wanted: Added, dayAlone: boolean, repeats: boolean}
+
+/**
+ * What is saved of a line that was read, by either reader. Without a day
+ * of its own it is due the day the line is for, where it is for one.
+ */
+function savedOf(read: {
+	list: number, title: string, due: {day: string, minutes: number | null} | null,
+	/** The rule it repeats by, or empty. */
+	repeat: string,
+	priority: number | null, people: number[], labels: Array<number | string>, notes?: string, reminders?: number[],
+}): Saved {
+	const due = read.due ?? (props.due === undefined ? null : {day: props.due, minutes: null})
+	return {
+		wanted: {
+			list: read.list,
+			title: read.title,
+			...(due ? {due: {...due, zone: zone.value}} : {}),
+			...(due && read.repeat ? {repeat: read.repeat} : {}),
+			...(read.priority !== null ? {priority: read.priority} : {}),
+			people: read.people,
+			labels: read.labels,
+			...(read.notes ? {notes: read.notes} : {}),
+			...(due && read.reminders?.length ? {reminders: read.reminders} : {}),
+		},
+		dayAlone: due?.minutes === null,
+		repeats: read.repeat !== '',
+	}
+}
+
+/** What is saved of what the model read: the line is the title, as it is now. Its list, labels and people are ones there are. */
+function savedOfPreview(read: Sentence, list: number): Saved {
+	return savedOf({
+		list, title: line.value.trim(), due: read.due, repeat: read.repeat, priority: read.priority,
+		people: read.people.map(person => person.id), labels: read.labels.map(label => label.id),
+		notes: read.notes ? asHtml(read.notes, []) : '', reminders: read.reminders,
+	})
+}
+
+/** What is saved of the line as the quick reader reads it, or nothing when it can't be saved: `problem` then says why. */
+async function savedOfLine(): Promise<Saved | undefined> {
+	const wanted = reading(true)
+	// Which labels there are has to be known: saved before that, one that exists would be made again.
+	if (wanted.labels.length && !labels.isSuccess.value && !(await labels.refetch({cancelRefetch: false})).isSuccess) {
+		problem.value = 'Your labels couldn\'t be loaded, so the task wasn\'t added. Try again, or take the labels out.'
+		return undefined
+	}
+	// And who the list's tasks can be given to: saved before that, the task would go to nobody.
+	if (wanted.people.length && !people.isSuccess.value && !(await people.refetch({cancelRefetch: false})).isSuccess) {
+		problem.value = 'The people of this list couldn\'t be loaded, so the task wasn\'t added. Try again, or take the names out.'
+		return undefined
+	}
+	// Read at the moment it is saved, not when the last key was pressed.
+	const read = reading()
+	// The list is the one that was read, as the chips say it: a line that is
+	// nothing but "#House" is a title, and goes where the line is for.
+	const to = listFor(read.list)
+	if (to === undefined) {
+		return undefined
+	}
+	return savedOf({
+		list: to, title: read.title, due: read.due, repeat: read.repeat ? rruleOf(read.repeat) : '', priority: read.priority,
+		people: read.people.map(name => personNamed(name)?.id).filter(each => each !== undefined),
+		labels: read.labels.map(name => labelNamed(name)?.id ?? name),
+	})
+}
+
 async function submit(): Promise<void> {
 	if (!line.value.trim() || goesTo.value === undefined || busy.value) {
 		return
@@ -301,38 +520,16 @@ async function submit(): Promise<void> {
 	busy.value = true
 	problem.value = ''
 	try {
-		const wanted = reading(true)
-		// Which labels there are has to be known: saved before that, one that exists would be made again.
-		if (wanted.labels.length && !labels.isSuccess.value && !(await labels.refetch({cancelRefetch: false})).isSuccess) {
-			problem.value = 'Your labels couldn\'t be loaded, so the task wasn\'t added. Try again, or take the labels out.'
+		const saved = preview.value ? savedOfPreview(preview.value, goesTo.value) : await savedOfLine()
+		if (!saved) {
 			return
 		}
-		// And who the list's tasks can be given to: saved before that, the task would go to nobody.
-		if (wanted.people.length && !people.isSuccess.value && !(await people.refetch({cancelRefetch: false})).isSuccess) {
-			problem.value = 'The people of this list couldn\'t be loaded, so the task wasn\'t added. Try again, or take the names out.'
-			return
-		}
-		// Read at the moment it is saved, not when the last key was pressed.
-		const read = reading()
-		// The list is the one that was read, as the chips say it: a line that is
-		// nothing but "#House" is a title, and goes where the line is for.
-		const list = listFor(read.list)
-		if (list === undefined) {
-			return
-		}
-		const due = read.due ?? (props.due === undefined ? null : {day: props.due, minutes: null})
-		const {missed} = await adding.mutateAsync({
-			list,
-			title: read.title,
-			...(due ? {due: {...due, zone: zone.value}} : {}),
-			...(due && read.repeat ? {repeat: rruleOf(read.repeat)} : {}),
-			...(read.priority !== null ? {priority: read.priority} : {}),
-			people: read.people.map(name => personNamed(name)?.id).filter(each => each !== undefined),
-			labels: read.labels.map(name => labelNamed(name)?.id ?? name),
-		})
+		const list = saved.wanted.list
+		const {missed} = await adding.mutateAsync(saved.wanted)
+		preview.value = null
 		line.value = ''
 		if (missed.includes('day')) {
-			toasts.show(sayUnsaved(due?.minutes === null, read.repeat !== null), {problem: true})
+			toasts.show(sayUnsaved(saved.dayAlone, saved.repeats), {problem: true})
 		}
 		if (missed.includes('labels')) {
 			toasts.show('The task was added, but not all of its labels.', {problem: true})
