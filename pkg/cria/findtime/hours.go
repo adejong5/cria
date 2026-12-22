@@ -48,7 +48,7 @@ type Hours struct {
 	WorkFrom  int    `xorm:"int not null" json:"work_from" minimum:"0" maximum:"1439" doc:"When your work starts on a working day, in minutes after midnight. No time for a task is suggested between this and work_to on the days in work_days."`
 	WorkTo    int    `xorm:"int not null" json:"work_to" minimum:"0" maximum:"1439" doc:"When your work ends, in minutes after midnight. Earlier than work_from for a shift over midnight, which counts for the day it starts on."`
 	WorkDays  []int  `xorm:"json not null" json:"work_days" maxItems:"7" doc:"The days you work, 0 for Sunday to 6 for Saturday. Empty: no working hours are kept free."`
-	Timezone  string `xorm:"varchar(100) not null default ''" json:"timezone" maxLength:"64" doc:"The IANA time zone the hours are in. Empty: the time zone of whoever asks for a time."`
+	Timezone  string `xorm:"varchar(64) not null default ''" json:"timezone" maxLength:"64" doc:"The IANA time zone the hours are in. Empty: the time zone of whoever asks for a time."`
 	// SharedWith are the usernames of those who may have a time found for
 	// a task that is given to this person, as the person wrote them. They
 	// are not looked up: whether a name is someone's is not this person's

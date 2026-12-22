@@ -189,7 +189,7 @@ func Find(ctx context.Context, asked Asked) (*Times, error) {
 	defer asking.Delete(asked.User.ID)
 
 	s := db.NewReadSession()
-	about, err := gather(s, asked, length)
+	known, err := gather(s, asked, length)
 	s.Close()
 	if err != nil {
 		return nil, err
@@ -200,33 +200,33 @@ func Find(ctx context.Context, asked Asked) (*Times, error) {
 	if tooOften(asked.User.ID, time.Now()) {
 		return nil, &ErrTooOften{}
 	}
-	for _, owner := range about.met {
+	for _, owner := range known.met {
 		// Tied when it can be: one that couldn't be is tied the next time its person asks.
-		if err := bind(owner, about.asker); err != nil {
+		if err := bind(owner, known.asker); err != nil {
 			log.Errorf("[Cria AI] A name couldn't be tied to its account: %s", err)
 		}
 	}
-	out := &Times{Slots: []Slot{}, Timezone: asked.Zone.String(), Minutes: asked.Minutes, CalendarsMissing: []string{}, NotSharing: about.private, UntilDue: about.untilDue}
-	if !about.to.After(about.from) {
+	out := &Times{Slots: []Slot{}, Timezone: asked.Zone.String(), Minutes: asked.Minutes, CalendarsMissing: []string{}, NotSharing: known.private, UntilDue: known.untilDue}
+	if !known.to.After(known.from) {
 		return out, nil
 	}
 
 	// A few people's calendars at a time: each is a call to Google.
-	taken := make([][]span, len(about.people))
-	seen := make([]bool, len(about.people))
+	taken := make([][]span, len(known.people))
+	seen := make([]bool, len(known.people))
 	reads, readCtx := errgroup.WithContext(ctx)
 	reads.SetLimit(atOnce)
-	for i, person := range about.people {
+	for i, person := range known.people {
 		reads.Go(func() (err error) {
-			taken[i], seen[i], err = calendar(readCtx, person, asked.TaskID, about.from, about.to)
+			taken[i], seen[i], err = calendar(readCtx, person, asked.TaskID, known.from, known.to)
 			return err
 		})
 	}
 	if err := reads.Wait(); err != nil {
 		return nil, err
 	}
-	busy := about.busy
-	for i, person := range about.people {
+	busy := known.busy
+	for i, person := range known.people {
 		if !seen[i] {
 			out.CalendarsMissing = append(out.CalendarsMissing, person.Username)
 		}
@@ -234,11 +234,11 @@ func Find(ctx context.Context, asked Asked) (*Times, error) {
 	}
 	slices.Sort(out.CalendarsMissing)
 
-	offered := offer(free(busy, about.from, about.to, length), asked.Zone)
+	offered := offer(free(busy, known.from, known.to, length), asked.Zone)
 	if len(offered) == 0 {
 		return out, nil
 	}
-	picked, err := pick(ctx, asked, about, offered)
+	picked, err := pick(ctx, asked, known, offered)
 	if err != nil {
 		return nil, err
 	}
@@ -527,7 +527,7 @@ var priorities = map[int64]string{1: "low", 2: "medium", 3: "high", 4: "urgent",
 
 // pick has the model choose among the times offered, and checks what it
 // chose: a time is one that was offered, once.
-func pick(ctx context.Context, asked Asked, about *about, offered []span) ([]Slot, error) {
+func pick(ctx context.Context, asked Asked, known *about, offered []span) ([]Slot, error) {
 	type offeredTime struct {
 		Slot int    `json:"slot"`
 		Day  string `json:"day"`
@@ -541,13 +541,13 @@ func pick(ctx context.Context, asked Asked, about *about, offered []span) ([]Slo
 		Priority string `json:"priority,omitempty"`
 	}
 	said := taskSaid{
-		Title:    cut(strings.TrimSpace(about.task.Title), maxTitle),
-		Notes:    cut(cria.PlainText(about.task.Description), maxNotes),
-		Priority: priorities[about.task.Priority],
+		Title:    cut(strings.TrimSpace(known.task.Title), maxTitle),
+		Notes:    cut(cria.PlainText(known.task.Description), maxNotes),
+		Priority: priorities[known.task.Priority],
 	}
-	if due := about.task.DueDate; !due.IsZero() {
+	if due := known.task.DueDate; !due.IsZero() {
 		said.Due = due.In(asked.Zone).Format("Monday 2006-01-02")
-		if about.hasTime {
+		if known.hasTime {
 			said.Due = due.In(asked.Zone).Format("Monday 2006-01-02 15:04")
 		}
 	}
