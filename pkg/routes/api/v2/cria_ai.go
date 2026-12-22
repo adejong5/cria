@@ -303,9 +303,6 @@ func criaAISchedule(ctx context.Context, in *criaAIScheduleInput) (*singleBody[c
 	if err != nil {
 		return nil, err
 	}
-	if !ai.Enabled() {
-		return nil, translateDomainError(&ai.ErrNotConfigured{})
-	}
 	zone, err := criaZoneNamed(in.Body.Timezone)
 	if err != nil {
 		return nil, translateDomainError(err)
@@ -318,7 +315,8 @@ func criaAISchedule(ctx context.Context, in *criaAIScheduleInput) (*singleBody[c
 			return nil, translateDomainError(err)
 		}
 	}
-	// No database session is held while calendars are read and the model is asked.
+	// No database session is held while calendars are read and the model is
+	// asked. Find says so itself when the server has no model.
 	times, err := findtime.Find(ctx, findtime.Asked{TaskID: in.Body.TaskID, User: u, Now: time.Now(), Zone: zone, Minutes: in.Body.Minutes})
 	if err != nil {
 		return nil, translateDomainError(err)

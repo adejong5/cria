@@ -206,7 +206,9 @@ export function useSaveHours() {
 		mutationFn: async (hours: Hours) => hoursOf((await criaAiHoursUpdate({body: hours})).data),
 		onMutate: async hours => {
 			await queries.cancelQueries({queryKey: hoursKey})
+			const before = queries.getQueryData<Hours>(hoursKey)
 			queries.setQueryData(hoursKey, hours)
+			return {before}
 		},
 		// As the server has them: its order, its spelling of names. Not
 		// while a later change waits, which shows already and would be undone.
@@ -216,6 +218,17 @@ export function useSaveHours() {
 				queries.setQueryData(hoursKey, saved)
 			}
 		},
-		onError: () => queries.invalidateQueries({queryKey: hoursKey}),
+		// What was there shows again, and is asked for anew. Not while a
+		// later change waits: it is all of the hours as they show, this
+		// change with them, and what it shows is not to be undone under it.
+		onError: (_, __, context) => {
+			if (queries.isMutating({mutationKey: saving}) > 1) {
+				return
+			}
+			if (context?.before !== undefined) {
+				queries.setQueryData(hoursKey, context.before)
+			}
+			return queries.invalidateQueries({queryKey: hoursKey})
+		},
 	})
 }

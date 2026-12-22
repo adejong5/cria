@@ -287,6 +287,27 @@ describe('hours kept free of tasks', () => {
 		expect(wrapper.findAll('[data-hours-day]').filter(each => (each.element as HTMLInputElement).checked)).toHaveLength(2)
 	})
 
+	it('keep a later change showing when the one before it wasn\'t saved', async () => {
+		let letGo: () => void = () => {}
+		const waits = new Promise<void>(resolve => {
+			letGo = resolve
+		})
+		let changes = 0
+		const {wrapper, sent} = await open(home({}, {
+			ai: {ready: true},
+			holdsChange: path => path === '/ai/schedule/hours' && changes === 0 ? waits : undefined,
+			// The first change only.
+			refuses: (path, method) => path === '/ai/schedule/hours' && method === 'PUT' && ++changes === 1,
+		}))
+		await wrapper.find('[data-hours-day="1"]').setValue(true)
+		await wrapper.find('[data-hours-day="5"]').setValue(true)
+		letGo()
+		await flushPromises()
+		// The later one is all of the hours as they showed, and was saved.
+		expect(hours(sent).map(each => (each as {work_days: number[]}).work_days)).toEqual([[1], [1, 5]])
+		expect(wrapper.findAll('[data-hours-day]').filter(each => (each.element as HTMLInputElement).checked)).toHaveLength(2)
+	})
+
 	it('say so when they couldn\'t be loaded, and can be asked for again', async () => {
 		let down = true
 		const {wrapper} = await open(home({}, {ai: {ready: true}, refuses: (path, method) => down && path === '/ai/schedule/hours' && method === 'GET'}))

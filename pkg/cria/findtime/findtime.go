@@ -276,7 +276,7 @@ func gather(s *xorm.Session, asked Asked, length time.Duration) (*about, error) 
 	// Counted once it is known to be a task the person may ask for, and
 	// before anything more is read: one that was refused is none, and one
 	// too many costs nothing.
-	if tooOften(asked.User.ID, time.Now()) {
+	if tooOften(asked.User.ID, asked.Now) {
 		return nil, &ErrTooOften{}
 	}
 	// The task and who it is given to: nothing else of it is used.
