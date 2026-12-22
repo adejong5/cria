@@ -29,10 +29,6 @@ type criaAI struct {
 	ai.Status
 }
 
-type criaAIStatusBody struct {
-	Body criaAI
-}
-
 // RegisterCriaAIRoutes wires the AI routes onto the Huma API.
 func RegisterCriaAIRoutes(api huma.API) {
 	tags := []string{"cria"}
@@ -49,10 +45,10 @@ func RegisterCriaAIRoutes(api huma.API) {
 
 func init() { AddRouteRegistrar(RegisterCriaAIRoutes) }
 
-func criaAIStatus(ctx context.Context, _ *struct{}) (*criaAIStatusBody, error) {
+func criaAIStatus(ctx context.Context, _ *struct{}) (*singleBody[criaAI], error) {
 	// For users: a link share isn't told how the server is set up.
 	if _, err := criaUser(ctx); err != nil {
 		return nil, err
 	}
-	return &criaAIStatusBody{Body: criaAI{Status: ai.CurrentStatus(ctx)}}, nil
+	return &singleBody[criaAI]{Body: &criaAI{Status: ai.CurrentStatus(ctx)}}, nil
 }
