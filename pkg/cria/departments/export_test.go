@@ -32,7 +32,11 @@ func KeepGuesses(n int) (restore func()) {
 // Guess asks the model once, as the server itself: without the keeping and
 // the sharing of GuessOnce, which is what the routes call.
 func Guess(ctx context.Context, all []*Department, title string) (*Department, error) {
-	return ask(ctx, all, title, ai.Request{})
+	item, ok := askable(all, title)
+	if !ok {
+		return nil, nil
+	}
+	return ask(ctx, all, title, item, ai.Request{})
 }
 
 // SetClock has guesses kept by another clock, and returns the way back.
