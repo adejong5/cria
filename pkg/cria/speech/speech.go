@@ -277,12 +277,9 @@ func Transcribe(ctx context.Context, user int64, clip io.ReadSeeker, contentType
 	if err != nil {
 		return "", fmt.Errorf("speech: start the form for the clip: %w", err)
 	}
-	size, err := io.Copy(part, io.LimitReader(clip, MaxClip+1))
-	if err != nil {
+	// Its size was looked at before it waited (looked): no more than a clip may be is copied.
+	if _, err := io.Copy(part, io.LimitReader(clip, MaxClip)); err != nil {
 		return "", fmt.Errorf("speech: read the clip: %w", err)
-	}
-	if size > MaxClip {
-		return "", &ErrTooLong{}
 	}
 	fields := map[string]string{"model": model, "response_format": "json"}
 	if language != "" {

@@ -393,13 +393,22 @@ func TestLineHold(t *testing.T) {
 	leave()
 	(<-entered)()
 
-	// A place that is given up without its turn is free again.
+	// A place that is given up without its turn is free again: given up once, however often.
 	third, err := line.Hold(1)
 	require.NoError(t, err)
+	third.Leave()
 	third.Leave()
 	third, err = line.Hold(1)
 	require.NoError(t, err)
 	leave, err = third.Enter(ctx)
 	require.NoError(t, err)
 	leave()
+	// Leaving after the turn is through takes nobody else's place away.
+	third.Leave()
+	other, err := line.Hold(1)
+	require.NoError(t, err)
+	third.Leave()
+	_, err = line.Hold(1)
+	require.ErrorIs(t, err, ai.ErrOneAtATime)
+	other.Leave()
 }

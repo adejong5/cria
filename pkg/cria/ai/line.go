@@ -110,10 +110,11 @@ func (l *Line) Hold(user int64) (*Place, error) {
 	own := &ownLine{turn: make(chan struct{}, 1), waiting: 1}
 	own.turn <- struct{}{}
 	l.own[user] = own
-	return &Place{line: l, leave: func() {
+	// Given up once, however often it is asked: by Leave, by what Enter returns, or both.
+	return &Place{line: l, leave: sync.OnceFunc(func() {
 		<-own.turn
 		l.gone(user, own)
-	}}, nil
+	})}, nil
 }
 
 // Enter waits for the turn, as Line.Enter does. When ctx is done before it
@@ -122,7 +123,8 @@ func (p *Place) Enter(ctx context.Context) (leave func(), err error) {
 	return p.line.wait(ctx, p.leave)
 }
 
-// Leave gives the place up without its turn.
+// Leave gives the place up without its turn. It does nothing for a place
+// that is given up already.
 func (p *Place) Leave() { p.leave() }
 
 // enterOwn waits in a person's own line until their request before this
