@@ -64,7 +64,7 @@ func TestEnabled(t *testing.T) {
 	assert.Equal(t, "other:7b", ai.Model())
 	assert.Equal(t, 8192, ai.ContextSize(), "a size of its own where none is set")
 	set(t, "cria.ai.contextsize", 1000)
-	assert.Equal(t, 8192, ai.ContextSize(), "one too small for what the model is told is not taken")
+	assert.Equal(t, 4096, ai.ContextSize(), "one too small for what the model is told is not taken: the smallest that is")
 	assert.Positive(t, ai.Holds())
 	set(t, "cria.ai.contextsize", 32768)
 	assert.Equal(t, 32768, ai.ContextSize())

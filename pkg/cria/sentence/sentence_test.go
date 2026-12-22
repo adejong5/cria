@@ -177,6 +177,32 @@ func TestRead(t *testing.T) {
 		f.Set(func(f *aitest.Fake) { asked = f.Asked[len(f.Asked)-1] })
 		require.NoError(t, json.Unmarshal([]byte(asked.Messages[1].Content), &given))
 		assert.Contains(t, given.Lists, strings.Repeat("b", 119))
+		// Also when the task would go to the other of the two anyway.
+		got, err = sentence.Read(ctx, spaced, sentence.Asked{Text: "x in " + long + "two", List: 7, Now: now, Zone: zone})
+		require.NoError(t, err)
+		assert.Equal(t, int64(8), got.ListID, "the list said whole, before the one the task goes to anyway")
+		// Labels alike as far as they are told: the one that is said whole.
+		spaced.Labels = append(spaced.Labels, sentence.PreviewLabel{ID: 8, Title: long + "one"}, sentence.PreviewLabel{ID: 9, Title: long + "two"})
+		f.Set(func(f *aitest.Fake) {
+			f.Answer = func(aitest.Asked) ai.Message {
+				return aitest.JSON(t, answer(map[string]any{"title": "X", "labels": []string{strings.Repeat("b", 119)}}))
+			}
+		})
+		got, err = sentence.Read(ctx, spaced, sentence.Asked{Text: "x, label " + long + "two", List: 2, Now: now, Zone: zone})
+		require.NoError(t, err)
+		require.Len(t, got.Labels, 1)
+		assert.Equal(t, int64(9), got.Labels[0].ID)
+
+		// Signs that JSON writes longer are counted as they are written.
+		signs := household()
+		signs.Lists = nil
+		for i := range 200 {
+			signs.Lists = append(signs.Lists, sentence.List{ID: int64(i + 1), Title: fmt.Sprintf("%03d %s", i, strings.Repeat("<", 110))})
+		}
+		_, err = sentence.Read(ctx, signs, sentence.Asked{Text: "x", Now: now, Zone: zone})
+		require.NoError(t, err)
+		f.Set(func(f *aitest.Fake) { asked = f.Asked[len(f.Asked)-1] })
+		assert.Less(t, len(asked.Messages[0].Content)+len(asked.Messages[1].Content)+len(asked.Format), (8192-1000)*5/2)
 
 		aitest.ContextSize(t, 32000)
 		_, err = sentence.Read(ctx, many, sentence.Asked{Text: "x", Now: now, Zone: zone})

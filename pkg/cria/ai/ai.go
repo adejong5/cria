@@ -31,8 +31,10 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"code.vikunja.io/api/pkg/config"
 	"code.vikunja.io/api/pkg/log"
@@ -95,8 +97,8 @@ func ContextSize() int {
 	}
 	// What Cria tells the model doesn't fit a smaller one, and is not cut to it.
 	if size < MinContextSize {
-		server.warnOnce("context", "[Cria AI] %s is %d: a context under %d tokens is too small, and %d are asked for", keyContextSize, size, MinContextSize, DefaultContextSize)
-		return DefaultContextSize
+		server.warnOnce("context", "[Cria AI] %s is %d: a context under %d tokens is too small, and %d are asked for", keyContextSize, size, MinContextSize, MinContextSize)
+		return MinContextSize
 	}
 	return size
 }
@@ -456,6 +458,24 @@ func Fitting[T any](all []T, most int, size func(T) int) []T {
 	return all
 }
 
-// NameSize is how large a name is as JSON writes it in a list: the name,
-// its quotes and its comma.
-func NameSize(name string) int { return len(name) + 3 }
+// NameSize is how large a name is as JSON writes it in a list: the name
+// with what JSON writes in place of some signs, its quotes and its comma.
+func NameSize(name string) int {
+	written, err := json.Marshal(name)
+	if err != nil {
+		// No string fails to be written: counted as its longest, then.
+		return 6*len(name) + 3
+	}
+	return len(written) + 1
+}
+
+// Told is a name as the model is told it: without spaces around it, and
+// no longer than limit characters. What the model answers is trimmed
+// before it is looked up, so no name is told with a space at its end.
+func Told(name string, limit int) string {
+	name = strings.TrimSpace(name)
+	if utf8.RuneCountInString(name) <= limit {
+		return name
+	}
+	return strings.TrimSpace(string([]rune(name)[:limit]))
+}

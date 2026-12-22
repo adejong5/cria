@@ -93,7 +93,7 @@ func room(said int) int {
 
 // told is the name of a list or a label as the model is told it: no
 // longer than a task's title is.
-func told(title string) string { return cut(strings.TrimSpace(title), maxTitle) }
+func told(title string) string { return ai.Told(title, maxTitle) }
 
 // Asked is a question, and who asks it when and where.
 type Asked struct {

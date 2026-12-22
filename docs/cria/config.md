@@ -21,7 +21,7 @@ Each option is added to this table by the change that introduces it.
 | --- | --- | --- |
 | `cria.ai.url` | empty | The address of your [Ollama](self-hosting/ollama.md) server, like `http://ollama:11434`. The AI features are on once this and the model are set. Keep it on your local network: only the Cria server calls it. |
 | `cria.ai.model` | empty | The name of the model to ask, as Ollama lists it. There is no default: which model fits is up to your hardware. |
-| `cria.ai.contextsize` | `8192` | How many tokens of context to ask the model for (`num_ctx`). It is always asked for: what a model server gives by itself can be too small for what Cria tells the model. Where something else uses the same model, name the size it asks for. A size under 4096 is too small for what Cria tells the model: it is logged, and 8192 is asked for. |
+| `cria.ai.contextsize` | `8192` | How many tokens of context to ask the model for (`num_ctx`). It is always asked for: what a model server gives by itself can be too small for what Cria tells the model. Where something else uses the same model, name the size it asks for. A size under 4096 is too small for what Cria tells the model: it is logged, and 4096 is asked for. |
 | `cria.ai.timeout` | `120` | How many seconds one answer may take, waiting its turn included. A model that isn't in memory has to be loaded first. |
 | `cria.ai.speechurl` | empty | The address of your [speech-to-text server](self-hosting/whisper.md), like `http://speech:8000`. The microphone shows once this and the speech model are set. Keep it on your local network: only the Cria server calls it. |
 | `cria.ai.speechmodel` | empty | The name of the speech model, as the speech-to-text server knows it. |

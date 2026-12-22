@@ -259,7 +259,7 @@ func (k *Known) fitted(text string, defaultList int64, room int) *Known {
 		out.People = append(out.People, person)
 	}
 	// The username twice, the name once, and what JSON writes around them.
-	out.People = ai.Fitting(out.People, room/6, func(p PreviewPerson) int { return 2*len(p.Username) + len(p.Name) + 30 })
+	out.People = ai.Fitting(out.People, room/6, func(p PreviewPerson) int { return 2*ai.NameSize(p.Username) + ai.NameSize(p.Name) + 24 })
 	return &out
 }
 
@@ -267,9 +267,48 @@ func (k *Known) fitted(text string, defaultList int64, room int) *Known {
 // without any names in it.
 const schemaSize = 700
 
-// told is a name as the model is told it. The model's answer is trimmed
-// before it is looked up, so no name is told with a space at its end.
-func told(name string) string { return strings.TrimSpace(cut(name, maxName)) }
+// told is a name as the model is told it.
+func told(name string) string { return ai.Told(name, maxName) }
+
+// meant is the one of what the person has that the model named. Names are
+// looked up as the model was told them, so several can have the one it
+// said: the same name, or names alike as far as they are told. Of those,
+// the ones the sentence says whole come before the others, and among
+// either the one preferred (the list a task goes to anyway) before the
+// one found first.
+func meant[T any](all []T, name, text string, title func(T) string, preferred func(T) bool) (found T, ok bool) {
+	short := func(each T) string { return told(title(each)) }
+	if found, ok = named(all, name, short); !ok {
+		return found, false
+	}
+	var same, said []T
+	for _, each := range all {
+		if strings.EqualFold(short(each), short(found)) {
+			same = append(same, each)
+			if says(text, title(each)) {
+				said = append(said, each)
+			}
+		}
+	}
+	if len(same) == 1 {
+		return found, true
+	}
+	pool := same
+	if len(said) > 0 {
+		pool = said
+	}
+	for _, each := range pool {
+		if preferred(each) {
+			return each, true
+		}
+	}
+	// The one found first, when it is among them: named as it is written
+	// before one that differs in capitals.
+	if says(text, title(found)) || len(said) == 0 {
+		return found, true
+	}
+	return pool[0], true
+}
 
 // schema is the form the model's answer has to have. What the person has
 // are enums: the model can name no list, label or person that isn't there.
@@ -365,24 +404,9 @@ func check(known *Known, defaultList int64, text string, model *said, now time.T
 	}
 
 	if name := strings.TrimSpace(model.List); name != "" {
-		list, ok := named(known.Lists, name, func(l List) string { return told(l.Title) })
-		// Two lists of one name, as the model was told it: the one the task
-		// goes to anyway is the one meant, or else the one the sentence says.
-		if ok && defaultList != list.ID {
-			said := says(text, list.Title)
-			for _, own := range known.Lists {
-				if !strings.EqualFold(told(own.Title), told(list.Title)) {
-					continue
-				}
-				if own.ID == defaultList {
-					list = own
-					break
-				}
-				if !said && says(text, own.Title) {
-					list, said = own, true
-				}
-			}
-		}
+		// Two lists of one name, as the model was told it: the one the
+		// sentence says whole, and of those the one the task goes to anyway.
+		list, ok := meant(known.Lists, name, text, func(l List) string { return l.Title }, func(l List) bool { return l.ID == defaultList })
 		switch {
 		case !ok:
 			leaveOut(FieldList)
@@ -448,7 +472,7 @@ func check(known *Known, defaultList int64, text string, model *said, now time.T
 	}
 
 	for _, title := range model.Labels {
-		label, ok := named(known.Labels, strings.TrimSpace(title), func(l PreviewLabel) string { return told(l.Title) })
+		label, ok := meant(known.Labels, strings.TrimSpace(title), text, func(l PreviewLabel) string { return l.Title }, func(PreviewLabel) bool { return false })
 		switch {
 		case !ok:
 			leaveOut(FieldLabels)
