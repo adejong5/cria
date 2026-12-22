@@ -246,6 +246,28 @@ func criaUserIsDeleted(s *xorm.Session, userID int64) error {
 	return nil
 }
 
+// CriaProjectTitles are the titles of the projects a user can read that
+// aren't archived, in the order the app lists them, limit at the most. It
+// asks who may read what the way the project list does, and reads nothing
+// but titles: no owners, views, favourites or saved filters.
+func CriaProjectTitles(s *xorm.Session, userID int64, limit int) ([]string, error) {
+	access, err := getProjectAccessForUser(s, userID)
+	if err != nil {
+		return nil, err
+	}
+	if len(access.permissions) == 0 {
+		return nil, nil
+	}
+	var titles []string
+	err = s.Table("projects").
+		Where(builder.And(access.cond("id", PermissionRead), builder.Eq{"is_archived": false})).
+		OrderBy("position, id").
+		Limit(limit).
+		Cols("title").
+		Find(&titles)
+	return titles, err
+}
+
 // CriaReadableProjects reports which of the given projects a can read. It is
 // the batch form of Project.CanRead and runs the same check, so the two can't
 // disagree. A project that doesn't exist, or is in the trash, is not readable.

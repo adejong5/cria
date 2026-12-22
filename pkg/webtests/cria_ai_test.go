@@ -131,6 +131,8 @@ func TestCriaAITranscribe(t *testing.T) {
 		// The names of the lists the user sees, for the speech model to write them as they are written.
 		assert.True(t, strings.HasPrefix(got[0].Prompt, "Lists: "), got[0].Prompt)
 		assert.Contains(t, got[0].Prompt, "Test1")
+		assert.NotContains(t, got[0].Prompt, "archived", "an archived list is none to speak of")
+		assert.NotContains(t, got[0].Prompt, "testfilter", "and a saved filter is no list")
 		assert.LessOrEqual(t, len(got[0].Prompt), 400)
 	})
 	t.Run("refuses what is no clip", func(t *testing.T) {

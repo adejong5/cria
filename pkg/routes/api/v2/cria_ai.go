@@ -125,24 +125,16 @@ func criaAITranscribe(ctx context.Context, in *criaAITranscribeInput) (*singleBo
 const criaMaxListNames = 50
 
 // criaListNames are the names of the lists a user sees, for the speech
-// model to write them as they are written. Without them the clip is
-// written down all the same: that they couldn't be read is logged, and
-// nothing fails.
+// model to write them as they are written: their titles and nothing else
+// of them. Without them the clip is written down all the same: that they
+// couldn't be read is logged, and nothing fails.
 func criaListNames(u *user.User) []string {
 	s := db.NewReadSession()
 	defer s.Close()
-	read, _, _, err := (&models.Project{}).ReadAll(s, u, "", 1, criaMaxListNames)
+	names, err := models.CriaProjectTitles(s, u.ID, criaMaxListNames)
 	if err != nil {
 		log.Errorf("[Cria speech] The lists of user %d couldn't be read for their names: %s", u.ID, err)
 		return nil
-	}
-	lists, _ := read.([]*models.Project)
-	names := make([]string, 0, len(lists))
-	for _, list := range lists {
-		// A saved filter has an id below zero, and is no list.
-		if list.ID > 0 && !list.IsArchived {
-			names = append(names, list.Title)
-		}
 	}
 	return names
 }
