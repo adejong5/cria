@@ -195,12 +195,7 @@ export function useDeleteList() {
 		mutationFn: async (id: number) => {
 			await projectsDelete({path: {id}})
 		},
-		// Not waited for: who deleted the list hears of it while it is still
-		// listed, and what shows the list (its own page) is still there to
-		// act on that before the list is gone from under it.
-		onSettled: () => {
-			void again(queries)
-		},
+		onSettled: () => again(queries),
 	})
 }
 

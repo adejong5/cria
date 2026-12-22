@@ -1,10 +1,8 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
-import {defineComponent, h} from 'vue'
 import {flushPromises, mount} from '@vue/test-utils'
 import {QueryClient, VueQueryPlugin} from '@tanstack/vue-query'
 import {createMemoryHistory, createRouter} from 'vue-router'
 import {setupClient} from '@/client/http'
-import {useLists} from '@/client/queries/lists'
 import {resetSession, startSession} from '@/auth/session'
 import {makeToken} from '@/auth/testToken'
 import {TOKEN_KEY} from '@/auth/token'
@@ -15,18 +13,6 @@ import {list, server, standInDialogs, type Stored} from '@/lists/testServer'
 
 const page = {render: () => null}
 
-/** The menu of one list, as the list's page shows it: of the list as the server has it now. */
-const Page = defineComponent({
-	props: {id: {type: Number, required: true}},
-	setup(props) {
-		const lists = useLists()
-		return () => {
-			const found = lists.data.value?.find(each => each.id === props.id)
-			return found ? h(ListMenu, {list: found}) : null
-		}
-	},
-})
-
 async function menuOf(stored: Stored[], id: number) {
 	const sent = server({lists: stored})
 	await startSession()
@@ -36,7 +22,7 @@ async function menuOf(stored: Stored[], id: number) {
 	})
 	await router.push(`/lists/${id}`)
 	const queryClient = new QueryClient({defaultOptions: {queries: {retry: false}}})
-	const wrapper = mount(Page, {props: {id}, global: {plugins: [router, [VueQueryPlugin, {queryClient}]]}, attachTo: document.body})
+	const wrapper = mount(ListMenu, {props: {id}, global: {plugins: [router, [VueQueryPlugin, {queryClient}]]}, attachTo: document.body})
 	await flushPromises()
 	return {wrapper, sent, router}
 }
@@ -128,14 +114,15 @@ describe('ListMenu', () => {
 		toasts.unmount()
 	})
 
-	it('stays on the list when the server won\'t archive it, and says so', async () => {
-		const {wrapper, router} = await menuOf(some(), 2)
+	it('says so when the server won\'t archive the list, and says nothing of an archived one', async () => {
+		const {wrapper} = await menuOf(some(), 2)
 		mounted = wrapper
 		const toasts = mount(CToasts, {attachTo: document.body})
-		vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response(JSON.stringify({title: 'Forbidden', status: 403}), {status: 403, headers: {'Content-Type': 'application/problem+json'}}))))
+		vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response(JSON.stringify({title: 'Forbidden', status: 403, detail: 'This list is not yours to archive.'}), {status: 403, headers: {'Content-Type': 'application/problem+json'}}))))
 		await choose(wrapper, 'Archive')
-		expect(router.currentRoute.value.name).toBe('list')
-		expect(toasts.find('[role="alert"]').exists() || toasts.text().length > 0).toBe(true)
+		// The server's own words, when it has some.
+		expect(toasts.text()).toContain('This list is not yours to archive.')
+		expect(toasts.text()).not.toContain('is archived')
 		toasts.unmount()
 	})
 

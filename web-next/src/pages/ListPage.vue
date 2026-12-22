@@ -12,8 +12,9 @@
 			</h1>
 			<!-- Not for the inbox: it is none of the list of lists, and has no menu there either. -->
 			<ListMenu
-				v-if="list && !inbox"
-				:list="list"
+				v-if="wanted && !inbox"
+				:id="wanted"
+				:key="wanted"
 			/>
 		</div>
 		<p

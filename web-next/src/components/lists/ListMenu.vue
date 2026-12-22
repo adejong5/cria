@@ -1,6 +1,6 @@
 <template>
 	<CMenu
-		v-if="items.length"
+		v-if="list && items.length"
 		:label="`More for ${list.title}`"
 		:items="items"
 		align="end"
@@ -19,7 +19,7 @@
 		:list="list"
 	/>
 	<DepartmentsDialog
-		v-if="ever.departments"
+		v-if="ever.departments && list"
 		v-model:open="storing"
 		:list="list"
 	/>
@@ -32,7 +32,7 @@
 </template>
 
 <script setup lang="ts">
-import {computed, nextTick, reactive, ref} from 'vue'
+import {computed, nextTick, reactive, ref, shallowRef, watch} from 'vue'
 import {useRouter} from 'vue-router'
 import {useSession} from '@/auth/session'
 import {useLists} from '@/client/queries/lists'
@@ -43,28 +43,43 @@ import ShareListDialog from '@/components/lists/ShareListDialog.vue'
 import CMenu from '@/components/ui/CMenu.vue'
 import {useArchiveList} from '@/lists/archive'
 import {type ListAction, menuEntries} from '@/lists/menu'
-import {buildTree, findNode, type List, withoutInbox} from '@/lists/tree'
+import {buildTree, findNode, type List, type ListNode, withoutInbox} from '@/lists/tree'
 
 // What can be done with the list that is looked at, beside its name: the
 // same as its menu in the list of lists has, without the moving, which
 // needs the other lists in sight. A phone shows no list of lists beside a
 // list, so this is where it is changed from there.
 
-const props = defineProps<{list: List}>()
+const props = defineProps<{
+	/** The list's id. The list itself is looked up: the menu outlives it. */
+	id: number
+}>()
 
 const router = useRouter()
+const ever = reactive({edit: false, share: false, departments: false, delete: false})
 const {user} = useSession()
 const lists = useLists()
-const tree = computed(() => withoutInbox(buildTree(lists.data.value ?? []), user.value?.settings?.default_project_id))
-const node = computed(() => findNode(tree.value, props.list.id))
+// The list as it was last seen. Archived or deleted, it is gone from the
+// lists at once, and the menu has still to say what came of it and to
+// leave the page: so it is there for as long as the page asks for this id.
+const last = shallowRef<List>()
+const list = computed(() => lists.data.value?.find(each => each.id === props.id) ?? last.value)
+watch(list, now => {
+	last.value = now
+}, {immediate: true})
 
-const items = computed(() => menuEntries(props.list))
+// Only the dialogs to edit and to delete want the lists as a tree, and
+// most visits open neither.
+const tree = computed(() => ever.edit || ever.delete ? withoutInbox(buildTree(lists.data.value ?? []), user.value?.settings?.default_project_id) : [])
+// A list that was just deleted is no longer in the tree: the dialog keeps what it was opened with.
+const node = shallowRef<ListNode>()
+
+const items = computed(() => list.value ? menuEntries(list.value) : [])
 
 const editing = ref(false)
 const sharing = ref(false)
 const storing = ref(false)
 const deleting = ref(false)
-const ever = reactive({edit: false, share: false, departments: false, delete: false})
 const archive = useArchiveList()
 
 /** A list that is gone can't stay open: on to all the lists. */
@@ -91,9 +106,17 @@ function act(action: ListAction): void {
 			void show('share', sharing)
 			break
 		case 'archive':
-			void archive(props.list).then(done => done && leave())
+			// Left first: the list is gone from the lists as soon as it is
+			// asked to be archived, and its page would say it isn't there
+			// until the server answers. What comes of it is said in a toast.
+			if (list.value) {
+				leave()
+				void archive(list.value)
+			}
 			break
 		case 'delete':
+			ever.delete = true
+			node.value = findNode(tree.value, props.id)
 			void show('delete', deleting)
 			break
 	}
