@@ -6,31 +6,69 @@ Cria needs its own Google Cloud OAuth client to read calendars and create events
 
 Once it is set up, people link their account on the app's **Google Calendar** page, choose there which calendars to show, and see them in the week view. See [Calendar and Google](/guide/calendar).
 
-## 1. Create a Google Cloud project
+Google changes the console's layout from time to time. These steps follow it as of December 2026; the names in bold are the ones on the page.
 
-In the [Google Cloud console](https://console.cloud.google.com/), create a project and enable the **Google Calendar API** for it.
+## 1. Create a project and enable the Calendar API
 
-## 2. Set up the consent screen
+1. Open the [Google Cloud console](https://console.cloud.google.com/) and create a project, or pick one, with the project picker at the top.
+2. Open the [Google Calendar API's page](https://console.cloud.google.com/apis/library/calendar-json.googleapis.com) in the API Library, check that the project is the right one, and choose **Enable**.
 
-Under **Google Auth Platform**, set up the consent screen as an **External** app, and add the scopes Cria uses:
+Do this first: the console offers the scopes of enabled APIs only.
+
+## 2. Set up the Google Auth Platform
+
+What used to be the "OAuth consent screen" is now the **Google Auth Platform**, in the console's menu. Its pages are **Overview**, **Branding**, **Audience**, **Clients**, **Data Access** and **Verification Center**.
+
+The first time, the page says the platform is not configured yet. Choose **Get started** and go through its four steps:
+
+1. **App Information**: an **App name** (people see it when they link) and a **User support email**.
+2. **Audience**: choose **External**. **Internal** is for a Google Workspace organization's own accounts only.
+3. **Contact Information**: an email address for Google to reach you at.
+4. **Finish**: agree to the user data policy, then **Create**.
+
+### Scopes
+
+On **Data Access**, choose **Add or remove scopes** and add the scopes Cria uses. One that isn't in the list goes in the **Manually add scopes** box. Save the page afterwards.
 
 | Scope | What Cria does with it |
 | --- | --- |
-| `.../auth/calendar.events` | Reads the events of the calendars you show, and creates and updates events for timed tasks |
-| `.../auth/calendar.calendarlist.readonly` | Lists your calendars, so that you can choose which to show |
-| `openid`, `email` | Knows which Google account is linked, and its address for invites |
+| `https://www.googleapis.com/auth/calendar.events` | Reads the events of the calendars you show, and creates and updates events for timed tasks |
+| `https://www.googleapis.com/auth/calendar.calendarlist.readonly` | Lists your calendars, so that you can choose which to show |
+| `openid`, `email` (the console lists it as `.../auth/userinfo.email`) | Knows which Google account is linked, and its address for invites |
 
-Then **publish** the app. While it's left in *Testing*, Google ends its links after 7 days and everyone has to link again. You'll see an "unverified app" warning when linking; for a household's own server that's fine.
+### Publish the app
+
+On **Audience**, the publishing status of a new app is **Testing**. Choose **Publish app**, so that it says **In production**.
+
+Left in Testing:
+
+- Only the accounts listed under **Test users** on that page can link, up to 100.
+- Google ends each link seven days after it was made, and everyone has to link again.
+
+Published, the app is still unverified, because Google hasn't reviewed it. That means:
+
+- People see a warning that Google hasn't verified the app when they link, and go on through **Advanced**.
+- No more than 100 Google accounts can ever link, counted over the project's life.
+
+For a household's own server both are fine, and there is no need to send the app for verification.
 
 ## 3. Create the OAuth client
 
-Create an OAuth client of type **Web application**, with this redirect URI:
+1. On **Clients**, choose **Create client**.
+2. **Application type**: **Web application**.
+3. **Name**: anything. Only the console shows it.
+4. Under **Authorized redirect URIs**, choose **Add URI** and enter:
 
-```text
-https://<your Cria address>/api/v2/google/callback
-```
+   ```text
+   https://<your Cria address>/api/v2/google/callback
+   ```
 
-It has to match `service.publicurl` exactly, followed by `api/v2/google/callback`.
+   It has to match `service.publicurl` exactly, followed by `api/v2/google/callback`: the same scheme, the same capitals, no slash at the end. Google takes `https` addresses only, other than `localhost`. **Authorized JavaScript origins** stays empty.
+5. Choose **Create**.
+
+The console now shows the **Client ID** and the **Client secret**. Copy the secret or download the JSON file right away: Google shows the whole secret this once, and only its last four characters afterwards. If it is lost, open the client, add a new secret with **Add secret**, and delete the old one.
+
+A change to the redirect URI can take from five minutes to a few hours to work.
 
 ## 4. Configure Cria
 
