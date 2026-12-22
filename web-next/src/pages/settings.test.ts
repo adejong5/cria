@@ -233,8 +233,12 @@ describe('hours kept free of tasks', () => {
 	const hours = (sent: {method: string, path: string, body: unknown}[]) => sent.filter(each => each.path === '/ai/schedule/hours').map(each => each.body)
 
 	it('are there only where the server finds times', async () => {
+		const asked = vi.spyOn(globalThis, 'fetch')
 		const {wrapper} = await open(home())
-		expect(wrapper.find('[data-section="hours"], #hours, [data-hours]').exists()).toBe(false)
+		expect(wrapper.find('[data-hours]').exists()).toBe(false)
+		// And not asked for either.
+		expect(asked.mock.calls.some(([input]) => String(input instanceof Request ? input.url : input).includes('/ai/schedule/hours'))).toBe(false)
+		asked.mockRestore()
 		const ready = await open(home({}, {ai: {ready: true}}))
 		expect((ready.wrapper.find('[data-hours="sleep_from"]').element as HTMLInputElement).value).toBe('22:00')
 		expect((ready.wrapper.find('[data-hours="sleep_to"]').element as HTMLInputElement).value).toBe('07:00')

@@ -87,7 +87,8 @@ const DAYS: readonly {n: number, label: string}[] = [
 ]
 
 const {ready} = useAi()
-const hours = useHours()
+// Not asked for where the section doesn't show.
+const hours = useHours(ready)
 const saving = useSaveHours()
 const {zone} = useNow()
 const {attempt, said, problem} = useAttempt()

@@ -186,10 +186,11 @@ function hoursOf(read: CriaHours): Hours {
 	}
 }
 
-/** The person's own hours. */
-export function useHours() {
+/** The person's own hours. Not read while wanted is false. */
+export function useHours(wanted: MaybeRefOrGetter<boolean> = true) {
 	return useQuery({
 		queryKey: hoursKey,
+		enabled: () => toValue(wanted),
 		queryFn: async () => hoursOf((await criaAiHoursRead()).data),
 	})
 }

@@ -307,8 +307,10 @@ func plannedTasks(s *xorm.Session, ids []int64, not int64, from, to time.Time) (
 		Join("INNER", "cria_task_schedules", "cria_task_schedules.task_id = tasks.id").
 		Where(builder.Eq{"tasks.done": false, "cria_task_schedules.has_time": true}).
 		And(builder.Neq{"tasks.id": not}).
-		And(builder.Gte{"tasks.due_date": from.Add(-taskevents.DefaultLength)}).
-		And(builder.Lt{"tasks.due_date": to}).
+		// A day's margin: how a time is stored depends on the database and
+		// its time zone. Which are in the stretch is for Go to say, below.
+		And(builder.Gte{"tasks.due_date": from.Add(-24 * time.Hour)}).
+		And(builder.Lt{"tasks.due_date": to.Add(24 * time.Hour)}).
 		And(builder.Or(
 			builder.In("tasks.id", assignedToThem),
 			builder.And(builder.In("tasks.created_by_id", ids), builder.NotIn("tasks.id", assignedToAnyone)),
@@ -320,7 +322,10 @@ func plannedTasks(s *xorm.Session, ids []int64, not int64, from, to time.Time) (
 	}
 	out := make([]span, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, span{row.DueDate, row.DueDate.Add(taskevents.DefaultLength)})
+		each := span{row.DueDate, row.DueDate.Add(taskevents.DefaultLength)}
+		if each.end.After(from) && each.start.Before(to) {
+			out = append(out, each)
+		}
 	}
 	return out, nil
 }

@@ -87,7 +87,7 @@ Things to know:
 
 `GET` and `PUT /api/v2/ai/schedule/hours` read and replace the user's own hours: `sleep_from`, `sleep_to`, `work_from`, `work_to` in minutes after midnight, `work_days` (0 is Sunday), `timezone` and `shared`. Someone who has saved none sleeps from 22:00 to 7:00 and has no working hours. They are kept in `cria_hours`.
 
-It answers 403 for a task the user may not change, 422 (code 90076) for a length under 15 or over 480 minutes, 422 (90075) for hours that are none, 422 (90078) for a task given to more than ten people, 429 (90077) while another request of the same person's is under way, 503 (90060) without a language model, and 502 (90061) when the model gave no answer.
+It answers 403 for a task the user may not change, 422 (code 90076) for a length under 15 or over 480 minutes, 422 (90075) for hours with a time that isn't 0 to 1439 or a working day that isn't 0 to 6 or is there twice, 422 (90078) for a task given to more than ten people, 429 (90077) while another request of the same person's is under way, 503 (90060) without a language model, and 502 (90061) when the model gave no answer.
 
 `TestLiveTimes` in `pkg/cria/findtime` is the test set: tasks whose words say what time suits them, and the kind of time that should come first.
 
