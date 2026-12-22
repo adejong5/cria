@@ -173,6 +173,19 @@ func TestGuessOnce(t *testing.T) {
 		assert.Equal(t, 2, f.Questions())
 	})
 
+	t.Run("a name that is long only by its spaces and signs is the same item, and one too long is not asked about", func(t *testing.T) {
+		says("Produce")
+		before := f.Questions()
+		// A new item, first asked about with a padded name: asked, and kept under the item's name.
+		padded := "Spelt   flour" + strings.Repeat(" ", 120) + "!"
+		assert.Equal(t, "Produce", guess(store, padded))
+		assert.Equal(t, "Produce", guess(store, "spelt flour"))
+		assert.Equal(t, before+1, f.Questions())
+		// Too long for an item: not asked about, and nothing is kept for it.
+		assert.Empty(t, guess(store, strings.Repeat("spelt flour ", 20)))
+		assert.Equal(t, before+1, f.Questions())
+	})
+
 	t.Run("that the model named none is kept too", func(t *testing.T) {
 		says("")
 		before := f.Questions()
