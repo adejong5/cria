@@ -106,18 +106,20 @@ function act(action: ListAction): void {
 			void show('share', sharing)
 			break
 		case 'archive':
-			// Left first: the list is gone from the lists as soon as it is
-			// asked to be archived, and its page would say it isn't there
-			// until the server answers. What comes of it is said in a toast.
+			// Left once the server has taken it: a list it won't archive
+			// is put back, and whoever asked is still on its page.
 			if (list.value) {
-				leave()
-				void archive(list.value)
+				void archive(list.value).then(done => done && leave())
 			}
 			break
 		case 'delete':
+			// Set before the list is looked for: the tree is only built once a dialog wants it.
 			ever.delete = true
 			node.value = findNode(tree.value, props.id)
-			void show('delete', deleting)
+			// A list that is gone from the lists meanwhile has nothing to delete.
+			if (node.value) {
+				void show('delete', deleting)
+			}
 			break
 	}
 }

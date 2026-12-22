@@ -114,8 +114,8 @@ describe('ListMenu', () => {
 		toasts.unmount()
 	})
 
-	it('says so when the server won\'t archive the list, and says nothing of an archived one', async () => {
-		const {wrapper} = await menuOf(some(), 2)
+	it('stays on the list when the server won\'t archive it, and says so', async () => {
+		const {wrapper, router} = await menuOf(some(), 2)
 		mounted = wrapper
 		const toasts = mount(CToasts, {attachTo: document.body})
 		vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response(JSON.stringify({title: 'Forbidden', status: 403, detail: 'This list is not yours to archive.'}), {status: 403, headers: {'Content-Type': 'application/problem+json'}}))))
@@ -123,6 +123,8 @@ describe('ListMenu', () => {
 		// The server's own words, when it has some.
 		expect(toasts.text()).toContain('This list is not yours to archive.')
 		expect(toasts.text()).not.toContain('is archived')
+		// And whoever asked is still on the list's page.
+		expect(router.currentRoute.value.name).toBe('list')
 		toasts.unmount()
 	})
 

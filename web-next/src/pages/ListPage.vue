@@ -24,8 +24,9 @@
 		>
 			{{ sayProblem(lists.error.value, 'The list couldn\'t be loaded.') }}
 		</p>
+		<!-- Not while a change is on its way: a list being archived is gone from the lists until the server answers. -->
 		<p
-			v-else-if="lists.isSuccess.value && !list"
+			v-else-if="lists.isSuccess.value && !list && !changing"
 			class="px-1 text-muted"
 		>
 			It may have been deleted or archived, or it isn't shared with you.
@@ -41,6 +42,7 @@
 
 <script setup lang="ts">
 import {computed} from 'vue'
+import {useIsMutating} from '@tanstack/vue-query'
 import {useRoute} from 'vue-router'
 import {useSession} from '@/auth/session'
 import {sayProblem} from '@/client/problem'
@@ -60,7 +62,8 @@ const inbox = computed(() => route.name === 'inbox')
 const wanted = computed(() => inbox.value ? user.value?.settings?.default_project_id : Number(route.params.id))
 const list = computed(() => lists.data.value?.find(each => each.id === wanted.value))
 const colour = computed(() => cssColour(list.value?.hex_color))
-const heading = computed(() => inbox.value ? 'Inbox' : list.value?.title ?? (lists.isSuccess.value ? 'This list isn\'t here' : ''))
+const changing = useIsMutating()
+const heading = computed(() => inbox.value ? 'Inbox' : list.value?.title ?? (lists.isSuccess.value && !changing.value ? 'This list isn\'t here' : ''))
 
 // The tab says the list's name; the inbox's is the screen's own.
 useTabTitle(() => inbox.value ? undefined : list.value?.title)
