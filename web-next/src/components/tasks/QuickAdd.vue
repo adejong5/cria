@@ -515,7 +515,9 @@ async function heard(): Promise<void> {
 	writing.value = true
 	let text: string
 	try {
-		text = await transcribe(await taken.stop())
+		// A clip with nothing in it (two quick taps) is not sent: nothing was heard.
+		const clip = await taken.stop()
+		text = clip.size ? await transcribe(clip) : ''
 	} catch (error) {
 		problem.value = `${sayProblem(error, 'What you said couldn\'t be written down.')} You can type it instead.`
 		return
