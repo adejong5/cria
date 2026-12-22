@@ -412,6 +412,10 @@ func TestFind(t *testing.T) {
 		other.Username = "user1"
 		assert.False(t, findtime.SharesWith(kept, other), "another account that took the name")
 		assert.True(t, findtime.SharesWith(kept, person(t, 1)))
+		// A bot is none to share with, whatever it is named: its owner can name it anew.
+		bot := person(t, 1)
+		bot.BotOwnerID = 3
+		assert.False(t, findtime.SharesWith(kept, bot))
 		// Saving the hours again keeps whose it is.
 		require.NoError(t, saveHours(t, 2, theirs))
 		assert.False(t, findtime.SharesWith(hoursOf(t, 2), other))

@@ -156,7 +156,7 @@ func RegisterCriaAIRoutes(api huma.API) {
 	Register(api, huma.Operation{
 		OperationID: "cria-ai-hours-update",
 		Summary:     "Set the hours you keep free of tasks",
-		Description: "Replaces the hours the user sleeps and works. They count when the user has a time found, and when someone the user names in shared_with has one found for a task that is given to the user. Fails with 422 for a time that is not 0 to 1439 minutes after midnight, with 422 and code 90075 for a working day that is not 0 to 6 or is there twice or a username of more than 250 characters, and with 422 and code 90003 for a time zone that is none. For users: a link share gets an error.",
+		Description: "Replaces the hours the user sleeps and works. They count when the user has a time found, and when someone the user names in shared_with has one found for a task that is given to the user. Fails with 422 for a time that is not 0 to 1439 minutes after midnight, with 422 and code 90075 for a working day that is not 0 to 6 or is there twice or a username of more than 250 characters, with 409 and code 90080 when the hours were written by something else while they were saved (send them again), and with 422 and code 90003 for a time zone that is none. For users: a link share gets an error.",
 		Method:      http.MethodPut,
 		Path:        "/ai/schedule/hours",
 		Tags:        tags,

@@ -84,3 +84,16 @@ func (*ErrTooOften) Error() string {
 func (err *ErrTooOften) HTTPError() web.HTTPError {
 	return web.HTTPError{HTTPCode: http.StatusTooManyRequests, Code: ai.ErrCodeFindTooOften, Message: err.Error()}
 }
+
+// ErrHoursChanged means a person's hours were written by something else
+// every time a save read them: the save is to be sent again.
+type ErrHoursChanged struct{}
+
+func (*ErrHoursChanged) Error() string {
+	return "the hours were changed while they were being saved: save them again"
+}
+
+// HTTPError holds the http error description
+func (err *ErrHoursChanged) HTTPError() web.HTTPError {
+	return web.HTTPError{HTTPCode: http.StatusConflict, Code: ai.ErrCodeHoursChanged, Message: err.Error()}
+}

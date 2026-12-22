@@ -154,6 +154,9 @@ func SaveHours(userID int64, hours *Hours) error {
 	for tries := 0; errors.Is(err, errChanged) && tries < 3; tries++ {
 		added, err = saveHours(hours)
 	}
+	if errors.Is(err, errChanged) {
+		return &ErrHoursChanged{}
+	}
 	if err == nil || !added {
 		return err
 	}
@@ -322,8 +325,15 @@ func (h *Hours) taken(from, to time.Time, zone *time.Location) []span {
 // they first did. An account made since, with a name that came free,
 // is not who they meant. first says that this is the first time someone
 // with the name asks: who it is is to be kept (bind), so that an account
-// that takes the name later is not them either.
+// that takes the name later is not them either. What is left is an
+// account that an administrator of the server renames to a listed name
+// before its person first asks: an administrator's own doing.
 func (h *Hours) sharesWith(asker *user.User) (shares, first bool) {
+	// A bot is none to share with: it has no days of its own to plan, and
+	// its owner can give it another name, one that is on someone's list.
+	if asker.IsBot() {
+		return false, false
+	}
 	for _, share := range h.Shared {
 		if share.Name != asker.Username {
 			continue
