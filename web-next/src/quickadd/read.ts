@@ -125,6 +125,17 @@ function dueFrom(text: string, now: Date): {due: ReadDue, rest: string, timeAlon
 	}
 }
 
+/** Whether the date's reader takes a day or a time from the very start of some words: "at 9am", and not "at risk" or "report tomorrow". */
+function datedFirst(words: string, now: Date): boolean {
+	const {date, newText} = parseDate(words, new Date(now))
+	if (date === null || Number.isNaN(date.getTime())) {
+		return false
+	}
+	// It took the first of the words when what it left begins with another.
+	const first = (text: string) => text.trim().split(/\s+/)[0]
+	return first(words) !== first(newText)
+}
+
 /**
  * When a task that repeats is first due: the rule's first day, counted
  * from the day the line says, or from the day a line without one is for.
@@ -211,7 +222,7 @@ export function read(line: string, style: Style, known: Known, skipped: Skipped 
 	// Before the date: "every 17th" is a repeat, and not the 17th alone.
 	// Without a date there is nothing to repeat from, so a date that was
 	// taken back takes the repeat with it.
-	const repeat = skipped.due ? null : repeatFrom(text)
+	const repeat = skipped.due ? null : repeatFrom(text, words => datedFirst(words, now))
 	// A repeat that was taken back is words of the title, all of them: they
 	// are kept from the date's reader, which would take "17th" for a date.
 	const held = repeat === null ? '' : text.slice(repeat.at, repeat.at + repeat.length)

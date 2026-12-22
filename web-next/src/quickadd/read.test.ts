@@ -197,7 +197,12 @@ describe('reading a line', () => {
 		// Nor is a number a day or a time for being a number.
 		expect(due('Prep weekly 1:1 notes')).toMatchObject({title: 'Prep weekly 1:1 notes', due: null, repeat: null})
 		expect(due('Send the weekly 2 reports')).toMatchObject({title: 'Send the weekly 2 reports', repeat: null})
-		expect(due('Backup weekly 9:30')).toMatchObject({repeat: {unit: 'WEEKLY'}})
+		expect(due('Backup weekly at 9:30')).toMatchObject({title: 'Backup', due: {minutes: 9 * 60 + 30}, repeat: {unit: 'WEEKLY'}})
+		// What follows is a day or a time when the date's reader takes it for one, and only then.
+		expect(due('Prep the weekly May update')).toMatchObject({title: 'Prep the weekly May update', due: null, repeat: null})
+		expect(due('Draft the monthly June report')).toMatchObject({title: 'Draft the monthly June report', due: null, repeat: null})
+		expect(due('Backup weekly tues')).toMatchObject({title: 'Backup weekly tues', due: null, repeat: null})
+		expect(due('Pay every 17 at risk accounts')).toMatchObject({title: 'Pay every 17 at risk accounts', repeat: null})
 		expect(due('Work every monday from 9 to 5')).toMatchObject({title: 'Work from 9 to 5'})
 		expect(due('Check the weekly monitor')).toMatchObject({title: 'Check the weekly monitor', due: null, repeat: null})
 		expect(due('Prepare the weekly decks')).toMatchObject({title: 'Prepare the weekly decks', due: null, repeat: null})
