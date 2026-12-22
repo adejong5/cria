@@ -270,7 +270,7 @@ func Transcribe(ctx context.Context, user int64, clip io.ReadSeeker, contentType
 
 	body, formType, length, err := form(clip, size, kind, model, language)
 	if err != nil {
-		return "", err
+		return failed("The clip couldn't be made ready for the speech-to-text server: " + err.Error())
 	}
 	text, why := send(ctx, base, body, formType, length)
 	if why != "" {
@@ -281,8 +281,10 @@ func Transcribe(ctx context.Context, user int64, clip io.ReadSeeker, contentType
 
 // form is the request the speech server takes for a clip of a size: its
 // body, what kind of body it is, and how long. The clip is sent as it is
-// read, between the form's start and its end: it is in memory once, where
-// the request that brought it has it.
+// read, between the form's start and its end, and so is not copied here.
+// (Where the request that brought it has it is the web server's doing: a
+// clip of more than a few kilobytes waits in a temporary file, which is
+// removed when the request ends.)
 func form(clip io.Reader, size int64, kind, model, language string) (body io.Reader, contentType string, length int64, err error) {
 	fields := map[string]string{"model": model, "response_format": "json"}
 	if language != "" {
