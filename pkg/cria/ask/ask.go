@@ -206,7 +206,6 @@ func gather(s *xorm.Session, u *user.User) (*has, error) {
 	return out, nil
 }
 
-// names are the titles of things, each once.
 // idsNamed are the ids of all that have a name, capitals aside, as a filter
 // takes several: "3,7". Empty when nothing has it.
 func idsNamed[T any](all []T, name string, of func(T) (int64, string)) string {
@@ -219,6 +218,7 @@ func idsNamed[T any](all []T, name string, of func(T) (int64, string)) string {
 	return strings.Join(ids, ",")
 }
 
+// names are the titles of things, each once.
 func names[T any](all []T, of func(T) string) []string {
 	out := make([]string, 0, len(all))
 	for _, each := range all {
@@ -296,6 +296,14 @@ type found struct {
 	Labels    []string `json:"labels,omitempty"`
 	Repeats   bool     `json:"repeats,omitempty"`
 	Notes     string   `json:"notes,omitempty"`
+}
+
+// searched is what a search gives the model: how many tasks match, and
+// the first of them.
+type searched struct {
+	Total int64   `json:"total"`
+	Shown int     `json:"shown"`
+	Tasks []found `json:"tasks"`
 }
 
 var priorities = map[int64]string{4: "p1", 3: "p2", 2: "p3"}
@@ -511,7 +519,7 @@ func (l *looking) lookUp(q *search) any {
 		log.Errorf("[Cria AI] A search for a question failed: %s", err)
 		return map[string]string{"error": "the search failed"}
 	}
-	return map[string]any{"total": total, "shown": len(rows), "tasks": rows}
+	return &searched{Total: total, Shown: len(rows), Tasks: rows}
 }
 
 // get reads one task as the person. One they can't see is the same to
@@ -578,6 +586,20 @@ func (l *looking) use(call ai.ToolCall) string {
 	out, err := json.Marshal(result)
 	if err != nil {
 		return `{"error":"the result couldn't be written"}`
+	}
+	// A search that found more than the model can still hold gives the
+	// first of what it found: how many there are in all stays said.
+	if found, ok := result.(*searched); ok {
+		for err == nil && l.given+len(out) > l.room && len(found.Tasks) > 1 {
+			last := found.Tasks[len(found.Tasks)-1]
+			delete(l.found, last.ID)
+			found.Tasks = found.Tasks[:len(found.Tasks)-1]
+			found.Shown = len(found.Tasks)
+			out, err = json.Marshal(found)
+		}
+		if err != nil {
+			return `{"error":"the result couldn't be written"}`
+		}
 	}
 	// Past what the model can hold, it is told to answer from what it has.
 	// The tasks of a result that isn't given are none it may name.

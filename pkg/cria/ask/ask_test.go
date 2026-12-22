@@ -368,6 +368,30 @@ func TestQuestion(t *testing.T) {
 		assert.Equal(t, int64(1), got.Tasks[0].ID)
 	})
 
+	t.Run("a search that found more than there is room for gives the first of it", func(t *testing.T) {
+		all := `search_tasks {"status":"any"}`
+		_, asked, err := talk(t, f, me, "x", uses(all), aitest.Text("These.\nTASKS: none"))
+		require.NoError(t, err)
+		whole := results(asked)[0]
+		first := ids(t, whole)
+		require.Len(t, first, 20)
+		defer ask.GiveAtMost(len(whole) / 2)()
+
+		got, asked, err := talk(t, f, me, "x", uses(all), aitest.Text(fmt.Sprintf("These.\nTASKS: #%d #%d", first[0], first[19])))
+		require.NoError(t, err)
+		part := results(asked)[0]
+		assert.LessOrEqual(t, len(part), len(whole)/2)
+		shown := ids(t, part)
+		assert.Equal(t, first[:len(shown)], shown, "the first of them, in their order")
+		assert.Greater(t, len(shown), 3)
+		assert.Less(t, len(shown), 20)
+		total, _, _ := strings.Cut(whole, `,"shown"`)
+		assert.True(t, strings.HasPrefix(part, fmt.Sprintf(`%s,"shown":%d,`, total, len(shown))), "how many there are in all is still said: %s", part[:40])
+		// The last of the twenty wasn't given, and is none the answer may name.
+		require.Len(t, got.Tasks, 1)
+		assert.Equal(t, first[0], got.Tasks[0].ID)
+	})
+
 	t.Run("how much the tools give follows the model's context", func(t *testing.T) {
 		defer ai.KeyContextSize.Set(ai.KeyContextSize.Get())
 		ai.KeyContextSize.Set(0)
