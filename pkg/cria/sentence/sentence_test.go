@@ -180,6 +180,21 @@ func TestRead(t *testing.T) {
 		// And who it can be given to is that list's.
 		assert.Empty(t, got.Assignees)
 		assert.Equal(t, []string{sentence.FieldAssignees}, got.LeftOut)
+
+		// A list that wasn't asked about beforehand is asked when the task goes there.
+		delete(known.PeopleOf, 3)
+		var later []int64
+		known.Later = func(list int64) map[int64]bool {
+			later = append(later, list)
+			return map[int64]bool{2: true}
+		}
+		got = readIn(2, "eggs in groceries for sam and alex", map[string]any{"title": "Eggs", "list": "Groceries", "assignees": []string{"sam", "alex"}})
+		assert.Equal(t, []sentence.PreviewPerson{{ID: 2, Username: "sam", Name: "Sam Lee"}}, got.Assignees)
+		assert.Equal(t, []string{sentence.FieldAssignees}, got.LeftOut, "alex is none of that list's")
+		assert.Equal(t, []int64{3}, later, "once, and only that list")
+		// Nobody to give it to: nothing is asked.
+		readIn(2, "eggs in groceries", map[string]any{"title": "Eggs", "list": "Groceries"})
+		assert.Len(t, later, 1)
 	})
 
 	t.Run("the day and the time", func(t *testing.T) {

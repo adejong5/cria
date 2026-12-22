@@ -22,15 +22,21 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"code.vikunja.io/api/pkg/db"
+	"code.vikunja.io/api/pkg/log"
 	"code.vikunja.io/api/pkg/models"
 	"code.vikunja.io/api/pkg/user"
 
 	"xorm.io/xorm"
 )
 
+// maxLists is how many lists the model is given to pick from. A person
+// with more has the rest left out: the list a task goes to by default is
+// fetched by itself then, and a list past that can't be named.
+var maxLists = 200
+
 const (
-	// maxLists and maxLabels are how many of each the model is given to pick from.
-	maxLists  = 200
+	// maxLabels is how many labels the model is given to pick from.
 	maxLabels = 200
 	// maxPeople is how many people the model is given to pick from, and
 	// maxListsAsked how many lists are asked whom their tasks can be given
@@ -44,7 +50,9 @@ const (
 // whom a task can be given to. That is asked of the lists the task can
 // end up in: the one it goes to by default, first, and the ones the
 // sentence names. A list the sentence doesn't name is never the task's
-// (see check), so who its tasks can be given to is not asked.
+// (see check), so who its tasks can be given to is not asked. Where the
+// sentence names more lists than are asked about, the one the task ends
+// up in is asked about afterwards (Known.Later).
 func Gather(s *xorm.Session, u *user.User, defaultList int64, text string) (*Known, error) {
 	known := &Known{PeopleOf: map[int64]map[int64]bool{}, Self: u.Username}
 
@@ -56,6 +64,7 @@ func Gather(s *xorm.Session, u *user.User, defaultList int64, text string) (*Kno
 	if !ok {
 		return nil, fmt.Errorf("projects.ReadAll returned unexpected type %T", found)
 	}
+	writable := map[int64]*models.Project{}
 	var first, named []*models.Project
 	for _, project := range projects {
 		// A saved filter has an id below zero, and takes no tasks.
@@ -64,6 +73,7 @@ func Gather(s *xorm.Session, u *user.User, defaultList int64, text string) (*Kno
 		}
 		title := strings.TrimSpace(project.Title)
 		known.Lists = append(known.Lists, List{ID: project.ID, Title: title})
+		writable[project.ID] = project
 		switch {
 		case project.ID == defaultList:
 			first = append(first, project)
@@ -77,28 +87,23 @@ func Gather(s *xorm.Session, u *user.User, defaultList int64, text string) (*Kno
 	slices.SortStableFunc(named, func(a, b *models.Project) int {
 		return cmp.Compare(utf8.RuneCountInString(strings.TrimSpace(b.Title)), utf8.RuneCountInString(strings.TrimSpace(a.Title)))
 	})
+	// The list the task goes to by default, when the person has more lists than were read.
+	if len(first) == 0 && defaultList > 0 && len(projects) >= maxLists {
+		own, err := defaultOf(s, u, defaultList)
+		if err != nil {
+			return nil, err
+		}
+		if own != nil {
+			known.Lists = append(known.Lists, List{ID: own.ID, Title: strings.TrimSpace(own.Title)})
+			writable[own.ID] = own
+			first = append(first, own)
+		}
+	}
 	asked := slices.Concat(first, named)
 
-	labels, _, _, err := models.GetLabelsForUser(s, u, nil, 1, maxLabels)
-	if err != nil {
-		return nil, fmt.Errorf("the labels of user %d: %w", u.ID, err)
+	if known.Labels, err = labelsOf(s, u); err != nil {
+		return nil, err
 	}
-	seen := map[int64]bool{}
-	var others []PreviewLabel
-	for _, label := range labels {
-		if seen[label.ID] {
-			continue
-		}
-		seen[label.ID] = true
-		each := PreviewLabel{ID: label.ID, Title: strings.TrimSpace(label.Title)}
-		// The person's own label of a name before someone else's.
-		if label.CreatedByID == u.ID {
-			known.Labels = append(known.Labels, each)
-		} else {
-			others = append(others, each)
-		}
-	}
-	known.Labels = append(known.Labels, others...)
 
 	people := map[int64]bool{}
 	for i, project := range asked {
@@ -119,5 +124,68 @@ func Gather(s *xorm.Session, u *user.User, defaultList int64, text string) (*Kno
 		}
 		known.PeopleOf[project.ID] = of
 	}
+	known.Later = func(list int64) map[int64]bool { return peopleLater(u, writable[list]) }
 	return known, nil
+}
+
+// defaultOf reads the list a task goes to by default by itself: nil when
+// it isn't there, is archived, or is none the person can add tasks to.
+func defaultOf(s *xorm.Session, u *user.User, id int64) (*models.Project, error) {
+	own, err := models.GetProjectSimpleByID(s, id)
+	if err != nil || own.IsArchived {
+		return nil, nil //nolint:nilerr // a list that isn't there is no default, and no error of the sentence's
+	}
+	can, err := own.CanWrite(s, u)
+	if err != nil {
+		return nil, fmt.Errorf("the default list %d: %w", id, err)
+	}
+	if !can {
+		return nil, nil
+	}
+	return own, nil
+}
+
+// labelsOf are the labels a person can put on a task, each once: their
+// own of a name before someone else's.
+func labelsOf(s *xorm.Session, u *user.User) ([]PreviewLabel, error) {
+	labels, _, _, err := models.GetLabelsForUser(s, u, nil, 1, maxLabels)
+	if err != nil {
+		return nil, fmt.Errorf("the labels of user %d: %w", u.ID, err)
+	}
+	seen := map[int64]bool{}
+	var own, others []PreviewLabel
+	for _, label := range labels {
+		if seen[label.ID] {
+			continue
+		}
+		seen[label.ID] = true
+		each := PreviewLabel{ID: label.ID, Title: strings.TrimSpace(label.Title)}
+		if label.CreatedByID == u.ID {
+			own = append(own, each)
+		} else {
+			others = append(others, each)
+		}
+	}
+	return append(own, others...), nil
+}
+
+// peopleLater asks whom a list's tasks can be given to when the model's
+// answer is there, and so in a session of its own: the one the rest was
+// read in is closed by then. Nil for a list that is none of the person's.
+func peopleLater(u *user.User, project *models.Project) map[int64]bool {
+	if project == nil {
+		return nil
+	}
+	s := db.NewReadSession()
+	defer s.Close()
+	users, err := models.ListUsersFromProject(s, project, u, "")
+	if err != nil {
+		log.Errorf("[Cria AI] The people of list %d couldn't be read: %s", project.ID, err)
+		return nil
+	}
+	of := make(map[int64]bool, len(users))
+	for _, each := range users {
+		of[each.ID] = true
+	}
+	return of
 }

@@ -95,8 +95,12 @@ type Known struct {
 	Labels []PreviewLabel
 	// People is everyone a task of one of the lists can be given to.
 	People []PreviewPerson
-	// PeopleOf says, for a list, whom its tasks can be given to.
+	// PeopleOf says, for a list, whom its tasks can be given to: for the
+	// lists that were asked about beforehand.
 	PeopleOf map[int64]map[int64]bool
+	// Later asks the same of a list that wasn't, when the task turns out
+	// to go there. Nil: there is no asking later.
+	Later func(list int64) map[int64]bool
 	// Self is the person's own username.
 	Self string
 }
@@ -373,15 +377,7 @@ func check(known *Known, defaultList int64, text string, model *said, now time.T
 	if list == 0 {
 		list = defaultList
 	}
-	for _, username := range model.Assignees {
-		person, ok := named(known.People, strings.TrimSpace(username), func(p PreviewPerson) string { return p.Username })
-		switch {
-		case !ok, !known.PeopleOf[list][person.ID]:
-			leaveOut(FieldAssignees)
-		case !slices.Contains(out.Assignees, person):
-			out.Assignees = append(out.Assignees, person)
-		}
-	}
+	out.Assignees = given(known, list, model.Assignees, func() { leaveOut(FieldAssignees) })
 
 	for _, title := range model.Labels {
 		label, ok := named(known.Labels, strings.TrimSpace(title), func(l PreviewLabel) string { return l.Title })
@@ -456,6 +452,27 @@ func first(rule string, now time.Time) time.Time {
 	}
 	// The rule's own first day: a start that isn't one of its days doesn't count.
 	return set.After(today, true)
+}
+
+// given are the people the model named that the tasks of a list can be
+// given to. For one that is nobody, or none of that list's, leaveOut is
+// called. A list that wasn't asked about beforehand is asked now.
+func given(known *Known, list int64, usernames []string, leaveOut func()) []PreviewPerson {
+	out := []PreviewPerson{}
+	allowed, asked := known.PeopleOf[list]
+	if !asked && known.Later != nil && list != 0 && len(usernames) > 0 {
+		allowed = known.Later(list)
+	}
+	for _, username := range usernames {
+		person, ok := named(known.People, strings.TrimSpace(username), func(p PreviewPerson) string { return p.Username })
+		switch {
+		case !ok, !allowed[person.ID]:
+			leaveOut()
+		case !slices.Contains(out, person):
+			out = append(out, person)
+		}
+	}
+	return out
 }
 
 // named finds one of what the person has by the name the model said: as

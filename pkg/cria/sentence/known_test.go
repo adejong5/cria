@@ -99,6 +99,28 @@ func TestGather(t *testing.T) {
 		assert.ElementsMatch(t, []int64{19, 10, 11, 14, 16, 17}, asked)
 	})
 
+	t.Run("a list past the few is asked about afterwards, when the task goes there", func(t *testing.T) {
+		known := gather(t, 1, 19, "test1 test7 test8 test10 test11 test14 test15 test16 test17")
+		assert.NotContains(t, known.PeopleOf, int64(7))
+		assert.Equal(t, map[int64]bool{1: true, 6: true}, known.Later(7))
+		assert.Nil(t, known.Later(2), "a list that is none of theirs")
+	})
+
+	t.Run("the default list is read by itself when the person has more lists than are read", func(t *testing.T) {
+		defer sentence.ListsAtMost(3)()
+		known := gather(t, 1, 19, "water the plants")
+		lists, _, people := ids(known)
+		// Of the first three that were read, one is a list they can add to.
+		assert.Equal(t, []int64{1, 19}, lists)
+		assert.Contains(t, known.PeopleOf, int64(19))
+		assert.Equal(t, int64(1), people[0])
+		// One they can only read, or that isn't there, is no list to add to.
+		lists, _, _ = ids(gather(t, 1, 9, "water the plants"))
+		assert.NotContains(t, lists, int64(9))
+		lists, _, _ = ids(gather(t, 1, 99999, "water the plants"))
+		assert.Equal(t, []int64{1}, lists)
+	})
+
 	t.Run("the list a task goes to is asked about first, whichever it is", func(t *testing.T) {
 		_, _, people := ids(gather(t, 1, 19, "water the plants in test1"))
 		assert.Equal(t, []int64{1, 2, 3}, people[:3])
