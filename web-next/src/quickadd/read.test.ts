@@ -18,8 +18,8 @@ afterEach(() => vi.useRealTimers())
 describe('reading a line', () => {
 	it('reads the guide\'s example in both sets of shortcuts', () => {
 		const expected = {title: 'Pick up the dry cleaning', due: {day: '2026-12-19', minutes: 17 * 60, instant: null}, list: 'House', priority: 3, labels: ['errands'], people: []}
-		expect(read('Pick up the dry cleaning tomorrow at 5pm *errands +House !3', 'vikunja', known, NOTHING_SKIPPED, NOW)).toEqual(expected)
-		expect(read('Pick up the dry cleaning tomorrow at 5pm @errands #House !3', 'todoist', known, NOTHING_SKIPPED, NOW)).toEqual(expected)
+		expect(read('Pick up the dry cleaning tomorrow at 5pm *errands +House !2', 'vikunja', known, NOTHING_SKIPPED, NOW)).toEqual(expected)
+		expect(read('Pick up the dry cleaning tomorrow at 5pm @errands #House !2', 'todoist', known, NOTHING_SKIPPED, NOW)).toEqual(expected)
 	})
 
 	it.each([
@@ -70,8 +70,8 @@ describe('reading a line', () => {
 	})
 
 	it('reads lists, labels, people and priority in each set of shortcuts', () => {
-		expect(read('Plan *a *b +Work @sam !5', 'vikunja', known)).toEqual({title: 'Plan', due: null, list: 'Work', priority: 5, labels: ['a', 'b'], people: ['sam']})
-		expect(read('Plan @a @b #Work +sam !5', 'todoist', known)).toEqual({title: 'Plan', due: null, list: 'Work', priority: 5, labels: ['a', 'b'], people: ['sam']})
+		expect(read('Plan *a *b +Work @sam !1', 'vikunja', known)).toEqual({title: 'Plan', due: null, list: 'Work', priority: 4, labels: ['a', 'b'], people: ['sam']})
+		expect(read('Plan @a @b #Work +sam !1', 'todoist', known)).toEqual({title: 'Plan', due: null, list: 'Work', priority: 4, labels: ['a', 'b'], people: ['sam']})
 		expect(read('Plan #"My list" @\'two words\'', 'todoist', known)).toMatchObject({title: 'Plan', list: 'My list', labels: ['two words']})
 	})
 
@@ -98,6 +98,17 @@ describe('reading a line', () => {
 	it('reads nothing from a line in quotes, or one that would have no title left', () => {
 		expect(read('"Buy milk tomorrow #Work"', 'todoist', known)).toEqual({title: 'Buy milk tomorrow #Work', due: null, list: null, priority: null, labels: [], people: []})
 		expect(read(' tomorrow #Work ', 'todoist', known)).toEqual({title: 'tomorrow #Work', due: null, list: null, priority: null, labels: [], people: []})
+	})
+
+	it('reads "!1" to "!4" as P1 to P4, and leaves any other number as words', () => {
+		const said = (line: string) => [read(line, 'todoist', known).title, read(line, 'todoist', known).priority]
+		expect(said('Plan !1')).toEqual(['Plan', 4])
+		expect(said('Plan !2')).toEqual(['Plan', 3])
+		expect(said('Plan !3')).toEqual(['Plan', 2])
+		// P4 is no priority: it is read, and says none.
+		expect(said('Plan !4')).toEqual(['Plan', 0])
+		expect(said('Plan !5')).toEqual(['Plan !5', null])
+		expect(said('Plan !0')).toEqual(['Plan !0', null])
 	})
 
 	it('leaves words for repeating and "!0" in the title', () => {

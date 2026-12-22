@@ -64,7 +64,7 @@ const label = computed(() => shown.value && shown.value.id !== inbox.value ? `Ad
 
 const example = computed(() => {
 	const prefixes = prefixesOf(styleOf(user.value?.settings?.frontend_settings))
-	return prefixes ? `Milk tomorrow at 5pm ${prefixes.project}Groceries ${prefixes.label}errands !3` : 'Milk'
+	return prefixes ? `Milk tomorrow at 5pm ${prefixes.project}Groceries ${prefixes.label}errands !2` : 'Milk'
 })
 
 // Q opens it, from anywhere but a place that is typed in or a dialog.

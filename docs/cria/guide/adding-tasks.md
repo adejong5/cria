@@ -5,7 +5,7 @@
 Type a task the way you'd say it, and Cria picks out the details as you type. What it understood shows as chips below the line, so you can see it before you save.
 
 ```text
-Pick up the dry cleaning tomorrow at 5pm @errands #House !3
+Pick up the dry cleaning tomorrow at 5pm @errands #House !2
 ```
 
 That makes a task called "Pick up the dry cleaning", due tomorrow at 5 PM, labelled *errands*, in the House list, with high priority.
@@ -48,12 +48,14 @@ Until you choose, the two apps differ: the classic app reads Vikunja style, and 
 | Label | `*errands` | `@errands` |
 | List | `+House` | `#House` |
 | Assignee | `@name` | `+name` |
-| Priority | `!1` to `!5` | `!1` to `!5` |
+| Priority | `!1` to `!4` | `!1` to `!4` |
 
 A name of several words goes in quotes: `#"Grocery run"`. An assignee is written by username, and has to be someone the list is shared with.
 
-::: warning Priority numbers run the other way
-In quick add, `!1` is the lowest priority and `!5` the highest. That's the opposite of Todoist, where P1 is the most urgent. The chip shows the priority the way Cria does everywhere else: `!4` and `!5` are P1, `!3` is P2, `!1` and `!2` are P3.
+The number after `!` is the priority as Cria shows it: `!1` is P1, the most urgent, `!2` is P2, `!3` is P3, and `!4` is P4, no priority.
+
+::: warning The classic app counts the other way
+In the classic app's quick add, `!1` is the lowest priority and `!5` the highest.
 :::
 
 Words like "every week" aren't read yet. Repeating tasks are set up on the task itself.

@@ -3,6 +3,8 @@ import {getItemsFromPrefix} from '@upstream/modules/quickAddMagic/prefixParser'
 import {getPriority} from '@upstream/modules/quickAddMagic/priorityParser'
 import {cleanupItemText} from '@upstream/modules/quickAddMagic/textCleanup'
 import {prefixesOf, type Style} from '@/quickadd/style'
+import {priorityOf} from '@/tasks/edit'
+import type {Level} from '@/tasks/task'
 import type {Day} from '@/tasks/days'
 
 // What a line of text says about the task it is to become: "Milk tomorrow
@@ -32,7 +34,7 @@ export interface Read {
 	due: ReadDue | null
 	/** The list's name, as it was typed. */
 	list: string | null
-	/** As the server counts it: 1 (low) to 5. */
+	/** As the server counts it: 0 (none), then 2 (medium) to 4 (urgent). */
 	priority: number | null
 	labels: string[]
 	people: string[]
@@ -140,11 +142,14 @@ export function read(line: string, style: Style, known: Known, skipped: Skipped 
 	const {prefixes, labels, list, text: afterList} = labelsAndList(whole, style, known.list, skipped)
 	let text = afterList
 
-	// "!0" is no priority: it says nothing.
+	// "!1" to "!4" are P1 to P4, the way a priority is shown everywhere
+	// else here, and not the server's numbers, which count the other way.
+	// Any other number is no level, and stays as words.
 	const found = skipped.priority ? null : getPriority(text, prefixes.priority)
-	const priority = found !== null && found > 0 ? found : null
-	if (priority !== null) {
-		text = cleanupItemText(text, [String(priority)], prefixes.priority)
+	const level = found !== null && found >= 1 && found <= 4 ? found as Level : null
+	const priority = level === null ? null : priorityOf(level)
+	if (level !== null) {
+		text = cleanupItemText(text, [String(level)], prefixes.priority)
 	}
 
 	const people = getItemsFromPrefix(text, prefixes.assignee).filter(kept(skipped.people)).filter(known.person).filter(once)
