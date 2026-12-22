@@ -87,6 +87,8 @@ The new app shows priorities the Todoist way:
 - <span class="cria-priority p3"></span>**P3**: medium
 - <span class="cria-priority p4"></span>**P4**: no priority
 
-## Saying it instead
+## Whole sentences
 
-Tap the mic to say a task instead of typing it. See [Voice and AI](/guide/voice-and-ai).
+On a server with a language model, an **AI** button shows beside **Add**. It reads a whole sentence, with a repeat, reminders and who the task is for, and shows you what it read before anything is saved. See [Voice and AI](/guide/voice-and-ai).
+
+Saying a task instead of typing it is planned.

@@ -106,6 +106,12 @@ export interface World {
 	remembered?: Record<string, number>
 	/** What the server's language model picks for an item name the list remembers nothing for: a department's id. */
 	guesses?: Record<string, number>
+	/**
+	 * The server's language model: whether it answers, and what it reads a
+	 * sentence as (the fields it names; the rest are as if nothing was said).
+	 * Without one the server has no AI, and being asked about it isn't noted in `asked`.
+	 */
+	ai?: {ready: boolean, reads?: (text: string, list: number | undefined, zone: string | undefined) => Record<string, unknown>}
 	/** The state of each task's calendar event, by the task's id. */
 	events?: Record<number, {state: string, link?: string, user_id?: number}>
 	/** The person's Google account, as the server has it. Left out: this server can't link any. */
@@ -352,6 +358,10 @@ export function server(world: World) {
 	const answers = vi.fn(async (input: Request): Promise<Response> => {
 		const url = new URL(input.url)
 		const path = url.pathname.replace('/api/v2', '')
+		if (path === '/ai' && !world.ai) {
+			// Every add bar asks, and on most of these servers there is nothing to say.
+			return json({enabled: false, ready: false, model: ''})
+		}
 		asked.push(path + url.search)
 		const files = carried.get(input)
 		const text = files ? '' : await input.clone().text()
@@ -373,6 +383,22 @@ export function server(world: World) {
 		}
 		if (get && world.fails?.(path, url.searchParams.get('filter') ?? '')) {
 			return problem(500, 'Internal server error')
+		}
+		if (get && path === '/ai') {
+			return json({enabled: true, ready: world.ai?.ready === true, model: 'stand-in:1b'})
+		}
+		if (input.method === 'POST' && path === '/ai/parse-task') {
+			await world.holdsChange?.(path, body)
+			sent.push({method: input.method, path, body})
+			if (world.refuses?.(path, input.method)) {
+				return problem(502, 'the language model gave no answer, try again later', 90061)
+			}
+			const {text, list_id: list, timezone} = body as {text: string, list_id?: number, timezone?: string}
+			return json({
+				title: text, notes: '', list_id: 0, due_date: '', due_time: '', timezone: timezone ?? 'UTC', repeat: '',
+				reminders: [], assignees: [], priority: 0, labels: [], left_out: [],
+				...world.ai?.reads?.(text, list, timezone),
+			})
 		}
 		if (path === '/info') {
 			return json({version: 'test', max_file_size: world.maxFileSize ?? '20MB', task_attachments_enabled: !world.noAttachments, ...world.account?.server})

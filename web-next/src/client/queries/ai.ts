@@ -1,0 +1,78 @@
+import {computed, type ComputedRef, type MaybeRefOrGetter, toValue} from 'vue'
+import {useQuery} from '@tanstack/vue-query'
+import {criaAiParseTask, criaAiStatus} from '@/client/generated/sdk.gen'
+import {type Day, isDay} from '@/tasks/days'
+import {minutesOf} from '@/tasks/edit'
+import {type Rule, ruleOf} from '@/tasks/repeat'
+
+/**
+ * Whether the server has a language model that answers: what the AI
+ * features are shown by. Asked once it is `wanted`, and then once in a
+ * while. A server that can't be asked has none.
+ */
+export function useAiReady(wanted: MaybeRefOrGetter<boolean> = true): ComputedRef<boolean> {
+	const status = useQuery({
+		queryKey: ['ai'],
+		queryFn: async () => (await criaAiStatus()).data,
+		enabled: computed(() => toValue(wanted)),
+		staleTime: 60_000,
+		retry: false,
+	})
+	return computed(() => status.data.value?.ready === true)
+}
+
+/** A task a sentence was read as by the language model: to look at, not saved. */
+export interface Sentence {
+	title: string
+	notes: string
+	/** The list the sentence names, or null when it names none. */
+	list: number | null
+	due: {day: Day, minutes: number | null} | null
+	/** How it repeats, as the server takes a rule. Only with a day it is due. */
+	repeat: string
+	/** The same, for saying it in words: null for a rule the app has no words for. */
+	rule: Rule | null
+	/** Seconds before it is due, for each reminder. Only with a day it is due. */
+	reminders: number[]
+	people: {id: number, username: string, name: string}[]
+	/** As the server counts it, or null when nothing was said. */
+	priority: number | null
+	labels: {id: number, title: string}[]
+	/** What the model said that didn't hold and was left out, in words: "the list". */
+	leftOut: string[]
+}
+
+const FIELDS: Record<string, string> = {
+	title: 'the title',
+	list_id: 'the list',
+	due_date: 'the day',
+	due_time: 'the time',
+	repeat: 'the repeat',
+	reminders: 'a reminder',
+	assignees: 'who it is for',
+	labels: 'a label',
+}
+
+/**
+ * Has the server's language model read a sentence as a task. `list` is
+ * the list it goes to when the sentence names none, and `zone` where the
+ * person is: "today" and "at 8" are theirs. Takes some seconds.
+ */
+export async function readSentence(text: string, list: number | undefined, zone: string): Promise<Sentence> {
+	const read = (await criaAiParseTask({body: {text, ...(list !== undefined && list > 0 ? {list_id: list} : {}), timezone: zone}})).data
+	const day = isDay(read.due_date) ? read.due_date : null
+	const repeat = day ? read.repeat ?? '' : ''
+	return {
+		title: read.title ?? '',
+		notes: read.notes ?? '',
+		list: read.list_id ? read.list_id : null,
+		due: day ? {day, minutes: minutesOf(read.due_time ?? '')} : null,
+		repeat,
+		rule: repeat ? ruleOf(repeat, read.timezone ?? zone) : null,
+		reminders: day ? read.reminders ?? [] : [],
+		people: (read.assignees ?? []).flatMap(each => each.id === undefined ? [] : [{id: each.id, username: each.username ?? '', name: each.name ?? ''}]),
+		priority: read.priority ? read.priority : null,
+		labels: (read.labels ?? []).flatMap(each => each.id === undefined ? [] : [{id: each.id, title: each.title ?? ''}]),
+		leftOut: (read.left_out ?? []).map(field => FIELDS[field] ?? field),
+	}
+}

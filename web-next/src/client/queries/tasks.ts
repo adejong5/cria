@@ -547,6 +547,10 @@ export interface Added {
 	people?: number[]
 	/** The labels it gets: the id of one that there is, the title of one to make. */
 	labels?: (number | string)[]
+	/** Its notes, as the server keeps them (HTML). */
+	notes?: string
+	/** Its reminders, each as seconds before it is due. Only with a day it is due. */
+	reminders?: number[]
 }
 
 /** What of a new task couldn't be saved, though the task was made. */
@@ -593,7 +597,7 @@ export function useAddTask() {
 	const queries = useQueryClient()
 	return useMutation({
 		onMutate: () => began(queries),
-		mutationFn: async ({list, title, due, repeat, priority, people, labels}: Added) => {
+		mutationFn: async ({list, title, due, repeat, priority, people, labels, notes, reminders}: Added) => {
 			const timed = due?.minutes !== undefined && due.minutes !== null
 			const made = (await tasksCreate({
 				path: {project: list},
@@ -602,6 +606,8 @@ export function useAddTask() {
 					...(due ? {due_date: (timed ? due.instant ?? instantAt(due.day, due.minutes!, due.zone) : startOfDay(due.day, due.zone)).toISOString()} : {}),
 					...(priority ? {priority} : {}),
 					...(people?.length ? {assignees: people.map(id => byId<UserWritable>(id))} : {}),
+					...(notes ? {description: notes} : {}),
+					...(due && reminders?.length ? {reminders: reminders.map(seconds => ({relative_to: 'due_date' as const, relative_period: -seconds}))} : {}),
 				},
 			})).data
 			const missed: Missed[] = []

@@ -1,0 +1,282 @@
+// Cria: Built on Vikunja.
+// Copyright 2026-present Cria contributors. All rights reserved.
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU Affero General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+package sentence_test
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"code.vikunja.io/api/pkg/cria/ai"
+	"code.vikunja.io/api/pkg/cria/ai/aitest"
+	"code.vikunja.io/api/pkg/cria/sentence"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// It is Tuesday 2026-12-22, five past two in the afternoon, in Berlin.
+func tuesday(t *testing.T) (time.Time, *time.Location) {
+	t.Helper()
+	zone, err := time.LoadLocation("Europe/Berlin")
+	require.NoError(t, err)
+	return time.Date(2026, 12, 22, 14, 5, 0, 0, zone), zone
+}
+
+// answer is what the stand-in model says: the fields given, and nothing for the others.
+func answer(fields map[string]any) map[string]any {
+	all := map[string]any{
+		"title": "", "notes": "", "list": "", "due_date": "", "due_time": "", "repeat": "",
+		"reminders_minutes_before": []int{}, "assignees": []string{}, "priority": "", "labels": []string{},
+	}
+	for name, value := range fields {
+		all[name] = value
+	}
+	return all
+}
+
+func TestRead(t *testing.T) {
+	ctx := context.Background()
+	now, zone := tuesday(t)
+	f := aitest.Start(t)
+	// read has the model say the fields for a sentence said in the list House.
+	read := func(t *testing.T, says string, fields map[string]any) *sentence.Preview {
+		t.Helper()
+		f.Set(func(f *aitest.Fake) {
+			f.Answer = func(aitest.Asked) ai.Message { return aitest.JSON(t, answer(fields)) }
+		})
+		got, err := sentence.Read(ctx, household(), sentence.Asked{Text: says, List: 2, Now: now, Zone: zone})
+		require.NoError(t, err)
+		return got
+	}
+
+	t.Run("what the model is given: the fields and the days as instructions, the person's words and names as data", func(t *testing.T) {
+		read(t, " Take the bins out ", nil)
+		var asked aitest.Asked
+		f.Set(func(f *aitest.Fake) { asked = f.Asked[len(f.Asked)-1] })
+		require.Len(t, asked.Messages, 2)
+		system := asked.Messages[0].Content
+		assert.Contains(t, system, "It is now Tuesday 2026-12-22, 14:05.")
+		assert.Contains(t, system, "2026-12-22 Tuesday (today)\n2026-12-23 Wednesday (tomorrow)\n2026-12-24 Thursday\n")
+		assert.Contains(t, system, "2027-01-04 Monday\n")
+		assert.NotContains(t, system, "2027-01-05")
+		for _, name := range []string{"Groceries", "errands", "Sam Lee", "Take the bins"} {
+			assert.NotContains(t, system, name)
+		}
+		assert.JSONEq(t, `{
+			"lists": ["Inbox", "House", "Groceries", "Work"],
+			"labels": ["errands", "phone", "waiting"],
+			"people": [{"username": "alex", "name": "Alex Rivera"}, {"username": "sam", "name": "Sam Lee"}],
+			"speaker": "alex",
+			"sentence": "Take the bins out"
+		}`, asked.Messages[1].Content)
+
+		var schema struct {
+			Properties map[string]struct {
+				Enum  []string `json:"enum"`
+				Items struct {
+					Enum []string `json:"enum"`
+				} `json:"items"`
+			} `json:"properties"`
+			Required []string `json:"required"`
+		}
+		require.NoError(t, json.Unmarshal(asked.Format, &schema))
+		assert.Equal(t, []string{"Inbox", "House", "Groceries", "Work", ""}, schema.Properties["list"].Enum)
+		assert.Equal(t, []string{"errands", "phone", "waiting"}, schema.Properties["labels"].Items.Enum)
+		assert.Equal(t, []string{"alex", "sam"}, schema.Properties["assignees"].Items.Enum)
+		assert.Equal(t, []string{"", "p1", "p2", "p3"}, schema.Properties["priority"].Enum)
+		assert.Len(t, schema.Required, 10)
+	})
+
+	t.Run("a person with no labels and nobody to give tasks to is not asked for them", func(t *testing.T) {
+		f.Set(func(f *aitest.Fake) {
+			f.Answer = func(aitest.Asked) ai.Message { return aitest.JSON(t, map[string]any{"title": "Alone"}) }
+		})
+		got, err := sentence.Read(ctx, &sentence.Known{}, sentence.Asked{Text: "alone", Now: now, Zone: zone})
+		require.NoError(t, err)
+		assert.Equal(t, &sentence.Preview{Title: "Alone", Timezone: "Europe/Berlin", Reminders: []int64{}, Assignees: []sentence.PreviewPerson{}, Labels: []sentence.PreviewLabel{}, LeftOut: []string{}}, got)
+		var asked aitest.Asked
+		f.Set(func(f *aitest.Fake) { asked = f.Asked[len(f.Asked)-1] })
+		for _, field := range []string{`"list"`, `"labels"`, `"assignees"`} {
+			assert.NotContains(t, string(asked.Format), field)
+		}
+	})
+
+	t.Run("every field that holds is taken", func(t *testing.T) {
+		got := read(t, "take the bins out every tuesday night at 8 in house for sam, urgent, errands, remind me an hour and a day before", map[string]any{
+			"title": "  Take the   bins out ", "notes": " The green one this week. ", "list": "House",
+			"due_date": "2026-12-22", "due_time": "20:00", "repeat": "rrule:freq=weekly;byday=tu",
+			"reminders_minutes_before": []int{60, 1440, 60}, "assignees": []string{"sam", "sam"}, "priority": "P1", "labels": []string{"errands"},
+		})
+		assert.Equal(t, &sentence.Preview{
+			Title: "Take the bins out", Notes: "The green one this week.", ListID: 2,
+			DueDate: "2026-12-22", DueTime: "20:00", Timezone: "Europe/Berlin", Repeat: "FREQ=WEEKLY;BYDAY=TU",
+			Reminders: []int64{3600, 86400},
+			Assignees: []sentence.PreviewPerson{{ID: 2, Username: "sam", Name: "Sam Lee"}},
+			Priority:  4,
+			Labels:    []sentence.PreviewLabel{{ID: 1, Title: "errands"}},
+			LeftOut:   []string{},
+		}, got)
+	})
+
+	t.Run("the title", func(t *testing.T) {
+		got := read(t, "  buy   oat milk ", nil)
+		assert.Equal(t, "buy oat milk", got.Title, "without one from the model it is the sentence")
+		assert.Equal(t, []string{sentence.FieldTitle}, got.LeftOut)
+		got = read(t, "long", map[string]any{"title": strings.Repeat("é", 300)})
+		assert.Equal(t, strings.Repeat("é", 250), got.Title)
+	})
+
+	t.Run("the list", func(t *testing.T) {
+		got := read(t, "eggs in GROCERIES", map[string]any{"title": "Eggs", "list": "groceries"})
+		assert.Equal(t, int64(3), got.ListID, "by its name, without minding capitals")
+		assert.Empty(t, got.LeftOut)
+
+		got = read(t, "buy oat milk", map[string]any{"title": "Buy oat milk", "list": "Groceries"})
+		assert.Zero(t, got.ListID, "a list the sentence doesn't name is a guess")
+		assert.Empty(t, got.LeftOut, "and nothing the person said is left out")
+
+		got = read(t, "eggs in the garage list", map[string]any{"title": "Eggs", "list": "Garage"})
+		assert.Zero(t, got.ListID)
+		assert.Equal(t, []string{sentence.FieldList}, got.LeftOut)
+	})
+
+	t.Run("the day and the time", func(t *testing.T) {
+		got := read(t, "x", map[string]any{"title": "X", "due_date": "2026-12-25"})
+		assert.Equal(t, "2026-12-25", got.DueDate)
+		assert.Empty(t, got.DueTime)
+
+		got = read(t, "x", map[string]any{"title": "X", "due_time": "09:30:00"})
+		assert.Equal(t, "2026-12-22", got.DueDate, "a time alone is today's")
+		assert.Equal(t, "09:30", got.DueTime)
+
+		for _, day := range []string{"2026-02-30", "tomorrow", "22.12.2026", "2015-12-22", "2040-01-01"} {
+			got = read(t, "x", map[string]any{"title": "X", "due_date": day, "due_time": "08:00"})
+			assert.Empty(t, got.DueDate, day)
+			assert.Empty(t, got.DueTime, "not on another day than was said")
+			assert.Equal(t, []string{sentence.FieldDueDate, sentence.FieldDueTime}, got.LeftOut, day)
+		}
+		for _, clock := range []string{"25:00", "8pm", "noon"} {
+			got = read(t, "x", map[string]any{"title": "X", "due_date": "2026-12-25", "due_time": clock})
+			assert.Equal(t, "2026-12-25", got.DueDate)
+			assert.Empty(t, got.DueTime)
+			assert.Equal(t, []string{sentence.FieldDueTime}, got.LeftOut, clock)
+		}
+	})
+
+	t.Run("the repeat", func(t *testing.T) {
+		got := read(t, "x", map[string]any{"title": "X", "repeat": "FREQ=WEEKLY;BYDAY=FR"})
+		assert.Equal(t, "FREQ=WEEKLY;BYDAY=FR", got.Repeat)
+		assert.Equal(t, "2026-12-25", got.DueDate, "without a day it is due on the rule's first day from today")
+
+		got = read(t, "x", map[string]any{"title": "X", "repeat": "FREQ=MONTHLY;BYMONTHDAY=-1", "due_time": "18:00"})
+		assert.Equal(t, "2026-12-22", got.DueDate, "a time said makes it today's, as without a repeat")
+
+		got = read(t, "x", map[string]any{"title": "X", "repeat": "FREQ=DAILY"})
+		assert.Equal(t, "2026-12-22", got.DueDate)
+
+		for _, rule := range []string{"every week", "FREQ=HOURLY", "FREQ=DAILY;BYHOUR=9", "FREQ=WEEKLY;DTSTART=20261222T000000Z", strings.Repeat("FREQ=DAILY;", 100)} {
+			got = read(t, "x", map[string]any{"title": "X", "due_date": "2026-12-25", "repeat": rule})
+			assert.Empty(t, got.Repeat, rule)
+			assert.Equal(t, "2026-12-25", got.DueDate)
+			assert.Equal(t, []string{sentence.FieldRepeat}, got.LeftOut, rule)
+
+			got = read(t, "x", map[string]any{"title": "X", "repeat": rule})
+			assert.Empty(t, got.Repeat, rule)
+			assert.Empty(t, got.DueDate, rule)
+			assert.Equal(t, []string{sentence.FieldRepeat}, got.LeftOut, rule)
+		}
+	})
+
+	t.Run("the reminders", func(t *testing.T) {
+		got := read(t, "x", map[string]any{"title": "X", "reminders_minutes_before": []int{60}})
+		assert.Empty(t, got.Reminders, "there is nothing to count from without a day")
+		assert.Equal(t, []string{sentence.FieldReminders}, got.LeftOut)
+
+		got = read(t, "x", map[string]any{"title": "X", "due_date": "2026-12-25", "reminders_minutes_before": []int{0, -5, 600000, 10, 20, 30, 40, 50}})
+		assert.Equal(t, []int64{0, 600, 1200, 1800, 2400}, got.Reminders, "the first five that hold")
+		assert.Equal(t, []string{sentence.FieldReminders}, got.LeftOut)
+	})
+
+	t.Run("the people", func(t *testing.T) {
+		got := read(t, "x for sam in work", map[string]any{"title": "X", "list": "Work", "assignees": []string{"sam", "alex"}})
+		assert.Equal(t, []sentence.PreviewPerson{{ID: 1, Username: "alex", Name: "Alex Rivera"}}, got.Assignees, "only who the tasks of the list named can be given to")
+		assert.Equal(t, []string{sentence.FieldAssignees}, got.LeftOut)
+
+		got = read(t, "x for kim", map[string]any{"title": "X", "assignees": []string{"kim", "SAM"}})
+		assert.Equal(t, []sentence.PreviewPerson{{ID: 2, Username: "sam", Name: "Sam Lee"}}, got.Assignees, "in the list it would go to")
+		assert.Equal(t, []string{sentence.FieldAssignees}, got.LeftOut)
+
+		f.Set(func(f *aitest.Fake) {
+			f.Answer = func(aitest.Asked) ai.Message {
+				return aitest.JSON(t, answer(map[string]any{"title": "X", "assignees": []string{"sam"}}))
+			}
+		})
+		got, err := sentence.Read(ctx, household(), sentence.Asked{Text: "x for sam", Now: now, Zone: zone})
+		require.NoError(t, err)
+		assert.Empty(t, got.Assignees, "without a list there is nobody it can be given to")
+		assert.Equal(t, []string{sentence.FieldAssignees}, got.LeftOut)
+	})
+
+	t.Run("the priority and the labels", func(t *testing.T) {
+		for said, want := range map[string]int64{"p1": 4, "p2": 3, "p3": 2, "": 0, "p4": 0, "urgent": 0} {
+			assert.Equal(t, want, read(t, "x", map[string]any{"title": "X", "priority": said}).Priority, said)
+		}
+		got := read(t, "x", map[string]any{"title": "X", "labels": []string{"Phone", "phone", "chores"}})
+		assert.Equal(t, []sentence.PreviewLabel{{ID: 2, Title: "phone"}}, got.Labels)
+		assert.Equal(t, []string{sentence.FieldLabels}, got.LeftOut)
+	})
+
+	t.Run("the days are the person's own: where they are it is already tomorrow", func(t *testing.T) {
+		auckland, err := time.LoadLocation("Pacific/Auckland")
+		require.NoError(t, err)
+		f.Set(func(f *aitest.Fake) {
+			f.Answer = func(aitest.Asked) ai.Message {
+				return aitest.JSON(t, answer(map[string]any{"title": "X", "due_time": "07:00"}))
+			}
+		})
+		got, err := sentence.Read(ctx, household(), sentence.Asked{Text: "x at 7", Now: now, Zone: auckland})
+		require.NoError(t, err)
+		assert.Equal(t, "2026-12-23", got.DueDate)
+		assert.Equal(t, "Pacific/Auckland", got.Timezone)
+		var asked aitest.Asked
+		f.Set(func(f *aitest.Fake) { asked = f.Asked[len(f.Asked)-1] })
+		assert.Contains(t, asked.Messages[0].Content, "It is now Wednesday 2026-12-23, 02:05.")
+	})
+
+	t.Run("nothing to read, and too much", func(t *testing.T) {
+		before := f.Questions()
+		for _, says := range []string{"", "  \n ", strings.Repeat("x", 1001)} {
+			_, err := sentence.Read(ctx, household(), sentence.Asked{Text: says, Now: now, Zone: zone})
+			require.ErrorAs(t, err, new(*sentence.ErrNoSentence))
+		}
+		assert.Equal(t, before, f.Questions())
+	})
+
+	t.Run("a model that answers something else, or not at all", func(t *testing.T) {
+		f.Set(func(f *aitest.Fake) {
+			f.Answer = func(aitest.Asked) ai.Message { return aitest.Text("Sure! Here is your task.") }
+		})
+		_, err := sentence.Read(ctx, household(), sentence.Asked{Text: "x", Now: now, Zone: zone})
+		require.ErrorAs(t, err, new(*ai.ErrUnavailable))
+		f.Set(func(f *aitest.Fake) { f.Status = http.StatusBadGateway })
+		_, err = sentence.Read(ctx, household(), sentence.Asked{Text: "x", Now: now, Zone: zone})
+		require.ErrorAs(t, err, new(*ai.ErrUnavailable))
+	})
+}

@@ -1,15 +1,18 @@
 # Ollama
 
-<Status milestone="ai" />
+<Status />
 
 Cria's AI features call a language model through [Ollama](https://ollama.com). You run Ollama yourself, on any machine on your network that has the GPU for it.
 
 ## What Cria asks the model to do
 
-- **Dictated tasks:** turn a sentence into a task, as structured JSON that Cria checks field by field before showing you a preview.
+- **Reading a task:** turn a sentence into a task, as structured JSON that Cria checks field by field before showing a preview.
+- **Grocery departments:** pick a department from a store's list, when Cria doesn't already remember one for that item.
+
+Planned, and built on the same setup:
+
 - **Questions:** answer questions about your tasks by calling read-only search tools. The model only sees tasks the person asking can see.
 - **Finding a time:** rank free slots that Cria's own code has already worked out from calendars and tasks.
-- **Grocery departments:** pick a department from a store's list, when Cria doesn't already remember one for that item.
 
 ## Choosing a model
 
