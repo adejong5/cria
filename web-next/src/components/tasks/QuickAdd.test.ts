@@ -614,7 +614,7 @@ describe('the quick-add line, read by the server\'s language model', () => {
 describe('the quick-add line, said aloud', () => {
 	/** Stands in for the browser's microphone and recorder. `refused` is the person saying no. */
 	const made: {stop(): void}[] = []
-	function microphone(refused = false) {
+	function microphone(refused = false, silent = false) {
 		const tracks = [{stop: vi.fn()}]
 		made.length = 0
 		class Recorder {
@@ -632,7 +632,7 @@ describe('the quick-add line, said aloud', () => {
 			}
 			stop() {
 				this.state = 'inactive'
-				this.ondataavailable?.({data: new Blob(['some audio'], {type: this.mimeType})})
+				this.ondataavailable?.({data: new Blob(silent ? [] : ['some audio'], {type: this.mimeType})})
 				this.onstop?.()
 			}
 		}
@@ -748,6 +748,15 @@ describe('the quick-add line, said aloud', () => {
 		expect(wrapper.find('[role="alert"]').text()).toBe('The server has a problem. Try again in a moment. You can type it instead.')
 		expect(value(wrapper)).toBe('Eggs')
 		expect(sent.map(each => each.path)).toEqual(['/ai/transcribe'])
+	})
+
+	it('sends nothing for a clip with nothing in it, and says that nothing was heard', async () => {
+		microphone(false, true)
+		const {wrapper, sent} = await line(hearing('never asked'))
+		await tap(wrapper)
+		await tap(wrapper)
+		expect(sent).toEqual([])
+		expect(wrapper.find('[role="alert"]').text()).toBe('Nothing was heard. Try again, a little closer to the microphone.')
 	})
 
 	it('asks the model nothing when the line went away while what was said was written down', async () => {
