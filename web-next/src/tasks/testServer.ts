@@ -119,6 +119,12 @@ export interface World {
 		hears?: string
 		/** What it answers to a question: the text, and the tasks that is about. */
 		answers?: (question: string) => {answer: string, tasks?: Record<string, unknown>[]}
+		/** How many times it first says a time is being found already. */
+		busy?: number
+		/** The times it finds for a task, and whose calendar it couldn't look at. */
+		finds?: (task: number, zone: string | undefined) => {slots: {start: string, end: string, reason?: string}[], calendars_missing?: string[], not_sharing?: string[], until_due?: boolean}
+		/** The person's hours, as the server has them. Left out: what someone who saved none has. */
+		hours?: Record<string, unknown>
 	}
 	/** The state of each task's calendar event, by the task's id. */
 	events?: Record<number, {state: string, link?: string, user_id?: number}>
@@ -402,6 +408,34 @@ export function server(world: World) {
 				return problem(502, 'the language model gave no answer, try again later', 90061)
 			}
 			return json({tasks: [], ...world.ai?.answers?.((body as {question: string}).question)})
+		}
+		if (input.method === 'POST' && path === '/ai/schedule') {
+			await world.holdsChange?.(path, body)
+			sent.push({method: input.method, path, body})
+			if (world.refuses?.(path, input.method)) {
+				return problem(502, 'the language model gave no answer, try again later', 90061)
+			}
+			if (world.ai?.busy) {
+				world.ai.busy--
+				return problem(429, 'a time is being found for you already', 90077)
+			}
+			const asked = body as {task_id: number, timezone?: string, minutes?: number}
+			return json({calendars_missing: [], not_sharing: [], until_due: false, timezone: asked.timezone ?? 'UTC', minutes: asked.minutes ?? 60, ...world.ai?.finds?.(asked.task_id, asked.timezone)})
+		}
+		if (path === '/ai/schedule/hours' && (input.method === 'GET' || input.method === 'PUT')) {
+			const hours = {sleep_from: 1320, sleep_to: 420, work_from: 540, work_to: 1020, work_days: [], timezone: '', shared_with: [], ...world.ai?.hours}
+			if (input.method === 'GET') {
+				return world.refuses?.(path, input.method) ? problem(500, 'Internal Server Error') : json(hours)
+			}
+			await world.holdsChange?.(path, body)
+			sent.push({method: input.method, path, body})
+			if (world.refuses?.(path, input.method)) {
+				return problem(500, 'Internal Server Error')
+			}
+			// As the server does: the days and the names in order.
+			const saved = body as {work_days: number[], shared_with: string[]}
+			world.ai = {ready: false, ...world.ai, hours: {...saved, work_days: [...saved.work_days].sort(), shared_with: [...saved.shared_with].sort()}}
+			return json(world.ai.hours)
 		}
 		if (input.method === 'POST' && path === '/ai/transcribe') {
 			// What is noted of a clip is its kind and how much there is of it.

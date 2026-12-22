@@ -8,12 +8,8 @@ Cria's AI features call a language model through [Ollama](https://ollama.com). Y
 
 - **Reading a task:** turn a sentence into a task, as structured JSON that Cria checks field by field before showing a preview.
 - **Grocery departments:** pick a department from a store's list, when Cria doesn't already remember one for that item.
-
 - **Questions:** answer questions about your tasks by calling read-only search tools. The model only sees tasks the person asking can see. This needs a model that takes tools: `ollama show <model>` lists `tools` among its capabilities.
-
-Planned, and built on the same setup:
-
-- **Finding a time:** rank free slots that Cria's own code has already worked out from calendars and tasks.
+- **Finding a time:** pick, among the free times that Cria's own code has worked out from calendars, tasks and people's hours, the ones that suit a task.
 
 ## Choosing a model
 

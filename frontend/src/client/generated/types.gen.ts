@@ -756,6 +756,25 @@ export type CriaAiParseTaskInputBody = {
     timezone?: string;
 };
 
+export type CriaAiScheduleInputBody = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    /**
+     * How long the time is to be, in minutes. Left out: an hour.
+     */
+    minutes?: number;
+    /**
+     * The task to find a time for.
+     */
+    task_id: number;
+    /**
+     * The IANA time zone the user is in, for where a day starts and ends, and for the hours of people who haven't said where theirs are. Left out: the time zone in the user's settings.
+     */
+    timezone?: string;
+};
+
 export type CriaAnswer = {
     /**
      * A URL to the JSON Schema for this object.
@@ -952,6 +971,41 @@ export type CriaGoogleStatus = {
      * What you allowed Cria to do at Google, as Google's scope names.
      */
     scopes?: Array<string> | null;
+};
+
+export type CriaHours = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    /**
+     * The usernames of the people who may have a time found for a task that is given to you, exactly as they are written. For them, your Google calendars, your tasks with a time and these hours count: they learn when you are free, and never why you are not. For anyone else nothing of yours is looked at. Empty, which it is until you name someone: nobody. The names are kept as sent and not checked: the answer doesn't say whether a name is someone's. A name counts for an account that was there when you first sent the name, not for one made later, however often the hours are saved since.
+     */
+    shared_with?: Array<string> | null;
+    /**
+     * When you go to sleep, in minutes after midnight. No time for a task is suggested between this and sleep_to. The same as sleep_to: no such hours.
+     */
+    sleep_from?: number;
+    /**
+     * When you get up, in minutes after midnight. Earlier in the day than sleep_from when you sleep over midnight.
+     */
+    sleep_to?: number;
+    /**
+     * The IANA time zone the hours are in. Empty: the time zone of whoever asks for a time.
+     */
+    timezone?: string;
+    /**
+     * The days you work, 0 for Sunday to 6 for Saturday. Empty: no working hours are kept free.
+     */
+    work_days?: Array<number> | null;
+    /**
+     * When your work starts on a working day, in minutes after midnight. No time for a task is suggested between this and work_to on the days in work_days.
+     */
+    work_from?: number;
+    /**
+     * When your work ends, in minutes after midnight. Earlier than work_from for a shift over midnight, which counts for the day it starts on.
+     */
+    work_to?: number;
 };
 
 export type CriaInfoBodyBody = {
@@ -1221,6 +1275,37 @@ export type CriaTaskPreview = {
      * What is to be done, without the parts that became other fields.
      */
     readonly title?: string;
+};
+
+export type CriaTimes = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    /**
+     * The usernames of those the task is given to whose Google calendar couldn't be looked at: none is linked, or Google didn't answer. Their planned tasks and their hours still count.
+     */
+    calendars_missing?: Array<string> | null;
+    /**
+     * How long each time is, in minutes.
+     */
+    minutes?: number;
+    /**
+     * The usernames of those the task is given to who haven't named the user as someone who may find a time for them (shared_with, in their hours). Nothing of theirs was looked at: the times may not suit them.
+     */
+    not_sharing?: Array<string> | null;
+    /**
+     * Up to three times that everyone the task is given to is free, the one that suits the task best first. Empty when no time is free before the task is due, or in the days ahead.
+     */
+    slots?: Array<Slot> | null;
+    /**
+     * The IANA time zone the days were counted in.
+     */
+    timezone?: string;
+    /**
+     * Whether times were looked for only until the task is due. False for a task with no day it is due, one that is overdue or due too soon for a time before it, and one due in more than two weeks: those have the days ahead.
+     */
+    until_due?: boolean;
 };
 
 export type CriaTranscript = {
@@ -2990,6 +3075,21 @@ export type ShareCounts = {
      * Number of user-project shares.
      */
     readonly user_shares?: number;
+};
+
+export type Slot = {
+    /**
+     * When it ends.
+     */
+    end?: string;
+    /**
+     * Why the language model picked this time, in a few words. Empty when it gave none. It is the model's writing: show it as text.
+     */
+    reason?: string;
+    /**
+     * When the time starts.
+     */
+    start?: string;
 };
 
 export type Status = {
@@ -5215,6 +5315,21 @@ export type CriaAiParseTaskInputBodyWritable = {
     timezone?: string;
 };
 
+export type CriaAiScheduleInputBodyWritable = {
+    /**
+     * How long the time is to be, in minutes. Left out: an hour.
+     */
+    minutes?: number;
+    /**
+     * The task to find a time for.
+     */
+    task_id: number;
+    /**
+     * The IANA time zone the user is in, for where a day starts and ends, and for the hours of people who haven't said where theirs are. Left out: the time zone in the user's settings.
+     */
+    timezone?: string;
+};
+
 export type CriaCalendarEventsWritable = {
     /**
      * The calendars you chose to show, with their names and colors, including ones that have no event in the range.
@@ -5291,6 +5406,37 @@ export type CriaGoogleStatusWritable = {
      * What you allowed Cria to do at Google, as Google's scope names.
      */
     scopes?: Array<string> | null;
+};
+
+export type CriaHoursWritable = {
+    /**
+     * The usernames of the people who may have a time found for a task that is given to you, exactly as they are written. For them, your Google calendars, your tasks with a time and these hours count: they learn when you are free, and never why you are not. For anyone else nothing of yours is looked at. Empty, which it is until you name someone: nobody. The names are kept as sent and not checked: the answer doesn't say whether a name is someone's. A name counts for an account that was there when you first sent the name, not for one made later, however often the hours are saved since.
+     */
+    shared_with?: Array<string> | null;
+    /**
+     * When you go to sleep, in minutes after midnight. No time for a task is suggested between this and sleep_to. The same as sleep_to: no such hours.
+     */
+    sleep_from?: number;
+    /**
+     * When you get up, in minutes after midnight. Earlier in the day than sleep_from when you sleep over midnight.
+     */
+    sleep_to?: number;
+    /**
+     * The IANA time zone the hours are in. Empty: the time zone of whoever asks for a time.
+     */
+    timezone?: string;
+    /**
+     * The days you work, 0 for Sunday to 6 for Saturday. Empty: no working hours are kept free.
+     */
+    work_days?: Array<number> | null;
+    /**
+     * When your work starts on a working day, in minutes after midnight. No time for a task is suggested between this and work_to on the days in work_days.
+     */
+    work_from?: number;
+    /**
+     * When your work ends, in minutes after midnight. Earlier than work_from for a shift over midnight, which counts for the day it starts on.
+     */
+    work_to?: number;
 };
 
 export type CriaInfoBodyBodyWritable = {
@@ -5406,6 +5552,33 @@ export type CriaTaskDepartmentWritable = {
      * The id of the department the task is in, one of the task's project. 0 in an answer: the task is in none.
      */
     department_id?: number;
+};
+
+export type CriaTimesWritable = {
+    /**
+     * The usernames of those the task is given to whose Google calendar couldn't be looked at: none is linked, or Google didn't answer. Their planned tasks and their hours still count.
+     */
+    calendars_missing?: Array<string> | null;
+    /**
+     * How long each time is, in minutes.
+     */
+    minutes?: number;
+    /**
+     * The usernames of those the task is given to who haven't named the user as someone who may find a time for them (shared_with, in their hours). Nothing of theirs was looked at: the times may not suit them.
+     */
+    not_sharing?: Array<string> | null;
+    /**
+     * Up to three times that everyone the task is given to is free, the one that suits the task best first. Empty when no time is free before the task is due, or in the days ahead.
+     */
+    slots?: Array<Slot> | null;
+    /**
+     * The IANA time zone the days were counted in.
+     */
+    timezone?: string;
+    /**
+     * Whether times were looked for only until the task is due. False for a task with no day it is due, one that is overdue or due too soon for a time before it, and one due in more than two weeks: those have the days ahead.
+     */
+    until_due?: boolean;
 };
 
 export type DatabaseNotificationsWritable = {
@@ -7574,6 +7747,106 @@ export type CriaAiParseTaskResponses = {
 };
 
 export type CriaAiParseTaskResponse = CriaAiParseTaskResponses[keyof CriaAiParseTaskResponses];
+
+export type CriaAiScheduleData = {
+    body: CriaAiScheduleInputBodyWritable;
+    path?: never;
+    query?: never;
+    url: '/ai/schedule';
+};
+
+export type CriaAiScheduleErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type CriaAiScheduleError = CriaAiScheduleErrors[keyof CriaAiScheduleErrors];
+
+export type CriaAiScheduleResponses = {
+    /**
+     * OK
+     */
+    200: CriaTimes;
+};
+
+export type CriaAiScheduleResponse = CriaAiScheduleResponses[keyof CriaAiScheduleResponses];
+
+export type CriaAiHoursReadData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/ai/schedule/hours';
+};
+
+export type CriaAiHoursReadErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type CriaAiHoursReadError = CriaAiHoursReadErrors[keyof CriaAiHoursReadErrors];
+
+export type CriaAiHoursReadResponses = {
+    /**
+     * OK
+     */
+    200: CriaHours;
+};
+
+export type CriaAiHoursReadResponse = CriaAiHoursReadResponses[keyof CriaAiHoursReadResponses];
+
+export type PatchCriaAiHoursReadData = {
+    body: Array<JsonPatchOp> | null;
+    path?: never;
+    query?: never;
+    url: '/ai/schedule/hours';
+};
+
+export type PatchCriaAiHoursReadErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type PatchCriaAiHoursReadError = PatchCriaAiHoursReadErrors[keyof PatchCriaAiHoursReadErrors];
+
+export type PatchCriaAiHoursReadResponses = {
+    /**
+     * OK
+     */
+    200: CriaHours;
+};
+
+export type PatchCriaAiHoursReadResponse = PatchCriaAiHoursReadResponses[keyof PatchCriaAiHoursReadResponses];
+
+export type CriaAiHoursUpdateData = {
+    body: CriaHoursWritable;
+    path?: never;
+    query?: never;
+    url: '/ai/schedule/hours';
+};
+
+export type CriaAiHoursUpdateErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type CriaAiHoursUpdateError = CriaAiHoursUpdateErrors[keyof CriaAiHoursUpdateErrors];
+
+export type CriaAiHoursUpdateResponses = {
+    /**
+     * OK
+     */
+    200: CriaHours;
+};
+
+export type CriaAiHoursUpdateResponse = CriaAiHoursUpdateResponses[keyof CriaAiHoursUpdateResponses];
 
 export type CriaAiTranscribeData = {
     body: {

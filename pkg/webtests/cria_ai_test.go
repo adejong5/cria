@@ -24,6 +24,7 @@ import (
 	"net/textproto"
 	"strings"
 	"testing"
+	"time"
 
 	"code.vikunja.io/api/pkg/config"
 	"code.vikunja.io/api/pkg/cria/ai"
@@ -350,4 +351,141 @@ func TestCriaAIParseTask(t *testing.T) {
 		assert.Equal(t, http.StatusBadGateway, rec.Code, rec.Body.String())
 		assert.Contains(t, rec.Body.String(), "90061")
 	})
+}
+
+func TestCriaAISchedule(t *testing.T) {
+	e, err := setupTestEnv()
+	require.NoError(t, err)
+	me := humaTokenFor(t, &testuser1)
+	const path = "/api/v2/ai/schedule"
+
+	t.Run("needs a login, a user and a model", func(t *testing.T) {
+		rec := humaRequest(t, e, http.MethodPost, path, `{"task_id":1}`, me, "")
+		assert.Equal(t, http.StatusServiceUnavailable, rec.Code, rec.Body.String())
+		assert.Contains(t, rec.Body.String(), `"code":90060`)
+		f := aitest.Start(t)
+		rec = humaRequest(t, e, http.MethodPost, path, `{"task_id":1}`, "", "")
+		assert.Equal(t, http.StatusUnauthorized, rec.Code, rec.Body.String())
+		share, err := auth.NewLinkShareJWTAuthtoken(&models.LinkSharing{ID: 1, Hash: "test", ProjectID: 1, Permission: models.PermissionRead, SharingType: models.SharingTypeWithoutPassword, SharedByID: 1})
+		require.NoError(t, err)
+		rec = humaRequest(t, e, http.MethodPost, path, `{"task_id":1}`, share, "")
+		assert.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
+		assert.Zero(t, f.Questions())
+	})
+
+	t.Run("returns the times the model picked of the free ones, and changes nothing", func(t *testing.T) {
+		f := aitest.Start(t)
+		f.Set(func(f *aitest.Fake) {
+			f.Answer = func(aitest.Asked) ai.Message {
+				return aitest.JSON(t, map[string]any{"picks": []map[string]any{{"slot": 2, "why": "Before the weekend."}, {"slot": 1, "why": ""}}})
+			}
+		})
+		rec := humaRequest(t, e, http.MethodPost, path, `{"task_id":1,"minutes":90,"timezone":"Europe/Berlin"}`, me, "")
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		var got struct {
+			Slots []struct {
+				Start  time.Time `json:"start"`
+				End    time.Time `json:"end"`
+				Reason string    `json:"reason"`
+			} `json:"slots"`
+			Timezone string   `json:"timezone"`
+			Minutes  int      `json:"minutes"`
+			Missing  []string `json:"calendars_missing"`
+		}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
+		require.Len(t, got.Slots, 2)
+		assert.Equal(t, "Before the weekend.", got.Slots[0].Reason)
+		assert.Empty(t, got.Slots[1].Reason)
+		assert.True(t, got.Slots[1].Start.Before(got.Slots[0].Start), "the model's order, not the clock's")
+		for _, slot := range got.Slots {
+			assert.Equal(t, 90*time.Minute, slot.End.Sub(slot.Start))
+			assert.True(t, slot.Start.After(time.Now()))
+		}
+		assert.Equal(t, "Europe/Berlin", got.Timezone)
+		assert.Equal(t, 90, got.Minutes)
+		assert.NotNil(t, got.Missing)
+		assert.Equal(t, 1, f.Questions())
+
+		// The task is as it was.
+		rec = humaRequest(t, e, http.MethodGet, "/api/v2/tasks/1", "", me, "")
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		assert.Contains(t, rec.Body.String(), `"due_date":"0001-01-01T00:00:00Z"`)
+	})
+
+	t.Run("only for a task the user may change, and for a length there is", func(t *testing.T) {
+		f := aitest.Start(t)
+		for body, status := range map[string]int{
+			`{"task_id":34}`:              http.StatusForbidden,
+			`{"task_id":99999}`:           http.StatusNotFound,
+			`{}`:                          http.StatusUnprocessableEntity,
+			`{"task_id":1,"minutes":5}`:   http.StatusUnprocessableEntity,
+			`{"task_id":1,"minutes":481}`: http.StatusUnprocessableEntity,
+			`{"task_id":1,"timezone":"Mars/Olympus"}`: http.StatusUnprocessableEntity,
+		} {
+			rec := humaRequest(t, e, http.MethodPost, path, body, me, "")
+			assert.Equal(t, status, rec.Code, body+": "+rec.Body.String())
+		}
+		assert.Zero(t, f.Questions())
+
+		f.Set(func(f *aitest.Fake) { f.Status = http.StatusBadGateway })
+		rec := humaRequest(t, e, http.MethodPost, path, `{"task_id":1}`, me, "")
+		assert.Equal(t, http.StatusBadGateway, rec.Code, rec.Body.String())
+		assert.Contains(t, rec.Body.String(), `"code":90061`)
+	})
+}
+
+func TestCriaAIHours(t *testing.T) {
+	e, err := setupTestEnv()
+	require.NoError(t, err)
+	me := humaTokenFor(t, &testuser1)
+	const path = "/api/v2/ai/schedule/hours"
+
+	rec := humaRequest(t, e, http.MethodGet, path, "", "", "")
+	assert.Equal(t, http.StatusUnauthorized, rec.Code, rec.Body.String())
+	share, err := auth.NewLinkShareJWTAuthtoken(&models.LinkSharing{ID: 1, Hash: "test", ProjectID: 1, Permission: models.PermissionRead, SharingType: models.SharingTypeWithoutPassword, SharedByID: 1})
+	require.NoError(t, err)
+	rec = humaRequest(t, e, http.MethodGet, path, "", share, "")
+	assert.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
+
+	// Without a language model too: they are a person's own to say.
+	rec = humaRequest(t, e, http.MethodGet, path, "", me, "")
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.JSONEq(t, `{"sleep_from":1320,"sleep_to":420,"work_from":540,"work_to":1020,"work_days":[],"timezone":"","shared_with":[]}`, withoutSchema(t, rec.Body.Bytes()))
+
+	saved := `{"sleep_from":1380,"sleep_to":390,"work_from":480,"work_to":990,"work_days":[5,1,2],"timezone":"Europe/Berlin","shared_with":["user2","nobody-of-that-name"]}`
+	rec = humaRequest(t, e, http.MethodPut, path, saved, me, "")
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	// A name nobody has is kept like any: the answer doesn't say which are someone's.
+	want := `{"sleep_from":1380,"sleep_to":390,"work_from":480,"work_to":990,"work_days":[1,2,5],"timezone":"Europe/Berlin","shared_with":["nobody-of-that-name","user2"]}`
+	assert.JSONEq(t, want, withoutSchema(t, rec.Body.Bytes()))
+	rec = humaRequest(t, e, http.MethodGet, path, "", me, "")
+	assert.JSONEq(t, want, withoutSchema(t, rec.Body.Bytes()))
+
+	// Someone else's are their own.
+	rec = humaRequest(t, e, http.MethodGet, path, "", humaTokenFor(t, &testuser2), "")
+	assert.Contains(t, rec.Body.String(), `"sleep_from":1320`)
+
+	for body, code := range map[string]string{
+		`{"sleep_from":1380,"sleep_to":390,"work_from":480,"work_to":990,"work_days":[1,1],"timezone":"","shared_with":[]}`:          `"code":90075`,
+		`{"sleep_from":1380,"sleep_to":390,"work_from":480,"work_to":990,"work_days":[],"timezone":"Mars/Olympus","shared_with":[]}`: `"code":90003`,
+		`{"sleep_from":1440,"sleep_to":390,"work_from":480,"work_to":990,"work_days":[],"timezone":"","shared_with":[]}`:             `sleep_from`,
+	} {
+		rec = humaRequest(t, e, http.MethodPut, path, body, me, "")
+		assert.GreaterOrEqual(t, rec.Code, 400, body)
+		assert.Less(t, rec.Code, 500, body)
+		assert.Contains(t, rec.Body.String(), code, body)
+	}
+	rec = humaRequest(t, e, http.MethodGet, path, "", me, "")
+	assert.JSONEq(t, want, withoutSchema(t, rec.Body.Bytes()), "what was refused changed nothing")
+}
+
+// withoutSchema is a response's JSON without the link to its schema.
+func withoutSchema(t *testing.T, body []byte) string {
+	t.Helper()
+	var got map[string]any
+	require.NoError(t, json.Unmarshal(body, &got), string(body))
+	delete(got, "$schema")
+	out, err := json.Marshal(got)
+	require.NoError(t, err)
+	return string(out)
 }
