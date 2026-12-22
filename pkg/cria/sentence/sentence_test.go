@@ -153,6 +153,13 @@ func TestRead(t *testing.T) {
 		assert.Zero(t, got.ListID, "a list the sentence doesn't name is a guess")
 		assert.Empty(t, got.LeftOut, "and nothing the person said is left out")
 
+		// A name inside a longer word is not said.
+		got = read(t, "finish the housework", map[string]any{"title": "Finish the housework", "list": "House"})
+		assert.Zero(t, got.ListID, "a list's name inside another word is a guess too")
+		assert.Empty(t, got.LeftOut)
+		got = read(t, "paint the fence, house list", map[string]any{"title": "Paint the fence", "list": "House"})
+		assert.Equal(t, int64(2), got.ListID)
+
 		got = read(t, "eggs in the garage list", map[string]any{"title": "Eggs", "list": "Garage"})
 		assert.Zero(t, got.ListID)
 		assert.Equal(t, []string{sentence.FieldList}, got.LeftOut)
@@ -238,7 +245,24 @@ func TestRead(t *testing.T) {
 		assert.Equal(t, "2026-12-25", got.DueDate, "without a day it is due on the rule's first day from today")
 
 		got = read(t, "x", map[string]any{"title": "X", "repeat": "FREQ=MONTHLY;BYMONTHDAY=-1", "due_time": "18:00"})
-		assert.Equal(t, "2026-12-22", got.DueDate, "a time said makes it today's, as without a repeat")
+		assert.Equal(t, "2026-12-31", got.DueDate, "a time said without a day is of the rule's first day too")
+		assert.Equal(t, "18:00", got.DueTime)
+
+		got = read(t, "x", map[string]any{"title": "X", "repeat": "FREQ=WEEKLY;BYDAY=TU", "due_date": "2026-12-23"})
+		assert.Equal(t, "2026-12-29", got.DueDate, "a day that is none of the rule's gives way to the rule's next")
+		assert.Equal(t, "FREQ=WEEKLY;BYDAY=TU", got.Repeat)
+		assert.Empty(t, got.LeftOut)
+
+		got = read(t, "x", map[string]any{"title": "X", "repeat": "FREQ=WEEKLY;INTERVAL=2", "due_date": "2026-12-23"})
+		assert.Equal(t, "2026-12-23", got.DueDate, "a rule that names no day falls on the day said")
+
+		// A rule that falls on no day at all is not asked for one: that would search the calendar to its end.
+		begun := time.Now()
+		got = read(t, "x", map[string]any{"title": "X", "repeat": "FREQ=DAILY;BYMONTH=2;BYMONTHDAY=30"})
+		assert.Empty(t, got.Repeat)
+		assert.Empty(t, got.DueDate)
+		assert.Equal(t, []string{sentence.FieldRepeat}, got.LeftOut)
+		assert.Less(t, time.Since(begun), 5*time.Second)
 
 		got = read(t, "x", map[string]any{"title": "X", "repeat": "FREQ=DAILY"})
 		assert.Equal(t, "2026-12-22", got.DueDate)

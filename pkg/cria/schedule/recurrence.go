@@ -83,6 +83,28 @@ func ParseRule(rule string, loc *time.Location, anchor time.Time) (string, error
 	return normal, nil
 }
 
+// FirstDay checks rule as ParseRule does, counting from day, and returns it
+// normalised with the first day it falls on, from day on: day itself when
+// the rule falls on it. Nothing is asked of a rule that falls on no day at
+// all: ParseRule refuses it first, so the search for the day is a short one.
+func FirstDay(rule string, loc *time.Location, day time.Time) (normal string, first time.Time, err error) {
+	day = startOfDay(day.In(loc))
+	if normal, err = ParseRule(rule, loc, day); err != nil {
+		return "", time.Time{}, err
+	}
+	opt, err := rrule.StrToROptionInLocation(normal, loc)
+	if err != nil {
+		return "", time.Time{}, &ErrInvalidRule{Reason: err.Error()}
+	}
+	// Only the first one is wanted: a rule that has run out still has one.
+	opt.Dtstart, opt.Count, opt.Until = day, 0, time.Time{}
+	set, err := rrule.NewRRule(*opt)
+	if err != nil {
+		return "", time.Time{}, &ErrInvalidRule{Reason: err.Error()}
+	}
+	return normal, set.After(day, true), nil
+}
+
 // NormalRule is rule in the form rules are stored in, without checking that
 // Cria supports it: for telling whether two rules are the same. Like
 // ParseRule it reads a local UNTIL in loc, so two rules that differ only in
