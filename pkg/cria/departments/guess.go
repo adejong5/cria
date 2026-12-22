@@ -141,7 +141,7 @@ func GuessOnce(ctx context.Context, who, projectID int64, all []*Department, tit
 			if guess, ok := kept(key); ok {
 				return guess, nil
 			}
-			guessed, err := ask(ctx, all, title, ai.Request{User: who, Limit: guessTime, Finish: true})
+			guessed, err := ask(ctx, all, title, item, ai.Request{User: who, Limit: guessTime, Finish: true})
 			if err != nil {
 				return nil, err
 			}
@@ -196,15 +196,11 @@ func askable(all []*Department, title string) (item string, ok bool) {
 }
 
 // ask asks the language model which of a store's departments an item is
-// found in, as a question that says who asks and how it is to be asked. It
-// returns nil when the model names none, and for a title that is no item.
-// Nothing is saved: what a person then puts the task in is what the store
-// remembers.
-func ask(ctx context.Context, all []*Department, title string, req ai.Request) (*Department, error) {
-	item, ok := askable(all, title)
-	if !ok {
-		return nil, nil
-	}
+// found in, as a question that says who asks and how it is to be asked.
+// item is what askable made of the title: only what is askable is asked
+// about. It returns nil when the model names no department. Nothing is
+// saved: what a person then puts the task in is what the store remembers.
+func ask(ctx context.Context, all []*Department, title, item string, req ai.Request) (*Department, error) {
 	// The model gets the name as it was written, unless that is much longer than the item is.
 	if title = strings.TrimSpace(title); utf8.RuneCountInString(title) > maxItem {
 		title = item

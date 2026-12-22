@@ -268,6 +268,44 @@ describe('a store', () => {
 		expect(walk(wrapper).slice(2)).toEqual(['Frozen: Ice, Oat milk', 'No department: Candles'])
 	})
 
+	it('shows the model\'s pick in the task\'s open panel too, and there keeps what the person picked meanwhile', async () => {
+		byDepartment()
+		const world: World = {...shop(), guesses: {'oat milk': 11, 'rye bread': 13}}
+		let letGo = () => {}
+		let waits = new Promise<void>(resolve => {
+			letGo = resolve
+		})
+		world.holds = path => path === '/projects/2/departments/suggest' ? waits : undefined
+		const {sent, add, global} = await open(world)
+		const chosen = (panel: VueWrapper) => (panel.find('select').element as HTMLSelectElement).value
+
+		// The panel is open, on no department, while the model picks: the pick shows in it.
+		await add.mutateAsync({list: 2, title: 'Oat milk'})
+		await flushPromises()
+		const panel = mount(DepartmentField, {props: {task: 8, list: 2}, global, attachTo: document.body})
+		await flushPromises()
+		expect(chosen(panel)).toBe('0')
+		letGo()
+		await flushPromises()
+		expect(chosen(panel)).toBe('11')
+		panel.unmount()
+
+		// Picked by hand in the panel while the model picks: that stands, and the model's pick is not sent.
+		waits = new Promise<void>(resolve => {
+			letGo = resolve
+		})
+		await add.mutateAsync({list: 2, title: 'Rye bread'})
+		await flushPromises()
+		const second = mount(DepartmentField, {props: {task: 9, list: 2}, global, attachTo: document.body})
+		await flushPromises()
+		await second.find('select').setValue('12')
+		await flushPromises()
+		letGo()
+		await flushPromises()
+		expect(chosen(second)).toBe('12')
+		expect(changes(sent).filter(each => each.includes('/tasks/9/'))).toEqual(['PUT /tasks/9/department {"department_id":12}'])
+	})
+
 	it('sends what the person chose after the model\'s pick that was already on its way, so theirs is the last word', async () => {
 		byDepartment()
 		const world: World = {...shop(), guesses: {'oat milk': 11}}
