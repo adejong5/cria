@@ -49,7 +49,7 @@ type Fake struct {
 
 	mu sync.Mutex
 	// Answer makes the model's turn for a question. Without one the model
-	// answers "{}".
+	// answers "{}". It can take its time: a test holds the model that way.
 	Answer func(asked Asked) ai.Message
 	// Models are the models the server says it has.
 	Models []string
@@ -101,32 +101,37 @@ func JSON(t testing.TB, value any) ai.Message {
 
 func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.Status != 0 {
-		http.Error(w, `{"error":"no"}`, f.Status)
+	status, raw, models, answers := f.Status, f.Raw, f.Models, f.Answer
+	f.mu.Unlock()
+	if status != 0 {
+		http.Error(w, `{"error":"no"}`, status)
 		return
 	}
-	if f.Raw != "" {
-		_, _ = w.Write([]byte(f.Raw))
+	if raw != "" {
+		_, _ = w.Write([]byte(raw))
 		return
 	}
 	switch r.URL.Path {
 	case "/api/tags":
-		models := make([]map[string]string, 0, len(f.Models))
-		for _, name := range f.Models {
-			models = append(models, map[string]string{"name": name})
+		has := make([]map[string]string, 0, len(models))
+		for _, name := range models {
+			has = append(has, map[string]string{"name": name})
 		}
-		writeJSON(w, map[string]any{"models": models})
+		writeJSON(w, map[string]any{"models": has})
 	case "/api/chat":
 		var asked Asked
 		if err := json.NewDecoder(r.Body).Decode(&asked); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
+		f.mu.Lock()
 		f.Asked = append(f.Asked, asked)
+		f.mu.Unlock()
+		// The lock is not held while the answer is made: one that takes
+		// its time (a test holds the model) leaves the stand-in to be asked about.
 		answer := Text("{}")
-		if f.Answer != nil {
-			answer = f.Answer(asked)
+		if answers != nil {
+			answer = answers(asked)
 		}
 		writeJSON(w, map[string]any{"model": asked.Model, "message": answer, "done": true})
 	default:

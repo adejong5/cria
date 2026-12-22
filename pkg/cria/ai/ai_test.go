@@ -102,10 +102,7 @@ func TestChat(t *testing.T) {
 	t.Run("returns the tools the model asks for", func(t *testing.T) {
 		f.Set(func(f *aitest.Fake) {
 			f.Answer = func(aitest.Asked) ai.Message {
-				call := ai.ToolCall{}
-				call.Function.Name = "look"
-				call.Function.Arguments = json.RawMessage(`{"n":1}`)
-				return ai.Message{Role: "assistant", ToolCalls: []ai.ToolCall{call}}
+				return ai.Message{Role: "assistant", ToolCalls: []ai.ToolCall{{Function: ai.ToolFunction{Name: "look", Arguments: json.RawMessage(`{"n":1}`)}}}}
 			}
 		})
 		answer, err := ai.Chat(ctx, ai.Request{Messages: []ai.Message{{Role: "user", Content: "look"}}})
@@ -161,7 +158,103 @@ func TestChat(t *testing.T) {
 		assert.Equal(t, 1, most)
 	})
 
+	// holds makes the model take until it is let go for each question, and
+	// says which question it is at by the question's own words.
+	holds := func() (at chan string, letGo func()) {
+		at = make(chan string, 16)
+		wait := make(chan struct{})
+		f.Set(func(f *aitest.Fake) {
+			f.Answer = func(asked aitest.Asked) ai.Message {
+				at <- asked.Messages[0].Content
+				<-wait
+				return aitest.Text("{}")
+			}
+		})
+		return at, func() { close(wait) }
+	}
+	ask := func(c context.Context, user int64, says string, more ...func(*ai.Request)) chan error {
+		done := make(chan error, 1)
+		req := ai.Request{User: user, Messages: []ai.Message{{Role: "user", Content: says}}}
+		for _, change := range more {
+			change(&req)
+		}
+		go func() {
+			_, err := ai.Chat(c, req)
+			done <- err
+		}()
+		return done
+	}
+
+	t.Run("one person's questions go one after another: they have one place in the line", func(t *testing.T) {
+		at, letGo := holds()
+		first := ask(ctx, 1, "one's first")
+		require.Equal(t, "one's first", <-at)
+		// Two more of the same person's, then another person's: that one is next.
+		second := ask(ctx, 1, "one's second")
+		third := ask(ctx, 1, "one's third")
+		require.Eventually(t, func() bool { return ai.Waiting(1) == 3 }, time.Second, time.Millisecond)
+		other := ask(ctx, 2, "two's")
+		require.Eventually(t, func() bool { return ai.Waiting(2) == 1 }, time.Second, time.Millisecond)
+		// The other person's is through its own line, and a step from waiting with everyone's.
+		time.Sleep(20 * time.Millisecond)
+		letGo()
+		for _, done := range []chan error{first, second, third, other} {
+			require.NoError(t, <-done)
+		}
+		assert.Equal(t, "two's", <-at, "not behind everything the first person asked")
+		assert.Zero(t, ai.Lines(), "a line is gone with its last question")
+	})
+
+	t.Run("a question that waits in its person's line is dropped when they leave", func(t *testing.T) {
+		at, letGo := holds()
+		first := ask(ctx, 1, "stays")
+		require.Equal(t, "stays", <-at)
+		gone, hangUp := context.WithCancel(ctx)
+		second := ask(gone, 1, "leaves")
+		require.Eventually(t, func() bool { return ai.Waiting(1) == 2 }, time.Second, time.Millisecond)
+		hangUp()
+		require.ErrorIs(t, <-second, context.Canceled)
+		letGo()
+		require.NoError(t, <-first)
+		assert.Empty(t, at, "the model was never asked it")
+		assert.Zero(t, ai.Lines())
+	})
+
+	t.Run("a question to finish is finished though who asked has left, once the model was asked", func(t *testing.T) {
+		at, letGo := holds()
+		gone, hangUp := context.WithCancel(ctx)
+		finishes := ask(gone, 0, "kept for others", func(r *ai.Request) { r.Finish = true })
+		require.Equal(t, "kept for others", <-at)
+		hangUp()
+		select {
+		case err := <-finishes:
+			t.Fatalf("given up: %v", err)
+		case <-time.After(50 * time.Millisecond):
+		}
+		letGo()
+		require.NoError(t, <-finishes)
+
+		// One that is not, is given up.
+		at, letGo = holds()
+		defer letGo()
+		gone, hangUp = context.WithCancel(ctx)
+		leaves := ask(gone, 0, "nobody's")
+		require.Equal(t, "nobody's", <-at)
+		hangUp()
+		require.ErrorIs(t, <-leaves, context.Canceled)
+	})
+
+	t.Run("the model has no longer than a question gives it", func(t *testing.T) {
+		_, letGo := holds()
+		defer letGo()
+		started := time.Now()
+		err := <-ask(ctx, 0, "quick", func(r *ai.Request) { r.Limit = 50 * time.Millisecond })
+		require.ErrorAs(t, err, new(*ai.ErrUnavailable))
+		assert.Less(t, time.Since(started), 5*time.Second)
+	})
+
 	t.Run("someone who hangs up while waiting gets their own error, not the model's", func(t *testing.T) {
+		f.Set(func(f *aitest.Fake) { f.Answer = nil })
 		release := ai.HoldTurn()
 		defer release()
 		gone, hangUp := context.WithCancel(ctx)
