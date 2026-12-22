@@ -222,17 +222,6 @@ func idsNamed[T any](all []T, name string, of func(T) (int64, string)) string {
 	return strings.Join(ids, ",")
 }
 
-// names are the titles of things, each once.
-func names[T any](all []T, of func(T) string) []string {
-	out := make([]string, 0, len(all))
-	for _, each := range all {
-		if name := strings.TrimSpace(of(each)); !slices.Contains(out, name) {
-			out = append(out, name)
-		}
-	}
-	return out
-}
-
 // search is what the model can ask a search for.
 type search struct {
 	Text     string `json:"text"`
@@ -267,10 +256,10 @@ func tools(known *has) []ai.Tool {
 		"done_from":  day("Only for a question that names when tasks were finished (\"last week\"): finished on this day or later"),
 		"done_to":    day("Only for a question that names when tasks were finished: finished on this day or earlier"),
 	}
-	if lists := names(known.lists, func(p *models.Project) string { return p.Title }); len(lists) > 0 {
+	if lists := ai.Names(known.lists, func(p *models.Project) string { return strings.TrimSpace(p.Title) }); len(lists) > 0 {
 		properties["list"] = oneOf("Only tasks in this list.", lists)
 	}
-	if labels := names(known.labels, func(l *models.Label) string { return l.Title }); len(labels) > 0 {
+	if labels := ai.Names(known.labels, func(l *models.Label) string { return strings.TrimSpace(l.Title) }); len(labels) > 0 {
 		properties["label"] = oneOf("Only tasks with this label.", labels)
 	}
 	return []ai.Tool{
@@ -600,13 +589,13 @@ func (l *looking) use(call ai.ToolCall) string {
 	}
 	// A search that found more than the model can still hold gives the
 	// first of what it found: how many there are in all stays said.
-	if found, ok := result.(*searched); ok {
-		for err == nil && l.given+len(out) > l.room && len(found.Tasks) > 1 {
-			last := found.Tasks[len(found.Tasks)-1]
+	if page, ok := result.(*searched); ok {
+		for err == nil && l.given+len(out) > l.room && len(page.Tasks) > 1 {
+			last := page.Tasks[len(page.Tasks)-1]
 			delete(l.found, last.ID)
-			found.Tasks = found.Tasks[:len(found.Tasks)-1]
-			found.Shown = len(found.Tasks)
-			out, err = json.Marshal(found)
+			page.Tasks = page.Tasks[:len(page.Tasks)-1]
+			page.Shown = len(page.Tasks)
+			out, err = json.Marshal(page)
 		}
 		if err != nil {
 			return `{"error":"the result couldn't be written"}`

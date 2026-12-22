@@ -30,6 +30,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -451,4 +452,16 @@ func StandInTimeout(seconds int) (restore func()) {
 	old := keyTimeout.GetInt()
 	keyTimeout.Set(seconds)
 	return func() { keyTimeout.Set(old) }
+}
+
+// Names are the names of things, each once and none empty, as the model is
+// told them or may say them.
+func Names[T any](all []T, of func(T) string) []string {
+	out := make([]string, 0, len(all))
+	for _, each := range all {
+		if name := of(each); name != "" && !slices.Contains(out, name) {
+			out = append(out, name)
+		}
+	}
+	return out
 }
