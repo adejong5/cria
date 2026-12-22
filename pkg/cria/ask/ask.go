@@ -255,10 +255,10 @@ func tools(known *has) []ai.Tool {
 		"done_to":    day("Only for a question that names when tasks were finished: finished on this day or earlier"),
 	}
 	// A third of the context for the lists at the most, and a sixth for the labels.
-	if lists := ai.Fitting(ai.Names(known.lists, func(p *models.Project) string { return told(p.Title) }), ai.Holds()/3); len(lists) > 0 {
+	if lists := ai.Fitting(ai.Names(known.lists, func(p *models.Project) string { return told(p.Title) }), ai.Holds()/3, ai.NameSize); len(lists) > 0 {
 		properties["list"] = oneOf("Only tasks in this list.", lists)
 	}
-	if labels := ai.Fitting(ai.Names(known.labels, func(l *models.Label) string { return told(l.Title) }), ai.Holds()/6); len(labels) > 0 {
+	if labels := ai.Fitting(ai.Names(known.labels, func(l *models.Label) string { return told(l.Title) }), ai.Holds()/6, ai.NameSize); len(labels) > 0 {
 		properties["label"] = oneOf("Only tasks with this label.", labels)
 	}
 	return []ai.Tool{

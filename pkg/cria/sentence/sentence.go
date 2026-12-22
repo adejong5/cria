@@ -222,48 +222,35 @@ const maxName = 120
 // fit a share of the model's context. Each name is told twice, as data and
 // as what the answer may say, and all of it has to leave the context room
 // for the instructions: a context that is too full drops them without a
-// word. What isn't told can't be named, and is not picked.
+// word. It is for telling the model only: what the model answers is looked
+// up in what the person has, by the names as they were told (see told).
 func (k *Known) fitted() *Known {
 	out := *k
-	first := func(sizes []int, most int) int {
-		for i, size := range sizes {
-			if most -= size; most < 0 {
-				return i
-			}
-		}
-		return len(sizes)
-	}
 	holds := ai.Holds()
-
 	out.Lists = make([]List, 0, len(k.Lists))
-	sizes := make([]int, 0, len(k.Lists))
 	for _, list := range k.Lists {
-		list.Title = cut(list.Title, maxName)
+		list.Title = told(list.Title)
 		out.Lists = append(out.Lists, list)
-		sizes = append(sizes, len(list.Title)+3)
 	}
-	out.Lists = out.Lists[:first(sizes, holds/8)]
-
+	out.Lists = ai.Fitting(out.Lists, holds/8, func(l List) int { return ai.NameSize(l.Title) })
 	out.Labels = make([]PreviewLabel, 0, len(k.Labels))
-	sizes = sizes[:0]
 	for _, label := range k.Labels {
-		label.Title = cut(label.Title, maxName)
+		label.Title = told(label.Title)
 		out.Labels = append(out.Labels, label)
-		sizes = append(sizes, len(label.Title)+3)
 	}
-	out.Labels = out.Labels[:first(sizes, holds/10)]
-
+	out.Labels = ai.Fitting(out.Labels, holds/10, func(l PreviewLabel) int { return ai.NameSize(l.Title) })
 	out.People = make([]PreviewPerson, 0, len(k.People))
-	sizes = sizes[:0]
 	for _, person := range k.People {
-		person.Name = cut(person.Name, maxName)
+		person.Name = told(person.Name)
 		out.People = append(out.People, person)
-		// The username twice, the name once, and what JSON writes around them.
-		sizes = append(sizes, 2*len(person.Username)+len(person.Name)+30)
 	}
-	out.People = out.People[:first(sizes, holds/6)]
+	// The username twice, the name once, and what JSON writes around them.
+	out.People = ai.Fitting(out.People, holds/6, func(p PreviewPerson) int { return 2*len(p.Username) + len(p.Name) + 30 })
 	return &out
 }
+
+// told is a name as the model is told it.
+func told(name string) string { return cut(name, maxName) }
 
 // schema is the form the model's answer has to have. What the person has
 // are enums: the model can name no list, label or person that isn't there.
@@ -304,8 +291,10 @@ func Read(ctx context.Context, known *Known, asked Asked) (*Preview, error) {
 		return nil, &ErrNoSentence{}
 	}
 	now := asked.Now.In(asked.Zone)
-	known = known.fitted()
-	given, err := document(known, text)
+	// The model is told what fits. Its answer is checked against all the
+	// person has: with their names whole, as they are given back.
+	fitted := known.fitted()
+	given, err := document(fitted, text)
 	if err != nil {
 		return nil, err
 	}
@@ -314,7 +303,7 @@ func Read(ctx context.Context, known *Known, asked Asked) (*Preview, error) {
 			{Role: "system", Content: prompt(now)},
 			{Role: "user", Content: given},
 		},
-		Schema: schema(known),
+		Schema: schema(fitted),
 		User:   asked.User,
 	})
 	if err != nil {
@@ -356,7 +345,7 @@ func check(known *Known, defaultList int64, text string, model *said, now time.T
 	}
 
 	if name := strings.TrimSpace(model.List); name != "" {
-		list, ok := named(known.Lists, name, func(l List) string { return l.Title })
+		list, ok := named(known.Lists, name, func(l List) string { return told(l.Title) })
 		// Two lists of one name: the one the task goes to anyway is the one meant.
 		if ok && defaultList != list.ID {
 			for _, own := range known.Lists {
@@ -430,7 +419,7 @@ func check(known *Known, defaultList int64, text string, model *said, now time.T
 	}
 
 	for _, title := range model.Labels {
-		label, ok := named(known.Labels, strings.TrimSpace(title), func(l PreviewLabel) string { return l.Title })
+		label, ok := named(known.Labels, strings.TrimSpace(title), func(l PreviewLabel) string { return told(l.Title) })
 		switch {
 		case !ok:
 			leaveOut(FieldLabels)

@@ -81,13 +81,23 @@ func Model() string { return server.ModelName() }
 // without a word.
 const DefaultContextSize = 8192
 
+// MinContextSize is the smallest context that can be set, in tokens: the
+// instructions of a question alone take half of it.
+const MinContextSize = 2048
+
 // ContextSize is how many tokens of context the model is asked to keep:
 // what is set, or DefaultContextSize.
 func ContextSize() int {
-	if size := keyContextSize.GetInt(); size > 0 {
-		return size
+	size := keyContextSize.GetInt()
+	if size <= 0 {
+		return DefaultContextSize
 	}
-	return DefaultContextSize
+	// What Cria tells the model doesn't fit a smaller one, and is not cut to it.
+	if size < MinContextSize {
+		server.warnOnce("context", "[Cria AI] %s is %d: a context under %d tokens is too small, and %d are asked for", keyContextSize, size, MinContextSize, DefaultContextSize)
+		return DefaultContextSize
+	}
+	return size
 }
 
 // Timeout is how long one answer may take.
@@ -431,17 +441,20 @@ const keptFree = 1000
 // or fewer tokens than that.
 func Holds() int { return (ContextSize() - keptFree) * 5 / 2 }
 
-// Fitting are the first of the names that are no longer than most
-// characters together, as JSON writes them. Someone with very many things
-// of long names has the model told the first of them: what it is told has
-// to leave the context room for the rest, and for its instructions, which
-// a context that is too full drops without a word.
-func Fitting(names []string, most int) []string {
-	for i, name := range names {
-		// The name, its quotes and its comma.
-		if most -= len(name) + 3; most < 0 {
-			return names[:i]
+// Fitting are the first of all that are no larger than most characters
+// together, each as large as size says. Someone with very many things of
+// long names has the model told the first of them: what it is told has to
+// leave the context room for the rest, and for its instructions, which a
+// context that is too full drops without a word.
+func Fitting[T any](all []T, most int, size func(T) int) []T {
+	for i, each := range all {
+		if most -= size(each); most < 0 {
+			return all[:i]
 		}
 	}
-	return names
+	return all
 }
+
+// NameSize is how large a name is as JSON writes it in a list: the name,
+// its quotes and its comma.
+func NameSize(name string) int { return len(name) + 3 }

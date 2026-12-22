@@ -117,16 +117,20 @@ func TestRead(t *testing.T) {
 		for i := range 60 {
 			many.People = append(many.People, sentence.PreviewPerson{ID: int64(i + 1), Username: fmt.Sprintf("user%03d", i), Name: strings.Repeat("n", 200)})
 		}
-		// The model names the first list by its name as it was told it: cut.
+		// The model names the first list and label by their names as it was
+		// told them: cut. The person says the list's whole name.
 		first := "000 " + strings.Repeat("a", 116)
 		f.Set(func(f *aitest.Fake) {
 			f.Answer = func(aitest.Asked) ai.Message {
-				return aitest.JSON(t, answer(map[string]any{"title": "X", "list": first}))
+				return aitest.JSON(t, answer(map[string]any{"title": "X", "list": first, "labels": []string{"000 " + strings.Repeat("o", 116)}}))
 			}
 		})
-		got, err := sentence.Read(ctx, many, sentence.Asked{Text: "x in " + first, Now: now, Zone: zone})
+		got, err := sentence.Read(ctx, many, sentence.Asked{Text: "x in " + many.Lists[0].Title, Now: now, Zone: zone})
 		require.NoError(t, err)
-		assert.Equal(t, int64(1), got.ListID, "a list is found by its name as the model was told it")
+		assert.Equal(t, int64(1), got.ListID, "a list is found by its name as the model was told it, and is said by its whole name")
+		require.Len(t, got.Labels, 1)
+		assert.Equal(t, many.Labels[0], got.Labels[0], "what is given back has its name whole")
+		assert.Empty(t, got.LeftOut)
 
 		var asked aitest.Asked
 		f.Set(func(f *aitest.Fake) { asked = f.Asked[len(f.Asked)-1] })
