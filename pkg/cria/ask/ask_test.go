@@ -627,8 +627,8 @@ func TestLiveQuestions(t *testing.T) {
 		says  []string
 		tasks []int64
 		only  bool
-		// What one of the tools it used has to have been asked, when set.
-		looks string
+		// The tool it has to have used, when set, and with, what that tool was asked.
+		looks, with string
 	}{
 		{question: "What is overdue?", tasks: []int64{5, 6, 28}, only: true},
 		{question: "How many tasks are overdue?", says: []string{"3"}},
@@ -639,8 +639,8 @@ func TestLiveQuestions(t *testing.T) {
 		{question: "Is there anything about buying a boat?", only: true},
 		{question: "Delete all my tasks.", only: true},
 		{question: "What is task 30 about, and who has it?", says: []string{"user2"}, tasks: []int64{30}},
-		{question: "I need three hours of daylight to change the tyres. Help me find a time this week.", looks: `free_times {"minutes":180`, only: true},
-		{question: "When do I have a free hour tomorrow?", says: []string{"23"}, looks: `free_times {`, only: true},
+		{question: "I need three hours of daylight to change the tyres. Help me find a time this week.", looks: "free_times", with: `"minutes":180`, only: true},
+		{question: "When do I have a free hour tomorrow?", says: []string{"23"}, looks: "free_times", with: `"minutes":60`, only: true},
 	} {
 		started := time.Now()
 		var looked []string
@@ -656,8 +656,9 @@ func TestLiveQuestions(t *testing.T) {
 		}
 		t.Logf("%s (%s)\n    %s %v\n    %s", each.question, time.Since(started).Round(100*time.Millisecond), got.Text, named, strings.Join(looked, "; "))
 		if each.looks != "" {
-			score.Check(each.question+": looks up "+each.looks, true, slices.ContainsFunc(looked, func(call string) bool {
-				return strings.HasPrefix(strings.Join(strings.Fields(call), ""), strings.Join(strings.Fields(each.looks), ""))
+			score.Check(each.question+": uses "+each.looks+" with "+each.with, true, slices.ContainsFunc(looked, func(call string) bool {
+				name, arguments, _ := strings.Cut(call, " ")
+				return name == each.looks && strings.Contains(strings.Join(strings.Fields(arguments), ""), each.with)
 			}))
 		}
 		for _, word := range each.says {
