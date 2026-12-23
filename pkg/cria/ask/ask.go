@@ -151,7 +151,7 @@ How to answer:
 - End with one more line: TASKS: followed by the ids of the tasks your answer is about, like "TASKS: #12 #7", the ones that matter most first, at most %d. Write "TASKS: none" when it is about none. Use ids nowhere else.
 - When the tools found nothing, say so. Never make up a task.
 
-Finding a time: when the question asks when something can be done, or for a time that is free, use free_times with how long the thing takes. It returns when the asker is free: by their calendar, the tasks they have planned and the hours they keep free of tasks. What is in their calendar can't be looked up. Suggest up to three times from what it returns that fit what the question says, each with its weekday, its date and the hours of the clock it starts and ends, and each as long as was asked for: a free time that is longer can be used in part. Prefer different days. For something that needs daylight, give earliest and latest the hours it is light at this time of year. When it returns nothing, say that no time is free. When it says the calendar wasn't looked at, say that too. Never name a time that isn't inside one it returned.
+Finding a time: when the question asks when something can be done, or for a time that is free, use free_times with how long the thing takes. It returns when the asker is free: by their calendar, the tasks they have planned and the hours they keep free of tasks. What is in their calendar can't be looked up. Suggest up to three times from what it returns that fit what the question says, each with its weekday, its date and the hours of the clock it starts and ends, and each as long as was asked for: a free time that is longer can be used in part. Prefer different days. For something that needs daylight, give earliest and latest the hours it is light at this time of year. When it returns nothing, say that no time is free from its first_day to its last_day: it knows nothing of other days, so say so when the question was about days it didn't look at. When it says the calendar wasn't looked at, say that too. Never name a time that isn't inside one it returned.
 
 "Me", "my" and "I" in the question are the asker. Overdue means not done and due before now. A week starts on Monday. Search by days only when the question names a time ("last week", "on Friday"): a question without one, like "what did I finish?", is about all time, and its search has no days.`
 
@@ -262,14 +262,7 @@ func tools(known *has) []ai.Tool {
 		"done_from":  day("Only for a question that names when tasks were finished (\"last week\"): finished on this day or later"),
 		"done_to":    day("Only for a question that names when tasks were finished: finished on this day or earlier"),
 	}
-	// A third of the context for the lists at the most, and a sixth for the labels.
-	if lists := ai.Fitting(ai.Names(known.lists, func(p *models.Project) string { return told(p.Title) }), ai.Holds()/3, ai.NameSize); len(lists) > 0 {
-		properties["list"] = oneOf("Only tasks in this list.", lists)
-	}
-	if labels := ai.Fitting(ai.Names(known.labels, func(l *models.Label) string { return told(l.Title) }), ai.Holds()/6, ai.NameSize); len(labels) > 0 {
-		properties["label"] = oneOf("Only tasks with this label.", labels)
-	}
-	return []ai.Tool{
+	offered := []ai.Tool{
 		{
 			Name:        "search_tasks",
 			Description: fmt.Sprintf("Finds tasks the asker can see. Every field narrows the search; leave out the ones that don't matter. Returns the number of tasks that match (total) and the first %d of them, by due day (by the day they were done, newest first, for status done).", maxFound),
@@ -277,7 +270,7 @@ func tools(known *has) []ai.Tool {
 		},
 		{
 			Name:        "free_times",
-			Description: fmt.Sprintf("Finds when the asker is free for something that takes a while: the times nothing is in their calendar, no task of theirs is planned, and that are outside the hours they keep free of tasks. Returns the first %d free times of that length or longer, each with its day and from when to when. It can be used %d times for a question: ask for all the days at once.", maxFree, maxFreeCalls),
+			Description: fmt.Sprintf("Finds when the asker is free for something that takes a while: the times nothing is in their calendar, no task of theirs is planned, and that are outside the hours they keep free of tasks. Returns the days it looked at (first_day to last_day, never more than two weeks from today) and the first %d free times in them of that length or longer, each with its day and from when to when. It can be used %d times for a question: ask for all the days at once.", maxFree, maxFreeCalls),
 			Parameters: map[string]any{"type": "object", "required": []string{"minutes"}, "properties": map[string]any{
 				"minutes":  map[string]any{"type": "integer", "description": fmt.Sprintf("How long the thing takes, in minutes, from %d to %d. Three hours is 180. An hour when nothing says how long.", findtime.MinMinutes, findtime.MaxMinutes)},
 				"from":     day("The first day to look at. Leave out for today"),
@@ -292,6 +285,19 @@ func tools(known *has) []ai.Tool {
 			Parameters:  map[string]any{"type": "object", "properties": map[string]any{"id": map[string]any{"type": "integer", "description": "The task's id."}}, "required": []string{"id"}},
 		},
 	}
+	// The names take of the context what the tools' own words leave: a
+	// third of that for the lists at the most, and a sixth for the labels.
+	left := ai.Holds()
+	if described, err := json.Marshal(offered); err == nil {
+		left = max(0, left-len(described))
+	}
+	if lists := ai.Fitting(ai.Names(known.lists, func(p *models.Project) string { return told(p.Title) }), left/3, ai.NameSize); len(lists) > 0 {
+		properties["list"] = oneOf("Only tasks in this list.", lists)
+	}
+	if labels := ai.Fitting(ai.Names(known.labels, func(l *models.Label) string { return told(l.Title) }), left/6, ai.NameSize); len(labels) > 0 {
+		properties["label"] = oneOf("Only tasks with this label.", labels)
+	}
+	return offered
 }
 
 // found is a task as the model is given it.
@@ -600,8 +606,12 @@ type freeTime struct {
 
 // freeTimes is what free_times gives the model.
 type freeTimes struct {
-	Minutes int        `json:"minutes"`
-	Free    []freeTime `json:"free"`
+	Minutes int `json:"minutes"`
+	// FirstDay and LastDay are the days that were looked at: fewer than
+	// were asked for, when those reach further ahead than times are found.
+	FirstDay string     `json:"first_day"`
+	LastDay  string     `json:"last_day"`
+	Free     []freeTime `json:"free"`
 	// More says that there are more free times than are given.
 	More     bool   `json:"more,omitempty"`
 	Calendar string `json:"calendar,omitempty"`
@@ -699,7 +709,13 @@ func (l *looking) free(ctx context.Context, q *wanted) any {
 // freeFound is what was found free, as the model is given it: by the day
 // and the clock where the person is.
 func (l *looking) freeFound(found *findtime.Free) *freeTimes {
-	out := &freeTimes{Minutes: found.Minutes, Free: []freeTime{}}
+	out := &freeTimes{
+		Minutes:  found.Minutes,
+		FirstDay: found.From.In(l.asked.Zone).Format(time.DateOnly),
+		// The day the last moment looked at is in: To is where it ends.
+		LastDay: found.To.Add(-time.Second).In(l.asked.Zone).Format(time.DateOnly),
+		Free:    []freeTime{},
+	}
 	if !found.CalendarSeen {
 		out.Calendar = "not looked at: no Google calendar is linked, or it couldn't be read. The times are free by the person's tasks and hours only."
 	}
@@ -733,7 +749,7 @@ func (l *looking) use(ctx context.Context, call ai.ToolCall) string {
 	case "search_tasks":
 		var q search
 		if err := json.Unmarshal(call.Function.Arguments, &q); err != nil {
-			result = map[string]string{"error": "the arguments are not as the tool takes them"}
+			result = refusal("the arguments are not as the tool takes them")
 			break
 		}
 		result = l.lookUp(&q)
@@ -742,19 +758,19 @@ func (l *looking) use(ctx context.Context, call ai.ToolCall) string {
 			ID int64 `json:"id"`
 		}
 		if err := json.Unmarshal(call.Function.Arguments, &of); err != nil {
-			result = map[string]string{"error": "the arguments are not as the tool takes them"}
+			result = refusal("the arguments are not as the tool takes them")
 			break
 		}
 		result = l.get(of.ID)
 	case "free_times":
 		var q wanted
 		if err := json.Unmarshal(call.Function.Arguments, &q); err != nil {
-			result = map[string]string{"error": "the arguments are not as the tool takes them"}
+			result = refusal("the arguments are not as the tool takes them")
 			break
 		}
 		result = l.free(ctx, &q)
 	default:
-		result = map[string]string{"error": "there is no such tool"}
+		result = refusal("there is no such tool")
 	}
 	out, err := json.Marshal(result)
 	if err != nil {

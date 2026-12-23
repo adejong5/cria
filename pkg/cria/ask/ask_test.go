@@ -570,7 +570,7 @@ func TestFreeTimes(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, &ask.Answer{Text: "Wednesday 23 December from 09:00 to 12:00 is free, and so is Thursday.", Tasks: []ask.AnswerTask{}}, got)
 		assert.Contains(t, asked.Messages[0].Content, "use free_times")
-		assert.JSONEq(t, `{"minutes":180,"free":[
+		assert.JSONEq(t, `{"minutes":180,"first_day":"2026-12-22","last_day":"2026-12-24","free":[
 			{"day":"2026-12-23","weekday":"Wednesday","from":"09:00","to":"16:30"},
 			{"day":"2026-12-24","weekday":"Thursday","from":"09:00","to":"16:30"}]}`, results(asked)[0])
 	})
@@ -587,8 +587,20 @@ func TestFreeTimes(t *testing.T) {
 		assert.False(t, got.More)
 
 		upLate(t)
-		assert.JSONEq(t, `{"minutes":60,"free":[{"day":"2026-12-22","weekday":"Tuesday","from":"15:00","to":"24:00"}]}`,
+		assert.JSONEq(t, `{"minutes":60,"first_day":"2026-12-22","last_day":"2026-12-22","free":[{"day":"2026-12-22","weekday":"Tuesday","from":"15:00","to":"24:00"}]}`,
 			free(t, `{"minutes":60,"to":"2026-12-22"}`))
+
+		// Days past the two weeks times are found in are not looked at, and that is said.
+		var far struct {
+			FirstDay string `json:"first_day"`
+			LastDay  string `json:"last_day"`
+			Free     []struct{ Day string }
+		}
+		require.NoError(t, json.Unmarshal([]byte(free(t, `{"minutes":480,"from":"2027-01-04","to":"2027-02-01"}`)), &far))
+		assert.Equal(t, "2027-01-04", far.FirstDay)
+		assert.Equal(t, "2027-01-05", far.LastDay)
+		require.Len(t, far.Free, 2)
+		assert.Equal(t, "2027-01-05", far.Free[1].Day)
 	})
 
 	t.Run("an hour when no length is said, and twice for a question at the most", func(t *testing.T) {
@@ -601,7 +613,7 @@ func TestFreeTimes(t *testing.T) {
 		require.NoError(t, err)
 		got := results(asked)
 		require.Len(t, got, 5)
-		const today = `{"minutes":60,"free":[{"day":"2026-12-22","weekday":"Tuesday","from":"15:00","to":"24:00"}]}`
+		const today = `{"minutes":60,"first_day":"2026-12-22","last_day":"2026-12-22","free":[{"day":"2026-12-22","weekday":"Tuesday","from":"15:00","to":"24:00"}]}`
 		assert.JSONEq(t, today, got[0])
 		assert.JSONEq(t, `{"error":"from is a day, as YYYY-MM-DD"}`, got[1], "what couldn't be read is not counted")
 		assert.Contains(t, got[2], "minutes is from 15 to 480", "nor is a length that is none")
