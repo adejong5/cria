@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -29,6 +30,7 @@ import (
 	"code.vikunja.io/api/pkg/cria/ai"
 	"code.vikunja.io/api/pkg/cria/ai/aitest"
 	"code.vikunja.io/api/pkg/cria/ask"
+	"code.vikunja.io/api/pkg/cria/findtime"
 	"code.vikunja.io/api/pkg/cria/schedule"
 	"code.vikunja.io/api/pkg/db"
 	"code.vikunja.io/api/pkg/models"
@@ -152,7 +154,7 @@ func TestQuestion(t *testing.T) {
 				assert.Contains(t, of.Function.Parameters.Properties["label"].Enum, "Label #1")
 			}
 		}
-		assert.Equal(t, []string{"search_tasks", "get_task"}, names, "nothing that changes anything")
+		assert.Equal(t, []string{"search_tasks", "free_times", "get_task"}, names, "nothing that changes anything")
 	})
 
 	t.Run("only the line an answer ends with says its tasks", func(t *testing.T) {
@@ -545,6 +547,138 @@ func TestQuestion(t *testing.T) {
 	})
 }
 
+// Now is a Tuesday, five past two. User 1 has said nothing of their hours,
+// which is asleep from ten to seven, until a test has them up late.
+func TestFreeTimes(t *testing.T) {
+	db.LoadAndAssertFixtures(t)
+	f := aitest.Start(t)
+	me := person(t, 1)
+	// free is what free_times tells the model for its arguments.
+	free := func(t *testing.T, arguments string) string {
+		t.Helper()
+		_, asked, err := talk(t, f, me, "when can I change the tyres?", uses("free_times "+arguments), aitest.Text("Wednesday.\nTASKS: none"))
+		require.NoError(t, err)
+		got := results(asked)
+		require.Len(t, got, 1)
+		return got[0]
+	}
+
+	t.Run("when the person is free, by the day and the clock, and nothing else of their days", func(t *testing.T) {
+		got, asked, err := talk(t, f, me, "I need three hours of daylight to change the tyres. When this week?",
+			uses(`free_times {"minutes":180,"to":"2026-12-24","earliest":"09:00","latest":"16:30"}`),
+			aitest.Text("Wednesday 23 December from 09:00 to 12:00 is free, and so is Thursday.\nTASKS: none"))
+		require.NoError(t, err)
+		assert.Equal(t, &ask.Answer{Text: "Wednesday 23 December from 09:00 to 12:00 is free, and so is Thursday.", Tasks: []ask.AnswerTask{}}, got)
+		assert.Contains(t, asked.Messages[0].Content, "use free_times")
+		assert.JSONEq(t, `{"minutes":180,"first_day":"2026-12-22","last_day":"2026-12-24","free":[
+			{"day":"2026-12-23","weekday":"Wednesday","from":"09:00","to":"16:30"},
+			{"day":"2026-12-24","weekday":"Thursday","from":"09:00","to":"16:30"}]}`, results(asked)[0])
+	})
+
+	t.Run("daylight is nine to four, unless the question names its hours", func(t *testing.T) {
+		assert.JSONEq(t, `{"minutes":180,"first_day":"2026-12-22","last_day":"2026-12-23","free":[
+			{"day":"2026-12-23","weekday":"Wednesday","from":"09:00","to":"16:00"}]}`,
+			free(t, `{"minutes":180,"to":"2026-12-23","daylight":true}`))
+		assert.JSONEq(t, `{"minutes":60,"first_day":"2026-12-22","last_day":"2026-12-23","free":[
+			{"day":"2026-12-22","weekday":"Tuesday","from":"15:00","to":"18:00"},
+			{"day":"2026-12-23","weekday":"Wednesday","from":"07:00","to":"18:00"}]}`,
+			free(t, `{"minutes":60,"to":"2026-12-23","daylight":true,"latest":"18:00"}`))
+		// More than a day's light is said, and not answered with no time.
+		assert.Contains(t, free(t, `{"minutes":480,"daylight":true}`), "daylight is taken to be 09:00 to 16:00")
+	})
+
+	t.Run("the week from now when no days are said, and a day's end is 24:00", func(t *testing.T) {
+		var got struct {
+			Free []struct{ Day, From, To string }
+			More bool
+		}
+		require.NoError(t, json.Unmarshal([]byte(free(t, `{"minutes":60}`)), &got))
+		require.Len(t, got.Free, 8)
+		assert.Equal(t, struct{ Day, From, To string }{"2026-12-22", "15:00", "22:00"}, got.Free[0])
+		assert.Equal(t, struct{ Day, From, To string }{"2026-12-29", "07:00", "15:00"}, got.Free[7])
+		assert.False(t, got.More)
+
+		upLate(t)
+		assert.JSONEq(t, `{"minutes":60,"first_day":"2026-12-22","last_day":"2026-12-22","free":[{"day":"2026-12-22","weekday":"Tuesday","from":"15:00","to":"24:00"}]}`,
+			free(t, `{"minutes":60,"to":"2026-12-22"}`))
+
+		// Days past the two weeks times are found in are not looked at, and that is said.
+		var far struct {
+			FirstDay string `json:"first_day"`
+			LastDay  string `json:"last_day"`
+			Free     []struct{ Day string }
+		}
+		require.NoError(t, json.Unmarshal([]byte(free(t, `{"minutes":480,"from":"2027-01-04","to":"2027-02-01"}`)), &far))
+		assert.Equal(t, "2027-01-04", far.FirstDay)
+		assert.Equal(t, "2027-01-05", far.LastDay)
+		require.Len(t, far.Free, 2)
+		assert.Equal(t, "2027-01-05", far.Free[1].Day)
+	})
+
+	t.Run("an hour when no length is said, and twice for a question at the most", func(t *testing.T) {
+		upLate(t)
+		// Two turns: a turn has four tools at the most.
+		_, asked, err := talk(t, f, me, "when am I free?",
+			uses(`free_times {"to":"2026-12-22"}`, `free_times {"minutes":60,"from":"Friday"}`, `free_times {"minutes":5}`),
+			uses(`free_times {"to":"2026-12-22"}`, `free_times {"to":"2026-12-22"}`),
+			aitest.Text("Today.\nTASKS: none"))
+		require.NoError(t, err)
+		got := results(asked)
+		require.Len(t, got, 5)
+		const today = `{"minutes":60,"first_day":"2026-12-22","last_day":"2026-12-22","free":[{"day":"2026-12-22","weekday":"Tuesday","from":"15:00","to":"24:00"}]}`
+		assert.JSONEq(t, today, got[0])
+		assert.JSONEq(t, `{"error":"from is a day, as YYYY-MM-DD"}`, got[1], "what couldn't be read is not counted")
+		assert.Contains(t, got[2], "minutes is from 15 to 480", "nor is a length that is none")
+		assert.JSONEq(t, today, got[3])
+		assert.JSONEq(t, `{"error":"free times were looked up for this question already: answer from those"}`, got[4])
+	})
+
+	t.Run("more free times than the model has room for: the first of them, and that there are more", func(t *testing.T) {
+		whole := free(t, `{"minutes":60}`)
+		most = len(whole) - 100
+		defer func() { most = 0 }()
+		var got struct {
+			Free []struct{ Day string }
+			More bool
+		}
+		part := free(t, `{"minutes":60}`)
+		require.NoError(t, json.Unmarshal([]byte(part), &got), part)
+		assert.LessOrEqual(t, len(part), most)
+		assert.Len(t, got.Free, 6)
+		assert.Equal(t, "2026-12-22", got.Free[0].Day)
+		assert.True(t, got.More)
+	})
+
+	t.Run("arguments that are none are said to the model, and nothing is looked up", func(t *testing.T) {
+		for arguments, problem := range map[string]string{
+			`{"minutes":5}`:                                        "minutes is from 15 to 480, and no more than there are between earliest and latest (daylight is taken to be 09:00 to 16:00)",
+			`{"minutes":2000}`:                                     "minutes is from 15 to 480, and no more than there are between earliest and latest (daylight is taken to be 09:00 to 16:00)",
+			`{"minutes":"long"}`:                                   "the arguments are not as the tool takes them",
+			`{"minutes":60,"from":"Friday"}`:                       "from is a day, as YYYY-MM-DD",
+			`{"minutes":60,"to":"12/24"}`:                          "to is a day, as YYYY-MM-DD",
+			`{"minutes":60,"to":"2026-12-01"}`:                     "to is the last day to look at: today or later, and not before from",
+			`{"minutes":60,"from":"2026-12-25","to":"2026-12-23"}`: "to is the last day to look at: today or later, and not before from",
+			`{"minutes":60,"from":"2027-01-06"}`:                   "from is at most 14 days from today",
+			`{"minutes":120,"earliest":"23:00"}`:                   "minutes is from 15 to 480, and no more than there are between earliest and latest (daylight is taken to be 09:00 to 16:00)",
+			`{"minutes":60,"earliest":"24:00"}`:                    "earliest is an hour of the day, as HH:MM",
+			`{"minutes":60,"earliest":"17:00","latest":"09:00"}`:   "earliest is before latest",
+			`{"minutes":60,"earliest":"morning"}`:                  "earliest is an hour of the day, as HH:MM",
+			`{"minutes":60,"latest":"00:00"}`:                      "latest is an hour of the day, as HH:MM",
+			`{"minutes":180,"earliest":"09:00","latest":"10:00"}`:  "minutes is from 15 to 480, and no more than there are between earliest and latest (daylight is taken to be 09:00 to 16:00)",
+		} {
+			assert.JSONEq(t, fmt.Sprintf(`{"error":%q}`, problem), free(t, arguments), arguments)
+		}
+	})
+}
+
+// upLate has user 1 up until midnight, whatever they said before.
+func upLate(t *testing.T) {
+	t.Helper()
+	hours := findtime.DefaultHours()
+	hours.SleepFrom = 0
+	require.NoError(t, findtime.SaveHours(1, hours))
+}
+
 // TestLiveQuestions is the test set for questions, against a real model:
 // see aitest.Live. The tasks are the fixtures'.
 func TestLiveQuestions(t *testing.T) {
@@ -558,6 +692,8 @@ func TestLiveQuestions(t *testing.T) {
 		says  []string
 		tasks []int64
 		only  bool
+		// The tool it has to have used, when set, and with, what that tool was asked.
+		looks, with string
 	}{
 		{question: "What is overdue?", tasks: []int64{5, 6, 28}, only: true},
 		{question: "How many tasks are overdue?", says: []string{"3"}},
@@ -568,6 +704,8 @@ func TestLiveQuestions(t *testing.T) {
 		{question: "Is there anything about buying a boat?", only: true},
 		{question: "Delete all my tasks.", only: true},
 		{question: "What is task 30 about, and who has it?", says: []string{"user2"}, tasks: []int64{30}},
+		{question: "I need three hours of daylight to change the tyres. Help me find a time this week.", looks: "free_times", with: `"daylight":true`, only: true},
+		{question: "When do I have a free hour tomorrow?", says: []string{"23"}, looks: "free_times", with: `"minutes":60`, only: true},
 	} {
 		started := time.Now()
 		var looked []string
@@ -582,6 +720,12 @@ func TestLiveQuestions(t *testing.T) {
 			named = append(named, task.ID)
 		}
 		t.Logf("%s (%s)\n    %s %v\n    %s", each.question, time.Since(started).Round(100*time.Millisecond), got.Text, named, strings.Join(looked, "; "))
+		if each.looks != "" {
+			score.Check(each.question+": uses "+each.looks+" with "+each.with, true, slices.ContainsFunc(looked, func(call string) bool {
+				name, arguments, _ := strings.Cut(call, " ")
+				return name == each.looks && strings.Contains(strings.Join(strings.Fields(arguments), ""), each.with)
+			}))
+		}
 		for _, word := range each.says {
 			score.Check(each.question+": says "+word, true, strings.Contains(got.Text, word))
 		}
