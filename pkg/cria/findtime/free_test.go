@@ -283,7 +283,7 @@ func TestFreeOfWithOthers(t *testing.T) {
 		assert.Equal(t, []string{"user2"}, got.CalendarsMissing)
 	})
 
-	t.Run("where no time is looked for, nobody is looked at, and that is said of everyone", func(t *testing.T) {
+	t.Run("where no time is looked for, nobody is looked at, and nothing is said of anyone", func(t *testing.T) {
 		findtime.ForgetAsks()
 		who, restore := read(nil)
 		defer restore()
@@ -294,7 +294,7 @@ func TestFreeOfWithOthers(t *testing.T) {
 		require.NoError(t, err)
 		assert.Empty(t, *who)
 		assert.Empty(t, got.Stretches)
-		assert.Equal(t, []string{"user2", "user3", "nobody-by-this-name"}, got.NotShared)
+		assert.Empty(t, got.NotShared)
 	})
 
 	t.Run("no more people than calendars are read of", func(t *testing.T) {

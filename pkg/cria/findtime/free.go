@@ -152,9 +152,9 @@ func FreeOf(ctx context.Context, asked FreeAsked) (*Free, error) {
 		to = from
 	}
 	out := &Free{Stretches: []Stretch{}, From: from, To: to, Minutes: asked.Minutes, CalendarSeen: true, CalendarsMissing: []string{}, NotShared: []string{}}
+	// No time is looked for, and nobody is looked at: From and To say so.
+	// Of nobody it is said that they weren't looked at for who they are.
 	if to.Sub(from) < length {
-		// Nothing is looked at, of anyone.
-		out.NotShared = append(out.NotShared, asked.others()...)
 		return out, nil
 	}
 	if tooOften(asked.User.ID, asked.Now) {
@@ -262,9 +262,12 @@ func companyOf(s *xorm.Session, asked FreeAsked) (*company, error) {
 			people = append(people, person)
 		}
 	}
-	saved, err := hoursOfAll(s, idsOf(people))
-	if err != nil {
-		return nil, err
+	// Nobody's hours are asked for when no name is anyone's.
+	var saved map[int64]*Hours
+	if len(people) > 0 {
+		if saved, err = hoursOfAll(s, idsOf(people)); err != nil {
+			return nil, err
+		}
 	}
 	of, err := sortPeople(people, saved, asker, givenTasksBy(s, asker))
 	if err != nil {
@@ -297,8 +300,10 @@ const listsRead = 200
 
 // givenTasksBy says of someone whether who asks could give them a task:
 // whether that person can see one of the lists who asks can add tasks to.
-// Of the lists of who asks no more are read than listsRead: who has more
-// may be said no of, and nothing of the other's is looked at then.
+// That is asked of the one check there is of what a person can see, once
+// for each person who shares their time, who are few. Of the lists of who
+// asks no more are read than listsRead: who has more may be said no of,
+// and nothing of the other's is looked at then.
 func givenTasksBy(s *xorm.Session, asker *user.User) func(*user.User) (bool, error) {
 	// Read when the first person is asked about: most questions name nobody who shares.
 	var writable []int64
