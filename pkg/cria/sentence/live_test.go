@@ -41,6 +41,15 @@ func household() *sentence.Known {
 	}
 }
 
+// livingHousehold is the household the live sentences are said in: the
+// same, and a list of a longer name too, as a store's list is called.
+func livingHousehold() *sentence.Known {
+	known := household()
+	known.Lists = append(known.Lists, sentence.List{ID: 9, Title: "Corner Market Shopping List"})
+	known.PeopleOf[9] = map[int64]bool{1: true, 2: true}
+	return known
+}
+
 // What a sentence should become. A field that is not named is to be empty.
 type wanted struct {
 	says string
@@ -111,11 +120,9 @@ func TestLiveSentences(t *testing.T) {
 	plain := func(title string) string { return strings.ToLower(strings.TrimRight(strings.TrimSpace(title), ".!")) }
 	rule := func(r string) string { return schedule.NormalRule(r, zone) }
 
+	known := livingHousehold()
 	for _, want := range aitest.Part(t, sentences) {
 		// Said in the list House, which both people share.
-		// A list of a longer name too, as a store's list is called.
-		known := household()
-		known.Lists = append(known.Lists, sentence.List{ID: 9, Title: "Corner Market Shopping List"})
 		got, err := sentence.Read(ctx, known, sentence.Asked{Text: want.says, List: 2, Now: now, Zone: zone})
 		require.NoError(t, err)
 

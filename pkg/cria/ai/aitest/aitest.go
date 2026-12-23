@@ -30,6 +30,7 @@ import (
 	"time"
 
 	"code.vikunja.io/api/pkg/cria/ai"
+	"code.vikunja.io/api/pkg/utils"
 )
 
 // Model is the model the stand-in has, and the one the server asks for.
@@ -177,7 +178,10 @@ func Live(t testing.TB) {
 	}
 	var client *http.Client
 	if batch, err := strconv.Atoi(os.Getenv(LiveBatch)); err == nil && batch > 0 {
-		client = &http.Client{Transport: &paused{every: batch}}
+		// The client the server would use, proxy and all: only the waiting is added.
+		client = utils.NewUnguardedHTTPClient()
+		client.Timeout = 0
+		client.Transport = &paused{every: batch, next: client.Transport}
 	}
 	t.Cleanup(ai.StandIn(base, model, client))
 	if size, err := strconv.Atoi(os.Getenv(LiveContext)); err == nil && size > 0 {
@@ -233,8 +237,10 @@ const livePause = 30 * time.Second
 // paused is a transport that waits after every so many requests.
 type paused struct {
 	every int
-	mu    sync.Mutex
-	sent  int
+	// next sends the request on.
+	next http.RoundTripper
+	mu   sync.Mutex
+	sent int
 }
 
 func (p *paused) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -249,7 +255,11 @@ func (p *paused) RoundTrip(req *http.Request) (*http.Response, error) {
 			return nil, req.Context().Err()
 		}
 	}
-	return http.DefaultTransport.RoundTrip(req)
+	next := p.next
+	if next == nil {
+		next = http.DefaultTransport
+	}
+	return next.RoundTrip(req)
 }
 
 // LivePart names the part of a set a live test asks: "1-25" is its first
@@ -267,6 +277,10 @@ func Part[T any](t testing.TB, all []T) []T {
 	var from, to int
 	if _, err := fmt.Sscanf(named, "%d-%d", &from, &to); err != nil || from < 1 || to < from {
 		t.Fatalf("%s is %q: wanted a part like 1-25", LivePart, named)
+	}
+	// A part with nothing in it would pass as a score of 0 of 0.
+	if from > len(all) {
+		t.Fatalf("%s is %q: the set has %d", LivePart, named, len(all))
 	}
 	return all[min(from-1, len(all)):min(to, len(all))]
 }
