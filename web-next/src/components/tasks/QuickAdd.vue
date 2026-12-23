@@ -659,15 +659,13 @@ async function submit(): Promise<void> {
 		added = 1
 		// What was typed is no way back from here on: it would bring the saved task again.
 		typed.value = ''
-		for (let read = preview.value; read; ) {
-			const [title, ...more] = read.more
-			if (title === undefined) {
-				break
-			}
-			read = {...read, title, more}
-			preview.value = read
+		const read = preview.value
+		const titles = read?.more ?? []
+		for (const [at, title] of titles.entries()) {
+			// The line is this one now, and what follows it the ones after.
+			preview.value = read && {...read, title, more: titles.slice(at + 1)}
 			line.value = title
-			const further = await adding.mutateAsync(savedOfPreview(read, list, title).wanted)
+			const further = await adding.mutateAsync(savedOfPreview(read!, list, title).wanted)
 			missed.push(...further.missed.filter(each => !missed.includes(each)))
 			added++
 		}
@@ -688,13 +686,15 @@ async function submit(): Promise<void> {
 		// The line is gone (its dialog was closed, the screen left) while it was
 		// being saved: said where it is still seen, with what was typed.
 		if (gone) {
-			toasts.show(`"${line.value.trim()}" wasn't added. ${problem.value}`, {problem: true})
+			const after = preview.value?.more ?? []
+			const left = [line.value.trim(), ...after].map(title => `"${title}"`)
+			toasts.show(`${left.length > 1 ? `${left.slice(0, -1).join(', ')} and ${left.at(-1)} weren't` : `${left[0]} wasn't`} added. ${problem.value}`, {problem: true})
 		}
 	} finally {
 		release()
 		// Of several it isn't said which: any of them can be the one.
 		if (missed.includes('day')) {
-			toasts.show(added > 1 ? 'Some of the tasks were added without their date or repeat. Open them to set it.' : unsaved, {problem: true})
+			toasts.show(added > 1 ? 'Some of the tasks were added without their time or repeat. Open them to set it.' : unsaved, {problem: true})
 		}
 		if (missed.includes('labels')) {
 			toasts.show(added > 1 ? 'Some of the tasks were added without all of their labels.' : 'The task was added, but not all of its labels.', {problem: true})

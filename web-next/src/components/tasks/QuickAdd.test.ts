@@ -559,6 +559,26 @@ describe('the quick-add line, read by the server\'s language model', () => {
 		expect(toasts()).toEqual(['The task was added, but not all of its labels.'])
 	})
 
+	it('names every task that wasn\'t added when the line is gone by then', async () => {
+		let go = () => {}
+		const waits = new Promise<void>(resolve => {
+			go = resolve
+		})
+		let asked = 0
+		const {wrapper} = await line({
+			...withAi({title: 'Milk', more_titles: ['Eggs', 'Soap'], left_out: []}),
+			holdsChange: path => path === '/projects/2/tasks' ? waits : undefined,
+			refuses: (path, method) => method === 'POST' && path === '/projects/2/tasks' && ++asked === 2,
+		})
+		await type(wrapper, 'add milk, eggs and soap')
+		await ask(wrapper)
+		await wrapper.find('form').trigger('submit')
+		wrapper.unmount()
+		go()
+		await flushPromises()
+		expect(toasts().at(-1)).toMatch(/^"Eggs" and "Soap" weren't added\. One task was added, this one wasn't\./)
+	})
+
 	it('doesn\'t say which of several lost its labels', async () => {
 		const {wrapper} = await line({
 			...withAi({title: 'Milk', more_titles: ['Eggs'], labels: [{id: 7, title: 'Errands'}], left_out: []}),
