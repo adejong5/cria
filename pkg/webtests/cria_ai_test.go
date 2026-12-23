@@ -229,10 +229,23 @@ func TestCriaAIAsk(t *testing.T) {
 			assert.Equal(t, http.StatusUnprocessableEntity, rec.Code, body+": "+rec.Body.String())
 		}
 		assert.Zero(t, f.Questions())
-		f.Set(func(f *aitest.Fake) { f.Status = http.StatusInternalServerError })
+		f.Set(func(f *aitest.Fake) { f.Status = http.StatusServiceUnavailable })
 		rec := humaRequest(t, e, http.MethodPost, path, `{"question":"x"}`, me, "")
 		assert.Equal(t, http.StatusBadGateway, rec.Code, rec.Body.String())
 		assert.Contains(t, rec.Body.String(), `"code":90061`)
+		// A model server that fails, asked again too, is no more there than one that says so.
+		f.Set(func(f *aitest.Fake) { f.Status = http.StatusInternalServerError })
+		rec = humaRequest(t, e, http.MethodPost, path, `{"question":"x"}`, me, "")
+		assert.Equal(t, http.StatusBadGateway, rec.Code, rec.Body.String())
+		assert.Contains(t, rec.Body.String(), `"code":90061`)
+		// A model that is there and says nothing, asked again too, made nothing of the question.
+		f.Set(func(f *aitest.Fake) {
+			f.Status = 0
+			f.Answer = func(aitest.Asked) ai.Message { return aitest.Text("") }
+		})
+		rec = humaRequest(t, e, http.MethodPost, path, `{"question":"x"}`, me, "")
+		assert.Equal(t, http.StatusBadGateway, rec.Code, rec.Body.String())
+		assert.Contains(t, rec.Body.String(), `"code":90071`)
 	})
 }
 

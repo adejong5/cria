@@ -39,6 +39,8 @@ const (
 	ErrCodeSpeechBusy          = 90069
 	// ErrCodeNoQuestion is package ask's: nothing to answer.
 	ErrCodeNoQuestion = 90070
+	// ErrCodeNotWorkedOut is package ask's: the model made nothing of the question.
+	ErrCodeNotWorkedOut = 90071
 	// Package findtime's, for finding a time.
 	ErrCodeInvalidHours  = 90075
 	ErrCodeInvalidLength = 90076
@@ -61,8 +63,16 @@ func (err *ErrNotConfigured) HTTPError() web.HTTPError {
 
 // ErrUnavailable means the model gave no answer that can be used: it
 // couldn't be reached, was busy for too long, or answered something else
-// than was asked. What went wrong is in the server's log.
-type ErrUnavailable struct{}
+// than was asked. What went wrong is in the server's log. Package ask
+// has an error of its own, ErrNotWorkedOut, for a model that was reached
+// and made nothing of a question: that one is not this.
+type ErrUnavailable struct {
+	// Failed is set where the model server was reached and was asked, and
+	// answered that it failed (status 500): not where it couldn't be
+	// reached, took too long, or said it is not there for now. A model
+	// that wrote what its server can't read fails so.
+	Failed bool
+}
 
 func (*ErrUnavailable) Error() string { return "the language model gave no answer, try again later" }
 

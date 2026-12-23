@@ -153,6 +153,9 @@ export interface FoundTimes {
 export const MIN_MINUTES = 15
 export const MAX_MINUTES = 480
 
+/** The server's code for a question the model made nothing of: asked another way, it may be answered. */
+export const NOT_WORKED_OUT = 90071
+
 /** The server's code for "a time is being found for you already", and how long until it is asked again. */
 const FIND_BUSY = 90077
 const AGAIN_AFTER = 400

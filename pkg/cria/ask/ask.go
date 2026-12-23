@@ -876,8 +876,9 @@ func (l *looking) use(ctx context.Context, call ai.ToolCall) string {
 // a few times at most, using its tools in between; the last time it has
 // none left, and all of it within the time one answer may take
 // (cria.ai.timeout). It fails with ErrNoQuestion for nothing to answer or
-// more than is answered, and with the errors of package ai when the model
-// gives no answer.
+// more than is answered, with ErrNotWorkedOut when the model was reached
+// and made nothing of the question, and with the errors of package ai
+// when the model gives no answer.
 func Question(ctx context.Context, asked Asked) (*Answer, error) {
 	return question(ctx, asked, options{})
 }
@@ -925,12 +926,20 @@ func question(ctx context.Context, asked Asked, with options) (*Answer, error) {
 	if with.mostGiven > 0 {
 		l.room = with.mostGiven
 	}
+	spelled := false
 	for turn := 1; turn <= maxTurns; turn++ {
 		req := ai.Request{Messages: messages, User: asked.User.ID, Limit: turnTime}
 		if turn < maxTurns {
 			req.Tools = offered
 		}
 		said, err := ai.Chat(ctx, req)
+		// A small model at times writes a tool's call so that the model
+		// server can't read it: the server then answers nothing at all, or
+		// fails. Once for a question, the turn is asked again spelled out.
+		if turn < maxTurns && !spelled && ctx.Err() == nil && unread(said, err) {
+			spelled = true
+			said, err = spell(ctx, req, described)
+		}
 		if err != nil {
 			// The question's own time is up, and who asked is still there: the model took too long.
 			if errors.Is(err, context.DeadlineExceeded) && sender.Err() == nil {
@@ -949,6 +958,59 @@ func question(ctx context.Context, asked Asked, with options) (*Answer, error) {
 		}
 	}
 	return nil, &ai.ErrUnavailable{}
+}
+
+// unread is a turn the model server made nothing of: no tool and no
+// words, or a failure of its own. A server that couldn't be reached, or
+// took too long, is none: asking again would only take as long again.
+func unread(said *ai.Message, err error) bool {
+	if err != nil {
+		var none *ai.ErrUnavailable
+		return errors.As(err, &none) && none.Failed
+	}
+	return len(said.ToolCalls) == 0 && strings.TrimSpace(said.Content) == ""
+}
+
+// spellOut is what the model is told for a turn that is spelled out: the
+// tools follow it, as they were described to the model server.
+const spellOut = `The tools can't be called directly for this turn. Answer with one JSON document and nothing else. To use a tool: "tool" is its name, and under that same name are its arguments, like {"tool":"free_times","free_times":{"minutes":60}}. To answer the question without a tool: {"tool":"answer","answer":"what you say"}. The tools:
+`
+
+// spell asks for a turn again without the model server's own tools: the
+// model writes which tool it wants as a document that follows a schema,
+// which the server holds it to, so that it can't be unreadable.
+func spell(ctx context.Context, req ai.Request, described []byte) (*ai.Message, error) {
+	names := []string{"answer"}
+	properties := map[string]any{"answer": map[string]any{"type": "string"}}
+	for _, tool := range req.Tools {
+		names = append(names, tool.Name)
+		properties[tool.Name] = tool.Parameters
+	}
+	properties["tool"] = map[string]any{"type": "string", "enum": names}
+	req.Schema = map[string]any{"type": "object", "properties": properties, "required": []string{"tool"}}
+	req.Messages = append(slices.Clone(req.Messages), ai.Message{Role: "system", Content: spellOut + string(described)})
+	req.Tools = nil
+	said, err := ai.Chat(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	var wants map[string]json.RawMessage
+	var tool string
+	if json.Unmarshal([]byte(said.Content), &wants) != nil || json.Unmarshal(wants["tool"], &tool) != nil {
+		log.Errorf("[Cria AI] A turn that was spelled out was not the document asked for")
+		return nil, &ErrNotWorkedOut{}
+	}
+	if tool == "answer" {
+		var answer string
+		// No words is an answer that is empty, which says so itself.
+		_ = json.Unmarshal(wants["answer"], &answer)
+		return &ai.Message{Role: "assistant", Content: answer}, nil
+	}
+	arguments := wants[tool]
+	if len(arguments) == 0 {
+		arguments = json.RawMessage("{}")
+	}
+	return &ai.Message{Role: "assistant", ToolCalls: []ai.ToolCall{{Function: ai.ToolFunction{Name: tool, Arguments: arguments}}}}, nil
 }
 
 var (
@@ -1003,7 +1065,7 @@ func (l *looking) answer(said string) (*Answer, error) {
 	if out.Text == "" {
 		if len(out.Tasks) == 0 {
 			log.Errorf("[Cria AI] The model's answer to a question was empty")
-			return nil, &ai.ErrUnavailable{}
+			return nil, &ErrNotWorkedOut{}
 		}
 		out.Text = "Here is what I found."
 	}
