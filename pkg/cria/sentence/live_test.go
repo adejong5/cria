@@ -73,7 +73,15 @@ var sentences = []wanted{
 	{says: "renew passport, high priority, in the House list", titles: []string{"Renew passport"}, list: 2, priority: 3},
 	{says: "urgent: send the tax forms to the accountant by Monday", titles: []string{"Send the tax forms to the accountant"}, date: "2026-12-28", priority: 4},
 	{says: "Sam should book the flights by Thursday", titles: []string{"Book the flights"}, date: "2026-12-24", people: []string{"sam"}, list: 0},
-	{says: "add eggs to groceries", titles: []string{"Eggs", "Add eggs"}, list: 3},
+	// "Add … to the list" is how a task is asked for, and no part of it.
+	{says: "add eggs to groceries", titles: []string{"Eggs"}, list: 3},
+	{says: "Add Tasty Bird sauce to the Corner Market shopping list", titles: []string{"Tasty Bird sauce"}, list: 9},
+	{says: "Put two pounds of ground beef on the groceries list", titles: []string{"Two pounds of ground beef", "2 pounds of ground beef"}, list: 3},
+	{says: "Add call the plumber to the house list", titles: []string{"Call the plumber"}, list: 2},
+	{says: "put oat milk on my groceries list for tomorrow", titles: []string{"Oat milk"}, list: 3, date: "2026-12-23"},
+	{says: "Add a task to renew the car insurance", titles: []string{"Renew the car insurance"}},
+	{says: "add the new starter to the payroll system, in Work", titles: []string{"Add the new starter to the payroll system"}, list: 4},
+	{says: "put the winter tyres on the car on Saturday", titles: []string{"Put the winter tyres on the car"}, date: "2026-12-26"},
 	{says: "remind me to email the landlord about the heating", titles: []string{"Email the landlord about the heating"}},
 	{says: "dentist appointment December 30th at 2:30 pm, remind me the day before", titles: []string{"Dentist appointment"}, date: "2026-12-30", time: "14:30", reminders: []int64{86400}},
 	{says: "pick up the dry cleaning this afternoon, label errands", titles: []string{"Pick up the dry cleaning"}, date: "2026-12-22", time: "15:00", labels: []string{"errands"}},
@@ -103,9 +111,12 @@ func TestLiveSentences(t *testing.T) {
 	plain := func(title string) string { return strings.ToLower(strings.TrimRight(strings.TrimSpace(title), ".!")) }
 	rule := func(r string) string { return schedule.NormalRule(r, zone) }
 
-	for _, want := range sentences {
+	for _, want := range aitest.Part(t, sentences) {
 		// Said in the list House, which both people share.
-		got, err := sentence.Read(ctx, household(), sentence.Asked{Text: want.says, List: 2, Now: now, Zone: zone})
+		// A list of a longer name too, as a store's list is called.
+		known := household()
+		known.Lists = append(known.Lists, sentence.List{ID: 9, Title: "Corner Market Shopping List"})
+		got, err := sentence.Read(ctx, known, sentence.Asked{Text: want.says, List: 2, Now: now, Zone: zone})
 		require.NoError(t, err)
 
 		title := want.titles[0]

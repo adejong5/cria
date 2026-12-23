@@ -19,6 +19,7 @@ package aitest
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -26,6 +27,7 @@ import (
 	"strconv"
 	"sync"
 	"testing"
+	"time"
 
 	"code.vikunja.io/api/pkg/cria/ai"
 )
@@ -164,13 +166,20 @@ const (
 //	CRIA_AI_LIVE_URL=http://127.0.0.1:11434 CRIA_AI_LIVE_MODEL=<model> go test ./pkg/cria/... -run Live -v
 //
 // CRIA_AI_LIVE_CONTEXT=<tokens> also names the context to ask for.
+// CRIA_AI_LIVE_BATCH=<requests> has the test wait half a minute after
+// every so many requests: a model server that others use too is given
+// room between them.
 func Live(t testing.TB) {
 	t.Helper()
 	base, model := os.Getenv(LiveURL), os.Getenv(LiveModel)
 	if base == "" || model == "" {
 		t.Skipf("no real model: set %s and %s to run this", LiveURL, LiveModel)
 	}
-	t.Cleanup(ai.StandIn(base, model, nil))
+	var client *http.Client
+	if batch, err := strconv.Atoi(os.Getenv(LiveBatch)); err == nil && batch > 0 {
+		client = &http.Client{Transport: &paused{every: batch}}
+	}
+	t.Cleanup(ai.StandIn(base, model, client))
 	if size, err := strconv.Atoi(os.Getenv(LiveContext)); err == nil && size > 0 {
 		ContextSize(t, size)
 	}
@@ -213,4 +222,51 @@ func (s *Score) Check(what string, want, got any) {
 		return
 	}
 	s.t.Logf("WRONG %s: wanted %v, got %v", what, want, got)
+}
+
+// LiveBatch names how many requests a live test sends before it waits.
+const LiveBatch = "CRIA_AI_LIVE_BATCH"
+
+// livePause is how long a live test waits between batches.
+const livePause = 30 * time.Second
+
+// paused is a transport that waits after every so many requests.
+type paused struct {
+	every int
+	mu    sync.Mutex
+	sent  int
+}
+
+func (p *paused) RoundTrip(req *http.Request) (*http.Response, error) {
+	p.mu.Lock()
+	p.sent++
+	wait := p.sent > 1 && (p.sent-1)%p.every == 0
+	p.mu.Unlock()
+	if wait {
+		select {
+		case <-time.After(livePause):
+		case <-req.Context().Done():
+			return nil, req.Context().Err()
+		}
+	}
+	return http.DefaultTransport.RoundTrip(req)
+}
+
+// LivePart names the part of a set a live test asks: "1-25" is its first
+// twenty-five, counted from one.
+const LivePart = "CRIA_AI_LIVE_PART"
+
+// Part is the part of a test set that is asked: all of it, or what
+// CRIA_AI_LIVE_PART names, for a set that is run a batch at a time.
+func Part[T any](t testing.TB, all []T) []T {
+	t.Helper()
+	named := os.Getenv(LivePart)
+	if named == "" {
+		return all
+	}
+	var from, to int
+	if _, err := fmt.Sscanf(named, "%d-%d", &from, &to); err != nil || from < 1 || to < from {
+		t.Fatalf("%s is %q: wanted a part like 1-25", LivePart, named)
+	}
+	return all[min(from-1, len(all)):min(to, len(all))]
 }
