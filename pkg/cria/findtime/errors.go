@@ -105,3 +105,8 @@ type ErrNarrowHours struct{}
 func (*ErrNarrowHours) Error() string {
 	return "a time with others is looked for in whole days, or in daylight"
 }
+
+// HTTPError holds the http error description
+func (err *ErrNarrowHours) HTTPError() web.HTTPError {
+	return web.HTTPError{HTTPCode: http.StatusUnprocessableEntity, Code: ai.ErrCodeNarrowHours, Message: err.Error()}
+}

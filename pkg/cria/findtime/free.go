@@ -236,9 +236,10 @@ func FreeOf(ctx context.Context, asked FreeAsked) (*Free, error) {
 	// the length are given, as for a task, and not every stretch that is
 	// free, from which who asks could tell when the others are not.
 	if len(others.sharing) > 0 {
-		all := free(taken, from, to, length)
-		found = few(offer(all, asked.Zone), asked.Zone)
-		out.More = len(all) > len(found)
+		// More: of the times of other mornings, afternoons and evenings, not of the half hours beside these.
+		offered := offer(free(taken, from, to, length), asked.Zone)
+		found = few(offered, asked.Zone)
+		out.More = len(offered) > len(found)
 	} else {
 		found = gaps(taken, from, to, length)
 	}
