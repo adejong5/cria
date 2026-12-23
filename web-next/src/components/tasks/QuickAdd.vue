@@ -91,7 +91,9 @@
 			data-ai="read"
 		>
 			<span>{{ aiSays }}</span>
+			<!-- Not once a part of it is saved: what was typed has the saved tasks in it. -->
 			<button
+				v-if="typed"
 				type="button"
 				class="min-h-tap rounded-control px-1 text-primary-text underline focus-visible:outline-2 focus-visible:outline-primary-text"
 				:disabled="busy"
@@ -655,6 +657,8 @@ async function submit(): Promise<void> {
 		// The further tasks of a sentence, one after the other. Each that is
 		// saved leaves the line: if one fails, what isn't saved yet is what is left there.
 		added = 1
+		// What was typed is no way back from here on: it would bring the saved task again.
+		typed.value = ''
 		for (let read = preview.value; read; ) {
 			const [title, ...more] = read.more
 			if (title === undefined) {

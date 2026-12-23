@@ -585,6 +585,8 @@ describe('the quick-add line, read by the server\'s language model', () => {
 		expect(value(wrapper)).toBe('Eggs')
 		expect(chips(wrapper)).toEqual(['more: Also: Soap'])
 		expect(wrapper.find('[role="alert"]').text()).toContain('One task was added, this one wasn\'t.')
+		// No way back to the whole sentence: Milk would be added again.
+		expect(wrapper.find('[data-ai="back"]').exists()).toBe(false)
 
 		await add(wrapper)
 		expect(sent.slice(3).map(each => (each.body as {title: string}).title)).toEqual(['Eggs', 'Soap'])
