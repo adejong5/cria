@@ -19,12 +19,12 @@ package aitest
 
 import (
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"reflect"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -237,10 +237,7 @@ func Pace(t testing.TB, asked int) {
 	if err != nil || batch < 1 || asked == 0 || asked%batch != 0 {
 		return
 	}
-	select {
-	case <-time.After(livePause):
-	case <-t.Context().Done():
-	}
+	time.Sleep(livePause)
 }
 
 // LivePart names the part of a set a live test asks: "1-25" is its first
@@ -255,13 +252,15 @@ func Part[T any](t testing.TB, all []T) []T {
 	if named == "" {
 		return all
 	}
-	var from, to int
-	if _, err := fmt.Sscanf(named, "%d-%d", &from, &to); err != nil || from < 1 || to < from {
+	first, last, _ := strings.Cut(named, "-")
+	from, errFrom := strconv.Atoi(first)
+	to, errTo := strconv.Atoi(last)
+	if errFrom != nil || errTo != nil || from < 1 || to < from {
 		t.Fatalf("%s is %q: wanted a part like 1-25", LivePart, named)
 	}
 	// A part with nothing in it would pass as a score of 0 of 0.
 	if from > len(all) {
 		t.Fatalf("%s is %q: the set has %d", LivePart, named, len(all))
 	}
-	return all[min(from-1, len(all)):min(to, len(all))]
+	return all[from-1 : min(to, len(all))]
 }
