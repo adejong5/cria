@@ -244,6 +244,12 @@ describe('asking from every screen', () => {
 		expect(sent.filter(each => each.path === '/ai/ask')).toHaveLength(1)
 		expect(dialog.find('[data-ask="answer"]').text()).toBe('One thing is left in House.')
 
+		// A click that opens the task elsewhere (a new tab) leaves the dialog where it is.
+		await dialog.find('[data-ask-task="5"] a').trigger('click', {ctrlKey: true})
+		await settled()
+		expect(asked(wrapper)).toHaveLength(1)
+		expect(router.currentRoute.value.fullPath).toBe('/lists/2')
+
 		await dialog.find('[data-ask-task="5"] a').trigger('click')
 		await settled()
 		// The task's panel is part of the page, which is out of reach under a dialog: the dialog steps aside.

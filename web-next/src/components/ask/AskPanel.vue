@@ -98,7 +98,7 @@
 						<RouterLink
 							:to="{name: 'task', params: {id: task.id}}"
 							class="flex min-h-tap flex-col justify-center rounded-card px-1 py-1.5 hover:bg-primary-soft"
-							@click="emit('task')"
+							@click="opening"
 						>
 							<span :class="task.done ? 'text-muted line-through' : ''">{{ task.title }}</span>
 							<span class="text-sm text-muted">{{ under(task) }}</span>
@@ -187,6 +187,16 @@ async function ask(): Promise<void> {
 		if (!gone) {
 			field.value?.focus()
 		}
+	}
+}
+
+/**
+ * A task of the answer is being opened here: not by a click that opens it
+ * elsewhere (a new tab, a new window), which the link leaves to the browser.
+ */
+function opening(event: MouseEvent): void {
+	if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+		emit('task')
 	}
 }
 
