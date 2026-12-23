@@ -7,7 +7,7 @@ Cria is current upstream [Vikunja](https://github.com/go-vikunja/vikunja) with C
 | `pkg/`, `frontend/` | Upstream Vikunja: the Go API and the existing Vue app. Changes here stay small so upstream merges stay easy. |
 | `pkg/cria/` | Cria's backend, one package per feature, plus the test harness. See [Backend structure](/development/backend). |
 | `pkg/routes/api/v2/cria_*.go` | Cria's `/api/v2` routes. |
-| `web-next/` | Cria's new app. <Status milestone="frontend" /> |
+| `web-next/` | Cria's web app, served at `/`. Vikunja's own app stays under `/classic`. |
 | `docs/cria/` | These docs. |
 | `.github/cria/` | Cria's CI checks, PR reviews and the upstream sync script. |
 | `.github/workflows/cria-*.yml` | Cria's CI, reviews and image build. |

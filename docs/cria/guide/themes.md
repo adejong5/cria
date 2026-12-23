@@ -1,6 +1,6 @@
 # Themes
 
-<Status milestone="frontend" />
+<Status />
 
 Cria has four colour themes, each with a light and a dark mode. Everyone picks their own, so you can have Heather while someone else keeps the default.
 

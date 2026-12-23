@@ -1,6 +1,6 @@
 # A task's details
 
-<Status milestone="frontend" />
+<Status />
 
 Click or tap a task's title to open it. On a wide screen the task opens in a panel beside the list, and the list stays usable. On a phone it fills the screen. Close it with the ✕, the Escape key, or your browser's Back.
 

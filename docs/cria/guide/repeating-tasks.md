@@ -1,6 +1,6 @@
 # Repeating tasks
 
-<Status milestone="frontend" />
+<Status />
 
 A task with a due date can repeat. When you check off a repeating task, it moves to its next date instead of disappearing, and the message that confirms it says which date that is.
 
@@ -55,7 +55,3 @@ Calendar apps can save rules that Cria's form can't show, like "the last weekday
 A repeat set in the classic app ("every 3 days") is shown too. Choose a repeat in Cria to replace it. Until then it keeps working as it is.
 
 Repeat rules pass through to Home Assistant and other calendar apps that read Cria's CalDAV feed.
-
-## Not yet
-
-You can't type a repeat in plain words yet, like "every other Friday" in the add bar. Set the repeat on the task.

@@ -1,6 +1,6 @@
 # Subtasks
 
-<Status milestone="frontend" />
+<Status />
 
 A task can have tasks under it. Each subtask is a task of its own: it has its own due date, notes and panel, and you check it off by itself.
 

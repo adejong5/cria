@@ -1,6 +1,6 @@
 # Settings
 
-<Status milestone="frontend" />
+<Status />
 
 Your own settings are on one page: **Settings** in the sidebar, or under **More** on a phone. Each choice is saved as you make it, and the page says so. Fields you type into (your name, a new password) have a button.
 

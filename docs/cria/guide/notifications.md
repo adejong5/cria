@@ -1,6 +1,6 @@
 # Notifications
 
-<Status milestone="frontend" />
+<Status />
 
 Cria sends its own notifications, straight to your browser and, later, your phone. Nothing else needs to sit in between.
 

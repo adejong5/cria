@@ -1,6 +1,6 @@
 # Attachments
 
-<Status milestone="frontend" />
+<Status />
 
 A task can carry files and photos. Everyone who can see the task can open and download them; everyone who can change the task can add and remove them.
 

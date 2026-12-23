@@ -12,8 +12,6 @@ Share any list with another person, or with a team. Pick what they can do:
 
 Sharing a group shares every list inside it.
 
-<Status milestone="frontend" />
-
 In the new app, open a list's menu (the three dots) and choose **Share…**. There the three choices are called **Can view**, **Can edit** and **Can manage**.
 
 - **A person**: type their username, name or email address, and pick them from the people found. Whether someone is found by a few letters of their name is their own setting; anyone is found by their whole username, and by their whole email address if they allow that.
