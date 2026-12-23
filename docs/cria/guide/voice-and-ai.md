@@ -49,7 +49,7 @@ Open **Ask** (in the sidebar, or under **More** on a phone) and ask a question i
 
 Cria looks up the answer in your tasks, says it in a sentence or two, and lists the tasks it is about under it. Tap one to open it. An answer takes a little while, up to half a minute.
 
-- **A time for something:** say how long it takes and when it should be, and Cria suggests times you are free: by your Google calendar, the tasks you have planned and the [hours you keep free of tasks](#find-a-time). It doesn't know where you are or what the weather will be: for "daylight" the AI goes by the time of year. It plans nothing: to keep a time, give a task that time. For a task that exists, and for one that is given to others too, use [Find a time](#find-a-time).
+- **A time for something:** say how long it takes and when it should be, and Cria suggests times you are free: by your Google calendar, the tasks you have planned and the [hours you keep free of tasks](#find-a-time). It doesn't know where you are or what the weather will be: "daylight" is 9 am to 4 pm unless you name the hours yourself ("between 8 and 6"). It plans nothing: to keep a time, give a task that time. For a task that exists, and for one that is given to others too, use [Find a time](#find-a-time).
 - **Say it:** on a server with [speech-to-text](/self-hosting/whisper), a mic shows beside **Ask**. Tap it, say your question, and tap it again: the question is asked as soon as it is written down.
 - The AI is told when you are free and nothing of what is in your calendar.
 - It can only see what you can see, and it can't change anything: asking it to finish or delete a task does nothing.

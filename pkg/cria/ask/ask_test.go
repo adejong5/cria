@@ -575,6 +575,18 @@ func TestFreeTimes(t *testing.T) {
 			{"day":"2026-12-24","weekday":"Thursday","from":"09:00","to":"16:30"}]}`, results(asked)[0])
 	})
 
+	t.Run("daylight is nine to four, unless the question names its hours", func(t *testing.T) {
+		assert.JSONEq(t, `{"minutes":180,"first_day":"2026-12-22","last_day":"2026-12-23","free":[
+			{"day":"2026-12-23","weekday":"Wednesday","from":"09:00","to":"16:00"}]}`,
+			free(t, `{"minutes":180,"to":"2026-12-23","daylight":true}`))
+		assert.JSONEq(t, `{"minutes":60,"first_day":"2026-12-22","last_day":"2026-12-23","free":[
+			{"day":"2026-12-22","weekday":"Tuesday","from":"15:00","to":"18:00"},
+			{"day":"2026-12-23","weekday":"Wednesday","from":"07:00","to":"18:00"}]}`,
+			free(t, `{"minutes":60,"to":"2026-12-23","daylight":true,"latest":"18:00"}`))
+		// More than a day's light is said, and not answered with no time.
+		assert.Contains(t, free(t, `{"minutes":480,"daylight":true}`), "daylight is taken to be 09:00 to 16:00")
+	})
+
 	t.Run("the week from now when no days are said, and a day's end is 24:00", func(t *testing.T) {
 		var got struct {
 			Free []struct{ Day, From, To string }
@@ -623,20 +635,20 @@ func TestFreeTimes(t *testing.T) {
 
 	t.Run("arguments that are none are said to the model, and nothing is looked up", func(t *testing.T) {
 		for arguments, problem := range map[string]string{
-			`{"minutes":5}`:                                        "minutes is from 15 to 480, and no more than there are between earliest and latest",
-			`{"minutes":2000}`:                                     "minutes is from 15 to 480, and no more than there are between earliest and latest",
+			`{"minutes":5}`:                                        "minutes is from 15 to 480, and no more than there are between earliest and latest (daylight is taken to be 09:00 to 16:00)",
+			`{"minutes":2000}`:                                     "minutes is from 15 to 480, and no more than there are between earliest and latest (daylight is taken to be 09:00 to 16:00)",
 			`{"minutes":"long"}`:                                   "the arguments are not as the tool takes them",
 			`{"minutes":60,"from":"Friday"}`:                       "from is a day, as YYYY-MM-DD",
 			`{"minutes":60,"to":"12/24"}`:                          "to is a day, as YYYY-MM-DD",
 			`{"minutes":60,"to":"2026-12-01"}`:                     "to is the last day to look at: today or later, and not before from",
 			`{"minutes":60,"from":"2026-12-25","to":"2026-12-23"}`: "to is the last day to look at: today or later, and not before from",
 			`{"minutes":60,"from":"2027-01-06"}`:                   "from is at most 14 days from today",
-			`{"minutes":120,"earliest":"23:00"}`:                   "minutes is from 15 to 480, and no more than there are between earliest and latest",
+			`{"minutes":120,"earliest":"23:00"}`:                   "minutes is from 15 to 480, and no more than there are between earliest and latest (daylight is taken to be 09:00 to 16:00)",
 			`{"minutes":60,"earliest":"24:00"}`:                    "earliest is an hour of the day, as HH:MM",
 			`{"minutes":60,"earliest":"17:00","latest":"09:00"}`:   "earliest is before latest",
 			`{"minutes":60,"earliest":"morning"}`:                  "earliest is an hour of the day, as HH:MM",
 			`{"minutes":60,"latest":"00:00"}`:                      "latest is an hour of the day, as HH:MM",
-			`{"minutes":180,"earliest":"09:00","latest":"10:00"}`:  "minutes is from 15 to 480, and no more than there are between earliest and latest",
+			`{"minutes":180,"earliest":"09:00","latest":"10:00"}`:  "minutes is from 15 to 480, and no more than there are between earliest and latest (daylight is taken to be 09:00 to 16:00)",
 		} {
 			assert.JSONEq(t, fmt.Sprintf(`{"error":%q}`, problem), free(t, arguments), arguments)
 		}

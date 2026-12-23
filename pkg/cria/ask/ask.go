@@ -66,6 +66,12 @@ const (
 	// asking reads the person's calendars, and counts as a time found.
 	maxFree      = 20
 	maxFreeCalls = 2
+	// lightFrom and lightTo are the hours of the day taken to be light,
+	// in minutes after midnight, for something that needs daylight. The
+	// server knows neither where a person is nor the season there: these
+	// are light nearly everywhere, all year.
+	lightFrom = 9 * 60
+	lightTo   = 16 * 60
 	// longAgo is the year before which nothing was finished here.
 	longAgo = 2000
 	// How much of a task's writing goes to the model, in characters.
@@ -151,7 +157,7 @@ How to answer:
 - End with one more line: TASKS: followed by the ids of the tasks your answer is about, like "TASKS: #12 #7", the ones that matter most first, at most %d. Write "TASKS: none" when it is about none. Use ids nowhere else.
 - When the tools found nothing, say so. Never make up a task.
 
-Finding a time: when the question asks when something can be done, or for a time that is free, use free_times with how long the thing takes. It returns when the asker is free: by their calendar, the tasks they have planned and the hours they keep free of tasks. What is in their calendar can't be looked up. Suggest up to three times from what it returns that fit what the question says, each with its weekday, its date and the hours of the clock it starts and ends, and each as long as was asked for: a free time that is longer can be used in part. Prefer different days. For something that needs daylight, give earliest and latest the hours it is light at this time of year. When it returns nothing, say that no time is free from its first_day to its last_day: it knows nothing of other days, so say so when the question was about days it didn't look at. When it says the calendar wasn't looked at, say that too. Never name a time that isn't inside one it returned.
+Finding a time: when the question asks when something can be done, or for a time that is free, use free_times with how long the thing takes. It returns when the asker is free: by their calendar, the tasks they have planned and the hours they keep free of tasks. What is in their calendar can't be looked up. Suggest up to three times from what it returns that fit what the question says, each with its weekday, its date and the hours of the clock it starts and ends, and each as long as was asked for: a free time that is longer can be used in part. Prefer different days. For something that needs daylight, or is done outdoors, set daylight. When it returns nothing, say that no time is free from its first_day to its last_day: it knows nothing of other days, so say so when the question was about days it didn't look at. When it says the calendar wasn't looked at, say that too. Never name a time that isn't inside one it returned.
 
 "Me", "my" and "I" in the question are the asker. Overdue means not done and due before now. A week starts on Monday. Search by days only when the question names a time ("last week", "on Friday"): a question without one, like "what did I finish?", is about all time, and its search has no days.`
 
@@ -275,8 +281,9 @@ func tools(known *has) []ai.Tool {
 				"minutes":  map[string]any{"type": "integer", "description": fmt.Sprintf("How long the thing takes, in minutes, from %d to %d. Three hours is 180. An hour when nothing says how long.", findtime.MinMinutes, findtime.MaxMinutes)},
 				"from":     day("The first day to look at. Leave out for today"),
 				"to":       day("The last day to look at. Leave out for a week from the first. At most two weeks from today"),
-				"earliest": text("Only for something that needs a time of day, like daylight: no time starts before this hour, as HH:MM."),
-				"latest":   text("Only for something that needs a time of day: no time ends after this hour, as HH:MM."),
+				"daylight": map[string]any{"type": "boolean", "description": "true: only times in daylight, for something that needs light or is done outdoors."},
+				"earliest": text("Only when the question names hours of the day (\"in the morning\", \"after five\"): no time starts before this hour, as HH:MM."),
+				"latest":   text("Only when the question names hours of the day: no time ends after this hour, as HH:MM."),
 			}},
 		},
 		{
@@ -592,6 +599,7 @@ type wanted struct {
 	To       string `json:"to"`
 	Earliest string `json:"earliest"`
 	Latest   string `json:"latest"`
+	Daylight bool   `json:"daylight"`
 }
 
 // freeTime is a free time as the model is given it: its day, and the
@@ -673,9 +681,13 @@ func (l *looking) freeAsked(q *wanted) (asked findtime.FreeAsked, wrong string) 
 	if asked.Latest != 0 && asked.Earliest >= asked.Latest {
 		return asked, "earliest is before latest"
 	}
+	// Daylight, where no hours are named: hours that are named are the person's own word for it.
+	if q.Daylight && q.Earliest == "" && q.Latest == "" {
+		asked.Earliest, asked.Latest = lightFrom, lightTo
+	}
 	// What a length is, and whether it fits in the hours, is findtime's to say.
 	if err := asked.Check(); err != nil {
-		return asked, fmt.Sprintf("minutes is from %d to %d, and no more than there are between earliest and latest", findtime.MinMinutes, findtime.MaxMinutes)
+		return asked, fmt.Sprintf("minutes is from %d to %d, and no more than there are between earliest and latest (daylight is taken to be %02d:00 to %02d:00)", findtime.MinMinutes, findtime.MaxMinutes, lightFrom/60, lightTo/60)
 	}
 	return asked, ""
 }
