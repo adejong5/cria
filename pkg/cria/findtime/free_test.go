@@ -83,6 +83,16 @@ func TestFreeOf(t *testing.T) {
 		got = free(t, findtime.FreeAsked{Minutes: 60, From: at(1, 0, 0), To: at(22, 15, 30)})
 		assert.Empty(t, got.Stretches, "half an hour is left of it")
 
+		// A week from the first day, when only that is said.
+		got = free(t, findtime.FreeAsked{Minutes: 600 - 120, From: at(28, 0, 0)})
+		assert.Equal(t, at(28, 0, 0), got.From)
+		assert.Equal(t, time.Date(2027, 1, 4, 0, 0, 0, 0, time.UTC), got.To)
+		assert.Len(t, got.Stretches, 7)
+		// And never past the days times are found in.
+		got = free(t, findtime.FreeAsked{Minutes: 60, From: time.Date(2027, 1, 3, 0, 0, 0, 0, time.UTC)})
+		assert.Equal(t, time.Date(2027, 1, 5, 15, 0, 0, 0, time.UTC), got.To)
+		assert.Equal(t, []string{"3 07:00-22:00", "4 07:00-22:00", "5 07:00-15:00"}, stretches(got))
+
 		far := time.Date(2027, 3, 1, 0, 0, 0, 0, time.UTC)
 		got = free(t, findtime.FreeAsked{Minutes: 60, To: far})
 		assert.Equal(t, time.Date(2027, 1, 5, 15, 0, 0, 0, time.UTC), got.To)

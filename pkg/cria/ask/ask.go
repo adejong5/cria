@@ -632,6 +632,10 @@ func (l *looking) free(ctx context.Context, q *wanted) any {
 		if err != nil {
 			return problem("from is a day, as YYYY-MM-DD")
 		}
+		// Past the days times are found in, nothing is looked at: said, not answered with no time.
+		if day.After(l.asked.Now.AddDate(0, 0, findtime.MaxDaysAhead)) {
+			return problem(fmt.Sprintf("from is at most %d days from today", findtime.MaxDaysAhead))
+		}
 		asked.From = day
 	}
 	if q.To != "" {
@@ -647,7 +651,7 @@ func (l *looking) free(ctx context.Context, q *wanted) any {
 	}
 	var ok bool
 	if q.Earliest != "" {
-		if asked.Earliest, ok = clock(q.Earliest); !ok {
+		if asked.Earliest, ok = clock(q.Earliest); !ok || asked.Earliest == 24*60 {
 			return problem("earliest is an hour of the day, as HH:MM")
 		}
 	}
@@ -655,6 +659,9 @@ func (l *looking) free(ctx context.Context, q *wanted) any {
 		if asked.Latest, ok = clock(q.Latest); !ok || asked.Latest == 0 {
 			return problem("latest is an hour of the day, as HH:MM")
 		}
+	}
+	if asked.Latest != 0 && asked.Earliest >= asked.Latest {
+		return problem("earliest is before latest")
 	}
 	// Counted once the arguments read: what the model has to say again costs nothing.
 	l.freeCalls++

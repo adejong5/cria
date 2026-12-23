@@ -81,7 +81,8 @@ func FreeOf(ctx context.Context, asked FreeAsked) (*Free, error) {
 	from, to, _ := window(asked.Now, asked.Zone, time.Time{}, asked.Zone, false, length)
 	latest := from.Add(maxHorizon)
 	if asked.From.After(from) {
-		from = asked.From
+		// A week from where it starts, as when it starts now.
+		from, to = asked.From, asked.From.Add(horizon)
 	}
 	if !asked.To.IsZero() {
 		to = asked.To

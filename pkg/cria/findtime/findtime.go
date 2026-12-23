@@ -54,6 +54,9 @@ const (
 	MaxPeople = 10
 	atOnce    = 4
 
+	// MaxDaysAhead is how many days ahead times are looked for at the most.
+	MaxDaysAhead = 14
+
 	// step is how far apart the starts of two times are.
 	step = 30 * time.Minute
 	// lead is how soon the first time may start: nobody starts this minute.
@@ -61,7 +64,7 @@ const (
 	// horizon is how far ahead times are looked for, for a task with no day
 	// it is due, and maxHorizon for one that is due later than that.
 	horizon    = 7 * 24 * time.Hour
-	maxHorizon = 14 * 24 * time.Hour
+	maxHorizon = MaxDaysAhead * 24 * time.Hour
 	// maxOffered is how many free times the model picks from, and maxPicks
 	// how many it picks.
 	maxOffered = 12
