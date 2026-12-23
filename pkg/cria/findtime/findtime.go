@@ -320,16 +320,16 @@ func gather(s *xorm.Session, asked Asked, length time.Duration) (*about, error) 
 	out.asker = asker
 	out.from, out.to, out.untilDue = window(asked.Now, asked.Zone, task.DueDate, sch.Location(), sch.HasTime, length)
 
-	sorted, err := sortPeople(given, saved, asker, nil)
+	of, err := sortPeople(given, saved, asker, nil)
 	if err != nil {
 		return nil, err
 	}
-	out.people, out.met = sorted.sharing, sorted.met
-	for _, person := range sorted.private {
+	out.people, out.met = of.sharing, of.met
+	for _, person := range of.private {
 		out.private = append(out.private, person.Username)
 	}
 	slices.Sort(out.private)
-	for _, hours := range sorted.hours {
+	for _, hours := range of.hours {
 		out.busy = append(out.busy, hours.taken(out.from, out.to, asked.Zone)...)
 	}
 	if len(out.people) == 0 {

@@ -17,6 +17,8 @@
 package cria
 
 import (
+	"fmt"
+
 	"code.vikunja.io/api/pkg/db"
 	"code.vikunja.io/api/pkg/models"
 	"code.vikunja.io/api/pkg/user"
@@ -77,4 +79,28 @@ func locking(q *xorm.Session) *xorm.Session {
 		return q.ForUpdate()
 	}
 	return q
+}
+
+// ListsToAddTo are the lists a person can add tasks to, of the first most
+// they can see: not a saved filter, not archived, and theirs to write to.
+// They are read the way the app's own are, which reads more of each than
+// is used: that is the one place that says which lists a person sees and
+// what they may do in each. read is how many of their lists were read,
+// and total how many they see.
+func ListsToAddTo(s *xorm.Session, u *user.User, most int) (lists []*models.Project, read int, total int64, err error) {
+	found, _, total, err := (&models.Project{Expand: models.ProjectExpandableRights}).ReadAll(s, u, "", 1, most)
+	if err != nil {
+		return nil, 0, 0, fmt.Errorf("the lists of user %d: %w", u.ID, err)
+	}
+	projects, ok := found.([]*models.Project)
+	if !ok {
+		return nil, 0, 0, fmt.Errorf("projects.ReadAll returned unexpected type %T", found)
+	}
+	for _, project := range projects {
+		// A saved filter has an id below zero, and takes no tasks.
+		if project.ID > 0 && !project.IsArchived && project.MaxPermission != nil && *project.MaxPermission >= models.PermissionWrite {
+			lists = append(lists, project)
+		}
+	}
+	return lists, len(projects), total, nil
 }

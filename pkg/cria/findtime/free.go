@@ -23,6 +23,7 @@ import (
 	"strings"
 	"time"
 
+	"code.vikunja.io/api/pkg/cria"
 	"code.vikunja.io/api/pkg/db"
 	"code.vikunja.io/api/pkg/log"
 	"code.vikunja.io/api/pkg/models"
@@ -103,14 +104,15 @@ func (asked *FreeAsked) Check() error {
 	return nil
 }
 
-// others are the names of the others a time is asked for with, each
-// once: named twice, also with other capitals, is named once, and who
-// asks is no one else.
+// others are the names of the others a time is asked for with, as they
+// were asked for and each once, without the name of who asks. Whose a
+// name is, is said where the accounts are read (companyOf): there the
+// same person named twice, in other capitals, is one.
 func (asked *FreeAsked) others() []string {
 	var names []string
 	for _, name := range asked.With {
 		name = strings.TrimSpace(name)
-		if name == "" || strings.EqualFold(name, asked.User.Username) || slices.ContainsFunc(names, func(had string) bool { return strings.EqualFold(had, name) }) {
+		if name == "" || name == asked.User.Username || slices.Contains(names, name) {
 			continue
 		}
 		names = append(names, name)
@@ -245,14 +247,20 @@ func companyOf(s *xorm.Session, asked FreeAsked) (*company, error) {
 		}
 		return byName[strings.ToLower(name)]
 	}
+	// Each account once, by the first name it was asked for by: a name in
+	// other capitals can be the same person's, or where the database
+	// tells capitals apart someone else's. Who asks is there already.
 	var people []*user.User
+	asLooked := map[int64]string{}
+	var nobodys []string
 	for _, name := range names {
-		switch person := whose(name); {
+		person := whose(name)
+		switch {
 		case person == nil:
+			nobodys = append(nobodys, name)
 			out.hours = append(out.hours, DefaultHours())
-		// Who asks is there already. Their name is left out before, by the
-		// name they signed in with: the account's can be a newer one.
-		case person.ID != asker.ID:
+		case person.ID != asker.ID && asLooked[person.ID] == "":
+			asLooked[person.ID] = name
 			people = append(people, person)
 		}
 	}
@@ -268,7 +276,8 @@ func companyOf(s *xorm.Session, asked FreeAsked) (*company, error) {
 	// By the names as they were asked for, in that order: how an account
 	// writes its name is not said of one that nothing is looked at of.
 	for _, name := range names {
-		if person := whose(name); person == nil || slices.Contains(of.private, person) {
+		person := whose(name)
+		if slices.Contains(nobodys, name) || (person != nil && asLooked[person.ID] == name && slices.Contains(of.private, person)) {
 			out.notShared = append(out.notShared, name)
 		}
 	}
@@ -282,34 +291,23 @@ const listsRead = 1000
 
 // givenTasksBy says of someone whether who asks could give them a task:
 // whether that person can see one of the lists who asks can add tasks to.
-// The lists are read the way the app's own are, which reads more of each
-// than its id: that is the one place that says which lists a person sees
-// and may add to. Of the lists of who asks no more are read than
-// listsRead: who has more may be said no of, which is noted, and nothing
-// of the other's is looked at then.
+// Of the lists of who asks no more are read than listsRead: who has more
+// may be said no of, which is noted, and nothing of the other's is looked
+// at then.
 func givenTasksBy(s *xorm.Session, asker *user.User) func(*user.User) (bool, error) {
 	// Read when the first person is asked about: most questions name nobody who shares.
 	var writable []int64
 	read := false
 	return func(person *user.User) (bool, error) {
 		if !read {
-			found, _, total, err := (&models.Project{Expand: models.ProjectExpandableRights}).ReadAll(s, asker, "", 1, listsRead)
+			lists, _, total, err := cria.ListsToAddTo(s, asker, listsRead)
 			if err != nil {
-				return false, fmt.Errorf("the lists of user %d: %w", asker.ID, err)
+				return false, err
 			}
 			if total > listsRead {
 				log.Warningf("[Cria AI] User %d has %d lists: whether someone can be given a task by them is said by the first %d", asker.ID, total, listsRead)
 			}
-			lists, ok := found.([]*models.Project)
-			if !ok {
-				return false, fmt.Errorf("projects.ReadAll returned unexpected type %T", found)
-			}
-			for _, list := range lists {
-				// A saved filter has an id below zero, and takes no tasks.
-				if list.ID > 0 && !list.IsArchived && list.MaxPermission != nil && *list.MaxPermission >= models.PermissionWrite {
-					writable = append(writable, list.ID)
-				}
-			}
+			writable = idsOfLists(lists)
 			read = true
 		}
 		if len(writable) == 0 {
@@ -326,6 +324,15 @@ func givenTasksBy(s *xorm.Session, asker *user.User) func(*user.User) (bool, err
 		}
 		return false, nil
 	}
+}
+
+// idsOfLists are the ids of lists.
+func idsOfLists(lists []*models.Project) []int64 {
+	out := make([]int64, 0, len(lists))
+	for _, list := range lists {
+		out = append(out, list.ID)
+	}
+	return out
 }
 
 // outside are the stretches between from and to that are not within the
