@@ -89,7 +89,7 @@ type Free struct {
 // for a length no task is planned for, and for one that doesn't fit in
 // the hours of the day that are asked for, and with ErrTooManyPeople for
 // more people than calendars are read of, and with ErrNarrowHours for
-// hours of the day too few to ask others' time in. FreeOf checks too: this is for
+// hours of the day named with others. FreeOf checks too: this is for
 // who wants to know before anything is counted or read.
 func (asked *FreeAsked) Check() error {
 	if len(asked.others()) >= MaxPeople {
@@ -105,18 +105,37 @@ func (asked *FreeAsked) Check() error {
 	if asked.Earliest < 0 || asked.Latest > 24*60 || asked.Latest-asked.Earliest < asked.Minutes {
 		return &ErrInvalidLength{}
 	}
-	// With others, not a narrow part of the day: asked for hour by hour,
-	// whether a time is free there would say when someone is not. That
-	// holds for anyone named, whether their time is looked at or not.
-	if len(asked.others()) > 0 && asked.Latest-asked.Earliest < MinHoursWith*60 {
-		return &ErrNarrowHours{}
+	// With others, who asks doesn't say where in a day the looking starts
+	// or ends: moved along a day little by little, the first time that is
+	// free would say when someone is not. Whole days, or the hours taken
+	// to be light, and days from their beginning to their end. That holds
+	// for anyone named, whether their time is looked at or not.
+	if len(asked.others()) > 0 {
+		whole := asked.Earliest == 0 && asked.Latest == 24*60
+		if light := asked.Earliest == LightFrom && asked.Latest == LightTo; !whole && !light {
+			return &ErrNarrowHours{}
+		}
+		if !asked.From.IsZero() {
+			from := asked.From.In(asked.Zone)
+			asked.From = time.Date(from.Year(), from.Month(), from.Day(), 0, 0, 0, 0, asked.Zone)
+		}
+		if !asked.To.IsZero() {
+			// To the end of the day its last moment is in.
+			to := asked.To.Add(-time.Nanosecond).In(asked.Zone)
+			asked.To = time.Date(to.Year(), to.Month(), to.Day()+1, 0, 0, 0, 0, asked.Zone)
+		}
 	}
 	return nil
 }
 
-// MinHoursWith is how many hours of the day, at the least, a time is
-// looked for in when it is to be free for others too.
-const MinHoursWith = 6
+// LightFrom and LightTo are the hours of the day taken to be light, as
+// minutes after midnight, for something that needs daylight: the server
+// knows neither where a person is nor the time of year, and these are
+// light in winter in most places people live.
+const (
+	LightFrom = 9 * 60
+	LightTo   = 16 * 60
+)
 
 // others are the names of the others a time is asked for with, as they
 // were asked for and each once, without the name of who asks. A name in

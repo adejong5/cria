@@ -292,7 +292,8 @@ func TestFreeOfWithOthers(t *testing.T) {
 		who, restore := read(nil)
 		defer restore()
 		with := asked
-		with.To = now.Add(time.Hour)
+		// Late in the last day asked for: it is over before a time could start.
+		with.Now, with.To = at(22, 23, 10), at(23, 0, 0)
 		with.With = []string{"user2", "user3", "nobody-by-this-name"}
 		got, err := findtime.FreeOf(context.Background(), with)
 		require.NoError(t, err)
@@ -301,14 +302,14 @@ func TestFreeOfWithOthers(t *testing.T) {
 		assert.Empty(t, got.NotShared)
 	})
 
-	t.Run("with others, not in a narrow part of the day, whoever they are", func(t *testing.T) {
+	t.Run("with others, who asks names no hours of the day and no part of a day, whoever the others are", func(t *testing.T) {
 		findtime.ForgetAsks()
 		who, restore := read(nil)
 		defer restore()
 		var narrow *findtime.ErrNarrowHours
 		for _, name := range []string{"user2", "user3", "nobody-by-this-name"} {
 			with := asked
-			with.Minutes, with.Earliest, with.Latest, with.With = 15, 10*60, 10*60+15, []string{name}
+			with.Earliest, with.Latest, with.With = 8*60, 20*60, []string{name}
 			_, err := findtime.FreeOf(context.Background(), with)
 			require.ErrorAs(t, err, &narrow, name)
 		}
@@ -319,11 +320,19 @@ func TestFreeOfWithOthers(t *testing.T) {
 		got, err := findtime.FreeOf(context.Background(), own)
 		require.NoError(t, err)
 		assert.Equal(t, []string{"23 10:00-10:15"}, stretches(got))
-		// Daylight is wide enough.
+		// Daylight is one thing that can be asked for with others.
 		light := asked
-		light.Earliest, light.Latest, light.With = 9*60, 16*60, []string{"user2"}
-		_, err = findtime.FreeOf(context.Background(), light)
+		light.Earliest, light.Latest, light.With = findtime.LightFrom, findtime.LightTo, []string{"user2"}
+		got, err = findtime.FreeOf(context.Background(), light)
 		require.NoError(t, err)
+		assert.Equal(t, []string{"23 09:00-11:00", "23 12:00-14:00"}, stretches(got))
+		// A day that is asked for from its middle is looked at from its beginning, and to its end.
+		part := asked
+		part.From, part.To, part.With = at(23, 13, 0), at(23, 14, 0), []string{"user2"}
+		got, err = findtime.FreeOf(context.Background(), part)
+		require.NoError(t, err)
+		assert.Equal(t, at(23, 0, 0), got.From)
+		assert.Equal(t, at(24, 0, 0), got.To)
 	})
 
 	t.Run("no more people than calendars are read of", func(t *testing.T) {

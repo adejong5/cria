@@ -66,12 +66,6 @@ const (
 	// asking reads the person's calendars, and counts as a time found.
 	maxFree      = 20
 	maxFreeCalls = 2
-	// lightFrom and lightTo are the hours of the day taken to be light,
-	// in minutes after midnight, for something that needs daylight. The
-	// server knows neither where a person is nor the season there: these
-	// are light nearly everywhere, all year.
-	lightFrom = 9 * 60
-	lightTo   = 16 * 60
 	// longAgo is the year before which nothing was finished here.
 	longAgo = 2000
 	// How much of a task's writing goes to the model, in characters.
@@ -284,7 +278,7 @@ func tools(known *has) []ai.Tool {
 				"daylight": map[string]any{"type": "boolean", "description": "true: only times in daylight, for something that needs light or is done outdoors."},
 				"earliest": text("Only when the question names hours of the day (\"in the morning\", \"after five\"): no time starts before this hour, as HH:MM."),
 				"latest":   text("Only when the question names hours of the day: no time ends after this hour, as HH:MM."),
-				"with":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": fmt.Sprintf("Only when the question names other people who do it too (\"when can sam and I\"): their usernames, at most %d. The times are then free for all of them. Never the asker. With others, earliest and latest are at least %d hours apart.", findtime.MaxPeople-1, findtime.MinHoursWith)},
+				"with":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": fmt.Sprintf("Only when the question names other people who do it too (\"when can sam and I\"): their usernames, at most %d. The times are then free for all of them. Never the asker. With others, give no earliest or latest: only days, and daylight.", findtime.MaxPeople-1)},
 			}},
 		},
 		{
@@ -697,7 +691,7 @@ func (l *looking) freeAsked(q *wanted) (asked findtime.FreeAsked, wrong string) 
 	}
 	// Daylight, where no hours are named: hours that are named are the person's own word for it.
 	if q.Daylight && q.Earliest == "" && q.Latest == "" {
-		asked.Earliest, asked.Latest = lightFrom, lightTo
+		asked.Earliest, asked.Latest = findtime.LightFrom, findtime.LightTo
 	}
 	// What is a name, and whose it is, is findtime's to say: here only
 	// that "me" is who asks, and that nothing else than a name goes on.
@@ -719,9 +713,9 @@ func (l *looking) freeAsked(q *wanted) (asked findtime.FreeAsked, wrong string) 
 		}
 		var narrow *findtime.ErrNarrowHours
 		if errors.As(err, &narrow) {
-			return asked, fmt.Sprintf("with others, earliest and latest are at least %d hours apart (daylight is %02d:00 to %02d:00): look again with wider hours, and say that a narrower part of the day can't be asked for with others", findtime.MinHoursWith, lightFrom/60, lightTo/60)
+			return asked, "with others, earliest and latest can't be given: look again without them (daylight can be set), and say that hours of the day can't be asked for with others, only days and daylight"
 		}
-		return asked, fmt.Sprintf("minutes is from %d to %d, and no more than there are between earliest and latest (daylight is taken to be %02d:00 to %02d:00)", findtime.MinMinutes, findtime.MaxMinutes, lightFrom/60, lightTo/60)
+		return asked, fmt.Sprintf("minutes is from %d to %d, and no more than there are between earliest and latest (daylight is taken to be %02d:00 to %02d:00)", findtime.MinMinutes, findtime.MaxMinutes, findtime.LightFrom/60, findtime.LightTo/60)
 	}
 	return asked, ""
 }

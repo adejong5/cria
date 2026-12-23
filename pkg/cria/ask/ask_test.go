@@ -690,7 +690,7 @@ func TestFreeTimes(t *testing.T) {
 			`{"minutes":60,"latest":"00:00"}`:                                   "latest is an hour of the day, as HH:MM",
 			`{"minutes":60,"with":["sam' || 1 = 1"]}`:                           "with are usernames",
 			`{"minutes":60,"with":"sam"}`:                                       "the arguments are not as the tool takes them",
-			`{"minutes":15,"with":["sam"],"earliest":"10:00","latest":"10:15"}`: "with others, earliest and latest are at least 6 hours apart (daylight is 09:00 to 16:00): look again with wider hours, and say that a narrower part of the day can't be asked for with others",
+			`{"minutes":60,"with":["sam"],"earliest":"08:00","latest":"20:00"}`: "with others, earliest and latest can't be given: look again without them (daylight can be set), and say that hours of the day can't be asked for with others, only days and daylight",
 			`{"minutes":60,"with":["a","b","c","d","e","f","g","h","i","j"]}`:   "with is at most 9 people",
 			`{"minutes":180,"earliest":"09:00","latest":"10:00"}`:               "minutes is from 15 to 480, and no more than there are between earliest and latest (daylight is taken to be 09:00 to 16:00)",
 		} {

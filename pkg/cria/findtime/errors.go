@@ -98,10 +98,10 @@ func (err *ErrHoursChanged) HTTPError() web.HTTPError {
 	return web.HTTPError{HTTPCode: http.StatusConflict, Code: ai.ErrCodeHoursChanged, Message: err.Error()}
 }
 
-// ErrNarrowHours is a time wanted with others in too few hours of the
-// day: see MinHoursWith.
+// ErrNarrowHours is a time wanted with others in hours of the day that
+// who asks names: see FreeAsked.Check.
 type ErrNarrowHours struct{}
 
 func (*ErrNarrowHours) Error() string {
-	return fmt.Sprintf("a time with others is looked for in at least %d hours of the day", MinHoursWith)
+	return "a time with others is looked for in whole days, or in daylight"
 }
