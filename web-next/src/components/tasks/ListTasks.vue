@@ -34,17 +34,6 @@
 			</select>
 		</ListNarrow>
 
-		<!-- A store's departments, also when nothing is left to get. Not on an archived list, as in the sidebar's menu. -->
-		<CButton
-			v-if="store && takesTasks(list)"
-			look="plain"
-			class="self-end"
-			data-departments
-			@click="storing = true"
-		>
-			Departments…
-		</CButton>
-
 		<p
 			v-if="open.isError.value"
 			class="text-danger"
@@ -207,11 +196,6 @@
 			v-model:open="saving"
 			:start="toSave"
 		/>
-		<DepartmentsDialog
-			v-if="everStoring"
-			v-model:open="storing"
-			:list="list"
-		/>
 	</div>
 </template>
 
@@ -223,7 +207,6 @@ import {CAN_WRITE, takesTasks} from '@/client/queries/lists'
 import {Partly, useSubtasks} from '@/client/queries/subtasks'
 import {useDepartments} from '@/client/queries/departments'
 import {useDoneTasks, useListTasks, useMoveTask} from '@/client/queries/tasks'
-import DepartmentsDialog from '@/components/departments/DepartmentsDialog.vue'
 import StoreTasks from '@/components/departments/StoreTasks.vue'
 import FilterDialog from '@/components/filters/FilterDialog.vue'
 import ListNarrow from '@/components/tasks/ListNarrow.vue'
@@ -343,12 +326,6 @@ const saving = ref(false)
 const everSaving = ref(false)
 watch(saving, now => {
 	everSaving.value ||= now
-})
-// Changing the list's departments, from where it is shown as a store.
-const storing = ref(false)
-const everStoring = ref(false)
-watch(storing, now => {
-	everStoring.value ||= now
 })
 
 const checking = useChecking()

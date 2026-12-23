@@ -8,7 +8,7 @@ Each store is its own list inside a **Grocery stores** group, one list per store
 
 For each store, you save its departments or aisles in the order you walk them: Produce, Bakery, Deli, Dairy, Frozen and so on. You set the order once per store.
 
-Choose **Departments…** in the **⋯** menu beside the list in the sidebar, or the **Departments…** button above a list that is shown by department.
+Choose **Departments…** in the list's **⋯** menu: beside its name at the top of the list, or beside it in the sidebar.
 
 - **Add** puts a new department last.
 - The up and down buttons beside a department move it one place. They work with a keyboard and by touch. With a mouse you can also drag a department to its place.
