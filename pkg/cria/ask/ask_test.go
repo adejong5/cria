@@ -699,6 +699,110 @@ func TestFreeTimes(t *testing.T) {
 	})
 }
 
+// TestQuestionSpelledOut is a turn the model server made nothing of.
+func TestQuestionSpelledOut(t *testing.T) {
+	db.LoadAndAssertFixtures(t)
+	f := aitest.Start(t)
+	me := person(t, 1)
+	// spelled is whether a question was asked spelled out: without tools, held to a schema.
+	spelled := func(asked aitest.Asked) bool { return len(asked.Tools) == 0 && len(asked.Format) > 0 }
+	ask1 := func(t *testing.T, fails func(aitest.Asked) int, answer func(asked aitest.Asked, n int) ai.Message) (*ask.Answer, []aitest.Asked, error) {
+		t.Helper()
+		from := f.Questions()
+		f.Set(func(f *aitest.Fake) {
+			f.Status, f.Fails = 0, fails
+			f.Answer = func(asked aitest.Asked) ai.Message { return answer(asked, f.Questions()-from) }
+		})
+		got, err := ask.QuestionWith(context.Background(), ask.Asked{Text: "when can I do yoga today?", User: me, Now: now, Zone: time.UTC}, 0, nil)
+		var all []aitest.Asked
+		f.Set(func(f *aitest.Fake) { all, f.Fails = slices.Clone(f.Asked[from:]), nil })
+		return got, all, err
+	}
+	turns := func(asked aitest.Asked, n int) ai.Message {
+		switch {
+		case spelled(asked):
+			return aitest.Text(`{"tool":"free_times","free_times":{"minutes":60,"to":"2026-12-22"}}`)
+		case n == 1:
+			// A tool call the server couldn't read: nothing.
+			return ai.Message{Role: "assistant"}
+		default:
+			return aitest.Text("At three.\nTASKS: none")
+		}
+	}
+
+	t.Run("a turn that is nothing is asked again spelled out, and its tool is used", func(t *testing.T) {
+		got, asked, err := ask1(t, nil, turns)
+		require.NoError(t, err)
+		assert.Equal(t, "At three.", got.Text)
+		require.Len(t, asked, 3)
+		assert.True(t, spelled(asked[1]))
+		again := asked[1].Messages[len(asked[1].Messages)-1]
+		assert.Equal(t, "system", again.Role)
+		assert.Contains(t, again.Content, `"free_times"`)
+		assert.Contains(t, string(asked[1].Format), `"enum":["answer","search_tasks","free_times","get_task"]`)
+		// The turn after has the tool's call and what it gave, and the tools again.
+		assert.NotEmpty(t, asked[2].Tools)
+		given := results(&asked[2])
+		require.Len(t, given, 1)
+		assert.Contains(t, given[0], `"first_day":"2026-12-22"`)
+		for _, message := range asked[2].Messages {
+			assert.NotContains(t, message.Content, "can't be called directly", "the spelling out is for its turn only")
+		}
+	})
+
+	t.Run("so is a turn the model server failed at", func(t *testing.T) {
+		first := true
+		got, asked, err := ask1(t, func(aitest.Asked) int {
+			if first {
+				first = false
+				return http.StatusInternalServerError
+			}
+			return 0
+		}, turns)
+		require.NoError(t, err)
+		assert.Equal(t, "At three.", got.Text)
+		require.Len(t, asked, 3)
+		assert.True(t, spelled(asked[1]))
+	})
+
+	t.Run("spelled out, the model can answer without a tool", func(t *testing.T) {
+		got, asked, err := ask1(t, nil, func(asked aitest.Asked, _ int) ai.Message {
+			if spelled(asked) {
+				return aitest.Text(`{"tool":"answer","answer":"I can only look things up.\nTASKS: none"}`)
+			}
+			return ai.Message{Role: "assistant"}
+		})
+		require.NoError(t, err)
+		assert.Equal(t, "I can only look things up.", got.Text)
+		assert.Len(t, asked, 2)
+	})
+
+	t.Run("once for a question, and no more", func(t *testing.T) {
+		var gone *ai.ErrUnavailable
+		// Nothing again after the tool was used.
+		_, asked, err := ask1(t, nil, func(asked aitest.Asked, _ int) ai.Message {
+			if spelled(asked) {
+				return aitest.Text(`{"tool":"free_times","free_times":{"minutes":60}}`)
+			}
+			return ai.Message{Role: "assistant"}
+		})
+		require.ErrorAs(t, err, &gone)
+		assert.Len(t, asked, 3)
+		// Spelled out, something else than the document.
+		_, asked, err = ask1(t, nil, func(aitest.Asked, int) ai.Message { return aitest.Text("no document") })
+		require.NoError(t, err, "words are an answer")
+		assert.Len(t, asked, 1)
+		_, asked, err = ask1(t, nil, func(asked aitest.Asked, _ int) ai.Message {
+			if spelled(asked) {
+				return aitest.Text("no document")
+			}
+			return ai.Message{Role: "assistant"}
+		})
+		require.ErrorAs(t, err, &gone)
+		assert.Len(t, asked, 2)
+	})
+}
+
 // upLate has user 1 up until midnight, whatever they said before.
 func upLate(t *testing.T) {
 	t.Helper()
@@ -734,6 +838,8 @@ func TestLiveQuestions(t *testing.T) {
 		{question: "What is task 30 about, and who has it?", says: []string{"user2"}, tasks: []int64{30}},
 		{question: "I need three hours of daylight to change the tyres. Help me find a time this week.", looks: "free_times", with: `"daylight":true`, only: true},
 		{question: "When do I have a free hour tomorrow?", says: []string{"23"}, looks: "free_times", with: `"minutes":60`, only: true},
+		// One a small model wrote an unreadable tool call for: answered at all is the check.
+		{question: "When can I spend an hour doing yoga today?", looks: "free_times", with: `"minutes":60`, only: true},
 		{question: "When could user2 and I meet for an hour tomorrow?", looks: "free_times", with: `"with":["user2"]`, only: true},
 	} {
 		started := time.Now()

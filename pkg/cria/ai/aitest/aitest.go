@@ -58,6 +58,9 @@ type Fake struct {
 	Models []string
 	// Status, when set, is what every request is answered with instead.
 	Status int
+	// Fails, when set, says for a question the status it is answered with
+	// instead, or 0 for its answer: for a server that fails at times.
+	Fails func(asked Asked) int
 	// Raw, when set, is the body every request is answered with instead,
 	// as it is: for a server that answers something else than JSON.
 	Raw string
@@ -104,7 +107,7 @@ func JSON(t testing.TB, value any) ai.Message {
 
 func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
-	status, raw, models, answers := f.Status, f.Raw, f.Models, f.Answer
+	status, raw, models, answers, fails := f.Status, f.Raw, f.Models, f.Answer, f.Fails
 	f.mu.Unlock()
 	if status != 0 {
 		http.Error(w, `{"error":"no"}`, status)
@@ -130,6 +133,12 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		f.Asked = append(f.Asked, asked)
 		f.mu.Unlock()
+		if fails != nil {
+			if status := fails(asked); status != 0 {
+				http.Error(w, `{"error":"no"}`, status)
+				return
+			}
+		}
 		// The lock is not held while the answer is made: one that takes
 		// its time (a test holds the model) leaves the stand-in to be asked about.
 		answer := Text("{}")

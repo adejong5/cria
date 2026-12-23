@@ -116,7 +116,7 @@
 <script setup lang="ts">
 import {onBeforeUnmount, ref, useTemplateRef} from 'vue'
 import {RouterLink} from 'vue-router'
-import {sayProblem} from '@/client/problem'
+import {ApiProblem, sayProblem} from '@/client/problem'
 import {type AnswerTask, askQuestion, type Reply, useAi} from '@/client/queries/ai'
 import CButton from '@/components/ui/CButton.vue'
 import MicButton from '@/components/ui/MicButton.vue'
@@ -181,7 +181,10 @@ async function ask(): Promise<void> {
 		asked.value = text
 		question.value = ''
 	} catch (error) {
-		problem.value = sayProblem(error, 'That couldn\'t be answered.')
+		// 502 is the model that made nothing of the question: the server is well, and other words may do.
+		problem.value = error instanceof ApiProblem && error.status === 502
+			? 'I couldn\'t work that out. Try asking another way.'
+			: sayProblem(error, 'That couldn\'t be answered.')
 	} finally {
 		asking.value = false
 		if (!gone) {
