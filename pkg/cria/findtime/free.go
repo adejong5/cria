@@ -88,7 +88,8 @@ type Free struct {
 // and says whether there is such a time: it fails with ErrInvalidLength
 // for a length no task is planned for, and for one that doesn't fit in
 // the hours of the day that are asked for, and with ErrTooManyPeople for
-// more people than calendars are read of. FreeOf checks too: this is for
+// more people than calendars are read of, and with ErrNarrowHours for
+// hours of the day too few to ask others' time in. FreeOf checks too: this is for
 // who wants to know before anything is counted or read.
 func (asked *FreeAsked) Check() error {
 	if len(asked.others()) >= MaxPeople {
@@ -104,8 +105,18 @@ func (asked *FreeAsked) Check() error {
 	if asked.Earliest < 0 || asked.Latest > 24*60 || asked.Latest-asked.Earliest < asked.Minutes {
 		return &ErrInvalidLength{}
 	}
+	// With others, not a narrow part of the day: asked for hour by hour,
+	// whether a time is free there would say when someone is not. That
+	// holds for anyone named, whether their time is looked at or not.
+	if len(asked.others()) > 0 && asked.Latest-asked.Earliest < MinHoursWith*60 {
+		return &ErrNarrowHours{}
+	}
 	return nil
 }
+
+// MinHoursWith is how many hours of the day, at the least, a time is
+// looked for in when it is to be free for others too.
+const MinHoursWith = 6
 
 // others are the names of the others a time is asked for with, as they
 // were asked for and each once, without the name of who asks. A name in
@@ -200,7 +211,7 @@ func FreeOf(ctx context.Context, asked FreeAsked) (*Free, error) {
 		taken = append(taken, theirs.taken(from, to, asked.Zone)...)
 	}
 	taken = append(taken, outside(asked.Earliest, asked.Latest, from, to, asked.Zone)...)
-	found := gaps(taken, from, to, length)
+	var found []span
 	// Someone else's time was looked at: what they agreed to is that a
 	// time is found, not that their days are read off. So a few times of
 	// the length are given, as for a task, and not every stretch that is
@@ -209,6 +220,8 @@ func FreeOf(ctx context.Context, asked FreeAsked) (*Free, error) {
 		all := free(taken, from, to, length)
 		found = few(offer(all, asked.Zone), asked.Zone)
 		out.More = len(all) > len(found)
+	} else {
+		found = gaps(taken, from, to, length)
 	}
 	for _, each := range found {
 		out.Stretches = append(out.Stretches, Stretch{Start: each.start, End: each.end})

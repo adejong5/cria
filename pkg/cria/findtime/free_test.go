@@ -301,6 +301,31 @@ func TestFreeOfWithOthers(t *testing.T) {
 		assert.Empty(t, got.NotShared)
 	})
 
+	t.Run("with others, not in a narrow part of the day, whoever they are", func(t *testing.T) {
+		findtime.ForgetAsks()
+		who, restore := read(nil)
+		defer restore()
+		var narrow *findtime.ErrNarrowHours
+		for _, name := range []string{"user2", "user3", "nobody-by-this-name"} {
+			with := asked
+			with.Minutes, with.Earliest, with.Latest, with.With = 15, 10*60, 10*60+15, []string{name}
+			_, err := findtime.FreeOf(context.Background(), with)
+			require.ErrorAs(t, err, &narrow, name)
+		}
+		assert.Empty(t, *who)
+		// Their own time is theirs to ask for by the quarter of an hour.
+		own := asked
+		own.Minutes, own.Earliest, own.Latest, own.With = 15, 10*60, 10*60+15, []string{"user1"}
+		got, err := findtime.FreeOf(context.Background(), own)
+		require.NoError(t, err)
+		assert.Equal(t, []string{"23 10:00-10:15"}, stretches(got))
+		// Daylight is wide enough.
+		light := asked
+		light.Earliest, light.Latest, light.With = 9*60, 16*60, []string{"user2"}
+		_, err = findtime.FreeOf(context.Background(), light)
+		require.NoError(t, err)
+	})
+
 	t.Run("no more people than calendars are read of", func(t *testing.T) {
 		findtime.ForgetAsks()
 		with := asked

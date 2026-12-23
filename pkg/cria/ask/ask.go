@@ -284,7 +284,7 @@ func tools(known *has) []ai.Tool {
 				"daylight": map[string]any{"type": "boolean", "description": "true: only times in daylight, for something that needs light or is done outdoors."},
 				"earliest": text("Only when the question names hours of the day (\"in the morning\", \"after five\"): no time starts before this hour, as HH:MM."),
 				"latest":   text("Only when the question names hours of the day: no time ends after this hour, as HH:MM."),
-				"with":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": fmt.Sprintf("Only when the question names other people who do it too (\"when can sam and I\"): their usernames, at most %d. The times are then free for all of them. Never the asker.", findtime.MaxPeople-1)},
+				"with":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": fmt.Sprintf("Only when the question names other people who do it too (\"when can sam and I\"): their usernames, at most %d. The times are then free for all of them. Never the asker. With others, earliest and latest are at least %d hours apart.", findtime.MaxPeople-1, findtime.MinHoursWith)},
 			}},
 		},
 		{
@@ -716,6 +716,10 @@ func (l *looking) freeAsked(q *wanted) (asked findtime.FreeAsked, wrong string) 
 		var many *findtime.ErrTooManyPeople
 		if errors.As(err, &many) {
 			return asked, fmt.Sprintf("with is at most %d people", findtime.MaxPeople-1)
+		}
+		var narrow *findtime.ErrNarrowHours
+		if errors.As(err, &narrow) {
+			return asked, fmt.Sprintf("with others, earliest and latest are at least %d hours apart (daylight is %02d:00 to %02d:00): look again with wider hours, and say that a narrower part of the day can't be asked for with others", findtime.MinHoursWith, lightFrom/60, lightTo/60)
 		}
 		return asked, fmt.Sprintf("minutes is from %d to %d, and no more than there are between earliest and latest (daylight is taken to be %02d:00 to %02d:00)", findtime.MinMinutes, findtime.MaxMinutes, lightFrom/60, lightTo/60)
 	}
