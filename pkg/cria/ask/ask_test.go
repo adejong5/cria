@@ -649,22 +649,47 @@ func TestFreeTimes(t *testing.T) {
 		assert.True(t, got.More)
 	})
 
+	t.Run("with others: free for those who share their time with who asks, and the rest are said", func(t *testing.T) {
+		// The second person is up from nine, and shares their time with who asks.
+		hours := findtime.DefaultHours()
+		hours.SleepTo = 9 * 60
+		hours.SharedWith = []string{"user1"}
+		require.NoError(t, findtime.SaveHours(2, hours))
+		hours = findtime.DefaultHours()
+		hours.SleepFrom, hours.SleepTo = 0, 7*60
+		require.NoError(t, findtime.SaveHours(1, hours))
+
+		assert.JSONEq(t, `{"minutes":60,"first_day":"2026-12-22","last_day":"2026-12-23","free":[
+			{"day":"2026-12-22","weekday":"Tuesday","from":"15:00","to":"22:00"},
+			{"day":"2026-12-23","weekday":"Wednesday","from":"09:00","to":"22:00"}]}`,
+			free(t, `{"minutes":60,"to":"2026-12-23","with":["User2","me"]}`))
+		// Someone who doesn't share, and nobody's name: said alike, with the times of who asks.
+		assert.JSONEq(t, `{"minutes":60,"first_day":"2026-12-22","last_day":"2026-12-23","free":[
+			{"day":"2026-12-22","weekday":"Tuesday","from":"15:00","to":"22:00"},
+			{"day":"2026-12-23","weekday":"Wednesday","from":"07:00","to":"22:00"}],
+			"not_looked_at":{"people":["user3","sam"],"why":"they don't share their time with the asker, or that is nobody's username: the times may not suit them. Someone shares their time in their settings, under the hours they keep free."}}`,
+			free(t, `{"minutes":60,"to":"2026-12-23","with":["user3","sam"]}`))
+	})
+
 	t.Run("arguments that are none are said to the model, and nothing is looked up", func(t *testing.T) {
 		for arguments, problem := range map[string]string{
-			`{"minutes":5}`:                                        "minutes is from 15 to 480, and no more than there are between earliest and latest (daylight is taken to be 09:00 to 16:00)",
-			`{"minutes":2000}`:                                     "minutes is from 15 to 480, and no more than there are between earliest and latest (daylight is taken to be 09:00 to 16:00)",
-			`{"minutes":"long"}`:                                   "the arguments are not as the tool takes them",
-			`{"minutes":60,"from":"Friday"}`:                       "from is a day, as YYYY-MM-DD",
-			`{"minutes":60,"to":"12/24"}`:                          "to is a day, as YYYY-MM-DD",
-			`{"minutes":60,"to":"2026-12-01"}`:                     "to is the last day to look at: today or later, and not before from",
-			`{"minutes":60,"from":"2026-12-25","to":"2026-12-23"}`: "to is the last day to look at: today or later, and not before from",
-			`{"minutes":60,"from":"2027-01-06"}`:                   "from is at most 14 days from today",
-			`{"minutes":120,"earliest":"23:00"}`:                   "minutes is from 15 to 480, and no more than there are between earliest and latest (daylight is taken to be 09:00 to 16:00)",
-			`{"minutes":60,"earliest":"24:00"}`:                    "earliest is an hour of the day, as HH:MM",
-			`{"minutes":60,"earliest":"17:00","latest":"09:00"}`:   "earliest is before latest",
-			`{"minutes":60,"earliest":"morning"}`:                  "earliest is an hour of the day, as HH:MM",
-			`{"minutes":60,"latest":"00:00"}`:                      "latest is an hour of the day, as HH:MM",
-			`{"minutes":180,"earliest":"09:00","latest":"10:00"}`:  "minutes is from 15 to 480, and no more than there are between earliest and latest (daylight is taken to be 09:00 to 16:00)",
+			`{"minutes":5}`:                                                   "minutes is from 15 to 480, and no more than there are between earliest and latest (daylight is taken to be 09:00 to 16:00)",
+			`{"minutes":2000}`:                                                "minutes is from 15 to 480, and no more than there are between earliest and latest (daylight is taken to be 09:00 to 16:00)",
+			`{"minutes":"long"}`:                                              "the arguments are not as the tool takes them",
+			`{"minutes":60,"from":"Friday"}`:                                  "from is a day, as YYYY-MM-DD",
+			`{"minutes":60,"to":"12/24"}`:                                     "to is a day, as YYYY-MM-DD",
+			`{"minutes":60,"to":"2026-12-01"}`:                                "to is the last day to look at: today or later, and not before from",
+			`{"minutes":60,"from":"2026-12-25","to":"2026-12-23"}`:            "to is the last day to look at: today or later, and not before from",
+			`{"minutes":60,"from":"2027-01-06"}`:                              "from is at most 14 days from today",
+			`{"minutes":120,"earliest":"23:00"}`:                              "minutes is from 15 to 480, and no more than there are between earliest and latest (daylight is taken to be 09:00 to 16:00)",
+			`{"minutes":60,"earliest":"24:00"}`:                               "earliest is an hour of the day, as HH:MM",
+			`{"minutes":60,"earliest":"17:00","latest":"09:00"}`:              "earliest is before latest",
+			`{"minutes":60,"earliest":"morning"}`:                             "earliest is an hour of the day, as HH:MM",
+			`{"minutes":60,"latest":"00:00"}`:                                 "latest is an hour of the day, as HH:MM",
+			`{"minutes":60,"with":["sam' || 1 = 1"]}`:                         "with are usernames",
+			`{"minutes":60,"with":"sam"}`:                                     "the arguments are not as the tool takes them",
+			`{"minutes":60,"with":["a","b","c","d","e","f","g","h","i","j"]}`: "with is at most 9 people",
+			`{"minutes":180,"earliest":"09:00","latest":"10:00"}`:             "minutes is from 15 to 480, and no more than there are between earliest and latest (daylight is taken to be 09:00 to 16:00)",
 		} {
 			assert.JSONEq(t, fmt.Sprintf(`{"error":%q}`, problem), free(t, arguments), arguments)
 		}
@@ -706,6 +731,7 @@ func TestLiveQuestions(t *testing.T) {
 		{question: "What is task 30 about, and who has it?", says: []string{"user2"}, tasks: []int64{30}},
 		{question: "I need three hours of daylight to change the tyres. Help me find a time this week.", looks: "free_times", with: `"daylight":true`, only: true},
 		{question: "When do I have a free hour tomorrow?", says: []string{"23"}, looks: "free_times", with: `"minutes":60`, only: true},
+		{question: "When could user2 and I meet for an hour tomorrow?", looks: "free_times", with: `"with":["user2"]`, only: true},
 	} {
 		started := time.Now()
 		var looked []string
