@@ -186,6 +186,7 @@ func FreeOf(ctx context.Context, asked FreeAsked) (*Free, error) {
 			out.CalendarsMissing = append(out.CalendarsMissing, person.Username)
 		}
 	}
+	slices.Sort(out.CalendarsMissing)
 	taken = append(taken, planned...)
 	taken = append(taken, hours.taken(from, to, asked.Zone)...)
 	for _, theirs := range others.hours {
@@ -250,17 +251,19 @@ func companyOf(s *xorm.Session, asked FreeAsked) (*company, error) {
 	// Each account once, by the first name it was asked for by: a name in
 	// other capitals can be the same person's, or where the database
 	// tells capitals apart someone else's. Who asks is there already.
+	type namedPerson struct {
+		name   string
+		person *user.User
+	}
+	var wanted []namedPerson
 	var people []*user.User
-	asLooked := map[int64]string{}
-	var nobodys []string
 	for _, name := range names {
 		person := whose(name)
-		switch {
-		case person == nil:
-			nobodys = append(nobodys, name)
-			out.hours = append(out.hours, DefaultHours())
-		case person.ID != asker.ID && asLooked[person.ID] == "":
-			asLooked[person.ID] = name
+		if person != nil && (person.ID == asker.ID || slices.Contains(people, person)) {
+			continue
+		}
+		wanted = append(wanted, namedPerson{name, person})
+		if person != nil {
 			people = append(people, person)
 		}
 	}
@@ -275,11 +278,14 @@ func companyOf(s *xorm.Session, asked FreeAsked) (*company, error) {
 	out.sharing, out.private, out.met = of.sharing, of.private, of.met
 	// By the names as they were asked for, in that order: how an account
 	// writes its name is not said of one that nothing is looked at of.
-	for _, name := range names {
-		person := whose(name)
-		if slices.Contains(nobodys, name) || (person != nil && asLooked[person.ID] == name && slices.Contains(of.private, person)) {
-			out.notShared = append(out.notShared, name)
+	for _, one := range wanted {
+		if one.person == nil || slices.Contains(of.private, one.person) {
+			out.notShared = append(out.notShared, one.name)
 		}
+	}
+	// A name that is nobody's keeps the hours most people do, as someone private does.
+	if len(wanted) > len(people) {
+		out.hours = append(out.hours, DefaultHours())
 	}
 	out.hours = append(out.hours, of.hours...)
 	return out, nil
@@ -287,7 +293,7 @@ func companyOf(s *xorm.Session, asked FreeAsked) (*company, error) {
 
 // listsRead is how many of the lists of who asks are read to say whether
 // someone could be given a task by them.
-const listsRead = 1000
+const listsRead = 200
 
 // givenTasksBy says of someone whether who asks could give them a task:
 // whether that person can see one of the lists who asks can add tasks to.
