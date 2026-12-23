@@ -46,6 +46,7 @@ const (
 	ErrCodeTooManyPeople = 90078
 	ErrCodeFindTooOften  = 90079
 	ErrCodeHoursChanged  = 90080
+	ErrCodeNarrowHours   = 90081
 )
 
 // ErrNotConfigured means the server has no language model set up.

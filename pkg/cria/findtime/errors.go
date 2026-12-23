@@ -60,11 +60,11 @@ func (err *ErrBusy) HTTPError() web.HTTPError {
 	return web.HTTPError{HTTPCode: http.StatusTooManyRequests, Code: ai.ErrCodeFindBusy, Message: err.Error()}
 }
 
-// ErrTooManyPeople is a task given to more people than calendars are read of.
+// ErrTooManyPeople is a time wanted for more people than calendars are read of.
 type ErrTooManyPeople struct{}
 
 func (*ErrTooManyPeople) Error() string {
-	return fmt.Sprintf("a time is found for a task given to at most %d people", MaxPeople)
+	return fmt.Sprintf("a time is found for at most %d people", MaxPeople)
 }
 
 // HTTPError holds the http error description
@@ -96,4 +96,17 @@ func (*ErrHoursChanged) Error() string {
 // HTTPError holds the http error description
 func (err *ErrHoursChanged) HTTPError() web.HTTPError {
 	return web.HTTPError{HTTPCode: http.StatusConflict, Code: ai.ErrCodeHoursChanged, Message: err.Error()}
+}
+
+// ErrNarrowHours is a time wanted with others in hours of the day that
+// who asks names: see FreeAsked.Check.
+type ErrNarrowHours struct{}
+
+func (*ErrNarrowHours) Error() string {
+	return "a time with others is looked for in whole days, or in daylight"
+}
+
+// HTTPError holds the http error description
+func (err *ErrNarrowHours) HTTPError() web.HTTPError {
+	return web.HTTPError{HTTPCode: http.StatusUnprocessableEntity, Code: ai.ErrCodeNarrowHours, Message: err.Error()}
 }

@@ -18,6 +18,9 @@ package findtime_test
 
 import (
 	"context"
+	"fmt"
+	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -188,5 +191,158 @@ func TestFreeOfWithCalendars(t *testing.T) {
 		})()
 		_, err := findtime.FreeOf(ctx, asked)
 		require.ErrorIs(t, err, context.Canceled)
+	})
+}
+
+func TestFreeOfWithOthers(t *testing.T) {
+	db.LoadAndAssertFixtures(t)
+	googletest.Start(t)
+	me := person(t, 1)
+	asked := findtime.FreeAsked{User: me, Now: now, Zone: time.UTC, Minutes: 120, To: at(24, 0, 0)}
+	// The second person is up late, and shares their time with who asks. The third has hours too, and shares with nobody.
+	late := findtime.DefaultHours()
+	late.SleepFrom, late.SleepTo = 0, 9*60
+	late.SharedWith = []string{"user1", "user11"}
+	require.NoError(t, findtime.SaveHours(2, late))
+	early := findtime.DefaultHours()
+	early.SleepFrom, early.SleepTo = 12*60, 11*60
+	require.NoError(t, findtime.SaveHours(3, early))
+
+	read := func(events map[int64][]*google.Event) (who *[]int64, restore func()) {
+		who = &[]int64{}
+		var lock sync.Mutex
+		return who, findtime.Calendars(func(_ context.Context, userID int64, _, _ time.Time) (*google.Events, error) {
+			lock.Lock()
+			defer lock.Unlock()
+			*who = append(*who, userID)
+			slices.Sort(*who)
+			return &google.Events{Events: events[userID]}, nil
+		})
+	}
+
+	t.Run("someone who shares their time: their calendar, their hours, and when both are free", func(t *testing.T) {
+		findtime.ForgetAsks()
+		who, restore := read(map[int64][]*google.Event{
+			1: {{Start: at(23, 12, 0), End: at(23, 13, 0)}},
+			2: {{Start: at(23, 15, 0), End: at(23, 19, 0)}},
+		})
+		defer restore()
+		with := asked
+		with.With = []string{"user2"}
+		got, err := findtime.FreeOf(context.Background(), with)
+		require.NoError(t, err)
+		assert.Equal(t, []int64{1, 2}, *who)
+		assert.Empty(t, got.NotShared)
+		assert.Empty(t, got.CalendarsMissing)
+		// A few times of the length, of both days, and not every stretch that is free: the second's
+		// days are not to be read off. The second is up from nine.
+		assert.Equal(t, []string{"22 15:00-17:00", "22 17:00-19:00", "23 09:00-11:00"}, stretches(got))
+		assert.True(t, got.More)
+	})
+
+	t.Run("someone who doesn't, and a name that is nobody's: nothing of theirs is read, and they are said alike", func(t *testing.T) {
+		findtime.ForgetAsks()
+		who, restore := read(nil)
+		defer restore()
+		with := asked
+		with.With = []string{"user3", "nobody-by-this-name", " User2 ", "user2", "user1", "", "USER3", "NOBODY-by-this-name", "User1"}
+		got, err := findtime.FreeOf(context.Background(), with)
+		require.NoError(t, err)
+		// The second also by a capital the model gave the name, once. A name in other capitals is said once,
+		// whether it is someone's or nobody's: that tells nothing of which. Who asks is no one else.
+		assert.Equal(t, []int64{1, 2}, *who)
+		assert.Equal(t, []string{"user3", "nobody-by-this-name"}, got.NotShared)
+		// The third's own hours, which would leave nothing, are not looked at: they sleep when most do.
+		assert.Equal(t, []string{"22 15:00-17:00", "22 17:00-19:00", "23 09:00-11:00"}, stretches(got))
+	})
+
+	t.Run("someone who shares their time with a person who could give them no task: nothing of theirs is read", func(t *testing.T) {
+		findtime.ForgetAsks()
+		who, restore := read(nil)
+		defer restore()
+		// The eleventh has no list with the second that they can add tasks to.
+		got, err := findtime.FreeOf(context.Background(), findtime.FreeAsked{User: person(t, 11), Now: now, Zone: time.UTC, Minutes: 120, To: at(24, 0, 0), With: []string{"User2"}})
+		require.NoError(t, err)
+		assert.Equal(t, []int64{11}, *who)
+		// By the name as it was asked for: how the account writes it is not said.
+		assert.Equal(t, []string{"User2"}, got.NotShared)
+		// Their own days, whole: nobody else's are in them.
+		assert.Equal(t, []string{"22 15:00-22:00", "23 07:00-22:00"}, stretches(got))
+		assert.False(t, got.More)
+	})
+
+	t.Run("a calendar of someone else's that can't be read is said by their name", func(t *testing.T) {
+		findtime.ForgetAsks()
+		defer findtime.Calendars(func(_ context.Context, userID int64, _, _ time.Time) (*google.Events, error) {
+			if userID == 2 {
+				return nil, &google.ErrNotLinked{}
+			}
+			return &google.Events{}, nil
+		})()
+		with := asked
+		with.With = []string{"user2"}
+		got, err := findtime.FreeOf(context.Background(), with)
+		require.NoError(t, err)
+		assert.True(t, got.CalendarSeen)
+		assert.Equal(t, []string{"user2"}, got.CalendarsMissing)
+	})
+
+	t.Run("where no time is looked for, nobody is looked at, and nothing is said of anyone", func(t *testing.T) {
+		findtime.ForgetAsks()
+		who, restore := read(nil)
+		defer restore()
+		with := asked
+		// Late in the last day asked for: it is over before a time could start.
+		with.Now, with.To = at(22, 23, 10), at(23, 0, 0)
+		with.With = []string{"user2", "user3", "nobody-by-this-name"}
+		got, err := findtime.FreeOf(context.Background(), with)
+		require.NoError(t, err)
+		assert.Empty(t, *who)
+		assert.Empty(t, got.Stretches)
+		assert.Empty(t, got.NotShared)
+	})
+
+	t.Run("with others, who asks names no hours of the day and no part of a day, whoever the others are", func(t *testing.T) {
+		findtime.ForgetAsks()
+		who, restore := read(nil)
+		defer restore()
+		var narrow *findtime.ErrNarrowHours
+		for _, name := range []string{"user2", "user3", "nobody-by-this-name"} {
+			with := asked
+			with.Earliest, with.Latest, with.With = 8*60, 20*60, []string{name}
+			_, err := findtime.FreeOf(context.Background(), with)
+			require.ErrorAs(t, err, &narrow, name)
+		}
+		assert.Empty(t, *who)
+		// Their own time is theirs to ask for by the quarter of an hour.
+		own := asked
+		own.Minutes, own.Earliest, own.Latest, own.With = 15, 10*60, 10*60+15, []string{"user1"}
+		got, err := findtime.FreeOf(context.Background(), own)
+		require.NoError(t, err)
+		assert.Equal(t, []string{"23 10:00-10:15"}, stretches(got))
+		// Daylight is one thing that can be asked for with others.
+		light := asked
+		light.Earliest, light.Latest, light.With = findtime.LightFrom, findtime.LightTo, []string{"user2"}
+		got, err = findtime.FreeOf(context.Background(), light)
+		require.NoError(t, err)
+		assert.Equal(t, []string{"23 09:00-11:00", "23 12:00-14:00"}, stretches(got))
+		// A day that is asked for from its middle is looked at from its beginning, and to its end.
+		part := asked
+		part.From, part.To, part.With = at(23, 13, 0), at(23, 14, 0), []string{"user2"}
+		got, err = findtime.FreeOf(context.Background(), part)
+		require.NoError(t, err)
+		assert.Equal(t, at(23, 0, 0), got.From)
+		assert.Equal(t, at(24, 0, 0), got.To)
+	})
+
+	t.Run("no more people than calendars are read of", func(t *testing.T) {
+		findtime.ForgetAsks()
+		with := asked
+		for i := range findtime.MaxPeople {
+			with.With = append(with.With, fmt.Sprintf("someone%d", i))
+		}
+		_, err := findtime.FreeOf(context.Background(), with)
+		var many *findtime.ErrTooManyPeople
+		require.ErrorAs(t, err, &many)
 	})
 }

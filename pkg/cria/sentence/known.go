@@ -22,6 +22,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"code.vikunja.io/api/pkg/cria"
 	"code.vikunja.io/api/pkg/db"
 	"code.vikunja.io/api/pkg/models"
 	"code.vikunja.io/api/pkg/user"
@@ -55,21 +56,13 @@ const (
 func Gather(s *xorm.Session, u *user.User, defaultList int64, text string) (*Known, error) {
 	known := &Known{PeopleOf: map[int64]map[int64]bool{}, Self: u.Username}
 
-	found, _, _, err := (&models.Project{Expand: models.ProjectExpandableRights}).ReadAll(s, u, "", 1, maxLists)
+	projects, read, _, err := cria.ListsToAddTo(s, u, maxLists)
 	if err != nil {
-		return nil, fmt.Errorf("the lists of user %d: %w", u.ID, err)
-	}
-	projects, ok := found.([]*models.Project)
-	if !ok {
-		return nil, fmt.Errorf("projects.ReadAll returned unexpected type %T", found)
+		return nil, err
 	}
 	writable := map[int64]*models.Project{}
 	var first, named []*models.Project
 	for _, project := range projects {
-		// A saved filter has an id below zero, and takes no tasks.
-		if project.ID <= 0 || project.IsArchived || project.MaxPermission == nil || *project.MaxPermission < models.PermissionWrite {
-			continue
-		}
 		title := strings.TrimSpace(project.Title)
 		known.Lists = append(known.Lists, List{ID: project.ID, Title: title})
 		writable[project.ID] = project
@@ -87,7 +80,7 @@ func Gather(s *xorm.Session, u *user.User, defaultList int64, text string) (*Kno
 		return cmp.Compare(utf8.RuneCountInString(strings.TrimSpace(b.Title)), utf8.RuneCountInString(strings.TrimSpace(a.Title)))
 	})
 	// The list the task goes to by default, when the person has more lists than were read.
-	if len(first) == 0 && defaultList > 0 && len(projects) >= maxLists {
+	if len(first) == 0 && defaultList > 0 && read >= maxLists {
 		own, err := defaultOf(s, u, defaultList)
 		if err != nil {
 			return nil, err

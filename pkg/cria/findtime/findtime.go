@@ -208,34 +208,16 @@ func Find(ctx context.Context, asked Asked) (*Times, error) {
 	if err != nil {
 		return nil, err
 	}
-	for _, owner := range known.met {
-		// Tied when it can be: one that couldn't be is tied the next time its person asks.
-		if err := bind(owner, known.asker); err != nil {
-			log.Errorf("[Cria AI] A name couldn't be tied to its account: %s", err)
-		}
-	}
+	bindAll(known.met, known.asker)
 	out := &Times{Slots: []Slot{}, Timezone: asked.Zone.String(), Minutes: asked.Minutes, CalendarsMissing: []string{}, NotSharing: known.private, UntilDue: known.untilDue}
 
-	// A few people's calendars at a time: each is a call to Google.
-	taken := make([][]span, len(known.people))
-	seen := make([]bool, len(known.people))
-	reads, readCtx := errgroup.WithContext(ctx)
-	reads.SetLimit(atOnce)
-	for i, person := range known.people {
-		reads.Go(func() (err error) {
-			taken[i], seen[i], err = calendar(readCtx, person, asked.TaskID, known.from, known.to)
-			return err
-		})
-	}
-	if err = reads.Wait(); err != nil {
+	taken, missing, err := calendars(ctx, known.people, asked.TaskID, known.from, known.to)
+	if err != nil {
 		return nil, err
 	}
-	busy := known.busy
-	for i, person := range known.people {
-		if !seen[i] {
-			out.CalendarsMissing = append(out.CalendarsMissing, person.Username)
-		}
-		busy = append(busy, taken[i]...)
+	busy := slices.Concat(known.busy, taken)
+	for _, person := range missing {
+		out.CalendarsMissing = append(out.CalendarsMissing, person.Username)
 	}
 	slices.Sort(out.CalendarsMissing)
 
@@ -338,42 +320,124 @@ func gather(s *xorm.Session, asked Asked, length time.Duration) (*about, error) 
 	out.asker = asker
 	out.from, out.to, out.untilDue = window(asked.Now, asked.Zone, task.DueDate, sch.Location(), sch.HasTime, length)
 
-	ids := make([]int64, 0, len(given))
-	for _, person := range given {
-		hours := saved[person.ID]
-		// Someone else's calendars, tasks and hours are theirs, but for the
-		// people they named: for anyone else such a person sleeps when most
-		// do, and that is all. That someone can give them a task is no say
-		// of theirs.
-		shares, first := person.ID == asked.User.ID, false
-		if !shares && hours != nil {
-			shares, first = hours.sharesWith(asker)
-		}
-		if first {
-			out.met = append(out.met, person.ID)
-		}
-		if !shares {
-			out.private = append(out.private, person.Username)
-			hours = nil
-		} else {
-			out.people = append(out.people, person)
-			ids = append(ids, person.ID)
-		}
-		if hours == nil {
-			hours = DefaultHours()
-		}
-		out.busy = append(out.busy, hours.taken(out.from, out.to, asked.Zone)...)
+	of, err := sortPeople(given, saved, asker, nil)
+	if err != nil {
+		return nil, err
+	}
+	out.people, out.met = of.sharing, of.met
+	for _, person := range of.private {
+		out.private = append(out.private, person.Username)
 	}
 	slices.Sort(out.private)
-	if len(ids) == 0 {
+	for _, hours := range of.hours {
+		out.busy = append(out.busy, hours.taken(out.from, out.to, asked.Zone)...)
+	}
+	if len(out.people) == 0 {
 		return out, nil
 	}
-	planned, err := plannedTasks(s, ids, task.ID, out.from, out.to)
+	planned, err := plannedTasks(s, idsOf(out.people), task.ID, out.from, out.to)
 	if err != nil {
 		return nil, err
 	}
 	out.busy = append(out.busy, planned...)
 	return out, nil
+}
+
+// sorted are people a time is wanted for, by whether who asks may look
+// at their time.
+type sorted struct {
+	// sharing are who asks and those who let that person find a time for
+	// them, and private the rest, of whom nothing is looked at.
+	sharing, private []*user.User
+	// hours are the hours each of them keeps free of tasks, one for
+	// everyone: for the private ones, the hours most people keep.
+	hours []*Hours
+	// met are those who share their time with the asker's name and are
+	// asked for the first time by someone with it (see bind).
+	met []int64
+}
+
+// sortPeople sorts people by whether who asks may look at their time.
+// Someone else's calendars, tasks and hours are theirs, but for the
+// people they named: for anyone else such a person sleeps when most do,
+// and that is all. That someone can give them a task is no say of
+// theirs. also, when given, is something more that has to hold for
+// someone who shares, asked only of those.
+func sortPeople(people []*user.User, saved map[int64]*Hours, asker *user.User, also func(*user.User) (bool, error)) (*sorted, error) {
+	out := &sorted{}
+	for _, person := range people {
+		hours := saved[person.ID]
+		shares, first := person.ID == asker.ID, false
+		if !shares && hours != nil {
+			if shares, first = hours.sharesWith(asker); shares && also != nil {
+				var err error
+				if shares, err = also(person); err != nil {
+					return nil, err
+				}
+			}
+		}
+		switch {
+		case !shares:
+			out.private = append(out.private, person)
+			hours = nil
+		case first:
+			out.met = append(out.met, person.ID)
+			fallthrough
+		default:
+			out.sharing = append(out.sharing, person)
+		}
+		if hours == nil {
+			hours = DefaultHours()
+		}
+		out.hours = append(out.hours, hours)
+	}
+	return out, nil
+}
+
+// idsOf are the ids of people.
+func idsOf(people []*user.User) []int64 {
+	out := make([]int64, 0, len(people))
+	for _, person := range people {
+		out = append(out, person.ID)
+	}
+	return out
+}
+
+// bindAll keeps, for each of the owners, whose the name they share with
+// was found to be. Tied when it can be: one that couldn't be is tied the
+// next time its person asks.
+func bindAll(owners []int64, asker *user.User) {
+	for _, owner := range owners {
+		if err := bind(owner, asker); err != nil {
+			log.Errorf("[Cria AI] A name couldn't be tied to its account: %s", err)
+		}
+	}
+}
+
+// calendars are the stretches the Google calendars of people have taken,
+// and those of them whose calendars couldn't be looked at (see calendar).
+// A few people's at a time: each is a call to Google.
+func calendars(ctx context.Context, people []*user.User, task int64, from, to time.Time) (taken []span, missing []*user.User, err error) {
+	read := make([][]span, len(people))
+	seen := make([]bool, len(people))
+	reads, readCtx := errgroup.WithContext(ctx)
+	reads.SetLimit(atOnce)
+	for i, person := range people {
+		reads.Go(func() (err error) {
+			read[i], seen[i], err = calendar(readCtx, person, task, from, to)
+			return err
+		})
+	}
+	if err = reads.Wait(); err != nil {
+		return nil, nil, err
+	}
+	for i, person := range people {
+		taken = append(taken, read[i]...)
+		if !seen[i] {
+			missing = append(missing, person)
+		}
+	}
+	return taken, missing, nil
 }
 
 // window is the stretch times are looked for in: from soon, on a half

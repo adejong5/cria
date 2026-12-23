@@ -66,12 +66,6 @@ const (
 	// asking reads the person's calendars, and counts as a time found.
 	maxFree      = 20
 	maxFreeCalls = 2
-	// lightFrom and lightTo are the hours of the day taken to be light,
-	// in minutes after midnight, for something that needs daylight. The
-	// server knows neither where a person is nor the season there: these
-	// are light nearly everywhere, all year.
-	lightFrom = 9 * 60
-	lightTo   = 16 * 60
 	// longAgo is the year before which nothing was finished here.
 	longAgo = 2000
 	// How much of a task's writing goes to the model, in characters.
@@ -157,7 +151,7 @@ How to answer:
 - End with one more line: TASKS: followed by the ids of the tasks your answer is about, like "TASKS: #12 #7", the ones that matter most first, at most %d. Write "TASKS: none" when it is about none. Use ids nowhere else.
 - When the tools found nothing, say so. Never make up a task.
 
-Finding a time: when the question asks when something can be done, or for a time that is free, use free_times with how long the thing takes. It returns when the asker is free: by their calendar, the tasks they have planned and the hours they keep free of tasks. What is in their calendar can't be looked up. Suggest up to three times from what it returns that fit what the question says, each with its weekday, its date and the hours of the clock it starts and ends, and each as long as was asked for: a free time that is longer can be used in part. Prefer different days. For something that needs daylight, or is done outdoors, set daylight. When it returns nothing, say that no time is free from its first_day to its last_day: it knows nothing of other days, so say so when the question was about days it didn't look at. When it says the calendar wasn't looked at, say that too. Never name a time that isn't inside one it returned.
+Finding a time: when the question asks when something can be done, or for a time that is free, use free_times with how long the thing takes. It returns when the asker is free: by their calendar, the tasks they have planned and the hours they keep free of tasks. What is in a calendar can't be looked up. Suggest up to three times from what it returns that fit what the question says, each with its weekday, its date and the hours of the clock it starts and ends, and each as long as was asked for: a free time that is longer can be used in part. Prefer different days. For something that needs daylight, or is done outdoors, set daylight. When it returns nothing, say that no time is free from its first_day to its last_day: it knows nothing of other days, so say so when the question was about days it didn't look at. When the question names other people who do it too, give their usernames as with: the times are then free for everyone whose time could be looked at. With others it returns a few times of the length asked for and no more: suggest those. When it returns not_looked_at, say who wasn't looked at and why, and that the times may not suit them. When it says the calendar wasn't looked at, or names people in calendars_not_looked_at, say that too. Never name a time that isn't inside one it returned.
 
 "Me", "my" and "I" in the question are the asker. Overdue means not done and due before now. A week starts on Monday. Search by days only when the question names a time ("last week", "on Friday"): a question without one, like "what did I finish?", is about all time, and its search has no days.`
 
@@ -284,6 +278,7 @@ func tools(known *has) []ai.Tool {
 				"daylight": map[string]any{"type": "boolean", "description": "true: only times in daylight, for something that needs light or is done outdoors."},
 				"earliest": text("Only when the question names hours of the day (\"in the morning\", \"after five\"): no time starts before this hour, as HH:MM."),
 				"latest":   text("Only when the question names hours of the day: no time ends after this hour, as HH:MM."),
+				"with":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": fmt.Sprintf("Only when the question names other people who do it too (\"when can sam and I\"): their usernames, at most %d. The times are then free for all of them. Never the asker. With others, give no earliest or latest: only days, and daylight.", findtime.MaxPeople-1)},
 			}},
 		},
 		{
@@ -600,6 +595,8 @@ type wanted struct {
 	Earliest string `json:"earliest"`
 	Latest   string `json:"latest"`
 	Daylight bool   `json:"daylight"`
+	// With are the usernames of others the time is to be free for too.
+	With []string `json:"with"`
 }
 
 // freeTime is a free time as the model is given it: its day, and the
@@ -623,6 +620,17 @@ type freeTimes struct {
 	// More says that there are more free times than are given.
 	More     bool   `json:"more,omitempty"`
 	Calendar string `json:"calendar,omitempty"`
+	// NotLookedAt are those of the others nothing was looked at of, and
+	// CalendarsNotLookedAt those whose calendar wasn't.
+	NotLookedAt          *notLookedAt `json:"not_looked_at,omitempty"`
+	CalendarsNotLookedAt []string     `json:"calendars_not_looked_at,omitempty"`
+}
+
+// notLookedAt are the people a time was asked for with, of whom nothing
+// was looked at, and why: said to the model with them.
+type notLookedAt struct {
+	People []string `json:"people"`
+	Why    string   `json:"why"`
 }
 
 // clock reads an hour of the day, as minutes after midnight. "24:00" is the day's end.
@@ -683,17 +691,39 @@ func (l *looking) freeAsked(q *wanted) (asked findtime.FreeAsked, wrong string) 
 	}
 	// Daylight, where no hours are named: hours that are named are the person's own word for it.
 	if q.Daylight && q.Earliest == "" && q.Latest == "" {
-		asked.Earliest, asked.Latest = lightFrom, lightTo
+		asked.Earliest, asked.Latest = findtime.LightFrom, findtime.LightTo
 	}
-	// What a length is, and whether it fits in the hours, is findtime's to say.
+	// What is a name, and whose it is, is findtime's to say: here only
+	// that "me" is who asks, and that nothing else than a name goes on.
+	for _, who := range q.With {
+		who = strings.TrimSpace(who)
+		if who == "" || strings.EqualFold(who, "me") {
+			continue
+		}
+		if !plain.MatchString(who) {
+			return asked, "with are usernames"
+		}
+		asked.With = append(asked.With, who)
+	}
+	// How many people, what a length is, and whether it fits in the hours, is findtime's to say.
 	if err := asked.Check(); err != nil {
-		return asked, fmt.Sprintf("minutes is from %d to %d, and no more than there are between earliest and latest (daylight is taken to be %02d:00 to %02d:00)", findtime.MinMinutes, findtime.MaxMinutes, lightFrom/60, lightTo/60)
+		var many *findtime.ErrTooManyPeople
+		if errors.As(err, &many) {
+			return asked, fmt.Sprintf("with is at most %d people", findtime.MaxPeople-1)
+		}
+		var narrow *findtime.ErrNarrowHours
+		if errors.As(err, &narrow) {
+			return asked, "with others, earliest and latest can't be given: look again without them (daylight can be set), and say that hours of the day can't be asked for with others, only days and daylight"
+		}
+		return asked, fmt.Sprintf("minutes is from %d to %d, and no more than there are between earliest and latest (daylight is taken to be %02d:00 to %02d:00)", findtime.MinMinutes, findtime.MaxMinutes, findtime.LightFrom/60, findtime.LightTo/60)
 	}
 	return asked, ""
 }
 
-// free looks up when the person who asks is free. What it tells the model
-// is when, and nothing of what the rest of their days is taken by.
+// free looks up when the person who asks is free, and the others the
+// question names who share their time with that person. What it tells
+// the model is when, and nothing of what the rest of anyone's days is
+// taken by.
 func (l *looking) free(ctx context.Context, q *wanted) any {
 	if l.freeCalls == maxFreeCalls {
 		return refusal("free times were looked up for this question already: answer from those")
@@ -736,6 +766,11 @@ func (l *looking) freeFound(found *findtime.Free) *freeTimes {
 	if !found.CalendarSeen {
 		out.Calendar = "not looked at: no Google calendar is linked, or it couldn't be read. The times are free by the person's tasks and hours only."
 	}
+	if len(found.NotShared) > 0 {
+		out.NotLookedAt = &notLookedAt{People: found.NotShared, Why: "nothing of theirs was looked at, so the times may not suit them: they don't share their time with the asker, the asker has no list with them that a task could be given to them in, or that is nobody's username. Someone shares their time in their settings, under the hours they keep free."}
+	}
+	out.CalendarsNotLookedAt = found.CalendarsMissing
+	out.More = found.More
 	for _, each := range found.Stretches {
 		if len(out.Free) == maxFree {
 			out.More = true
