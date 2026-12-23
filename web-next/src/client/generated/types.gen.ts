@@ -1252,6 +1252,10 @@ export type CriaTaskPreview = {
      */
     readonly list_id?: number;
     /**
+     * The titles of the further tasks, when the sentence names several things to write down ("add milk, eggs and bread to the list"): each is a task of its own with the other fields of this one. Empty for a sentence that is one task. At most 19.
+     */
+    readonly more_titles?: Array<string> | null;
+    /**
      * Details that are not the title. Mostly empty.
      */
     readonly notes?: string;

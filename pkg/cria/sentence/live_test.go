@@ -54,7 +54,9 @@ func livingHousehold() *sentence.Known {
 type wanted struct {
 	says string
 	// The titles that are right: the first is the best.
-	titles    []string
+	titles []string
+	// The further tasks, as the model is to title them.
+	more      []string
 	list      int64
 	date      string
 	time      string
@@ -84,6 +86,12 @@ var sentences = []wanted{
 	{says: "Sam should book the flights by Thursday", titles: []string{"Book the flights"}, date: "2026-12-24", people: []string{"sam"}, list: 0},
 	// "Add … to the list" is how a task is asked for, and no part of it.
 	{says: "add eggs to groceries", titles: []string{"Eggs"}, list: 3},
+	{says: "Add milk, eggs and paper towels to the groceries list", titles: []string{"Milk"}, more: []string{"Eggs", "Paper towels"}, list: 3},
+	{says: "add bananas and yogurt to groceries", titles: []string{"Bananas"}, more: []string{"Yogurt"}, list: 3},
+	{says: "put bread, butter, and jam on the Corner Market shopping list", titles: []string{"Bread"}, more: []string{"Butter", "Jam"}, list: 9},
+	{says: "add mac and cheese to groceries", titles: []string{"Mac and cheese"}, list: 3},
+	{says: "buy fish and chips tomorrow", titles: []string{"Buy fish and chips"}, date: "2026-12-23"},
+	{says: "call mom and dad tonight", titles: []string{"Call mom and dad"}, date: "2026-12-22", time: "20:00"},
 	{says: "Add Tasty Bird sauce to the Corner Market shopping list", titles: []string{"Tasty Bird sauce"}, list: 9},
 	{says: "Put two pounds of ground beef on the groceries list", titles: []string{"Two pounds of ground beef", "2 pounds of ground beef"}, list: 3},
 	{says: "Add call the plumber to the house list", titles: []string{"Call the plumber"}, list: 2},
@@ -117,7 +125,6 @@ func TestLiveSentences(t *testing.T) {
 	zone, err := time.LoadLocation("Europe/Berlin")
 	require.NoError(t, err)
 	now := time.Date(2026, 12, 22, 14, 5, 0, 0, zone)
-	plain := func(title string) string { return strings.ToLower(strings.TrimRight(strings.TrimSpace(title), ".!")) }
 	rule := func(r string) string { return schedule.NormalRule(r, zone) }
 
 	known := livingHousehold()
@@ -132,6 +139,7 @@ func TestLiveSentences(t *testing.T) {
 			title = got.Title
 		}
 		score.Check(want.says+": title", title, got.Title)
+		score.Check(want.says+": more", strings.Join(plains(want.more), ", "), strings.Join(plains(got.MoreTitles), ", "))
 		score.Check(want.says+": list", want.list, got.ListID)
 		if !want.anyDate {
 			score.Check(want.says+": day", want.date, got.DueDate)
@@ -159,4 +167,18 @@ func TestLiveSentences(t *testing.T) {
 		score.Check(want.says+": labels", append([]string{}, want.labels...), labels)
 		score.Check(want.says+": nothing left out", []string{}, got.LeftOut)
 	}
+}
+
+// plain is a title as it is compared: a capital or a full stop is no difference.
+func plain(title string) string {
+	return strings.ToLower(strings.TrimRight(strings.TrimSpace(title), ".!"))
+}
+
+// plains is each of some titles as plain does it.
+func plains(titles []string) []string {
+	out := make([]string, 0, len(titles))
+	for _, title := range titles {
+		out = append(out, plain(title))
+	}
+	return out
 }

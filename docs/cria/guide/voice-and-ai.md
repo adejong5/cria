@@ -16,6 +16,7 @@ After a few seconds Cria shows what it read: the title in the line, and the rest
 
 - **Something is wrong?** Take its chip away with the ✕. Taking the date away also takes the repeat and the reminders, which count from it. Taking the list away also takes who it's for, since that depends on the list.
 - **The title** is yours to change before you add it.
+- **Several things at once** become a task each: "add milk, eggs and paper towels to the groceries list" is three tasks. The first is in the line and the others are chips that say **Also:**. Take one away with its ✕, then **Add all 3**. They share the rest: the list, the day, the labels. Something with "and" in its name, like fish and chips, stays one task.
 - **Back to what I typed** drops what the AI read and gives you your line back, read the [quick way](/guide/adding-tasks).
 - It only picks from lists, labels and people that really exist, so it won't invent a list called "Chores-ish". A task only goes to another list when you name that list.
 - When the AI understood something it couldn't use, such as a person the list isn't shared with, Cria says so under the chips and leaves it out.

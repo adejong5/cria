@@ -524,6 +524,48 @@ describe('the quick-add line, read by the server\'s language model', () => {
 		expect(sent.slice(1)).toEqual([{method: 'POST', path: '/projects/2/tasks', body: {title: 'Take the bins out tomorrow'}}])
 	})
 
+	it('makes a task of each thing a sentence names, with what else it says', async () => {
+		const several = {title: 'Milk', more_titles: ['Eggs', 'Paper towels', 'Soap'], list_id: 3, priority: 3, left_out: []}
+		const {wrapper, sent} = await line(withAi(several))
+		await type(wrapper, 'add milk, eggs, paper towels and soap to house, important')
+		await ask(wrapper)
+		expect(value(wrapper)).toBe('Milk')
+		expect(chips(wrapper)).toEqual(['more: Also: Eggs', 'more: Also: Paper towels', 'more: Also: Soap', 'list: House', 'priority: P2'])
+		expect(wrapper.find('[data-ai="read"]').text()).toContain('Read by AI as 4 tasks. Check them, then add them.')
+		expect(wrapper.find('button[type="submit"]').text()).toBe('Add all 4')
+
+		// One is taken out before they are added.
+		await wrapper.find('button[aria-label="Don\'t add Soap"]').trigger('click')
+		expect(wrapper.find('button[type="submit"]').text()).toBe('Add all 3')
+		await add(wrapper)
+		expect(sent.slice(1)).toEqual(['Milk', 'Eggs', 'Paper towels'].map(title => (
+			{method: 'POST', path: '/projects/3/tasks', body: {title, priority: 3}}
+		)))
+		expect(value(wrapper)).toBe('')
+		expect(chips(wrapper)).toEqual([])
+		expect(toasts()).toEqual(['3 tasks added to House'])
+	})
+
+	it('keeps what is not saved yet when one of several can\'t be added', async () => {
+		let asked = 0
+		const {wrapper, sent} = await line({
+			...withAi({title: 'Milk', more_titles: ['Eggs', 'Soap'], left_out: []}),
+			refuses: (path, method) => method === 'POST' && path === '/projects/2/tasks' && ++asked === 2,
+		})
+		await type(wrapper, 'add milk, eggs and soap')
+		await ask(wrapper)
+		await add(wrapper)
+		expect(sent.slice(1).map(each => (each.body as {title: string}).title)).toEqual(['Milk', 'Eggs'])
+		// Milk is saved and gone; Eggs is in the line, Soap still follows.
+		expect(value(wrapper)).toBe('Eggs')
+		expect(chips(wrapper)).toEqual(['more: Also: Soap'])
+		expect(wrapper.find('[role="alert"]').text()).toContain('One task was added, this one wasn\'t.')
+
+		await add(wrapper)
+		expect(sent.slice(3).map(each => (each.body as {title: string}).title)).toEqual(['Eggs', 'Soap'])
+		expect(value(wrapper)).toBe('')
+	})
+
 	it('goes back to what was typed, read the quick way', async () => {
 		const {wrapper, sent} = await line(withAi())
 		await type(wrapper, 'Milk tomorrow #House')

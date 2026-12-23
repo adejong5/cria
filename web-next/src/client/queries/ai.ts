@@ -37,6 +37,8 @@ export async function transcribe(clip: Blob): Promise<string> {
 /** A task a sentence was read as by the language model: to look at, not saved. */
 export interface Sentence {
 	title: string
+	/** The titles of the further tasks, for a sentence that names several things: each is a task with the rest of this one. */
+	more: string[]
 	notes: string
 	/** The list the sentence names, or null when it names none. */
 	list: number | null
@@ -57,6 +59,7 @@ export interface Sentence {
 
 const FIELDS: Record<string, string> = {
 	title: 'the title',
+	more_titles: 'some of the tasks',
 	list_id: 'the list',
 	due_date: 'the day',
 	due_time: 'the time',
@@ -77,6 +80,7 @@ export async function readSentence(text: string, list: number | undefined, zone:
 	const repeat = day ? read.repeat ?? '' : ''
 	return {
 		title: read.title ?? '',
+		more: read.more_titles ?? [],
 		notes: read.notes ?? '',
 		list: read.list_id ? read.list_id : null,
 		due: day ? {day, minutes: minutesOf(read.due_time ?? '')} : null,
