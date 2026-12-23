@@ -30,7 +30,6 @@ import (
 	"time"
 
 	"code.vikunja.io/api/pkg/cria/ai"
-	"code.vikunja.io/api/pkg/utils"
 )
 
 // Model is the model the stand-in has, and the one the server asks for.
@@ -167,23 +166,16 @@ const (
 //	CRIA_AI_LIVE_URL=http://127.0.0.1:11434 CRIA_AI_LIVE_MODEL=<model> go test ./pkg/cria/... -run Live -v
 //
 // CRIA_AI_LIVE_CONTEXT=<tokens> also names the context to ask for.
-// CRIA_AI_LIVE_BATCH=<requests> has the test wait half a minute after
-// every so many requests: a model server that others use too is given
-// room between them.
+// A test that calls Pace waits half a minute after every
+// CRIA_AI_LIVE_BATCH items of its set: a model server that others use
+// too is given room between them.
 func Live(t testing.TB) {
 	t.Helper()
 	base, model := os.Getenv(LiveURL), os.Getenv(LiveModel)
 	if base == "" || model == "" {
 		t.Skipf("no real model: set %s and %s to run this", LiveURL, LiveModel)
 	}
-	var client *http.Client
-	if batch, err := strconv.Atoi(os.Getenv(LiveBatch)); err == nil && batch > 0 {
-		// The client the server would use, proxy and all: only the waiting is added.
-		client = utils.NewUnguardedHTTPClient()
-		client.Timeout = 0
-		client.Transport = &paused{every: batch, next: client.Transport}
-	}
-	t.Cleanup(ai.StandIn(base, model, client))
+	t.Cleanup(ai.StandIn(base, model, nil))
 	if size, err := strconv.Atoi(os.Getenv(LiveContext)); err == nil && size > 0 {
 		ContextSize(t, size)
 	}
@@ -228,38 +220,27 @@ func (s *Score) Check(what string, want, got any) {
 	s.t.Logf("WRONG %s: wanted %v, got %v", what, want, got)
 }
 
-// LiveBatch names how many requests a live test sends before it waits.
+// LiveBatch names how many items of its set a live test asks before it waits.
 const LiveBatch = "CRIA_AI_LIVE_BATCH"
 
 // livePause is how long a live test waits between batches.
 const livePause = 30 * time.Second
 
-// paused is a transport that waits after every so many requests.
-type paused struct {
-	every int
-	// next sends the request on.
-	next http.RoundTripper
-	mu   sync.Mutex
-	sent int
-}
-
-func (p *paused) RoundTrip(req *http.Request) (*http.Response, error) {
-	p.mu.Lock()
-	p.sent++
-	wait := p.sent > 1 && (p.sent-1)%p.every == 0
-	p.mu.Unlock()
-	if wait {
-		select {
-		case <-time.After(livePause):
-		case <-req.Context().Done():
-			return nil, req.Context().Err()
-		}
+// Pace is called by a live test before each item of its set, with how
+// many it has asked so far: after every CRIA_AI_LIVE_BATCH of them it
+// waits, for a small server to catch its breath. The waiting is here and
+// not where the request is sent: there the time the model has to answer
+// is already running.
+func Pace(t testing.TB, asked int) {
+	t.Helper()
+	batch, err := strconv.Atoi(os.Getenv(LiveBatch))
+	if err != nil || batch < 1 || asked == 0 || asked%batch != 0 {
+		return
 	}
-	next := p.next
-	if next == nil {
-		next = http.DefaultTransport
+	select {
+	case <-time.After(livePause):
+	case <-t.Context().Done():
 	}
-	return next.RoundTrip(req)
 }
 
 // LivePart names the part of a set a live test asks: "1-25" is its first

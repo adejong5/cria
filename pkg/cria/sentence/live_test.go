@@ -121,7 +121,8 @@ func TestLiveSentences(t *testing.T) {
 	rule := func(r string) string { return schedule.NormalRule(r, zone) }
 
 	known := livingHousehold()
-	for _, want := range aitest.Part(t, sentences) {
+	for asked, want := range aitest.Part(t, sentences) {
+		aitest.Pace(t, asked)
 		// Said in the list House, which both people share.
 		got, err := sentence.Read(ctx, known, sentence.Asked{Text: want.says, List: 2, Now: now, Zone: zone})
 		require.NoError(t, err)

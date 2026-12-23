@@ -30,7 +30,7 @@ Cria's repository has tests that run against a real model. Each AI feature bring
 CRIA_AI_LIVE_URL=http://127.0.0.1:11434 CRIA_AI_LIVE_MODEL=<model> go test ./pkg/cria/... -run Live -v
 ```
 
-Add `CRIA_AI_LIVE_CONTEXT=<tokens>` to run them with the context size your server will use. On a small server, `CRIA_AI_LIVE_BATCH=25` pauses for half a minute after every 25 requests, and `CRIA_AI_LIVE_PART=1-25` asks only that part of a set, where the test takes one.
+Add `CRIA_AI_LIVE_CONTEXT=<tokens>` to run them with the context size your server will use. On a small server, `CRIA_AI_LIVE_BATCH=25` pauses for half a minute after every 25 sentences, and `CRIA_AI_LIVE_PART=1-25` asks only that part of the set. Both are for the sentence set.
 
 Each test ends with a `SCORE` line that says how much the model got right, and a `WRONG` line for each miss.
 
