@@ -119,6 +119,8 @@ export interface World {
 		hears?: string
 		/** What it answers to a question: the text, and the tasks that is about. */
 		answers?: (question: string) => {answer: string, tasks?: Record<string, unknown>[]}
+		/** The model makes nothing of a question. */
+		baffled?: boolean
 		/** How many times it first says a time is being found already. */
 		busy?: number
 		/** The times it finds for a task, and whose calendar it couldn't look at. */
@@ -406,6 +408,9 @@ export function server(world: World) {
 			sent.push({method: input.method, path, body})
 			if (world.refuses?.(path, input.method)) {
 				return problem(502, 'the language model gave no answer, try again later', 90061)
+			}
+			if (world.ai?.baffled) {
+				return problem(502, 'the question could not be worked out, try asking it another way', 90071)
 			}
 			return json({tasks: [], ...world.ai?.answers?.((body as {question: string}).question)})
 		}

@@ -235,8 +235,15 @@ describe('asking about one\'s tasks', () => {
 	it('says so when the model gives no answer, and keeps the question to ask again', async () => {
 		const {wrapper} = await open({...home({ready: true}), refuses: path => path === '/ai/ask'})
 		await ask(wrapper, 'what is overdue?')
-		expect(wrapper.find('[role="alert"]').text()).toBe('I couldn\'t work that out. Try asking another way.')
+		expect(wrapper.find('[role="alert"]').text()).toBe('The server has a problem. Try again in a moment.')
 		expect((wrapper.find('form input').element as HTMLInputElement).value).toBe('what is overdue?')
 		expect(wrapper.find('[data-ask="reply"]').exists()).toBe(false)
+	})
+
+	it('says to ask another way when the model made nothing of the question', async () => {
+		const {wrapper} = await open(home({ready: true, baffled: true}))
+		await ask(wrapper, 'when can I do yoga today?')
+		expect(wrapper.find('[role="alert"]').text()).toBe('I couldn\'t work that out. Try asking another way.')
+		expect((wrapper.find('form input').element as HTMLInputElement).value).toBe('when can I do yoga today?')
 	})
 })

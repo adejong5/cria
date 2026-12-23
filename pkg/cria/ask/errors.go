@@ -36,3 +36,17 @@ func (*ErrNoQuestion) Error() string {
 func (err *ErrNoQuestion) HTTPError() web.HTTPError {
 	return web.HTTPError{HTTPCode: http.StatusUnprocessableEntity, Code: ai.ErrCodeNoQuestion, Message: err.Error()}
 }
+
+// ErrNotWorkedOut means the model made nothing of the question: it said
+// nothing, or wrote what its server couldn't read, also when asked again.
+// The model is there, and the question put another way may be answered.
+type ErrNotWorkedOut struct{}
+
+func (*ErrNotWorkedOut) Error() string {
+	return "the question could not be worked out, try asking it another way"
+}
+
+// HTTPError holds the http error description
+func (err *ErrNotWorkedOut) HTTPError() web.HTTPError {
+	return web.HTTPError{HTTPCode: http.StatusBadGateway, Code: ai.ErrCodeNotWorkedOut, Message: err.Error()}
+}

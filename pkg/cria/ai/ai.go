@@ -236,10 +236,16 @@ func Chat(ctx context.Context, req Request) (*Message, error) {
 			return nil, gone
 		}
 		log.Errorf("[Cria AI] Asking the model: %s", err)
-		return nil, &ErrUnavailable{}
+		var status *failed
+		return nil, &ErrUnavailable{Failed: errors.As(err, &status) && status.code == http.StatusInternalServerError}
 	}
 	return &answer.Message, nil
 }
+
+// failed is the model server answering with a status that is no answer.
+type failed struct{ code int }
+
+func (err *failed) Error() string { return fmt.Sprintf("status %d", err.code) }
 
 // call sends one request to the model server and reads its JSON answer. Its
 // error says what failed and holds nothing of what was sent or answered.
@@ -271,7 +277,7 @@ func call(ctx context.Context, method, address string, body, into any) error {
 	defer resp.Body.Close()
 	defer func() { _, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxAnswer)) }()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("status %d", resp.StatusCode)
+		return &failed{code: resp.StatusCode}
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, maxAnswer)).Decode(into); err != nil {
 		return fmt.Errorf("read the answer: %s", why(err))

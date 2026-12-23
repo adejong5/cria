@@ -532,13 +532,16 @@ func TestQuestion(t *testing.T) {
 		assert.Equal(t, from, f.Questions())
 
 		_, _, err := talk(t, f, me, "x", aitest.Text(" \n"))
-		require.ErrorAs(t, err, new(*ai.ErrUnavailable), "an empty answer")
+		require.ErrorAs(t, err, new(*ask.ErrNotWorkedOut), "an empty answer")
 		_, _, err = talk(t, f, me, "x", aitest.Text("TASKS: #1"))
-		require.ErrorAs(t, err, new(*ai.ErrUnavailable), "nothing but a task it wasn't given")
+		require.ErrorAs(t, err, new(*ask.ErrNotWorkedOut), "nothing but a task it wasn't given")
 
 		f.Set(func(f *aitest.Fake) { f.Status = http.StatusInternalServerError })
 		_, err = ask.Question(context.Background(), ask.Asked{Text: "x", User: me, Now: now, Zone: time.UTC})
-		require.ErrorAs(t, err, new(*ai.ErrUnavailable))
+		require.ErrorAs(t, err, new(*ask.ErrNotWorkedOut), "a model server that fails, asked again too")
+		f.Set(func(f *aitest.Fake) { f.Status = http.StatusServiceUnavailable })
+		_, err = ask.Question(context.Background(), ask.Asked{Text: "x", User: me, Now: now, Zone: time.UTC})
+		require.ErrorAs(t, err, new(*ai.ErrUnavailable), "one that is not there")
 		f.Set(func(f *aitest.Fake) { f.Status = 0 })
 
 		t.Cleanup(ai.StandIn("", "", nil))
@@ -777,8 +780,19 @@ func TestQuestionSpelledOut(t *testing.T) {
 		assert.Len(t, asked, 2)
 	})
 
-	t.Run("once for a question, and no more", func(t *testing.T) {
+	t.Run("not a turn the model server refused, or wasn't there for", func(t *testing.T) {
 		var gone *ai.ErrUnavailable
+		_, asked, err := ask1(t, func(aitest.Asked) int { return http.StatusNotFound }, turns)
+		require.ErrorAs(t, err, &gone)
+		assert.Len(t, asked, 1)
+		f.Server.CloseClientConnections()
+		f.Set(func(f *aitest.Fake) { f.Status = http.StatusTooManyRequests })
+		_, err = ask.QuestionWith(context.Background(), ask.Asked{Text: "when?", User: me, Now: now, Zone: time.UTC}, 0, nil)
+		require.ErrorAs(t, err, &gone)
+	})
+
+	t.Run("once for a question, and no more", func(t *testing.T) {
+		var gone *ask.ErrNotWorkedOut
 		// Nothing again after the tool was used.
 		_, asked, err := ask1(t, nil, func(asked aitest.Asked, _ int) ai.Message {
 			if spelled(asked) {

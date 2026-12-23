@@ -117,6 +117,9 @@
 import {onBeforeUnmount, ref, useTemplateRef} from 'vue'
 import {RouterLink} from 'vue-router'
 import {ApiProblem, sayProblem} from '@/client/problem'
+
+/** The code of the API's error for a question the model made nothing of. */
+const NOT_WORKED_OUT = 90071
 import {type AnswerTask, askQuestion, type Reply, useAi} from '@/client/queries/ai'
 import CButton from '@/components/ui/CButton.vue'
 import MicButton from '@/components/ui/MicButton.vue'
@@ -181,8 +184,8 @@ async function ask(): Promise<void> {
 		asked.value = text
 		question.value = ''
 	} catch (error) {
-		// 502 is the model that made nothing of the question: the server is well, and other words may do.
-		problem.value = error instanceof ApiProblem && error.status === 502
+		// The model made nothing of the question: it is there, and other words may do.
+		problem.value = error instanceof ApiProblem && error.code === NOT_WORKED_OUT
 			? 'I couldn\'t work that out. Try asking another way.'
 			: sayProblem(error, 'That couldn\'t be answered.')
 	} finally {

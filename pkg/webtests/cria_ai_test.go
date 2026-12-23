@@ -229,10 +229,15 @@ func TestCriaAIAsk(t *testing.T) {
 			assert.Equal(t, http.StatusUnprocessableEntity, rec.Code, body+": "+rec.Body.String())
 		}
 		assert.Zero(t, f.Questions())
-		f.Set(func(f *aitest.Fake) { f.Status = http.StatusInternalServerError })
+		f.Set(func(f *aitest.Fake) { f.Status = http.StatusServiceUnavailable })
 		rec := humaRequest(t, e, http.MethodPost, path, `{"question":"x"}`, me, "")
 		assert.Equal(t, http.StatusBadGateway, rec.Code, rec.Body.String())
 		assert.Contains(t, rec.Body.String(), `"code":90061`)
+		// A model that is there and makes nothing of the question, asked again too.
+		f.Set(func(f *aitest.Fake) { f.Status = http.StatusInternalServerError })
+		rec = humaRequest(t, e, http.MethodPost, path, `{"question":"x"}`, me, "")
+		assert.Equal(t, http.StatusBadGateway, rec.Code, rec.Body.String())
+		assert.Contains(t, rec.Body.String(), `"code":90071`)
 	})
 }
 

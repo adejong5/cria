@@ -939,6 +939,10 @@ func question(ctx context.Context, asked Asked, with options) (*Answer, error) {
 			spelled = true
 			said, err = spell(ctx, req, described)
 		}
+		// Still nothing, or nothing in a turn that isn't asked again.
+		if unread(said, err) && err != nil {
+			return nil, &ErrNotWorkedOut{}
+		}
 		if err != nil {
 			// The question's own time is up, and who asked is still there: the model took too long.
 			if errors.Is(err, context.DeadlineExceeded) && sender.Err() == nil {
@@ -959,12 +963,13 @@ func question(ctx context.Context, asked Asked, with options) (*Answer, error) {
 	return nil, &ai.ErrUnavailable{}
 }
 
-// unread is a turn the model server made nothing of: no tool, no words,
-// or no answer at all.
+// unread is a turn the model server made nothing of: no tool and no
+// words, or a failure of its own. A server that couldn't be reached, or
+// took too long, is none: asking again would only take as long again.
 func unread(said *ai.Message, err error) bool {
 	if err != nil {
 		var none *ai.ErrUnavailable
-		return errors.As(err, &none)
+		return errors.As(err, &none) && none.Failed
 	}
 	return len(said.ToolCalls) == 0 && strings.TrimSpace(said.Content) == ""
 }
@@ -996,7 +1001,7 @@ func spell(ctx context.Context, req ai.Request, described []byte) (*ai.Message, 
 	var tool string
 	if json.Unmarshal([]byte(said.Content), &wants) != nil || json.Unmarshal(wants["tool"], &tool) != nil {
 		log.Errorf("[Cria AI] A turn that was spelled out was not the document asked for")
-		return nil, &ai.ErrUnavailable{}
+		return nil, &ErrNotWorkedOut{}
 	}
 	if tool == "answer" {
 		var answer string
@@ -1063,7 +1068,7 @@ func (l *looking) answer(said string) (*Answer, error) {
 	if out.Text == "" {
 		if len(out.Tasks) == 0 {
 			log.Errorf("[Cria AI] The model's answer to a question was empty")
-			return nil, &ai.ErrUnavailable{}
+			return nil, &ErrNotWorkedOut{}
 		}
 		out.Text = "Here is what I found."
 	}
