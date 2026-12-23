@@ -593,22 +593,6 @@ async function label(queries: QueryClient, task: number, wanted: (number | strin
  * schedule a task reads as due on its day, without a time, for as long as
  * the person's time zone stays what it is.
  */
-/**
- * For adding several tasks one after the other: from `hold()` until the
- * function it returns is called, the lists are asked for again once, when
- * the last of the tasks has its answer, and not after each.
- */
-export function useAddingSeveral(): {hold: () => () => void} {
-	const queries = useQueryClient()
-	return {
-		hold() {
-			began(queries)
-			// Counted and nothing more: what is asked for again is what the tasks themselves touched.
-			return () => void ended(queries, null)
-		},
-	}
-}
-
 export function useAddTask() {
 	const queries = useQueryClient()
 	return useMutation({
@@ -655,6 +639,22 @@ export function useAddTask() {
 			ended(queries, due || goesBy(queries, given) ? TASKS : ofList(list))
 		},
 	})
+}
+
+/**
+ * For adding several tasks one after the other: from `hold()` until the
+ * function it returns is called, the lists are asked for again once, when
+ * the last of the tasks has its answer, and not after each.
+ */
+export function useAddingSeveral(): {hold: () => () => void} {
+	const queries = useQueryClient()
+	return {
+		hold() {
+			began(queries)
+			// Counted and nothing more: what is asked for again is what the tasks themselves touched.
+			return () => void ended(queries, null)
+		},
+	}
 }
 
 /**

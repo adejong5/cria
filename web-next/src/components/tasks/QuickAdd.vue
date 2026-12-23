@@ -688,11 +688,12 @@ async function submit(): Promise<void> {
 		}
 	} finally {
 		release()
+		// Of several it isn't said which: any of them can be the one.
 		if (missed.includes('day')) {
-			toasts.show(unsaved, {problem: true})
+			toasts.show(added > 1 ? 'Some of the tasks were added without their date or repeat. Open them to set it.' : unsaved, {problem: true})
 		}
 		if (missed.includes('labels')) {
-			toasts.show('The task was added, but not all of its labels.', {problem: true})
+			toasts.show(added > 1 ? 'Some of the tasks were added without all of their labels.' : 'The task was added, but not all of its labels.', {problem: true})
 		}
 		busy.value = false
 		field.value?.focus()
