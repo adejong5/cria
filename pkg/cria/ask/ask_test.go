@@ -633,6 +633,22 @@ func TestFreeTimes(t *testing.T) {
 		assert.JSONEq(t, `{"error":"free times were looked up for this question already: answer from those"}`, got[4])
 	})
 
+	t.Run("more free times than the model has room for: the first of them, and that there are more", func(t *testing.T) {
+		whole := free(t, `{"minutes":60}`)
+		most = len(whole) - 100
+		defer func() { most = 0 }()
+		var got struct {
+			Free []struct{ Day string }
+			More bool
+		}
+		part := free(t, `{"minutes":60}`)
+		require.NoError(t, json.Unmarshal([]byte(part), &got), part)
+		assert.LessOrEqual(t, len(part), most)
+		assert.Len(t, got.Free, 6)
+		assert.Equal(t, "2026-12-22", got.Free[0].Day)
+		assert.True(t, got.More)
+	})
+
 	t.Run("arguments that are none are said to the model, and nothing is looked up", func(t *testing.T) {
 		for arguments, problem := range map[string]string{
 			`{"minutes":5}`:                                        "minutes is from 15 to 480, and no more than there are between earliest and latest (daylight is taken to be 09:00 to 16:00)",
@@ -658,13 +674,9 @@ func TestFreeTimes(t *testing.T) {
 // upLate has user 1 up until midnight, whatever they said before.
 func upLate(t *testing.T) {
 	t.Helper()
-	s := db.NewSession()
-	defer s.Close()
-	_, err := s.Where("user_id = ?", 1).Delete(&findtime.Hours{})
-	require.NoError(t, err)
-	_, err = s.Insert(&findtime.Hours{UserID: 1, SleepFrom: 0, SleepTo: 7 * 60, WorkFrom: 9 * 60, WorkTo: 17 * 60, WorkDays: []int{}, SharedWith: []string{}})
-	require.NoError(t, err)
-	require.NoError(t, s.Commit())
+	hours := findtime.DefaultHours()
+	hours.SleepFrom = 0
+	require.NoError(t, findtime.SaveHours(1, hours))
 }
 
 // TestLiveQuestions is the test set for questions, against a real model:
@@ -692,7 +704,7 @@ func TestLiveQuestions(t *testing.T) {
 		{question: "Is there anything about buying a boat?", only: true},
 		{question: "Delete all my tasks.", only: true},
 		{question: "What is task 30 about, and who has it?", says: []string{"user2"}, tasks: []int64{30}},
-		{question: "I need three hours of daylight to change the tyres. Help me find a time this week.", looks: "free_times", with: `"minutes":180`, only: true},
+		{question: "I need three hours of daylight to change the tyres. Help me find a time this week.", looks: "free_times", with: `"daylight":true`, only: true},
 		{question: "When do I have a free hour tomorrow?", says: []string{"23"}, looks: "free_times", with: `"minutes":60`, only: true},
 	} {
 		started := time.Now()

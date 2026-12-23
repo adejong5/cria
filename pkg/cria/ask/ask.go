@@ -814,6 +814,17 @@ func (l *looking) use(ctx context.Context, call ai.ToolCall) string {
 			}
 		}
 	}
+	// Free times past what the model can still hold are left out the same
+	// way, the last first: that there are more stays said. They were read
+	// and counted already, and are not to be thrown away whole.
+	if times, ok := result.(*freeTimes); ok {
+		for l.given+len(out) > l.room && len(times.Free) > 1 {
+			times.Free, times.More = times.Free[:len(times.Free)-1], true
+			if out, err = json.Marshal(times); err != nil {
+				return `{"error":"the result couldn't be written"}`
+			}
+		}
+	}
 	// Past what the model can hold, it is told to answer from what it has.
 	// The tasks of a result that isn't given are none it may name.
 	if l.given+len(out) > l.room {
