@@ -619,6 +619,7 @@ func TestFreeTimes(t *testing.T) {
 			`{"minutes":60,"to":"2026-12-01"}`:                     "to is the last day to look at: today or later, and not before from",
 			`{"minutes":60,"from":"2026-12-25","to":"2026-12-23"}`: "to is the last day to look at: today or later, and not before from",
 			`{"minutes":60,"from":"2027-01-06"}`:                   "from is at most 14 days from today",
+			`{"minutes":120,"earliest":"23:00"}`:                   "minutes is from 15 to 480, and no more than there are between earliest and latest",
 			`{"minutes":60,"earliest":"24:00"}`:                    "earliest is an hour of the day, as HH:MM",
 			`{"minutes":60,"earliest":"17:00","latest":"09:00"}`:   "earliest is before latest",
 			`{"minutes":60,"earliest":"morning"}`:                  "earliest is an hour of the day, as HH:MM",

@@ -38,7 +38,8 @@ type FreeAsked struct {
 	// Minutes is the least a free time is long, or 0 for DefaultMinutes.
 	Minutes int
 	// Earliest and Latest are the hours of the day times are wanted in,
-	// as minutes after midnight: daylight, say. Both 0 is the whole day.
+	// as minutes after midnight: daylight, say. A Latest of 0 is the
+	// day's end, so both 0 is the whole day.
 	Earliest, Latest int
 }
 
@@ -60,18 +61,34 @@ type Free struct {
 	CalendarSeen bool
 }
 
+// Check fills in what was left out (the length, the place, the day's end)
+// and says whether there is such a time: it fails with ErrInvalidLength
+// for a length no task is planned for, and for one that doesn't fit in
+// the hours of the day that are asked for. FreeOf checks too: this is for
+// who wants to know before anything is counted or read.
+func (asked *FreeAsked) Check() error {
+	var err error
+	if asked.Minutes, asked.Zone, err = filled(asked.Minutes, asked.Zone); err != nil {
+		return err
+	}
+	if asked.Latest == 0 {
+		asked.Latest = 24 * 60
+	}
+	if asked.Earliest < 0 || asked.Latest > 24*60 || asked.Latest-asked.Earliest < asked.Minutes {
+		return &ErrInvalidLength{}
+	}
+	return nil
+}
+
 // FreeOf is when a person is free themselves: by their own calendars,
 // the tasks they have planned and the hours they keep free of tasks.
 // Nothing of anyone else is looked at. It counts as having a time found
 // (ErrTooOften): each asking reads the person's calendars.
 func FreeOf(ctx context.Context, asked FreeAsked) (*Free, error) {
-	length, err := lengthOf(&asked.Minutes, &asked.Zone)
-	if err != nil {
+	if err := asked.Check(); err != nil {
 		return nil, err
 	}
-	if asked.Earliest < 0 || asked.Latest > 24*60 || (asked.Latest != 0 && asked.Latest-asked.Earliest < asked.Minutes) {
-		return nil, &ErrInvalidLength{}
-	}
+	length := time.Duration(asked.Minutes) * time.Minute
 	from, to, _ := window(asked.Now, asked.Zone, time.Time{}, asked.Zone, false, length)
 	latest := from.Add(maxHorizon)
 	if asked.From.After(from) {
@@ -118,13 +135,10 @@ func FreeOf(ctx context.Context, asked FreeAsked) (*Free, error) {
 
 // outside are the stretches between from and to that are not within the
 // hours of the day from earliest to latest, in minutes after midnight in
-// zone. Both 0 is the whole day: nothing is outside it.
+// zone. Nothing is outside the whole day.
 func outside(earliest, latest int, from, to time.Time, zone *time.Location) []span {
-	if earliest == 0 && (latest == 0 || latest == 24*60) {
+	if earliest == 0 && latest == 24*60 {
 		return nil
-	}
-	if latest == 0 {
-		latest = 24 * 60
 	}
 	var out []span
 	first := from.In(zone)
@@ -143,21 +157,21 @@ func outside(earliest, latest int, from, to time.Time, zone *time.Location) []sp
 func gaps(taken []span, from, to time.Time, length time.Duration) []span {
 	slices.SortFunc(taken, func(a, b span) int { return a.start.Compare(b.start) })
 	var out []span
-	// free is where everything that started so far is over.
-	free := from
+	// until is where everything that started so far is over.
+	until := from
 	for _, each := range taken {
 		if !each.start.Before(to) {
 			break
 		}
-		if each.start.Sub(free) >= length {
-			out = append(out, span{free, each.start})
+		if each.start.Sub(until) >= length {
+			out = append(out, span{until, each.start})
 		}
-		if each.end.After(free) {
-			free = each.end
+		if each.end.After(until) {
+			until = each.end
 		}
 	}
-	if to.Sub(free) >= length {
-		out = append(out, span{free, to})
+	if to.Sub(until) >= length {
+		out = append(out, span{until, to})
 	}
 	return out
 }

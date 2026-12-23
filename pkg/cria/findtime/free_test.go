@@ -113,6 +113,7 @@ func TestFreeOf(t *testing.T) {
 	t.Run("a length no task is planned for, or hours it doesn't fit in", func(t *testing.T) {
 		for _, asked := range []findtime.FreeAsked{
 			{Minutes: 5}, {Minutes: 1000}, {Minutes: 120, Earliest: 9 * 60, Latest: 10 * 60}, {Minutes: 60, Latest: 25 * 60}, {Minutes: 60, Earliest: -1},
+			{Minutes: 120, Earliest: 23 * 60}, {Minutes: 15, Earliest: 24 * 60},
 		} {
 			asked.User, asked.Now, asked.Zone = me, now, time.UTC
 			_, err := findtime.FreeOf(context.Background(), asked)

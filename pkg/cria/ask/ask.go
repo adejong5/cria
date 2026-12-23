@@ -619,70 +619,86 @@ func clock(said string) (minutes int, ok bool) {
 	return at.Hour()*60 + at.Minute(), true
 }
 
-// free looks up when the person who asks is free. What it tells the model
-// is when, and nothing of what the rest of their days is taken by.
-func (l *looking) free(ctx context.Context, q *wanted) any {
-	problem := func(what string) any { return map[string]string{"error": what} }
-	if l.freeCalls == maxFreeCalls {
-		return problem("free times were looked up for this question already: answer from those")
-	}
-	asked := findtime.FreeAsked{User: l.asked.User, Now: l.asked.Now, Zone: l.asked.Zone, Minutes: q.Minutes}
+// refusal is what a tool tells the model when it can't do what was asked.
+func refusal(what string) any { return map[string]string{"error": what} }
+
+// freeAsked reads what the model asked free_times for. wrong says what
+// is wrong with it, for the model to ask again: nothing is looked up or
+// counted for that.
+func (l *looking) freeAsked(q *wanted) (asked findtime.FreeAsked, wrong string) {
+	asked = findtime.FreeAsked{User: l.asked.User, Now: l.asked.Now, Zone: l.asked.Zone, Minutes: q.Minutes}
 	if q.From != "" {
 		day, err := time.ParseInLocation(time.DateOnly, q.From, l.asked.Zone)
 		if err != nil {
-			return problem("from is a day, as YYYY-MM-DD")
+			return asked, "from is a day, as YYYY-MM-DD"
 		}
 		// Past the days times are found in, nothing is looked at: said, not answered with no time.
 		if day.After(l.asked.Now.AddDate(0, 0, findtime.MaxDaysAhead)) {
-			return problem(fmt.Sprintf("from is at most %d days from today", findtime.MaxDaysAhead))
+			return asked, fmt.Sprintf("from is at most %d days from today", findtime.MaxDaysAhead)
 		}
 		asked.From = day
 	}
 	if q.To != "" {
 		day, err := time.ParseInLocation(time.DateOnly, q.To, l.asked.Zone)
 		if err != nil {
-			return problem("to is a day, as YYYY-MM-DD")
+			return asked, "to is a day, as YYYY-MM-DD"
 		}
 		// The whole of the last day.
 		asked.To = day.AddDate(0, 0, 1)
 		if !asked.To.After(asked.From) || !asked.To.After(l.asked.Now) {
-			return problem("to is the last day to look at: today or later, and not before from")
+			return asked, "to is the last day to look at: today or later, and not before from"
 		}
 	}
 	var ok bool
 	if q.Earliest != "" {
 		if asked.Earliest, ok = clock(q.Earliest); !ok || asked.Earliest == 24*60 {
-			return problem("earliest is an hour of the day, as HH:MM")
+			return asked, "earliest is an hour of the day, as HH:MM"
 		}
 	}
 	if q.Latest != "" {
 		if asked.Latest, ok = clock(q.Latest); !ok || asked.Latest == 0 {
-			return problem("latest is an hour of the day, as HH:MM")
+			return asked, "latest is an hour of the day, as HH:MM"
 		}
 	}
 	if asked.Latest != 0 && asked.Earliest >= asked.Latest {
-		return problem("earliest is before latest")
+		return asked, "earliest is before latest"
 	}
-	// Counted once the arguments read: what the model has to say again costs nothing.
+	// What a length is, and whether it fits in the hours, is findtime's to say.
+	if err := asked.Check(); err != nil {
+		return asked, fmt.Sprintf("minutes is from %d to %d, and no more than there are between earliest and latest", findtime.MinMinutes, findtime.MaxMinutes)
+	}
+	return asked, ""
+}
+
+// free looks up when the person who asks is free. What it tells the model
+// is when, and nothing of what the rest of their days is taken by.
+func (l *looking) free(ctx context.Context, q *wanted) any {
+	if l.freeCalls == maxFreeCalls {
+		return refusal("free times were looked up for this question already: answer from those")
+	}
+	asked, wrong := l.freeAsked(q)
+	if wrong != "" {
+		return refusal(wrong)
+	}
 	l.freeCalls++
 	found, err := findtime.FreeOf(ctx, asked)
 	if err != nil {
 		var often *findtime.ErrTooOften
-		var length *findtime.ErrInvalidLength
-		switch {
-		case errors.As(err, &often):
-			return problem("free times were looked up too often for now: say that it can be asked again in a few minutes")
-		case errors.As(err, &length):
-			// The one place that says what a length is: FreeOf. Nothing was looked up.
-			l.freeCalls--
-			return problem(fmt.Sprintf("minutes is from %d to %d, and no more than there are between earliest and latest", findtime.MinMinutes, findtime.MaxMinutes))
-		case ctx.Err() != nil:
-			// The question's time is up, or who asked has left: nothing failed.
-			return problem("the free times couldn't be looked up")
+		if errors.As(err, &often) {
+			return refusal("free times were looked up too often for now: say that it can be asked again in a few minutes")
 		}
-		log.Errorf("[Cria AI] Looking up free times for a question failed: %s", err)
-		return problem("the free times couldn't be looked up")
+		// The question's time being up, or who asked having left, is nothing that failed.
+		if ctx.Err() == nil {
+			log.Errorf("[Cria AI] Looking up free times for a question failed: %s", err)
+		}
+		return refusal("the free times couldn't be looked up")
 	}
+	return l.freeFound(found)
+}
+
+// freeFound is what was found free, as the model is given it: by the day
+// and the clock where the person is.
+func (l *looking) freeFound(found *findtime.Free) *freeTimes {
 	out := &freeTimes{Minutes: found.Minutes, Free: []freeTime{}}
 	if !found.CalendarSeen {
 		out.Calendar = "not looked at: no Google calendar is linked, or it couldn't be read. The times are free by the person's tasks and hours only."
