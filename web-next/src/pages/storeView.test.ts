@@ -482,13 +482,15 @@ describe('a store', () => {
 		expect(byId.wrapper.find('button[aria-haspopup="menu"][aria-label^="More for"]').exists()).toBe(false)
 	})
 
-	it('keeps the way to its departments when nothing is left to get', async () => {
+	it('has its departments in the menu beside its name only, also when nothing is left to get', async () => {
 		byDepartment()
 		const world = shop()
 		world.tasks = world.tasks.filter(each => each.done || each.project_id !== 2)
 		const {wrapper} = await open(world)
 		expect(wrapper.text()).toContain('No tasks here yet')
-		expect(wrapper.find('[data-departments]').exists()).toBe(true)
+		expect(wrapper.findAll('button').filter(each => each.text() === 'Departments…')).toEqual([])
+		await wrapper.find('button[aria-haspopup="menu"][aria-label="More for Corner shop"]').trigger('click')
+		expect(wrapper.findAll('[role="menuitem"]').map(each => each.text())).toContain('Departments…')
 	})
 
 	it('stays in department order, with what it holds, when asking again fails: the signal in a shop is poor', async () => {
@@ -510,7 +512,9 @@ describe('a store', () => {
 		const {wrapper} = await open(world)
 		expect(walk(wrapper)[0]).toBe('Produce: Apples, Bananas')
 		expect(wrapper.find('li[data-task] select').exists()).toBe(false)
-		expect(wrapper.find('[data-departments]').exists()).toBe(false)
+		// Nor a way to the departments: a menu with nothing in it for them isn't shown at all.
+		expect(wrapper.find('button[aria-haspopup="menu"][aria-label^="More for"]').exists()).toBe(false)
+		expect(wrapper.text()).not.toContain('Departments…')
 	})
 })
 
@@ -518,7 +522,9 @@ describe('the departments of a list', () => {
 	async function opened(world: World) {
 		byDepartment()
 		const all = await open(world)
-		await all.wrapper.find('[data-departments]').trigger('click')
+		// From the menu beside the list's name: the list has no button of its own for them.
+		await all.wrapper.find('button[aria-haspopup="menu"][aria-label="More for Corner shop"]').trigger('click')
+		await all.wrapper.findAll('[role="menuitem"]').find(each => each.text() === 'Departments…')!.trigger('click')
 		await flushPromises()
 		return all
 	}
