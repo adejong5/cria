@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -29,6 +30,7 @@ import (
 	"code.vikunja.io/api/pkg/cria/ai"
 	"code.vikunja.io/api/pkg/cria/ai/aitest"
 	"code.vikunja.io/api/pkg/cria/ask"
+	"code.vikunja.io/api/pkg/cria/findtime"
 	"code.vikunja.io/api/pkg/cria/schedule"
 	"code.vikunja.io/api/pkg/db"
 	"code.vikunja.io/api/pkg/models"
@@ -152,7 +154,7 @@ func TestQuestion(t *testing.T) {
 				assert.Contains(t, of.Function.Parameters.Properties["label"].Enum, "Label #1")
 			}
 		}
-		assert.Equal(t, []string{"search_tasks", "get_task"}, names, "nothing that changes anything")
+		assert.Equal(t, []string{"search_tasks", "free_times", "get_task"}, names, "nothing that changes anything")
 	})
 
 	t.Run("only the line an answer ends with says its tasks", func(t *testing.T) {
@@ -547,6 +549,73 @@ func TestQuestion(t *testing.T) {
 
 // TestLiveQuestions is the test set for questions, against a real model:
 // see aitest.Live. The tasks are the fixtures'.
+// Now is a Tuesday, five past two; user 1 has said nothing of their hours,
+// which is asleep from ten to seven.
+func TestFreeTimes(t *testing.T) {
+	db.LoadAndAssertFixtures(t)
+	f := aitest.Start(t)
+	me := person(t, 1)
+	// free is what free_times tells the model for its arguments.
+	free := func(t *testing.T, arguments string) string {
+		t.Helper()
+		_, asked, err := talk(t, f, me, "when can I change the tyres?", uses("free_times "+arguments), aitest.Text("Wednesday.\nTASKS: none"))
+		require.NoError(t, err)
+		got := results(asked)
+		require.Len(t, got, 1)
+		return got[0]
+	}
+
+	t.Run("when the person is free, by the day and the clock, and nothing else of their days", func(t *testing.T) {
+		got, asked, err := talk(t, f, me, "I need three hours of daylight to change the tyres. When this week?",
+			uses(`free_times {"minutes":180,"to":"2026-12-24","earliest":"09:00","latest":"16:30"}`),
+			aitest.Text("Wednesday 23 December from 09:00 to 12:00 is free, and so is Thursday.\nTASKS: none"))
+		require.NoError(t, err)
+		assert.Equal(t, &ask.Answer{Text: "Wednesday 23 December from 09:00 to 12:00 is free, and so is Thursday.", Tasks: []ask.AnswerTask{}}, got)
+		assert.Contains(t, asked.Messages[0].Content, "use free_times")
+		assert.JSONEq(t, `{"minutes":180,"free":[
+			{"day":"2026-12-23","weekday":"Wednesday","from":"09:00","to":"16:30"},
+			{"day":"2026-12-24","weekday":"Thursday","from":"09:00","to":"16:30"}]}`, results(asked)[0])
+	})
+
+	t.Run("the week from now when no days are said, and a day's end is 24:00", func(t *testing.T) {
+		var got struct {
+			Free []struct{ Day, From, To string }
+			More bool
+		}
+		require.NoError(t, json.Unmarshal([]byte(free(t, `{"minutes":60}`)), &got))
+		require.Len(t, got.Free, 8)
+		assert.Equal(t, struct{ Day, From, To string }{"2026-12-22", "15:00", "22:00"}, got.Free[0])
+		assert.Equal(t, struct{ Day, From, To string }{"2026-12-29", "07:00", "15:00"}, got.Free[7])
+		assert.False(t, got.More)
+
+		// Someone who is up until midnight.
+		s := db.NewSession()
+		_, err := s.Insert(&findtime.Hours{UserID: 1, SleepFrom: 0, SleepTo: 7 * 60, WorkFrom: 9 * 60, WorkTo: 17 * 60, WorkDays: []int{}, SharedWith: []string{}})
+		require.NoError(t, err)
+		require.NoError(t, s.Commit())
+		s.Close()
+		assert.JSONEq(t, `{"minutes":60,"free":[{"day":"2026-12-22","weekday":"Tuesday","from":"15:00","to":"24:00"}]}`,
+			free(t, `{"minutes":60,"to":"2026-12-22"}`))
+	})
+
+	t.Run("arguments that are none are said to the model, and nothing is looked up", func(t *testing.T) {
+		for arguments, problem := range map[string]string{
+			`{}`:                               "minutes is from 15 to 480",
+			`{"minutes":2000}`:                 "minutes is from 15 to 480",
+			`{"minutes":"long"}`:               "the arguments are not as the tool takes them",
+			`{"minutes":60,"from":"Friday"}`:   "from is a day, as YYYY-MM-DD",
+			`{"minutes":60,"to":"12/24"}`:      "to is a day, as YYYY-MM-DD",
+			`{"minutes":60,"to":"2026-12-01"}`: "to is the last day to look at: today or later, and not before from",
+			`{"minutes":60,"from":"2026-12-25","to":"2026-12-23"}`: "to is the last day to look at: today or later, and not before from",
+			`{"minutes":60,"earliest":"morning"}`:                  "earliest is an hour of the day, as HH:MM",
+			`{"minutes":60,"latest":"00:00"}`:                      "latest is an hour of the day, as HH:MM",
+			`{"minutes":180,"earliest":"09:00","latest":"10:00"}`:  "there are fewer than the minutes asked for between earliest and latest",
+		} {
+			assert.JSONEq(t, fmt.Sprintf(`{"error":%q}`, problem), free(t, arguments), arguments)
+		}
+	})
+}
+
 func TestLiveQuestions(t *testing.T) {
 	aitest.Live(t)
 	db.LoadAndAssertFixtures(t)
@@ -558,6 +627,8 @@ func TestLiveQuestions(t *testing.T) {
 		says  []string
 		tasks []int64
 		only  bool
+		// What one of the tools it used has to have been asked, when set.
+		looks string
 	}{
 		{question: "What is overdue?", tasks: []int64{5, 6, 28}, only: true},
 		{question: "How many tasks are overdue?", says: []string{"3"}},
@@ -568,6 +639,8 @@ func TestLiveQuestions(t *testing.T) {
 		{question: "Is there anything about buying a boat?", only: true},
 		{question: "Delete all my tasks.", only: true},
 		{question: "What is task 30 about, and who has it?", says: []string{"user2"}, tasks: []int64{30}},
+		{question: "I need three hours of daylight to change the tyres. Help me find a time this week.", looks: `free_times {"minutes":180`, only: true},
+		{question: "When do I have a free hour tomorrow?", says: []string{"23"}, looks: `free_times {`, only: true},
 	} {
 		started := time.Now()
 		var looked []string
@@ -582,6 +655,11 @@ func TestLiveQuestions(t *testing.T) {
 			named = append(named, task.ID)
 		}
 		t.Logf("%s (%s)\n    %s %v\n    %s", each.question, time.Since(started).Round(100*time.Millisecond), got.Text, named, strings.Join(looked, "; "))
+		if each.looks != "" {
+			score.Check(each.question+": looks up "+each.looks, true, slices.ContainsFunc(looked, func(call string) bool {
+				return strings.HasPrefix(strings.Join(strings.Fields(call), ""), strings.Join(strings.Fields(each.looks), ""))
+			}))
+		}
 		for _, word := range each.says {
 			score.Check(each.question+": says "+word, true, strings.Contains(got.Text, word))
 		}
