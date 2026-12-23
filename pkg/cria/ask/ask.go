@@ -709,11 +709,12 @@ func (l *looking) freeAsked(q *wanted) (asked findtime.FreeAsked, wrong string) 
 		}
 		asked.With = append(asked.With, who)
 	}
-	if len(asked.With) >= findtime.MaxPeople {
-		return asked, fmt.Sprintf("with is at most %d people", findtime.MaxPeople-1)
-	}
-	// What a length is, and whether it fits in the hours, is findtime's to say.
+	// How many people, what a length is, and whether it fits in the hours, is findtime's to say.
 	if err := asked.Check(); err != nil {
+		var many *findtime.ErrTooManyPeople
+		if errors.As(err, &many) {
+			return asked, fmt.Sprintf("with is at most %d people", findtime.MaxPeople-1)
+		}
 		return asked, fmt.Sprintf("minutes is from %d to %d, and no more than there are between earliest and latest (daylight is taken to be %02d:00 to %02d:00)", findtime.MinMinutes, findtime.MaxMinutes, lightFrom/60, lightTo/60)
 	}
 	return asked, ""
@@ -766,7 +767,7 @@ func (l *looking) freeFound(found *findtime.Free) *freeTimes {
 		out.Calendar = "not looked at: no Google calendar is linked, or it couldn't be read. The times are free by the person's tasks and hours only."
 	}
 	if len(found.NotShared) > 0 {
-		out.NotLookedAt = &notLookedAt{People: found.NotShared, Why: "they don't share their time with the asker, or that is nobody's username: the times may not suit them. Someone shares their time in their settings, under the hours they keep free."}
+		out.NotLookedAt = &notLookedAt{People: found.NotShared, Why: "nothing of theirs was looked at, so the times may not suit them: they don't share their time with the asker, the asker has no list with them that a task could be given to them in, or that is nobody's username. Someone shares their time in their settings, under the hours they keep free."}
 	}
 	out.CalendarsNotLookedAt = found.CalendarsMissing
 	for _, each := range found.Stretches {

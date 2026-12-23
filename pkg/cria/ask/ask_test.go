@@ -667,7 +667,7 @@ func TestFreeTimes(t *testing.T) {
 		assert.JSONEq(t, `{"minutes":60,"first_day":"2026-12-22","last_day":"2026-12-23","free":[
 			{"day":"2026-12-22","weekday":"Tuesday","from":"15:00","to":"22:00"},
 			{"day":"2026-12-23","weekday":"Wednesday","from":"07:00","to":"22:00"}],
-			"not_looked_at":{"people":["user3","sam"],"why":"they don't share their time with the asker, or that is nobody's username: the times may not suit them. Someone shares their time in their settings, under the hours they keep free."}}`,
+			"not_looked_at":{"people":["user3","sam"],"why":"nothing of theirs was looked at, so the times may not suit them: they don't share their time with the asker, the asker has no list with them that a task could be given to them in, or that is nobody's username. Someone shares their time in their settings, under the hours they keep free."}}`,
 			free(t, `{"minutes":60,"to":"2026-12-23","with":["user3","sam"]}`))
 	})
 

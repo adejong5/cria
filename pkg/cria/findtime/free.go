@@ -24,10 +24,9 @@ import (
 	"time"
 
 	"code.vikunja.io/api/pkg/db"
-	"code.vikunja.io/api/pkg/log"
+	"code.vikunja.io/api/pkg/models"
 	"code.vikunja.io/api/pkg/user"
 
-	"golang.org/x/sync/errgroup"
 	"xorm.io/xorm"
 )
 
@@ -48,8 +47,9 @@ type FreeAsked struct {
 	// day's end, so both 0 is the whole day.
 	Earliest, Latest int
 	// With are the usernames of others the time is to be free for too.
-	// Only those who share their time with who asks are looked at (see
-	// Hours.SharedWith): the rest are said in Free.NotShared.
+	// Only those are looked at who share their time with who asks (see
+	// Hours.SharedWith) and whom that person could give a task to: the
+	// rest are said in Free.NotShared.
 	With []string
 }
 
@@ -72,9 +72,10 @@ type Free struct {
 	// CalendarsMissing are the usernames of the others whose Google
 	// calendars couldn't be looked at. Their planned tasks and hours count.
 	CalendarsMissing []string
-	// NotShared are the names of the others of whom nothing was looked at,
-	// as they were asked for: they don't share their time with who asks,
-	// or are nobody's name. Which of the two is not said.
+	// NotShared are the names of the others of whom nothing was looked at:
+	// they don't share their time with who asks, have no list with that
+	// person that a task could be given to them in, or are nobody's name.
+	// Which of those is not said.
 	NotShared []string
 }
 
@@ -104,7 +105,8 @@ func (asked *FreeAsked) Check() error {
 // FreeOf is when a person is free: by their own calendars, the tasks
 // they have planned and the hours they keep free of tasks. With others,
 // it is when all of them are: the same is looked at for each of them who
-// shares their time with who asks, and nothing of anyone else. It counts
+// shares their time with who asks and could be given a task by that
+// person, and nothing of anyone else. It counts
 // as having a time found (ErrTooOften): each asking reads calendars, and
 // asking again and again would map out what someone's days are like.
 func FreeOf(ctx context.Context, asked FreeAsked) (*Free, error) {
@@ -145,43 +147,28 @@ func FreeOf(ctx context.Context, asked FreeAsked) (*Free, error) {
 	}
 	var planned []span
 	if err == nil {
-		planned, err = plannedTasks(s, append([]int64{asked.User.ID}, others.ids()...), 0, from, to)
+		planned, err = plannedTasks(s, append([]int64{asked.User.ID}, idsOf(others.sharing)...), 0, from, to)
 	}
 	s.Close()
 	if err != nil {
 		return nil, err
 	}
-	for _, owner := range others.met {
-		// Tied when it can be: one that couldn't be is tied the next time its person asks.
-		if err := bind(owner, others.asker); err != nil {
-			log.Errorf("[Cria AI] A name couldn't be tied to its account: %s", err)
-		}
-	}
+	bindAll(others.met, others.asker)
 	out.NotShared = others.notShared
 
-	// Who asks first, then the others: a few people's calendars at a time, each a call to Google.
-	people := append([]*user.User{asked.User}, others.people...)
-	read := make([][]span, len(people))
-	seen := make([]bool, len(people))
-	reads, readCtx := errgroup.WithContext(ctx)
-	reads.SetLimit(atOnce)
-	for i, person := range people {
-		reads.Go(func() (err error) {
-			read[i], seen[i], err = calendar(readCtx, person, 0, from, to)
-			return err
-		})
-	}
-	if err = reads.Wait(); err != nil {
+	// Who asks first, then the others.
+	taken, missing, err := calendars(ctx, append([]*user.User{asked.User}, others.sharing...), 0, from, to)
+	if err != nil {
 		return nil, err
 	}
-	out.CalendarSeen = seen[0]
-	taken := planned
-	for i, person := range people {
-		taken = append(taken, read[i]...)
-		if i > 0 && !seen[i] {
+	for _, person := range missing {
+		if person.ID == asked.User.ID {
+			out.CalendarSeen = false
+		} else {
 			out.CalendarsMissing = append(out.CalendarsMissing, person.Username)
 		}
 	}
+	taken = append(taken, planned...)
 	taken = append(taken, hours.taken(from, to, asked.Zone)...)
 	for _, theirs := range others.hours {
 		taken = append(taken, theirs.taken(from, to, asked.Zone)...)
@@ -195,39 +182,30 @@ func FreeOf(ctx context.Context, asked FreeAsked) (*Free, error) {
 
 // company are the others a time is to be free for.
 type company struct {
-	// people are those who share their time with who asks, and hours the
-	// hours of everyone asked for: of the rest, the hours most people keep.
-	people []*user.User
-	hours  []*Hours
-	// notShared are the names, as asked for, of those nothing is looked at of.
+	// Those of them who are someone, by whether their time is looked at.
+	sorted
+	// notShared are the names, as asked for, of those nothing is looked
+	// at of: the private ones, and the names that are nobody's.
 	notShared []string
-	// asker is who asks, as the database has them, and met those who share
-	// their time with the asker's name and are asked for the first time by
-	// someone with it (see bind).
+	// asker is who asks, as the database has them.
 	asker *user.User
-	met   []int64
 }
 
-// ids are the ids of those whose time is looked at.
-func (c *company) ids() []int64 {
-	out := make([]int64, 0, len(c.people))
-	for _, person := range c.people {
-		out = append(out, person.ID)
-	}
-	return out
-}
-
-// companyOf reads who else a time is asked for, and which of them share
-// their time with who asks. A name is a username as it is written, or in
-// small letters: the way a model writes one that begins a sentence. Someone
-// who doesn't share, and a name that is nobody's, are told apart by
-// nothing: both sleep when most people do, and that is all.
+// companyOf reads who else a time is asked for, and whose time of them
+// is looked at: those who share their time with who asks, and whom that
+// person could give a task to. That is what someone agrees to who shares
+// their time: a time found for a task that is given to them. A name is a
+// username as it is written, or in small letters: the way a model writes
+// one that begins a sentence. Someone whose time isn't looked at, and a
+// name that is nobody's, are told apart by nothing: both sleep when most
+// people do, and that is all.
 func companyOf(s *xorm.Session, asked FreeAsked) (*company, error) {
 	out := &company{notShared: []string{}}
 	var names, tried []string
 	for _, name := range asked.With {
 		name = strings.TrimSpace(name)
-		if name == "" || name == asked.User.Username || slices.Contains(names, name) {
+		// Named twice, also with other capitals, is named once.
+		if name == "" || slices.ContainsFunc(names, func(had string) bool { return strings.EqualFold(had, name) }) {
 			continue
 		}
 		names = append(names, name)
@@ -246,43 +224,89 @@ func companyOf(s *xorm.Session, asked FreeAsked) (*company, error) {
 		return nil, fmt.Errorf("the people a time is asked for with: %w", err)
 	}
 	named := make(map[string]*user.User, len(found))
-	ids := make([]int64, 0, len(found))
 	for _, person := range found {
 		named[person.Username] = person
-		ids = append(ids, person.ID)
 	}
-	saved, err := hoursOfAll(s, ids)
-	if err != nil {
-		return nil, err
-	}
+	var people []*user.User
 	for _, name := range names {
 		person := named[name]
 		if person == nil {
 			person = named[strings.ToLower(name)]
 		}
-		// Who asks, and someone named twice, are there already.
-		if person != nil && (person.ID == asker.ID || slices.Contains(out.people, person)) {
-			continue
+		switch {
+		case person == nil:
+			out.hours = append(out.hours, DefaultHours())
+		// Who asks is there already.
+		case person.ID != asker.ID && !slices.Contains(people, person):
+			people = append(people, person)
 		}
-		var hours *Hours
-		shares, first := false, false
-		if person != nil {
-			if hours = saved[person.ID]; hours != nil {
-				shares, first = hours.sharesWith(asker)
+	}
+	saved, err := hoursOfAll(s, idsOf(people))
+	if err != nil {
+		return nil, err
+	}
+	of, err := sortPeople(people, saved, asker, givenTasksBy(s, asker))
+	if err != nil {
+		return nil, err
+	}
+	out.sharing, out.private, out.met = of.sharing, of.private, of.met
+	// By the names as they were asked for, in that order: how an account
+	// writes its name is not said of one that nothing is looked at of.
+	for _, name := range names {
+		person := named[name]
+		if person == nil {
+			person = named[strings.ToLower(name)]
+		}
+		if person == nil || slices.Contains(of.private, person) {
+			out.notShared = append(out.notShared, name)
+		}
+	}
+	out.hours = append(out.hours, of.hours...)
+	return out, nil
+}
+
+// listsRead is how many of a person's lists are read to say whether two
+// people have one together.
+const listsRead = 1000
+
+// givenTasksBy says of someone whether who asks could give them a task:
+// whether there is a list that person can see and who asks can add tasks
+// to. Who has more lists than are read may be said no of: nothing of
+// theirs is looked at then.
+func givenTasksBy(s *xorm.Session, asker *user.User) func(*user.User) (bool, error) {
+	lists := func(of *user.User) ([]*models.Project, error) {
+		read, _, _, err := (&models.Project{Expand: models.ProjectExpandableRights}).ReadAll(s, of, "", 1, listsRead)
+		if err != nil {
+			return nil, fmt.Errorf("the lists of user %d: %w", of.ID, err)
+		}
+		projects, ok := read.([]*models.Project)
+		if !ok {
+			return nil, fmt.Errorf("projects.ReadAll returned unexpected type %T", read)
+		}
+		return projects, nil
+	}
+	// Read when the first person is asked about: most questions name nobody who shares.
+	var writable map[int64]bool
+	return func(person *user.User) (bool, error) {
+		if writable == nil {
+			own, err := lists(asker)
+			if err != nil {
+				return false, err
+			}
+			writable = map[int64]bool{}
+			for _, list := range own {
+				// A saved filter has an id below zero, and takes no tasks.
+				if list.ID > 0 && !list.IsArchived && list.MaxPermission != nil && *list.MaxPermission >= models.PermissionWrite {
+					writable[list.ID] = true
+				}
 			}
 		}
-		if first {
-			out.met = append(out.met, person.ID)
+		theirs, err := lists(person)
+		if err != nil {
+			return false, err
 		}
-		if !shares {
-			out.notShared = append(out.notShared, name)
-			hours = DefaultHours()
-		} else {
-			out.people = append(out.people, person)
-		}
-		out.hours = append(out.hours, hours)
+		return slices.ContainsFunc(theirs, func(list *models.Project) bool { return writable[list.ID] }), nil
 	}
-	return out, nil
 }
 
 // outside are the stretches between from and to that are not within the

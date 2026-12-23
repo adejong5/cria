@@ -65,7 +65,7 @@
 				</p>
 			</fieldset>
 			<label class="flex flex-col gap-1 text-sm font-medium">
-				People who may find a time with me
+				People who may find a time for tasks that are given to me
 				<input
 					type="text"
 					class="min-h-tap rounded-control border border-border-strong bg-surface px-3 text-base font-normal text-text"

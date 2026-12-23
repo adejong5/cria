@@ -202,7 +202,7 @@ func TestFreeOfWithOthers(t *testing.T) {
 	// The second person is up late, and shares their time with who asks. The third has hours too, and shares with nobody.
 	late := findtime.DefaultHours()
 	late.SleepFrom, late.SleepTo = 0, 9*60
-	late.SharedWith = []string{"user1"}
+	late.SharedWith = []string{"user1", "user11"}
 	require.NoError(t, findtime.SaveHours(2, late))
 	early := findtime.DefaultHours()
 	early.SleepFrom, early.SleepTo = 12*60, 11*60
@@ -243,14 +243,27 @@ func TestFreeOfWithOthers(t *testing.T) {
 		who, restore := read(nil)
 		defer restore()
 		with := asked
-		with.With = []string{"user3", "nobody-by-this-name", " User2 ", "user2", "user1", ""}
+		with.With = []string{"user3", "nobody-by-this-name", " User2 ", "user2", "user1", "", "USER3"}
 		got, err := findtime.FreeOf(context.Background(), with)
 		require.NoError(t, err)
-		// The second also by a capital the model gave the name, once; who asks is no one else.
+		// The second also by a capital the model gave the name, once, as the third is said once; who asks is no one else.
 		assert.Equal(t, []int64{1, 2}, *who)
 		assert.Equal(t, []string{"user3", "nobody-by-this-name"}, got.NotShared)
 		// The third's own hours, which would leave nothing, are not looked at: they sleep when most do.
 		assert.Equal(t, []string{"22 15:00-22:00", "23 09:00-22:00"}, stretches(got))
+	})
+
+	t.Run("someone who shares their time with a person who could give them no task: nothing of theirs is read", func(t *testing.T) {
+		findtime.ForgetAsks()
+		who, restore := read(nil)
+		defer restore()
+		// The eleventh has no list with the second that they can add tasks to.
+		got, err := findtime.FreeOf(context.Background(), findtime.FreeAsked{User: person(t, 11), Now: now, Zone: time.UTC, Minutes: 120, To: at(24, 0, 0), With: []string{"User2"}})
+		require.NoError(t, err)
+		assert.Equal(t, []int64{11}, *who)
+		// By the name as it was asked for: how the account writes it is not said.
+		assert.Equal(t, []string{"User2"}, got.NotShared)
+		assert.Equal(t, []string{"22 15:00-22:00", "23 07:00-22:00"}, stretches(got))
 	})
 
 	t.Run("a calendar of someone else's that can't be read is said by their name", func(t *testing.T) {

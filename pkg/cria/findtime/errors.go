@@ -60,11 +60,11 @@ func (err *ErrBusy) HTTPError() web.HTTPError {
 	return web.HTTPError{HTTPCode: http.StatusTooManyRequests, Code: ai.ErrCodeFindBusy, Message: err.Error()}
 }
 
-// ErrTooManyPeople is a task given to more people than calendars are read of.
+// ErrTooManyPeople is a time wanted for more people than calendars are read of.
 type ErrTooManyPeople struct{}
 
 func (*ErrTooManyPeople) Error() string {
-	return fmt.Sprintf("a time is found for a task given to at most %d people", MaxPeople)
+	return fmt.Sprintf("a time is found for at most %d people", MaxPeople)
 }
 
 // HTTPError holds the http error description
