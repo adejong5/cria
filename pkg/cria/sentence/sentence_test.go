@@ -103,7 +103,7 @@ func TestRead(t *testing.T) {
 		assert.Equal(t, []string{"errands", "phone", "waiting"}, schema.Properties["labels"].Items.Enum)
 		assert.Equal(t, []string{"alex", "sam"}, schema.Properties["assignees"].Items.Enum)
 		assert.Equal(t, []string{"", "p1", "p2", "p3"}, schema.Properties["priority"].Enum)
-		assert.Len(t, schema.Required, 10)
+		assert.Len(t, schema.Required, 11)
 	})
 
 	t.Run("a person with no labels and nobody to give tasks to is not asked for them", func(t *testing.T) {
@@ -112,7 +112,7 @@ func TestRead(t *testing.T) {
 		})
 		got, err := sentence.Read(ctx, &sentence.Known{}, sentence.Asked{Text: "alone", Now: now, Zone: zone})
 		require.NoError(t, err)
-		assert.Equal(t, &sentence.Preview{Title: "Alone", Timezone: "Europe/Berlin", Reminders: []int64{}, Assignees: []sentence.PreviewPerson{}, Labels: []sentence.PreviewLabel{}, LeftOut: []string{}}, got)
+		assert.Equal(t, &sentence.Preview{Title: "Alone", MoreTitles: []string{}, Timezone: "Europe/Berlin", Reminders: []int64{}, Assignees: []sentence.PreviewPerson{}, Labels: []sentence.PreviewLabel{}, LeftOut: []string{}}, got)
 		var asked aitest.Asked
 		f.Set(func(f *aitest.Fake) { asked = f.Asked[len(f.Asked)-1] })
 		for _, field := range []string{`"list"`, `"labels"`, `"assignees"`} {
@@ -127,7 +127,7 @@ func TestRead(t *testing.T) {
 			"reminders_minutes_before": []int{60, 1440, 60}, "assignees": []string{"sam", "sam"}, "priority": "P1", "labels": []string{"errands"},
 		})
 		assert.Equal(t, &sentence.Preview{
-			Title: "Take the bins out", Notes: "The green one this week.", ListID: 2,
+			Title: "Take the bins out", MoreTitles: []string{}, Notes: "The green one this week.", ListID: 2,
 			DueDate: "2026-12-22", DueTime: "20:00", Timezone: "Europe/Berlin", Repeat: "FREQ=WEEKLY;BYDAY=TU",
 			Reminders: []int64{3600, 86400},
 			Assignees: []sentence.PreviewPerson{{ID: 2, Username: "sam", Name: "Sam Lee"}},
@@ -143,6 +143,29 @@ func TestRead(t *testing.T) {
 		assert.Equal(t, []string{sentence.FieldTitle}, got.LeftOut)
 		got = read(t, "long", map[string]any{"title": strings.Repeat("é", 300)})
 		assert.Equal(t, strings.Repeat("é", 250), got.Title)
+	})
+
+	t.Run("the further tasks", func(t *testing.T) {
+		got := read(t, "add eggs, flour and kitchen roll to the list", map[string]any{"title": "Eggs", "more_titles": []string{" Flour ", "Kitchen   roll"}})
+		assert.Equal(t, "Eggs", got.Title)
+		assert.Equal(t, []string{"Flour", "Kitchen roll"}, got.MoreTitles)
+		assert.Empty(t, got.LeftOut)
+
+		got = read(t, "eggs eggs flour", map[string]any{"title": "Eggs", "more_titles": []string{"eggs", "", "Flour", "FLOUR", strings.Repeat("é", 300)}})
+		assert.Equal(t, []string{"Flour", strings.Repeat("é", 250)}, got.MoreTitles, "each once, none empty, none longer than a title")
+
+		many := make([]string, 30)
+		for i := range many {
+			many[i] = fmt.Sprintf("Thing %d", i)
+		}
+		got = read(t, "a lot", map[string]any{"title": "First", "more_titles": many})
+		assert.Equal(t, many[:sentence.MaxMore], got.MoreTitles)
+		assert.Equal(t, []string{sentence.FieldMoreTitles}, got.LeftOut)
+
+		got = read(t, "no title", map[string]any{"title": "", "more_titles": []string{"Flour"}})
+		assert.Equal(t, "no title", got.Title)
+		assert.Empty(t, got.MoreTitles, "the sentence is the title, and has them in it")
+		assert.Equal(t, []string{sentence.FieldTitle, sentence.FieldMoreTitles}, got.LeftOut)
 	})
 
 	t.Run("the list", func(t *testing.T) {

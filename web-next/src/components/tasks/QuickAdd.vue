@@ -50,7 +50,7 @@
 				:busy="busy && !asking && !writing"
 				:disabled="!line.trim() || goesTo === undefined || asking || writing || listening"
 			>
-				Add
+				{{ tasksRead > 1 ? `Add all ${tasksRead}` : 'Add' }}
 			</CButton>
 		</div>
 		<!-- What was understood of the line, before it is saved. Each can be taken back: then it is words of the title. -->
@@ -91,7 +91,9 @@
 			data-ai="read"
 		>
 			<span>{{ aiSays }}</span>
+			<!-- Not once a part of it is saved: what was typed has the saved tasks in it. -->
 			<button
+				v-if="typed"
 				type="button"
 				class="min-h-tap rounded-control px-1 text-primary-text underline focus-visible:outline-2 focus-visible:outline-primary-text"
 				:disabled="busy"
@@ -129,7 +131,7 @@ import {canRecord, MicRefused, record, type Recording} from '@/tasks/recorder'
 import {useLabels} from '@/client/queries/labels'
 import {takesTasks, useLists} from '@/client/queries/lists'
 import {useListPeople} from '@/client/queries/people'
-import {type Added, useAddTask} from '@/client/queries/tasks'
+import {type Added, type Missed, useAddingSeveral, useAddTask} from '@/client/queries/tasks'
 import {asHtml} from '@/comments/text'
 import CButton from '@/components/ui/CButton.vue'
 import CChip from '@/components/ui/CChip.vue'
@@ -168,12 +170,12 @@ const props = defineProps<{
 }>()
 
 interface Chip {
-	kind: 'due' | 'repeat' | 'list' | 'priority' | 'label' | 'person' | 'reminder' | 'notes'
+	kind: 'more' | 'due' | 'repeat' | 'list' | 'priority' | 'label' | 'person' | 'reminder' | 'notes'
 	key: string
 	text: string
 	tone: 'plain' | 'primary' | 'accent'
 	remove: string
-	/** The label or the person, as it was typed. Of what the AI read: its id, or the reminder's seconds. */
+	/** The label or the person, as it was typed. Of what the AI read: its id, the reminder's seconds, or which further task. */
 	name?: string
 }
 
@@ -214,6 +216,7 @@ const {zone, today} = useNow()
 const lists = useLists()
 const toasts = useToasts()
 const adding = useAddTask()
+const several = useAddingSeveral()
 const {ready: aiReady, speech} = useAi()
 // Where the server writes down what is said, and this browser can record it.
 const canSay = computed(() => speech.value && canRecord())
@@ -286,6 +289,10 @@ function dueText(due: {day: Day, minutes: number | null}): string {
 /** The chips of what the language model read. */
 function chipsOf(read: Sentence): Chip[] {
 	const all: Chip[] = []
+	// The further tasks first: the line is the first of them, and these follow it.
+	read.more.forEach((title, at) => {
+		all.push({kind: 'more', key: `more:${at}:${title}`, text: `Also: ${title}`, tone: 'accent', remove: `Don't add ${title}`, name: String(at)})
+	})
 	if (read.due) {
 		// A repeat and a reminder count from the day: they go with it.
 		const more = [...(read.repeat ? ['its repeat'] : []), ...(read.reminders.length ? ['its reminders'] : [])]
@@ -323,6 +330,7 @@ function chipsOf(read: Sentence): Chip[] {
 /** What the language model read, without what one chip stands for. */
 function without(read: Sentence, chip: Chip): Sentence {
 	switch (chip.kind) {
+		case 'more': return {...read, more: read.more.filter((_, at) => String(at) !== chip.name)}
 		case 'due': return {...read, due: null, repeat: '', rule: null, reminders: []}
 		case 'repeat': return {...read, repeat: '', rule: null}
 		case 'reminder': return {...read, reminders: read.reminders.filter(seconds => String(seconds) !== chip.name)}
@@ -334,11 +342,15 @@ function without(read: Sentence, chip: Chip): Sentence {
 	}
 }
 
+// How many tasks the model read the sentence as: the line, and the further ones.
+const tasksRead = computed(() => (preview.value?.more.length ?? 0) + 1)
+
 // What is said under the chips of what the model read.
 const aiSays = computed(() => {
 	const left = preview.value?.leftOut ?? []
-	const couldNot = left.length ? ` It couldn't use ${left.length > 1 ? `${left.slice(0, -1).join(', ')} and ${left.at(-1)}` : left[0]} it understood.` : ''
-	return `Read by AI. Check it, then add it.${couldNot}`
+	const couldNot = left.length ? ` It couldn't use ${listed(left)} it understood.` : ''
+	const tasks = tasksRead.value
+	return `${tasks > 1 ? `Read by AI as ${tasks} tasks. Check them, then add them.` : 'Read by AI. Check it, then add it.'}${couldNot}`
 })
 
 const chips = computed<Chip[]>(() => {
@@ -427,12 +439,22 @@ watch(line, now => {
  * One request holds the time zone of the day, whether it has a time, and
  * the repeat: all of what was wanted of them is missing.
  */
-function sayUnsaved(dayAlone: boolean, repeats: boolean): string {
+function sayUnsaved(dayAlone: boolean, repeats: boolean, several = false): string {
+	// Of several it isn't said which: any of them can be the one.
+	if (several) {
+		const lost = dayAlone
+			? 'their day couldn\'t be saved for your time zone. They may show a day off somewhere else.'
+			: 'their time couldn\'t be saved. They show as due that day, without a time.'
+		return `The tasks were added, but for some of them ${lost}${repeats ? ' Their repeat wasn\'t saved either: open them to set it.' : ''}`
+	}
 	const lost = dayAlone
 		? 'its day couldn\'t be saved for your time zone. It may show a day off somewhere else.'
 		: 'its time couldn\'t be saved. It shows as due that day, without a time.'
 	return `The task was added, but ${lost}${repeats ? ' Its repeat wasn\'t saved either: open the task to set it.' : ''}`
 }
+
+/** Some things as they are listed in a sentence: "a, b and c". */
+const listed = (things: string[]) => things.length > 1 ? `${things.slice(0, -1).join(', ')} and ${things.at(-1)}` : things[0] ?? ''
 
 let gone = false
 onBeforeUnmount(() => {
@@ -581,10 +603,10 @@ function savedOf(read: {
 	}
 }
 
-/** What is saved of what the model read: the line is the title, as it is now. Its list, labels and people are ones there are. */
-function savedOfPreview(read: Sentence, list: number): Saved {
+/** What is saved of what the model read, under a title: the line as it is now, for the first task. Its list, labels and people are ones there are. */
+function savedOfPreview(read: Sentence, list: number, title: string): Saved {
 	return savedOf({
-		list, title: line.value.trim(), due: read.due, repeat: read.repeat, priority: read.priority,
+		list, title, due: read.due, repeat: read.repeat, priority: read.priority,
 		people: read.people.map(person => person.id), labels: read.labels.map(label => label.id),
 		notes: read.notes ? asHtml(read.notes, []) : '', reminders: read.reminders,
 	})
@@ -627,34 +649,66 @@ async function submit(): Promise<void> {
 	// the list, the reading and what is cleared afterwards are of one and the same line.
 	busy.value = true
 	problem.value = ''
+	// How many tasks are saved so far: a sentence can be several.
+	let added = 0
+	// What of the saved ones the server didn't take: said whether or not a later one fails.
+	const missed = new Set<Missed>()
+	let first: Saved | undefined
+	// Several are one change to the lists: they are asked for again once, after the last.
+	const release = several.hold()
 	try {
-		const saved = preview.value ? savedOfPreview(preview.value, goesTo.value) : await savedOfLine()
+		const saved = preview.value ? savedOfPreview(preview.value, goesTo.value, line.value.trim()) : await savedOfLine()
 		if (!saved) {
 			return
 		}
 		const list = saved.wanted.list
-		const {missed} = await adding.mutateAsync(saved.wanted)
+		first = saved
+		const miss = (some: Missed[]) => some.forEach(each => missed.add(each))
+		miss((await adding.mutateAsync(saved.wanted)).missed)
+		// The further tasks of a sentence, one after the other. Each that is
+		// saved leaves the line: if one fails, what isn't saved yet is what is left there.
+		added = 1
+		// What was typed is no way back from here on: it would bring the saved task again.
+		typed.value = ''
+		const read = preview.value
+		if (read) {
+			for (const [at, title] of read.more.entries()) {
+				// The line is this one now, and what follows it the ones after.
+				preview.value = {...read, title, more: read.more.slice(at + 1)}
+				line.value = title
+				miss((await adding.mutateAsync(savedOfPreview(read, list, title).wanted)).missed)
+				added++
+			}
+		}
 		preview.value = null
 		line.value = ''
-		if (missed.includes('day')) {
-			toasts.show(sayUnsaved(saved.dayAlone, saved.repeats), {problem: true})
-		}
-		if (missed.includes('labels')) {
-			toasts.show('The task was added, but not all of its labels.', {problem: true})
-		}
-		if (!missed.length && (props.says || list !== props.list)) {
+		if (!missed.size && (props.says || list !== props.list || added > 1)) {
 			const where = (lists.data.value ?? []).find(each => each.id === list)
 			const inbox = list === user.value?.settings?.default_project_id
-			toasts.show(inbox || !where?.title ? 'Task added to your inbox' : `Task added to ${where.title}`)
+			const what = added > 1 ? `${added} tasks` : 'Task'
+			toasts.show(inbox || !where?.title ? `${what} added to your inbox` : `${what} added to ${where.title}`)
 		}
 	} catch (error) {
 		problem.value = sayProblem(error, 'The task couldn\'t be added.')
+		// Of several, the ones before it are saved and gone from the line: said, so that nobody adds them again.
+		if (added > 0) {
+			problem.value = `${added === 1 ? 'One task was' : `${added} tasks were`} added, this one wasn't. ${problem.value}`
+		}
 		// The line is gone (its dialog was closed, the screen left) while it was
 		// being saved: said where it is still seen, with what was typed.
 		if (gone) {
-			toasts.show(`"${line.value.trim()}" wasn't added. ${problem.value}`, {problem: true})
+			const after = preview.value?.more ?? []
+			const left = [line.value.trim(), ...after].map(title => `"${title}"`)
+			toasts.show(`${listed(left)} ${left.length > 1 ? 'weren\'t' : 'wasn\'t'} added. ${problem.value}`, {problem: true})
 		}
 	} finally {
+		release()
+		if (missed.has('day') && first) {
+			toasts.show(sayUnsaved(first.dayAlone, first.repeats, added > 1), {problem: true})
+		}
+		if (missed.has('labels')) {
+			toasts.show(added > 1 ? 'Some of the tasks were added without all of their labels.' : 'The task was added, but not all of its labels.', {problem: true})
+		}
 		busy.value = false
 		field.value?.focus()
 	}

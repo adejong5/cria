@@ -456,7 +456,7 @@ export function server(world: World) {
 			}
 			const {text, list_id: list, timezone} = body as {text: string, list_id?: number, timezone?: string}
 			return json({
-				title: text, notes: '', list_id: 0, due_date: '', due_time: '', timezone: timezone ?? 'UTC', repeat: '',
+				title: text, more_titles: [], notes: '', list_id: 0, due_date: '', due_time: '', timezone: timezone ?? 'UTC', repeat: '',
 				reminders: [], assignees: [], priority: 0, labels: [], left_out: [],
 				...world.ai?.reads?.(text, list, timezone),
 			})

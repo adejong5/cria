@@ -642,6 +642,22 @@ export function useAddTask() {
 }
 
 /**
+ * For adding several tasks one after the other: from `hold()` until the
+ * function it returns is called, the lists are asked for again once, when
+ * the last of the tasks has its answer, and not after each.
+ */
+export function useAddingSeveral(): {hold: () => () => void} {
+	const queries = useQueryClient()
+	return {
+		hold() {
+			began(queries)
+			// Counted and nothing more: what is asked for again is what the tasks themselves touched.
+			return () => void ended(queries, null)
+		},
+	}
+}
+
+/**
  * Moves a task in its list's manual order. It shows at once; the tasks
  * are asked for again after the last of several changes, which also puts
  * a refused move back.

@@ -268,7 +268,7 @@ func TestCriaAIParseTask(t *testing.T) {
 	})
 
 	t.Run("a sentence comes back as a task to look at, of what the user has, and nothing is saved", func(t *testing.T) {
-		says(`{"title":"Take the bins out","notes":"","list":"Test1","due_date":"2031-03-04","due_time":"20:00","repeat":"FREQ=WEEKLY;BYDAY=TU",
+		says(`{"title":"Take the bins out","more_titles":["Sweep the yard"],"notes":"","list":"Test1","due_date":"2031-03-04","due_time":"20:00","repeat":"FREQ=WEEKLY;BYDAY=TU",
 			"reminders_minutes_before":[60],"assignees":["user1","user2"],"priority":"p2","labels":["Label #1","Label #3"]}`)
 		count := func() int64 {
 			s := db.NewSession()
@@ -282,13 +282,14 @@ func TestCriaAIParseTask(t *testing.T) {
 		rec := humaRequest(t, e, http.MethodPost, path, `{"text":"take the bins out every tuesday at 8 in test1, important","list_id":13,"timezone":"Europe/Berlin"}`, me, "")
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 		var got struct {
-			Title     string  `json:"title"`
-			ListID    int64   `json:"list_id"`
-			DueDate   string  `json:"due_date"`
-			DueTime   string  `json:"due_time"`
-			Timezone  string  `json:"timezone"`
-			Repeat    string  `json:"repeat"`
-			Reminders []int64 `json:"reminders"`
+			Title     string   `json:"title"`
+			More      []string `json:"more_titles"`
+			ListID    int64    `json:"list_id"`
+			DueDate   string   `json:"due_date"`
+			DueTime   string   `json:"due_time"`
+			Timezone  string   `json:"timezone"`
+			Repeat    string   `json:"repeat"`
+			Reminders []int64  `json:"reminders"`
 			Assignees []struct {
 				ID       int64  `json:"id"`
 				Username string `json:"username"`
@@ -302,6 +303,7 @@ func TestCriaAIParseTask(t *testing.T) {
 		}
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
 		assert.Equal(t, "Take the bins out", got.Title)
+		assert.Equal(t, []string{"Sweep the yard"}, got.More)
 		assert.Equal(t, int64(1), got.ListID)
 		assert.Equal(t, "2031-03-04", got.DueDate)
 		assert.Equal(t, "20:00", got.DueTime)

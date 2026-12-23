@@ -30,7 +30,7 @@ How it is read (`pkg/cria/sentence`):
 - Go checks every field of the answer. A list has to be one of the user's, and named in the sentence: one picked from what the task is about is a guess, and dropped. A day has to exist, a time has to be one, a repeat has to be a rule the schedule endpoint takes (`schedule.ParseRule`), a reminder needs a day to count from, and a person has to be someone the tasks of the task's list can be given to. A task that repeats, or has a time, without a day gets the day that follows: the rule's first from today, or today.
 - A field that doesn't hold is left as if nothing was said, and named in `left_out`. Nothing is guessed in its place.
 
-The answer: `title`, `notes`, `list_id` (0: none named), `due_date` (`YYYY-MM-DD`) and `due_time` (`HH:MM`, empty for a day without a time) in `timezone`, `repeat` (an RRULE), `reminders` (seconds before it is due), `assignees`, `priority`, `labels` and `left_out`.
+The answer: `title`, `more_titles` (the titles of further tasks, for a sentence that names several things; each is a task with the other fields of this one; at most 19), `notes`, `list_id` (0: none named), `due_date` (`YYYY-MM-DD`) and `due_time` (`HH:MM`, empty for a day without a time) in `timezone`, `repeat` (an RRULE), `reminders` (seconds before it is due), `assignees`, `priority`, `labels` and `left_out`.
 
 It answers 422 for a sentence that is missing or longer than 1,000 characters, 422 with code 90062 for one of only spaces, 503 (code 90060) without a language model, and 502 (90061) when the model gave no answer that can be used. The sentence is never logged.
 

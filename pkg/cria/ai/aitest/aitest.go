@@ -233,8 +233,16 @@ const livePause = 30 * time.Second
 // is already running.
 func Pace(t testing.TB, asked int) {
 	t.Helper()
-	batch, err := strconv.Atoi(os.Getenv(LiveBatch))
-	if err != nil || batch < 1 || asked == 0 || asked%batch != 0 {
+	named := os.Getenv(LiveBatch)
+	if named == "" {
+		return
+	}
+	// A value that can't be read would turn the waiting off without a word.
+	batch, err := strconv.Atoi(named)
+	if err != nil || batch < 1 {
+		t.Fatalf("%s is %q: wanted a number of sentences, like 25", LiveBatch, named)
+	}
+	if asked == 0 || asked%batch != 0 {
 		return
 	}
 	time.Sleep(livePause)
