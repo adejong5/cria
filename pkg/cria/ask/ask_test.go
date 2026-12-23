@@ -659,9 +659,11 @@ func TestFreeTimes(t *testing.T) {
 		hours.SleepFrom, hours.SleepTo = 0, 7*60
 		require.NoError(t, findtime.SaveHours(1, hours))
 
-		assert.JSONEq(t, `{"minutes":60,"first_day":"2026-12-22","last_day":"2026-12-23","free":[
-			{"day":"2026-12-22","weekday":"Tuesday","from":"15:00","to":"22:00"},
-			{"day":"2026-12-23","weekday":"Wednesday","from":"09:00","to":"22:00"}]}`,
+		// A few times of the length, and not all that is free: the other's days are not to be read off.
+		assert.JSONEq(t, `{"minutes":60,"first_day":"2026-12-22","last_day":"2026-12-23","more":true,"free":[
+			{"day":"2026-12-22","weekday":"Tuesday","from":"15:00","to":"16:00"},
+			{"day":"2026-12-22","weekday":"Tuesday","from":"17:00","to":"18:00"},
+			{"day":"2026-12-23","weekday":"Wednesday","from":"09:00","to":"10:00"}]}`,
 			free(t, `{"minutes":60,"to":"2026-12-23","with":["User2","me","user1","USER2"," "]}`))
 		// Someone who doesn't share, and nobody's name: said alike, with the times of who asks.
 		assert.JSONEq(t, `{"minutes":60,"first_day":"2026-12-22","last_day":"2026-12-23","free":[

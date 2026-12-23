@@ -234,8 +234,10 @@ func TestFreeOfWithOthers(t *testing.T) {
 		assert.Equal(t, []int64{1, 2}, *who)
 		assert.Empty(t, got.NotShared)
 		assert.Empty(t, got.CalendarsMissing)
-		// From nine, when the second is up, around what either has, until ten at night, when the first sleeps.
-		assert.Equal(t, []string{"22 15:00-22:00", "23 09:00-12:00", "23 13:00-15:00", "23 19:00-22:00"}, stretches(got))
+		// A few times of the length, of both days, and not every stretch that is free: the second's
+		// days are not to be read off. The second is up from nine.
+		assert.Equal(t, []string{"22 15:00-17:00", "22 17:00-19:00", "23 09:00-11:00"}, stretches(got))
+		assert.True(t, got.More)
 	})
 
 	t.Run("someone who doesn't, and a name that is nobody's: nothing of theirs is read, and they are said alike", func(t *testing.T) {
@@ -251,7 +253,7 @@ func TestFreeOfWithOthers(t *testing.T) {
 		assert.Equal(t, []int64{1, 2}, *who)
 		assert.Equal(t, []string{"user3", "nobody-by-this-name"}, got.NotShared)
 		// The third's own hours, which would leave nothing, are not looked at: they sleep when most do.
-		assert.Equal(t, []string{"22 15:00-22:00", "23 09:00-22:00"}, stretches(got))
+		assert.Equal(t, []string{"22 15:00-17:00", "22 17:00-19:00", "23 09:00-11:00"}, stretches(got))
 	})
 
 	t.Run("someone who shares their time with a person who could give them no task: nothing of theirs is read", func(t *testing.T) {
@@ -264,7 +266,9 @@ func TestFreeOfWithOthers(t *testing.T) {
 		assert.Equal(t, []int64{11}, *who)
 		// By the name as it was asked for: how the account writes it is not said.
 		assert.Equal(t, []string{"User2"}, got.NotShared)
+		// Their own days, whole: nobody else's are in them.
 		assert.Equal(t, []string{"22 15:00-22:00", "23 07:00-22:00"}, stretches(got))
+		assert.False(t, got.More)
 	})
 
 	t.Run("a calendar of someone else's that can't be read is said by their name", func(t *testing.T) {

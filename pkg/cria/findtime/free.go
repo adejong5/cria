@@ -62,8 +62,11 @@ type Stretch struct {
 
 // Free is when someone is free.
 type Free struct {
-	// Stretches are the free times of the length asked for or longer, in order.
+	// Stretches are the free times of the length asked for or longer, in
+	// order. Where someone else's time was looked at they are a few times
+	// of that length and no more, and More says that there are others.
 	Stretches []Stretch
+	More      bool
 	// From and To are the stretch that was looked in, and Minutes the
 	// least a time in it is long.
 	From, To time.Time
@@ -197,10 +200,42 @@ func FreeOf(ctx context.Context, asked FreeAsked) (*Free, error) {
 		taken = append(taken, theirs.taken(from, to, asked.Zone)...)
 	}
 	taken = append(taken, outside(asked.Earliest, asked.Latest, from, to, asked.Zone)...)
-	for _, each := range gaps(taken, from, to, length) {
+	found := gaps(taken, from, to, length)
+	// Someone else's time was looked at: what they agreed to is that a
+	// time is found, not that their days are read off. So a few times of
+	// the length are given, as for a task, and not every stretch that is
+	// free, from which who asks could tell when the others are not.
+	if len(others.sharing) > 0 {
+		all := free(taken, from, to, length)
+		found = few(offer(all, asked.Zone), asked.Zone)
+		out.More = len(all) > len(found)
+	}
+	for _, each := range found {
 		out.Stretches = append(out.Stretches, Stretch{Start: each.start, End: each.end})
 	}
 	return out, nil
+}
+
+// few are the times given of those offered when someone else's time was
+// looked at: as many as a task has picked for it, of different days where
+// there are that many days, in order.
+func few(offered []span, zone *time.Location) []span {
+	day := func(of span) string { return of.start.In(zone).Format(time.DateOnly) }
+	var out []span
+	days := map[string]bool{}
+	for _, each := range offered {
+		if len(out) < maxPicks && !days[day(each)] {
+			days[day(each)] = true
+			out = append(out, each)
+		}
+	}
+	for _, each := range offered {
+		if len(out) < maxPicks && !slices.Contains(out, each) {
+			out = append(out, each)
+		}
+	}
+	slices.SortFunc(out, func(a, b span) int { return a.start.Compare(b.start) })
+	return out
 }
 
 // company are the others a time is to be free for.
