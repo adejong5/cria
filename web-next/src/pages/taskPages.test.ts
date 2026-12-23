@@ -10,7 +10,6 @@ import {useToasts} from '@/components/ui/toasts'
 import {FOLDED_KEY, resetFolded} from '@/tasks/folded'
 import ListPage from '@/pages/ListPage.vue'
 import TodayPage from '@/pages/TodayPage.vue'
-import UpcomingPage from '@/pages/UpcomingPage.vue'
 import {resetDoneChoices} from '@/tasks/doneShown'
 import {setNow} from '@/tasks/now'
 import {resetSorts, SORTS_KEY} from '@/tasks/sorts'
@@ -21,7 +20,6 @@ enableAutoUnmount(afterEach)
 const routes = [
 	{path: '/inbox', name: 'inbox', component: ListPage},
 	{path: '/today', name: 'today', component: TodayPage},
-	{path: '/upcoming', name: 'upcoming', component: UpcomingPage},
 	{path: '/lists/:id', name: 'list', component: ListPage},
 	// A row links to its task.
 	{path: '/tasks/:id', name: 'task', component: TodayPage},
@@ -717,55 +715,6 @@ describe('Today', () => {
 	})
 })
 
-describe('Upcoming', () => {
-	it('shows what is due after today, day by day', async () => {
-		const {wrapper} = await open('/upcoming', {
-			zone: 'Pacific/Honolulu',
-			inbox: 1,
-			lists: [taskList(1, 'Inbox'), taskList(2, 'Groceries')],
-			tasks: [
-				task(1, 'Today\'s', {due_date: '2026-12-17T10:00:00Z'}),
-				task(2, 'Tomorrow, saved in Berlin', {project_id: 1, due_date: '2026-12-17T23:00:00Z'}),
-				task(3, 'In three days at five', {due_date: '2026-12-21T03:00:00Z'}),
-				task(4, 'In three days', {project_id: 1, due_date: '2026-12-20T10:00:00Z'}),
-				task(5, 'Next year', {project_id: 1, due_date: '2027-01-04T10:00:00Z'}),
-				task(6, 'Someone else\'s', {due_date: '2026-12-20T10:00:00Z', assignees: [{id: 2, username: 'sam'}]}),
-			],
-			schedules: {
-				1: {has_time: false, timezone: 'Pacific/Honolulu'},
-				2: {has_time: false, timezone: 'Europe/Berlin'},
-				3: {has_time: true, timezone: 'Pacific/Honolulu'},
-				4: {has_time: false, timezone: 'Pacific/Honolulu'},
-				5: {has_time: false, timezone: 'Pacific/Honolulu'},
-			},
-		})
-		setNow(new Date('2026-12-18T06:20:00Z'))
-		await flushPromises()
-		expect(wrapper.findAll('section[data-day]').map(day => [day.find('h2').text(), ...shown(day as unknown as VueWrapper, '')])).toEqual([
-			['Tomorrow · Fri 18 Dec', 'Tomorrow, saved in Berlin'],
-			['Sunday · 20 Dec', 'In three days at five {5:00 PM} @Groceries', 'In three days'],
-			['Monday · 4 Jan 2027', 'Next year'],
-		])
-	})
-
-	it('keeps the tasks that are loaded when asking for them again fails', async () => {
-		const world: World = {inbox: 1, lists: [taskList(1, 'Inbox')], tasks: [
-			task(1, 'Later', {project_id: 1, due_date: '2026-12-20T10:00:00Z'}),
-			task(2, 'Later still', {project_id: 1, due_date: '2026-12-21T10:00:00Z'}),
-		]}
-		const {wrapper} = await open('/upcoming', world)
-		world.fails = path => path === '/tasks'
-		await check(wrapper, 'Later')
-		expect(wrapper.find('[role="alert"]').exists()).toBe(true)
-		expect(shown(wrapper).map(each => each.split(' {')[0])).toEqual(['Later still'])
-	})
-
-	it('says so when nothing is coming up', async () => {
-		const {wrapper} = await open('/upcoming', {inbox: 1, lists: [taskList(1, 'Inbox')], tasks: []})
-		expect(wrapper.find('h2').text()).toBe('Nothing coming up')
-	})
-})
-
 describe('subtasks', () => {
 	/** The rows shown, each indented as deep as it is under others. */
 	const drawn = (wrapper: VueWrapper, within = 'section') => wrapper.findAll(`${within} li[data-task]`).map(each => '  '.repeat(Number(each.attributes('data-depth'))) + each.find('a').text())
@@ -1052,15 +1001,11 @@ describe('subtasks', () => {
 		expect(row(wrapper, 'Apples').find('input[type="checkbox"]').element).toHaveProperty('checked', false)
 	})
 
-	it('show under their parent in Today where both are due, and name it in Upcoming where only they are', async () => {
+	it('show under their parent in Today where both are due', async () => {
 		const world = groceries()
 		world.tasks.push(task(6, 'Skim', {due_date: '2026-12-18T00:00:00Z'}))
 		world.parents = {6: [1], 3: [1]}
 		const today = await open('/today', world)
 		expect(drawn(today.wrapper)).toEqual(['Milk', '  Skim'])
-		today.wrapper.unmount()
-		const upcoming = await open('/upcoming', world)
-		expect(drawn(upcoming.wrapper)).toEqual(['Apples'])
-		expect(row(upcoming.wrapper, 'Apples').find('[data-parent]').text()).toBe('↳ Milk')
 	})
 })

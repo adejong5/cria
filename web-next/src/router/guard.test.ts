@@ -42,7 +42,7 @@ describe('beforeSession', () => {
 
 describe('withSession', () => {
 	it('asks someone signed out to sign in, and remembers where they were going', () => {
-		expect(withSession(going('/upcoming?week=2'), false)).toEqual({go: 'to', to: {name: 'login', query: {next: '/upcoming?week=2'}}})
+		expect(withSession(going('/calendar?week=2'), false)).toEqual({go: 'to', to: {name: 'login', query: {next: '/calendar?week=2'}}})
 		expect(withSession(going('/'), false)).toEqual({go: 'to', to: {name: 'login', query: {}}})
 	})
 
@@ -52,11 +52,11 @@ describe('withSession', () => {
 	})
 
 	it('lets someone signed in through', () => {
-		expect(withSession(going('/upcoming'), true)).toEqual({go: 'on'})
+		expect(withSession(going('/calendar'), true)).toEqual({go: 'on'})
 	})
 
 	it('sends someone signed in on from the sign-in pages, but never off this site', () => {
-		expect(withSession(going('/login?next=/upcoming', {name: 'login', meta: {public: true}}), true)).toEqual({go: 'to', to: '/upcoming'})
+		expect(withSession(going('/login?next=/calendar', {name: 'login', meta: {public: true}}), true)).toEqual({go: 'to', to: '/calendar'})
 		expect(withSession(going('/login?next=//example.com', {name: 'login', meta: {public: true}}), true)).toEqual({go: 'to', to: '/'})
 		expect(withSession(going('/register', {name: 'register', meta: {public: true}}), true)).toEqual({go: 'to', to: '/'})
 	})

@@ -1,8 +1,5 @@
 <template>
-	<section class="mx-auto flex max-w-xl flex-col gap-4 px-4 py-8">
-		<h1 class="px-1 text-2xl font-semibold">
-			Ask
-		</h1>
+	<div class="flex flex-col gap-4">
 		<!-- Nothing is said to be missing before the server has said whether it is. -->
 		<template v-if="!known" />
 		<p
@@ -26,6 +23,7 @@
 					aria-label="A question about your tasks"
 					:maxlength="MAX_QUESTION"
 					:readonly="asking || writing"
+					autofocus
 					autocomplete="off"
 					enterkeyhint="search"
 				>
@@ -100,6 +98,7 @@
 						<RouterLink
 							:to="{name: 'task', params: {id: task.id}}"
 							class="flex min-h-tap flex-col justify-center rounded-card px-1 py-1.5 hover:bg-primary-soft"
+							@click="opening"
 						>
 							<span :class="task.done ? 'text-muted line-through' : ''">{{ task.title }}</span>
 							<span class="text-sm text-muted">{{ under(task) }}</span>
@@ -111,7 +110,7 @@
 				</p>
 			</div>
 		</template>
-	</section>
+	</div>
 </template>
 
 <script setup lang="ts">
@@ -126,11 +125,15 @@ import {useDictation} from '@/tasks/dictation'
 import {useNow} from '@/tasks/now'
 
 // A question about the person's tasks, answered by the server's language
-// model. The last answer is shown; nothing of it is kept.
+// model, in the dialog every screen opens (AskDialog). The last answer is
+// shown; nothing of it is kept.
 
 /** The longest question the server takes. */
 // The server's limit: ask.MaxQuestion.
 const MAX_QUESTION = 500
+
+/** `task`: a task of the answer is being opened. */
+const emit = defineEmits<{task: []}>()
 
 const {ready, known} = useAi()
 const {zone, today} = useNow()
@@ -144,7 +147,7 @@ const asking = ref(false)
 const problem = ref('')
 
 // A question keeps the model busy, which answers one at a time for
-// everyone: one whose asker has left the page is given up.
+// everyone: one whose asker has closed the dialog is given up.
 let gone = false
 const leaving = new AbortController()
 onBeforeUnmount(() => {
@@ -184,6 +187,16 @@ async function ask(): Promise<void> {
 		if (!gone) {
 			field.value?.focus()
 		}
+	}
+}
+
+/**
+ * A task of the answer is being opened here: not by a click that opens it
+ * elsewhere (a new tab, a new window), which the link leaves to the browser.
+ */
+function opening(event: MouseEvent): void {
+	if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+		emit('task')
 	}
 }
 

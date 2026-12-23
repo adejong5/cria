@@ -32,8 +32,8 @@ test('a wrong password is said, and nobody is signed in', async ({page}) => {
 
 test('a screen that needs a sign-in asks for one, and leads on to it after', async ({page}) => {
 	const person = await newPerson()
-	await page.goto('/upcoming')
+	await page.goto('/calendar')
 	await expect(page).toHaveURL(/\/login\?next=/)
 	await fillSignIn(page, person)
-	await expect(page.getByRole('heading', {level: 1, name: 'Upcoming'})).toBeVisible()
+	await expect(page.getByRole('heading', {level: 1, name: 'Calendar'})).toBeVisible()
 })

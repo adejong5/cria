@@ -19,17 +19,16 @@ The same menu makes a new list inside a list, edits its name, colour and group, 
 
 The Inbox isn't among the lists: it is the first entry of the navigation.
 
-## Inbox, Today and Upcoming
+## Inbox and Today
 
-Three screens in the new app show tasks without you picking a list:
+Two screens in the new app show tasks without you picking a list:
 
 - **Inbox** is the list a task goes to when you don't name another.
 - **Today** has what is due today in every list, and above it what is overdue, the longest overdue first.
-- **Upcoming** has what is due after today, under a heading for each day.
 
 "Today" is today where you are: the time zone of your account. A task with a time shows that time in your time zone. A task without one is due on its day wherever you read it, and shows no time.
 
-Today and Upcoming show your own tasks: the ones assigned to you, and the ones assigned to nobody. A task in a shared list that is assigned to someone else alone stays out of them, and is still in its list.
+Today shows your own tasks: the ones assigned to you, and the ones assigned to nobody. A task in a shared list that is assigned to someone else alone stays out of it, and is still in its list.
 
 On Today, the line at the top adds a task that is due today, to your inbox.
 

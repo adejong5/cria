@@ -32,7 +32,7 @@ describe('a task\'s panel whose code can\'t be loaded', () => {
 		await flushPromises()
 		const Screen = {template: '<i />'}
 		const router = createRouter({history: createMemoryHistory(), routes: [
-			...['today', 'inbox', 'upcoming', 'lists', 'more', 'about', 'login'].map(name => ({path: `/${name}`, name, component: Screen})),
+			...['today', 'inbox', 'calendar', 'lists', 'more', 'about', 'login'].map(name => ({path: `/${name}`, name, component: Screen})),
 			{path: '/about/look', name: 'look', component: Screen},
 			{path: '/lists/:id', name: 'list', component: Screen},
 			{path: '/labels', name: 'labels', component: Screen},

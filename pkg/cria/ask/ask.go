@@ -50,7 +50,7 @@ import (
 
 const (
 	// MaxQuestion is the longest question, in characters. The route's
-	// schema (cria_ai.go) and the app's field (AskPage.vue) say the same.
+	// schema (cria_ai.go) and the app's field (components/ask/AskPanel.vue) say the same.
 	MaxQuestion = 500
 	// maxTurns is how often the model is asked for one question: the
 	// last time it has no tools left, and has to answer.

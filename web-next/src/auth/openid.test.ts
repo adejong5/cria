@@ -16,7 +16,7 @@ describe('redirectUrl', () => {
 
 describe('an attempt', () => {
 	it('sends the browser to the provider with everything it needs, escaped', () => {
-		const url = new URL(beginOpenId(provider, '/upcoming'))
+		const url = new URL(beginOpenId(provider, '/calendar'))
 		expect(url.origin + url.pathname).toBe('https://id.example.com/authorize')
 		expect(url.searchParams.get('tenant')).toBe('a')
 		expect(url.searchParams.get('client_id')).toBe('cria')
@@ -28,7 +28,7 @@ describe('an attempt', () => {
 
 	it('goes only to a web address, and keeps nothing for an attempt it refuses', () => {
 		for (const auth_url of ['javascript:alert(1)', 'data:text/html,x', '', 'not an address', undefined]) {
-			expect(() => beginOpenId({...provider, auth_url}, '/upcoming', '123456'), String(auth_url)).toThrow('no web address')
+			expect(() => beginOpenId({...provider, auth_url}, '/calendar', '123456'), String(auth_url)).toThrow('no web address')
 		}
 		expect(sessionStorage.length).toBe(0)
 	})
@@ -40,23 +40,23 @@ describe('an attempt', () => {
 	})
 
 	it('ends with the state it began with, and where to go', () => {
-		const state = new URL(beginOpenId(provider, '/upcoming')).searchParams.get('state')
-		expect(endOpenId(state)).toEqual({ours: true, next: '/upcoming'})
+		const state = new URL(beginOpenId(provider, '/calendar')).searchParams.get('state')
+		expect(endOpenId(state)).toEqual({ours: true, next: '/calendar'})
 	})
 
 	it('ends once', () => {
-		const state = new URL(beginOpenId(provider, '/upcoming')).searchParams.get('state')
+		const state = new URL(beginOpenId(provider, '/calendar')).searchParams.get('state')
 		endOpenId(state)
 		expect(endOpenId(state)).toEqual({ours: false, next: '/'})
 	})
 
 	it('is not ours with another state, or none, or when none was begun', () => {
 		expect(endOpenId('anything')).toEqual({ours: false, next: '/'})
-		beginOpenId(provider, '/upcoming')
+		beginOpenId(provider, '/calendar')
 		expect(endOpenId('something else').ours).toBe(false)
-		beginOpenId(provider, '/upcoming')
+		beginOpenId(provider, '/calendar')
 		expect(endOpenId(undefined).ours).toBe(false)
-		beginOpenId(provider, '/upcoming')
+		beginOpenId(provider, '/calendar')
 		expect(endOpenId('').ours).toBe(false)
 	})
 })
@@ -110,13 +110,13 @@ describe('finishOpenId', () => {
 		const needed = async () => {
 			throw new ApiProblem(412, 'Invalid totp passcode.', CODE_NEEDED)
 		}
-		expect(await finishOpenId({provider: 'example', code: 'abc', refused: false, state: begun('/upcoming')}, needed))
-			.toEqual({is: 'code', next: '/upcoming', problem: ''})
+		expect(await finishOpenId({provider: 'example', code: 'abc', refused: false, state: begun('/calendar')}, needed))
+			.toEqual({is: 'code', next: '/calendar', problem: ''})
 	})
 
 	it('sends the kept authenticator code along with the next round, once', async () => {
 		const signInWith = vi.fn(async () => undefined)
-		await finishOpenId({provider: 'example', code: 'def', refused: false, state: begun('/upcoming', '123456')}, signInWith)
+		await finishOpenId({provider: 'example', code: 'def', refused: false, state: begun('/calendar', '123456')}, signInWith)
 		expect(signInWith).toHaveBeenCalledWith('example', 'def', redirectUrl('example'), '123456')
 		expect(takeTotp()).toBe('')
 	})
@@ -125,15 +125,15 @@ describe('finishOpenId', () => {
 		const wrong = async () => {
 			throw new ApiProblem(412, 'Invalid totp passcode.', CODE_NEEDED)
 		}
-		expect(await finishOpenId({provider: 'example', code: 'def', refused: false, state: begun('/upcoming', '000000')}, wrong))
-			.toEqual({is: 'code', next: '/upcoming', problem: 'Invalid totp passcode.'})
+		expect(await finishOpenId({provider: 'example', code: 'def', refused: false, state: begun('/calendar', '000000')}, wrong))
+			.toEqual({is: 'code', next: '/calendar', problem: 'Invalid totp passcode.'})
 	})
 
 	it('sends no code kept for an attempt that was given up at the provider', async () => {
 		// A code was entered, the browser went to the provider, and came back to the login page without one.
-		begun('/upcoming', '123456')
+		begun('/calendar', '123456')
 		const signInWith = vi.fn(async () => undefined)
-		await finishOpenId({provider: 'example', code: 'def', refused: false, state: begun('/upcoming')}, signInWith)
+		await finishOpenId({provider: 'example', code: 'def', refused: false, state: begun('/calendar')}, signInWith)
 		expect(signInWith).toHaveBeenCalledWith('example', 'def', redirectUrl('example'), undefined)
 	})
 

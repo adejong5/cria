@@ -30,14 +30,13 @@ const Screen = defineComponent({
 	},
 })
 
-async function open(path: string) {
-	server(home())
+async function open(path: string, world: World = home()) {
+	const sent = server(world)
 	await startSession()
 	await flushPromises()
 	const router = createRouter({history: createMemoryHistory(), routes: [
 		{path: '/today', name: 'today', component: Screen, meta: {needsPerson: true}},
 		{path: '/inbox', name: 'inbox', component: Screen},
-		{path: '/upcoming', name: 'upcoming', component: Screen},
 		{path: '/calendar', name: 'calendar', component: Screen},
 		{path: '/settings/calendar', name: 'calendar-settings', component: Screen},
 		{path: '/settings', name: 'settings', component: Screen},
@@ -65,7 +64,7 @@ async function open(path: string) {
 		await flushPromises()
 	}
 	await settled()
-	return {wrapper, router, settled}
+	return {wrapper, router, settled, sent}
 }
 
 const screen = (wrapper: ReturnType<typeof mount>) => wrapper.find('main [data-screen]').text()
@@ -94,12 +93,12 @@ describe('a task\'s panel in the layout', () => {
 	})
 
 	it('leaves the navigation on the screen that shows', async () => {
-		const {wrapper, router, settled} = await open('/upcoming')
+		const {wrapper, router, settled} = await open('/calendar')
 		const marked = () => wrapper.findAll('nav a').filter(link => link.classes().includes('bg-primary-soft')).map(link => link.text())
-		expect(marked()).toEqual(['Upcoming'])
+		expect(marked()).toEqual(['Calendar'])
 		await router.push('/tasks/5')
 		await settled()
-		expect(marked()).toEqual(['Upcoming'])
+		expect(marked()).toEqual(['Calendar'])
 	})
 
 	it('goes back to that screen when it is closed', async () => {
@@ -165,9 +164,148 @@ describe('a task\'s panel in the layout', () => {
 		const {wrapper, router, settled} = await open('/lists/2')
 		await router.push('/tasks/5')
 		await settled()
-		await router.push('/upcoming')
+		await router.push('/calendar')
 		await flushPromises()
 		expect(wrapper.find('[data-task-panel]').exists()).toBe(false)
-		expect(screen(wrapper)).toBe('upcoming /upcoming')
+		expect(screen(wrapper)).toBe('calendar /calendar')
+	})
+})
+
+describe('asking from every screen', () => {
+	beforeEach(() => {
+		// happy-dom has no modal dialogs.
+		HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
+			this.setAttribute('open', '')
+		}
+		HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
+			this.removeAttribute('open')
+		}
+	})
+
+	const answering = (): World => ({...home(), ai: {ready: true, answers: () => ({answer: 'One thing is left in House.', tasks: [{id: 5, title: 'Water the plants', list_id: 2, list: 'House', done: false}]})}})
+	const asked = (wrapper: ReturnType<typeof mount>) => wrapper.findAll('dialog[open]').filter(dialog => dialog.find('h2').text() === 'Ask')
+	const press = async (key: string, at: Element = document.body) => {
+		at.dispatchEvent(new KeyboardEvent('keydown', {key, bubbles: true, cancelable: true}))
+		await flushPromises()
+	}
+
+	it('has no button and no key where the server has no language model that answers', async () => {
+		for (const world of [home(), {...home(), ai: {ready: false}}]) {
+			const {wrapper} = await open('/lists/2', world)
+			expect(wrapper.find('[data-ask-open]').exists()).toBe(false)
+			// The round button is the one that adds, alone.
+			expect(wrapper.find('[data-quick-add]').exists()).toBe(true)
+			await press('a')
+			expect(asked(wrapper)).toHaveLength(0)
+			wrapper.unmount()
+			resetSession()
+		}
+	})
+
+	it('opens over the screen that shows: from the sidebar, and from the half of the round button that asks', async () => {
+		const {wrapper, router} = await open('/lists/2', answering())
+		const buttons = wrapper.findAll('[data-ask-open]')
+		expect(buttons.map(button => button.text() || button.attributes('aria-label'))).toEqual(['Ask', 'Ask about your tasks'])
+		for (const button of buttons) {
+			await button.trigger('click')
+			await flushPromises()
+			expect(asked(wrapper)).toHaveLength(1)
+			expect(asked(wrapper)[0]!.find('form input').attributes('aria-label')).toBe('A question about your tasks')
+			expect(screen(wrapper)).toBe('list /lists/2')
+			expect(router.currentRoute.value.fullPath).toBe('/lists/2')
+			await asked(wrapper)[0]!.find('button[aria-label="Close"]').trigger('click')
+			await flushPromises()
+			expect(asked(wrapper)).toHaveLength(0)
+		}
+		// The other half still adds.
+		await wrapper.find('[data-quick-add]').trigger('click')
+		await flushPromises()
+		expect(wrapper.find('dialog[open] h2').text()).toBe('Add a task')
+	})
+
+	it('opens with A, but not from a place that is typed in', async () => {
+		const {wrapper} = await open('/lists/2', answering())
+		const field = document.createElement('input')
+		document.body.append(field)
+		await press('a', field)
+		field.remove()
+		expect(asked(wrapper)).toHaveLength(0)
+		await press('A')
+		expect(asked(wrapper)).toHaveLength(1)
+	})
+
+	it('keeps the answer while one of its tasks is looked at', async () => {
+		const {wrapper, router, settled, sent} = await open('/lists/2', answering())
+		await press('a')
+		const dialog = asked(wrapper)[0]!
+		await dialog.find('form input').setValue('What is left in House?')
+		await dialog.find('form').trigger('submit')
+		await flushPromises()
+		expect(sent.filter(each => each.path === '/ai/ask')).toHaveLength(1)
+		expect(dialog.find('[data-ask="answer"]').text()).toBe('One thing is left in House.')
+
+		// A click that opens the task elsewhere (a new tab) leaves the dialog where it is.
+		await dialog.find('[data-ask-task="5"] a').trigger('click', {ctrlKey: true})
+		await settled()
+		expect(asked(wrapper)).toHaveLength(1)
+		expect(router.currentRoute.value.fullPath).toBe('/lists/2')
+
+		await dialog.find('[data-ask-task="5"] a').trigger('click')
+		await settled()
+		// The task's panel is part of the page, which is out of reach under a dialog: the dialog steps aside.
+		expect(panelTitle(wrapper)).toBe('Water the plants')
+		expect(asked(wrapper)).toHaveLength(0)
+		await wrapper.find('[data-task-panel] [data-close]').trigger('click')
+		await flushPromises()
+		expect(router.currentRoute.value.fullPath).toBe('/lists/2')
+		expect(asked(wrapper)[0]!.find('[data-ask="answer"]').text()).toBe('One thing is left in House.')
+
+		// Asked for while it had stepped aside, it is back with what it has.
+		await asked(wrapper)[0]!.find('[data-ask-task="5"] a').trigger('click')
+		await settled()
+		expect(asked(wrapper)).toHaveLength(0)
+		await wrapper.find('[data-ask-open]').trigger('click')
+		await flushPromises()
+		expect(asked(wrapper)[0]!.find('[data-ask="answer"]').text()).toBe('One thing is left in House.')
+		// And closed by the person, it stays closed when the task is.
+		await asked(wrapper)[0]!.find('button[aria-label="Close"]').trigger('click')
+		await wrapper.find('[data-task-panel] [data-close]').trigger('click')
+		await flushPromises()
+		expect(asked(wrapper)).toHaveLength(0)
+	})
+
+	it('steps aside for a task of the answer also when it was opened over a task, that one or another', async () => {
+		const {wrapper, router, settled} = await open('/tasks/6', answering())
+		await press('a')
+		await asked(wrapper)[0]!.find('form input').setValue('What is left in House?')
+		await asked(wrapper)[0]!.find('form').trigger('submit')
+		await flushPromises()
+		// Another task than the one that shows.
+		await asked(wrapper)[0]!.find('[data-ask-task="5"] a').trigger('click')
+		await settled()
+		expect(asked(wrapper)).toHaveLength(0)
+		expect(panelTitle(wrapper)).toBe('Water the plants')
+		// And the one that shows: the address stays as it is.
+		await wrapper.find('[data-ask-open]').trigger('click')
+		await flushPromises()
+		await asked(wrapper)[0]!.find('[data-ask-task="5"] a').trigger('click')
+		await settled()
+		expect(router.currentRoute.value.fullPath).toBe('/tasks/5')
+		expect(asked(wrapper)).toHaveLength(0)
+		await wrapper.find('[data-task-panel] [data-close]').trigger('click')
+		await flushPromises()
+		expect(asked(wrapper)[0]!.find('[data-ask="answer"]').text()).toBe('One thing is left in House.')
+	})
+
+	it('gives up what it has when it is closed', async () => {
+		const {wrapper} = await open('/lists/2', answering())
+		await press('a')
+		await asked(wrapper)[0]!.find('form input').setValue('What is left in House?')
+		await asked(wrapper)[0]!.find('form').trigger('submit')
+		await flushPromises()
+		await asked(wrapper)[0]!.find('button[aria-label="Close"]').trigger('click')
+		await flushPromises()
+		await press('a')
+		expect(asked(wrapper)[0]!.find('[data-ask="reply"]').exists()).toBe(false)
 	})
 })

@@ -518,7 +518,7 @@ function mayChange(subtask: Task): boolean {
 	if (subtask.project_id === task.value?.project_id) {
 		return mayWrite.value
 	}
-	// The same answer as its row has in Today and Upcoming.
+	// The same answer as its row has in Today.
 	return mayChangeTasks(lists.data.value?.find(each => each.id === subtask.project_id))
 }
 

@@ -193,11 +193,11 @@ export function useDoneTasks(list: MaybeRefOrGetter<number | undefined>, wanted:
 
 /**
  * Open tasks by when they are due, soonest first, in every list: `before`
- * a day (what is overdue), `on` it (Today), or `after` it (Upcoming).
+ * a day (what is overdue) or `on` it (Today).
  * Each is asked for by itself, so that what is due today doesn't wait
  * behind a long list of what is overdue.
  */
-export function useDueTasks(which: 'before' | 'on' | 'after', day: MaybeRefOrGetter<Day>, zone: MaybeRefOrGetter<string>) {
+export function useDueTasks(which: 'before' | 'on', day: MaybeRefOrGetter<Day>, zone: MaybeRefOrGetter<string>) {
 	settling(useQueryClient())
 	return useInfiniteQuery({
 		queryKey: computed(() => [...TASKS, 'due', which, toValue(day), toValue(zone)] as const),
@@ -205,7 +205,6 @@ export function useDueTasks(which: 'before' | 'on' | 'after', day: MaybeRefOrGet
 			const range = {
 				before: () => dueWithin(null, addDays(ofDay, -1), inZone),
 				on: () => dueWithin(ofDay, ofDay, inZone),
-				after: () => dueWithin(addDays(ofDay, 1), null, inZone),
 			}[which]()
 			return pageOf((await tasksList({query: {page: pageParam, filter: `${OPEN} && ${range}`, expand, sort_by: ['due_date', 'id'], order_by: ['asc', 'asc']}})).data)
 		},
@@ -633,7 +632,7 @@ export function useAddTask() {
 			if (labels?.some(each => typeof each === 'string')) {
 				void queries.invalidateQueries({queryKey: LABELS})
 			}
-			// A task with a date is on Today or Upcoming too. And it is added from any screen: one
+			// A task with a date is on Today or the calendar too. And it is added from any screen: one
 			// that shows now may list it by what it was given (a label's tasks, a saved filter).
 			const given = [...(labels?.length ? ['labels'] : []), ...(people?.length ? ['assignees'] : []), ...(priority ? ['priority'] : [])]
 			ended(queries, due || goesBy(queries, given) ? TASKS : ofList(list))
