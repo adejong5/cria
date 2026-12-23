@@ -939,10 +939,6 @@ func question(ctx context.Context, asked Asked, with options) (*Answer, error) {
 			spelled = true
 			said, err = spell(ctx, req, described)
 		}
-		// Still nothing, or nothing in a turn that isn't asked again.
-		if unread(said, err) && err != nil {
-			return nil, &ErrNotWorkedOut{}
-		}
 		if err != nil {
 			// The question's own time is up, and who asked is still there: the model took too long.
 			if errors.Is(err, context.DeadlineExceeded) && sender.Err() == nil {

@@ -117,10 +117,7 @@
 import {onBeforeUnmount, ref, useTemplateRef} from 'vue'
 import {RouterLink} from 'vue-router'
 import {ApiProblem, sayProblem} from '@/client/problem'
-
-/** The code of the API's error for a question the model made nothing of. */
-const NOT_WORKED_OUT = 90071
-import {type AnswerTask, askQuestion, type Reply, useAi} from '@/client/queries/ai'
+import {type AnswerTask, askQuestion, NOT_WORKED_OUT, type Reply, useAi} from '@/client/queries/ai'
 import CButton from '@/components/ui/CButton.vue'
 import MicButton from '@/components/ui/MicButton.vue'
 import {dayLabel, instantAt, timeIn} from '@/tasks/days'

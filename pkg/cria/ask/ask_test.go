@@ -538,7 +538,7 @@ func TestQuestion(t *testing.T) {
 
 		f.Set(func(f *aitest.Fake) { f.Status = http.StatusInternalServerError })
 		_, err = ask.Question(context.Background(), ask.Asked{Text: "x", User: me, Now: now, Zone: time.UTC})
-		require.ErrorAs(t, err, new(*ask.ErrNotWorkedOut), "a model server that fails, asked again too")
+		require.ErrorAs(t, err, new(*ai.ErrUnavailable), "a model server that fails, asked again too")
 		f.Set(func(f *aitest.Fake) { f.Status = http.StatusServiceUnavailable })
 		_, err = ask.Question(context.Background(), ask.Asked{Text: "x", User: me, Now: now, Zone: time.UTC})
 		require.ErrorAs(t, err, new(*ai.ErrUnavailable), "one that is not there")
