@@ -348,7 +348,7 @@ const tasksRead = computed(() => (preview.value?.more.length ?? 0) + 1)
 // What is said under the chips of what the model read.
 const aiSays = computed(() => {
 	const left = preview.value?.leftOut ?? []
-	const couldNot = left.length ? ` It couldn't use ${left.length > 1 ? `${left.slice(0, -1).join(', ')} and ${left.at(-1)}` : left[0]} it understood.` : ''
+	const couldNot = left.length ? ` It couldn't use ${listed(left)} it understood.` : ''
 	const tasks = tasksRead.value
 	return `${tasks > 1 ? `Read by AI as ${tasks} tasks. Check them, then add them.` : 'Read by AI. Check it, then add it.'}${couldNot}`
 })
@@ -439,12 +439,22 @@ watch(line, now => {
  * One request holds the time zone of the day, whether it has a time, and
  * the repeat: all of what was wanted of them is missing.
  */
-function sayUnsaved(dayAlone: boolean, repeats: boolean): string {
+function sayUnsaved(dayAlone: boolean, repeats: boolean, several = false): string {
+	// Of several it isn't said which: any of them can be the one.
+	if (several) {
+		const lost = dayAlone
+			? 'their day couldn\'t be saved for your time zone. They may show a day off somewhere else.'
+			: 'their time couldn\'t be saved. They show as due that day, without a time.'
+		return `The tasks were added, but for some of them ${lost}${repeats ? ' Their repeat wasn\'t saved either: open them to set it.' : ''}`
+	}
 	const lost = dayAlone
 		? 'its day couldn\'t be saved for your time zone. It may show a day off somewhere else.'
 		: 'its time couldn\'t be saved. It shows as due that day, without a time.'
 	return `The task was added, but ${lost}${repeats ? ' Its repeat wasn\'t saved either: open the task to set it.' : ''}`
 }
+
+/** Some things as they are listed in a sentence: "a, b and c". */
+const listed = (things: string[]) => things.length > 1 ? `${things.slice(0, -1).join(', ')} and ${things.at(-1)}` : things[0] ?? ''
 
 let gone = false
 onBeforeUnmount(() => {
@@ -643,7 +653,7 @@ async function submit(): Promise<void> {
 	let added = 0
 	// What of the saved ones the server didn't take: said whether or not a later one fails.
 	const missed = new Set<Missed>()
-	let unsaved = ''
+	let first: Saved | undefined
 	// Several are one change to the lists: they are asked for again once, after the last.
 	const release = several.hold()
 	try {
@@ -652,7 +662,7 @@ async function submit(): Promise<void> {
 			return
 		}
 		const list = saved.wanted.list
-		unsaved = sayUnsaved(saved.dayAlone, saved.repeats)
+		first = saved
 		const miss = (some: Missed[]) => some.forEach(each => missed.add(each))
 		miss((await adding.mutateAsync(saved.wanted)).missed)
 		// The further tasks of a sentence, one after the other. Each that is
@@ -689,13 +699,12 @@ async function submit(): Promise<void> {
 		if (gone) {
 			const after = preview.value?.more ?? []
 			const left = [line.value.trim(), ...after].map(title => `"${title}"`)
-			toasts.show(`${left.length > 1 ? `${left.slice(0, -1).join(', ')} and ${left.at(-1)} weren't` : `${left[0]} wasn't`} added. ${problem.value}`, {problem: true})
+			toasts.show(`${listed(left)} ${left.length > 1 ? 'weren\'t' : 'wasn\'t'} added. ${problem.value}`, {problem: true})
 		}
 	} finally {
 		release()
-		// Of several it isn't said which: any of them can be the one.
-		if (missed.has('day')) {
-			toasts.show(added > 1 ? 'Some of the tasks were added without their time or repeat. Open them to set it.' : unsaved, {problem: true})
+		if (missed.has('day') && first) {
+			toasts.show(sayUnsaved(first.dayAlone, first.repeats, added > 1), {problem: true})
 		}
 		if (missed.has('labels')) {
 			toasts.show(added > 1 ? 'Some of the tasks were added without all of their labels.' : 'The task was added, but not all of its labels.', {problem: true})

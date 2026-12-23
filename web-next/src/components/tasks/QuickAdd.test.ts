@@ -579,6 +579,17 @@ describe('the quick-add line, read by the server\'s language model', () => {
 		expect(toasts().at(-1)).toMatch(/^"Eggs" and "Soap" weren't added\. One task was added, this one wasn't\./)
 	})
 
+	it('says what several lost of their day as it says it of one', async () => {
+		const {wrapper} = await line({
+			...withAi({title: 'Milk', more_titles: ['Eggs'], due_date: '2026-12-24', left_out: []}),
+			refuses: path => path.endsWith('/schedule'),
+		})
+		await type(wrapper, 'add milk and eggs on thursday')
+		await ask(wrapper)
+		await add(wrapper)
+		expect(toasts()).toEqual(['The tasks were added, but for some of them their day couldn\'t be saved for your time zone. They may show a day off somewhere else.'])
+	})
+
 	it('doesn\'t say which of several lost its labels', async () => {
 		const {wrapper} = await line({
 			...withAi({title: 'Milk', more_titles: ['Eggs'], labels: [{id: 7, title: 'Errands'}], left_out: []}),
