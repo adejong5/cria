@@ -547,8 +547,6 @@ func TestQuestion(t *testing.T) {
 	})
 }
 
-// TestLiveQuestions is the test set for questions, against a real model:
-// see aitest.Live. The tasks are the fixtures'.
 // Now is a Tuesday, five past two; user 1 has said nothing of their hours,
 // which is asleep from ten to seven.
 func TestFreeTimes(t *testing.T) {
@@ -598,24 +596,40 @@ func TestFreeTimes(t *testing.T) {
 			free(t, `{"minutes":60,"to":"2026-12-22"}`))
 	})
 
+	t.Run("an hour when no length is said, and twice for a question at the most", func(t *testing.T) {
+		_, asked, err := talk(t, f, me, "when am I free?",
+			uses(`free_times {"to":"2026-12-22"}`, `free_times {"minutes":60,"from":"Friday"}`, `free_times {"to":"2026-12-22"}`, `free_times {"to":"2026-12-22"}`),
+			aitest.Text("Today.\nTASKS: none"))
+		require.NoError(t, err)
+		got := results(asked)
+		require.Len(t, got, 4)
+		const today = `{"minutes":60,"free":[{"day":"2026-12-22","weekday":"Tuesday","from":"15:00","to":"24:00"}]}`
+		assert.JSONEq(t, today, got[0])
+		assert.JSONEq(t, `{"error":"from is a day, as YYYY-MM-DD"}`, got[1], "what couldn't be read is not counted")
+		assert.JSONEq(t, today, got[2])
+		assert.JSONEq(t, `{"error":"free times were looked up for this question already: answer from those"}`, got[3])
+	})
+
 	t.Run("arguments that are none are said to the model, and nothing is looked up", func(t *testing.T) {
 		for arguments, problem := range map[string]string{
-			`{}`:                               "minutes is from 15 to 480",
-			`{"minutes":2000}`:                 "minutes is from 15 to 480",
-			`{"minutes":"long"}`:               "the arguments are not as the tool takes them",
-			`{"minutes":60,"from":"Friday"}`:   "from is a day, as YYYY-MM-DD",
-			`{"minutes":60,"to":"12/24"}`:      "to is a day, as YYYY-MM-DD",
-			`{"minutes":60,"to":"2026-12-01"}`: "to is the last day to look at: today or later, and not before from",
+			`{"minutes":5}`:                                        "minutes is from 15 to 480, and no more than there are between earliest and latest",
+			`{"minutes":2000}`:                                     "minutes is from 15 to 480, and no more than there are between earliest and latest",
+			`{"minutes":"long"}`:                                   "the arguments are not as the tool takes them",
+			`{"minutes":60,"from":"Friday"}`:                       "from is a day, as YYYY-MM-DD",
+			`{"minutes":60,"to":"12/24"}`:                          "to is a day, as YYYY-MM-DD",
+			`{"minutes":60,"to":"2026-12-01"}`:                     "to is the last day to look at: today or later, and not before from",
 			`{"minutes":60,"from":"2026-12-25","to":"2026-12-23"}`: "to is the last day to look at: today or later, and not before from",
 			`{"minutes":60,"earliest":"morning"}`:                  "earliest is an hour of the day, as HH:MM",
 			`{"minutes":60,"latest":"00:00"}`:                      "latest is an hour of the day, as HH:MM",
-			`{"minutes":180,"earliest":"09:00","latest":"10:00"}`:  "there are fewer than the minutes asked for between earliest and latest",
+			`{"minutes":180,"earliest":"09:00","latest":"10:00"}`:  "minutes is from 15 to 480, and no more than there are between earliest and latest",
 		} {
 			assert.JSONEq(t, fmt.Sprintf(`{"error":%q}`, problem), free(t, arguments), arguments)
 		}
 	})
 }
 
+// TestLiveQuestions is the test set for questions, against a real model:
+// see aitest.Live. The tasks are the fixtures'.
 func TestLiveQuestions(t *testing.T) {
 	aitest.Live(t)
 	db.LoadAndAssertFixtures(t)

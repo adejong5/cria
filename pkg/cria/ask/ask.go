@@ -61,8 +61,11 @@ const (
 	// maxNamed how many an answer may name.
 	maxFound = 20
 	maxNamed = 30
-	// maxFree is how many free times one asking gives the model.
-	maxFree = 20
+	// maxFree is how many free times one asking gives the model, and
+	// maxFreeCalls how often it may ask for them in one question: each
+	// asking reads the person's calendars, and counts as a time found.
+	maxFree      = 20
+	maxFreeCalls = 2
 	// longAgo is the year before which nothing was finished here.
 	longAgo = 2000
 	// How much of a task's writing goes to the model, in characters.
@@ -274,9 +277,9 @@ func tools(known *has) []ai.Tool {
 		},
 		{
 			Name:        "free_times",
-			Description: fmt.Sprintf("Finds when the asker is free for something that takes a while: the times nothing is in their calendar, no task of theirs is planned, and that are outside the hours they keep free of tasks. Returns the first %d free times of that length or longer, each with its day and from when to when.", maxFree),
+			Description: fmt.Sprintf("Finds when the asker is free for something that takes a while: the times nothing is in their calendar, no task of theirs is planned, and that are outside the hours they keep free of tasks. Returns the first %d free times of that length or longer, each with its day and from when to when. It can be used %d times for a question: ask for all the days at once.", maxFree, maxFreeCalls),
 			Parameters: map[string]any{"type": "object", "required": []string{"minutes"}, "properties": map[string]any{
-				"minutes":  map[string]any{"type": "integer", "description": fmt.Sprintf("How long the thing takes, in minutes, from %d to %d. Three hours is 180.", findtime.MinMinutes, findtime.MaxMinutes)},
+				"minutes":  map[string]any{"type": "integer", "description": fmt.Sprintf("How long the thing takes, in minutes, from %d to %d. Three hours is 180. An hour when nothing says how long.", findtime.MinMinutes, findtime.MaxMinutes)},
 				"from":     day("The first day to look at. Leave out for today"),
 				"to":       day("The last day to look at. Leave out for a week from the first. At most two weeks from today"),
 				"earliest": text("Only for something that needs a time of day, like daylight: no time starts before this hour, as HH:MM."),
@@ -329,6 +332,8 @@ type looking struct {
 	// room how many they may.
 	given int
 	room  int
+	// freeCalls is how often free times were looked up so far.
+	freeCalls int
 }
 
 // listsOf are the titles of the lists that tasks are in. The tasks were
@@ -618,10 +623,10 @@ func clock(said string) (minutes int, ok bool) {
 // is when, and nothing of what the rest of their days is taken by.
 func (l *looking) free(ctx context.Context, q *wanted) any {
 	problem := func(what string) any { return map[string]string{"error": what} }
-	asked := findtime.FreeAsked{User: l.asked.User, Now: l.asked.Now, Zone: l.asked.Zone, Minutes: q.Minutes}
-	if q.Minutes < findtime.MinMinutes || q.Minutes > findtime.MaxMinutes {
-		return problem(fmt.Sprintf("minutes is from %d to %d", findtime.MinMinutes, findtime.MaxMinutes))
+	if l.freeCalls == maxFreeCalls {
+		return problem("free times were looked up for this question already: answer from those")
 	}
+	asked := findtime.FreeAsked{User: l.asked.User, Now: l.asked.Now, Zone: l.asked.Zone, Minutes: q.Minutes}
 	if q.From != "" {
 		day, err := time.ParseInLocation(time.DateOnly, q.From, l.asked.Zone)
 		if err != nil {
@@ -651,19 +656,26 @@ func (l *looking) free(ctx context.Context, q *wanted) any {
 			return problem("latest is an hour of the day, as HH:MM")
 		}
 	}
-	if asked.Latest != 0 && asked.Latest-asked.Earliest < q.Minutes {
-		return problem("there are fewer than the minutes asked for between earliest and latest")
-	}
+	// Counted once the arguments read: what the model has to say again costs nothing.
+	l.freeCalls++
 	found, err := findtime.FreeOf(ctx, asked)
 	if err != nil {
 		var often *findtime.ErrTooOften
-		if errors.As(err, &often) {
+		var length *findtime.ErrInvalidLength
+		switch {
+		case errors.As(err, &often):
 			return problem("free times were looked up too often for now: say that it can be asked again in a few minutes")
+		case errors.As(err, &length):
+			// The one place that says what a length is: FreeOf.
+			return problem(fmt.Sprintf("minutes is from %d to %d, and no more than there are between earliest and latest", findtime.MinMinutes, findtime.MaxMinutes))
+		case ctx.Err() != nil:
+			// The question's time is up, or who asked has left: nothing failed.
+			return problem("the free times couldn't be looked up")
 		}
 		log.Errorf("[Cria AI] Looking up free times for a question failed: %s", err)
 		return problem("the free times couldn't be looked up")
 	}
-	out := &freeTimes{Minutes: q.Minutes, Free: []freeTime{}}
+	out := &freeTimes{Minutes: found.Minutes, Free: []freeTime{}}
 	if !found.CalendarSeen {
 		out.Calendar = "not looked at: no Google calendar is linked, or it couldn't be read. The times are free by the person's tasks and hours only."
 	}

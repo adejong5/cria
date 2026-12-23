@@ -51,8 +51,10 @@ type Stretch struct {
 type Free struct {
 	// Stretches are the free times of the length asked for or longer, in order.
 	Stretches []Stretch
-	// From and To are the stretch that was looked in.
+	// From and To are the stretch that was looked in, and Minutes the
+	// least a time in it is long.
 	From, To time.Time
+	Minutes  int
 	// CalendarSeen is false when the person's Google calendars couldn't be
 	// looked at: none is linked, or Google didn't answer.
 	CalendarSeen bool
@@ -87,7 +89,7 @@ func FreeOf(ctx context.Context, asked FreeAsked) (*Free, error) {
 	if to.After(latest) {
 		to = latest
 	}
-	out := &Free{Stretches: []Stretch{}, From: from, To: to, CalendarSeen: true}
+	out := &Free{Stretches: []Stretch{}, From: from, To: to, Minutes: asked.Minutes, CalendarSeen: true}
 	if to.Sub(from) < length {
 		return out, nil
 	}
