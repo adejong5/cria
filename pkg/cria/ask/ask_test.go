@@ -547,8 +547,8 @@ func TestQuestion(t *testing.T) {
 	})
 }
 
-// Now is a Tuesday, five past two; user 1 has said nothing of their hours,
-// which is asleep from ten to seven.
+// Now is a Tuesday, five past two. User 1 has said nothing of their hours,
+// which is asleep from ten to seven, until a test has them up late.
 func TestFreeTimes(t *testing.T) {
 	db.LoadAndAssertFixtures(t)
 	f := aitest.Start(t)
@@ -586,28 +586,27 @@ func TestFreeTimes(t *testing.T) {
 		assert.Equal(t, struct{ Day, From, To string }{"2026-12-29", "07:00", "15:00"}, got.Free[7])
 		assert.False(t, got.More)
 
-		// Someone who is up until midnight.
-		s := db.NewSession()
-		_, err := s.Insert(&findtime.Hours{UserID: 1, SleepFrom: 0, SleepTo: 7 * 60, WorkFrom: 9 * 60, WorkTo: 17 * 60, WorkDays: []int{}, SharedWith: []string{}})
-		require.NoError(t, err)
-		require.NoError(t, s.Commit())
-		s.Close()
+		upLate(t)
 		assert.JSONEq(t, `{"minutes":60,"free":[{"day":"2026-12-22","weekday":"Tuesday","from":"15:00","to":"24:00"}]}`,
 			free(t, `{"minutes":60,"to":"2026-12-22"}`))
 	})
 
 	t.Run("an hour when no length is said, and twice for a question at the most", func(t *testing.T) {
+		upLate(t)
+		// Two turns: a turn has four tools at the most.
 		_, asked, err := talk(t, f, me, "when am I free?",
-			uses(`free_times {"to":"2026-12-22"}`, `free_times {"minutes":60,"from":"Friday"}`, `free_times {"to":"2026-12-22"}`, `free_times {"to":"2026-12-22"}`),
+			uses(`free_times {"to":"2026-12-22"}`, `free_times {"minutes":60,"from":"Friday"}`, `free_times {"minutes":5}`),
+			uses(`free_times {"to":"2026-12-22"}`, `free_times {"to":"2026-12-22"}`),
 			aitest.Text("Today.\nTASKS: none"))
 		require.NoError(t, err)
 		got := results(asked)
-		require.Len(t, got, 4)
+		require.Len(t, got, 5)
 		const today = `{"minutes":60,"free":[{"day":"2026-12-22","weekday":"Tuesday","from":"15:00","to":"24:00"}]}`
 		assert.JSONEq(t, today, got[0])
 		assert.JSONEq(t, `{"error":"from is a day, as YYYY-MM-DD"}`, got[1], "what couldn't be read is not counted")
-		assert.JSONEq(t, today, got[2])
-		assert.JSONEq(t, `{"error":"free times were looked up for this question already: answer from those"}`, got[3])
+		assert.Contains(t, got[2], "minutes is from 15 to 480", "nor is a length that is none")
+		assert.JSONEq(t, today, got[3])
+		assert.JSONEq(t, `{"error":"free times were looked up for this question already: answer from those"}`, got[4])
 	})
 
 	t.Run("arguments that are none are said to the model, and nothing is looked up", func(t *testing.T) {
@@ -629,6 +628,18 @@ func TestFreeTimes(t *testing.T) {
 			assert.JSONEq(t, fmt.Sprintf(`{"error":%q}`, problem), free(t, arguments), arguments)
 		}
 	})
+}
+
+// upLate has user 1 up until midnight, whatever they said before.
+func upLate(t *testing.T) {
+	t.Helper()
+	s := db.NewSession()
+	defer s.Close()
+	_, err := s.Where("user_id = ?", 1).Delete(&findtime.Hours{})
+	require.NoError(t, err)
+	_, err = s.Insert(&findtime.Hours{UserID: 1, SleepFrom: 0, SleepTo: 7 * 60, WorkFrom: 9 * 60, WorkTo: 17 * 60, WorkDays: []int{}, SharedWith: []string{}})
+	require.NoError(t, err)
+	require.NoError(t, s.Commit())
 }
 
 // TestLiveQuestions is the test set for questions, against a real model:

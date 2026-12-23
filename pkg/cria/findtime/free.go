@@ -65,19 +65,13 @@ type Free struct {
 // Nothing of anyone else is looked at. It counts as having a time found
 // (ErrTooOften): each asking reads the person's calendars.
 func FreeOf(ctx context.Context, asked FreeAsked) (*Free, error) {
-	if asked.Minutes == 0 {
-		asked.Minutes = DefaultMinutes
-	}
-	if asked.Minutes < MinMinutes || asked.Minutes > MaxMinutes {
-		return nil, &ErrInvalidLength{}
+	length, err := lengthOf(&asked.Minutes, &asked.Zone)
+	if err != nil {
+		return nil, err
 	}
 	if asked.Earliest < 0 || asked.Latest > 24*60 || (asked.Latest != 0 && asked.Latest-asked.Earliest < asked.Minutes) {
 		return nil, &ErrInvalidLength{}
 	}
-	if asked.Zone == nil {
-		asked.Zone = time.UTC
-	}
-	length := time.Duration(asked.Minutes) * time.Minute
 	from, to, _ := window(asked.Now, asked.Zone, time.Time{}, asked.Zone, false, length)
 	latest := from.Add(maxHorizon)
 	if asked.From.After(from) {

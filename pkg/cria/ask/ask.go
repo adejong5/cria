@@ -673,7 +673,8 @@ func (l *looking) free(ctx context.Context, q *wanted) any {
 		case errors.As(err, &often):
 			return problem("free times were looked up too often for now: say that it can be asked again in a few minutes")
 		case errors.As(err, &length):
-			// The one place that says what a length is: FreeOf.
+			// The one place that says what a length is: FreeOf. Nothing was looked up.
+			l.freeCalls--
 			return problem(fmt.Sprintf("minutes is from %d to %d, and no more than there are between earliest and latest", findtime.MinMinutes, findtime.MaxMinutes))
 		case ctx.Err() != nil:
 			// The question's time is up, or who asked has left: nothing failed.
