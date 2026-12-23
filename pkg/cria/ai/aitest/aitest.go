@@ -24,8 +24,10 @@ import (
 	"os"
 	"reflect"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"code.vikunja.io/api/pkg/cria/ai"
 )
@@ -164,6 +166,9 @@ const (
 //	CRIA_AI_LIVE_URL=http://127.0.0.1:11434 CRIA_AI_LIVE_MODEL=<model> go test ./pkg/cria/... -run Live -v
 //
 // CRIA_AI_LIVE_CONTEXT=<tokens> also names the context to ask for.
+// A test that calls Pace waits half a minute after every
+// CRIA_AI_LIVE_BATCH items of its set: a model server that others use
+// too is given room between them.
 func Live(t testing.TB) {
 	t.Helper()
 	base, model := os.Getenv(LiveURL), os.Getenv(LiveModel)
@@ -213,4 +218,49 @@ func (s *Score) Check(what string, want, got any) {
 		return
 	}
 	s.t.Logf("WRONG %s: wanted %v, got %v", what, want, got)
+}
+
+// LiveBatch names how many items of its set a live test asks before it waits.
+const LiveBatch = "CRIA_AI_LIVE_BATCH"
+
+// livePause is how long a live test waits between batches.
+const livePause = 30 * time.Second
+
+// Pace is called by a live test before each item of its set, with how
+// many it has asked so far: after every CRIA_AI_LIVE_BATCH of them it
+// waits, for a small server to catch its breath. The waiting is here and
+// not where the request is sent: there the time the model has to answer
+// is already running.
+func Pace(t testing.TB, asked int) {
+	t.Helper()
+	batch, err := strconv.Atoi(os.Getenv(LiveBatch))
+	if err != nil || batch < 1 || asked == 0 || asked%batch != 0 {
+		return
+	}
+	time.Sleep(livePause)
+}
+
+// LivePart names the part of a set a live test asks: "1-25" is its first
+// twenty-five, counted from one.
+const LivePart = "CRIA_AI_LIVE_PART"
+
+// Part is the part of a test set that is asked: all of it, or what
+// CRIA_AI_LIVE_PART names, for a set that is run a batch at a time.
+func Part[T any](t testing.TB, all []T) []T {
+	t.Helper()
+	named := os.Getenv(LivePart)
+	if named == "" {
+		return all
+	}
+	first, last, _ := strings.Cut(named, "-")
+	from, errFrom := strconv.Atoi(first)
+	to, errTo := strconv.Atoi(last)
+	if errFrom != nil || errTo != nil || from < 1 || to < from {
+		t.Fatalf("%s is %q: wanted a part like 1-25", LivePart, named)
+	}
+	// A part with nothing in it would pass as a score of 0 of 0.
+	if from > len(all) {
+		t.Fatalf("%s is %q: the set has %d", LivePart, named, len(all))
+	}
+	return all[from-1 : min(to, len(all))]
 }
