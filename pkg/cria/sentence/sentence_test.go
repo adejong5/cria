@@ -164,7 +164,8 @@ func TestRead(t *testing.T) {
 
 		got = read(t, "no title", map[string]any{"title": "", "more_titles": []string{"Flour"}})
 		assert.Equal(t, "no title", got.Title)
-		assert.Equal(t, []string{"Flour"}, got.MoreTitles)
+		assert.Empty(t, got.MoreTitles, "the sentence is the title, and has them in it")
+		assert.Equal(t, []string{sentence.FieldTitle, sentence.FieldMoreTitles}, got.LeftOut)
 	})
 
 	t.Run("the list", func(t *testing.T) {

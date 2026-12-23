@@ -546,6 +546,19 @@ describe('the quick-add line, read by the server\'s language model', () => {
 		expect(toasts()).toEqual(['3 tasks added to House'])
 	})
 
+	it('says what the server didn\'t take of the saved ones when a later one fails', async () => {
+		let asked = 0
+		const {wrapper} = await line({
+			...withAi({title: 'Milk', more_titles: ['Eggs'], labels: [{id: 7, title: 'Errands'}], left_out: []}),
+			refuses: (path, method) => path.endsWith('/labels/bulk') || (method === 'POST' && path === '/projects/2/tasks' && ++asked === 2),
+		})
+		await type(wrapper, 'add milk and eggs, errands')
+		await ask(wrapper)
+		await add(wrapper)
+		expect(value(wrapper)).toBe('Eggs')
+		expect(toasts()).toEqual(['The task was added, but not all of its labels.'])
+	})
+
 	it('keeps what is not saved yet when one of several can\'t be added', async () => {
 		let asked = 0
 		const {wrapper, sent} = await line({

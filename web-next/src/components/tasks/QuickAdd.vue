@@ -129,7 +129,7 @@ import {canRecord, MicRefused, record, type Recording} from '@/tasks/recorder'
 import {useLabels} from '@/client/queries/labels'
 import {takesTasks, useLists} from '@/client/queries/lists'
 import {useListPeople} from '@/client/queries/people'
-import {type Added, useAddTask} from '@/client/queries/tasks'
+import {type Added, type Missed, useAddingSeveral, useAddTask} from '@/client/queries/tasks'
 import {asHtml} from '@/comments/text'
 import CButton from '@/components/ui/CButton.vue'
 import CChip from '@/components/ui/CChip.vue'
@@ -214,6 +214,7 @@ const {zone, today} = useNow()
 const lists = useLists()
 const toasts = useToasts()
 const adding = useAddTask()
+const several = useAddingSeveral()
 const {ready: aiReady, speech} = useAi()
 // Where the server writes down what is said, and this browser can record it.
 const canSay = computed(() => speech.value && canRecord())
@@ -638,13 +639,19 @@ async function submit(): Promise<void> {
 	problem.value = ''
 	// How many tasks are saved so far: a sentence can be several.
 	let added = 0
+	// What of the saved ones the server didn't take: said whether or not a later one fails.
+	const missed: Missed[] = []
+	let unsaved = ''
+	// Several are one change to the lists: they are asked for again once, after the last.
+	const release = several.hold()
 	try {
 		const saved = preview.value ? savedOfPreview(preview.value, goesTo.value, line.value.trim()) : await savedOfLine()
 		if (!saved) {
 			return
 		}
 		const list = saved.wanted.list
-		const missed = [...(await adding.mutateAsync(saved.wanted)).missed]
+		unsaved = sayUnsaved(saved.dayAlone, saved.repeats)
+		missed.push(...(await adding.mutateAsync(saved.wanted)).missed)
 		// The further tasks of a sentence, one after the other. Each that is
 		// saved leaves the line: if one fails, what isn't saved yet is what is left there.
 		added = 1
@@ -662,12 +669,6 @@ async function submit(): Promise<void> {
 		}
 		preview.value = null
 		line.value = ''
-		if (missed.includes('day')) {
-			toasts.show(sayUnsaved(saved.dayAlone, saved.repeats), {problem: true})
-		}
-		if (missed.includes('labels')) {
-			toasts.show('The task was added, but not all of its labels.', {problem: true})
-		}
 		if (!missed.length && (props.says || list !== props.list || added > 1)) {
 			const where = (lists.data.value ?? []).find(each => each.id === list)
 			const inbox = list === user.value?.settings?.default_project_id
@@ -686,6 +687,13 @@ async function submit(): Promise<void> {
 			toasts.show(`"${line.value.trim()}" wasn't added. ${problem.value}`, {problem: true})
 		}
 	} finally {
+		release()
+		if (missed.includes('day')) {
+			toasts.show(unsaved, {problem: true})
+		}
+		if (missed.includes('labels')) {
+			toasts.show('The task was added, but not all of its labels.', {problem: true})
+		}
 		busy.value = false
 		field.value?.focus()
 	}

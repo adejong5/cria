@@ -444,8 +444,14 @@ func check(known *Known, defaultList int64, text string, model *said, now time.T
 		leaveOut(FieldTitle)
 	}
 	// The further tasks, each once: a model that repeats itself makes no task twice.
+	// None beside a title that is the whole sentence: they are in it already.
+	further := model.More
+	if slices.Contains(out.LeftOut, FieldTitle) && len(further) > 0 {
+		further = nil
+		leaveOut(FieldMoreTitles)
+	}
 	had := []string{strings.ToLower(out.Title)}
-	for _, more := range model.More {
+	for _, more := range further {
 		title := ai.Cut(strings.Join(strings.Fields(more), " "), maxTitle)
 		if title == "" || slices.Contains(had, strings.ToLower(title)) {
 			continue
