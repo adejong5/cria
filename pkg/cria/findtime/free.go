@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"code.vikunja.io/api/pkg/db"
+	"code.vikunja.io/api/pkg/log"
 	"code.vikunja.io/api/pkg/models"
 	"code.vikunja.io/api/pkg/user"
 
@@ -281,17 +282,23 @@ const listsRead = 1000
 
 // givenTasksBy says of someone whether who asks could give them a task:
 // whether that person can see one of the lists who asks can add tasks to.
-// Of the lists of who asks no more are read than listsRead: who has more
-// may be said no of, and nothing of the other's is looked at then.
+// The lists are read the way the app's own are, which reads more of each
+// than its id: that is the one place that says which lists a person sees
+// and may add to. Of the lists of who asks no more are read than
+// listsRead: who has more may be said no of, which is noted, and nothing
+// of the other's is looked at then.
 func givenTasksBy(s *xorm.Session, asker *user.User) func(*user.User) (bool, error) {
 	// Read when the first person is asked about: most questions name nobody who shares.
 	var writable []int64
 	read := false
 	return func(person *user.User) (bool, error) {
 		if !read {
-			found, _, _, err := (&models.Project{Expand: models.ProjectExpandableRights}).ReadAll(s, asker, "", 1, listsRead)
+			found, _, total, err := (&models.Project{Expand: models.ProjectExpandableRights}).ReadAll(s, asker, "", 1, listsRead)
 			if err != nil {
 				return false, fmt.Errorf("the lists of user %d: %w", asker.ID, err)
+			}
+			if total > listsRead {
+				log.Warningf("[Cria AI] User %d has %d lists: whether someone can be given a task by them is said by the first %d", asker.ID, total, listsRead)
 			}
 			lists, ok := found.([]*models.Project)
 			if !ok {

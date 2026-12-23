@@ -699,9 +699,11 @@ func (l *looking) freeAsked(q *wanted) (asked findtime.FreeAsked, wrong string) 
 	if q.Daylight && q.Earliest == "" && q.Latest == "" {
 		asked.Earliest, asked.Latest = lightFrom, lightTo
 	}
+	// What is a name, and whose it is, is findtime's to say: here only
+	// that "me" is who asks, and that nothing else than a name goes on.
 	for _, who := range q.With {
 		who = strings.TrimSpace(who)
-		if strings.EqualFold(who, "me") {
+		if who == "" || strings.EqualFold(who, "me") {
 			continue
 		}
 		if !plain.MatchString(who) {
