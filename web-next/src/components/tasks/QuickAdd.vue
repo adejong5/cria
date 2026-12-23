@@ -18,20 +18,13 @@
 				autocomplete="off"
 				enterkeyhint="done"
 			>
-			<!-- Where the server can write down what is said: tap, say it, tap. -->
-			<CButton
+			<MicButton
 				v-if="canSay && !preview"
-				:look="listening ? 'danger' : 'quiet'"
-				:busy="writing"
+				:listening="listening"
+				:writing="writing"
 				:disabled="busy && !writing"
-				:aria-label="listening ? 'Stop, I\'m done' : 'Say it'"
-				:title="listening ? 'Stop, I\'m done' : 'Say it'"
-				:aria-pressed="listening"
-				data-ai="mic"
 				@click="mic"
-			>
-				<MicIcon class="size-5" />
-			</CButton>
+			/>
 			<!-- Where the server has a language model: it reads the line, said the way anyone would say it. -->
 			<CButton
 				v-if="aiReady && !preview"
@@ -125,9 +118,9 @@
 import {computed, onBeforeUnmount, ref, useId, useTemplateRef, watch} from 'vue'
 import {useSession} from '@/auth/session'
 import {sayProblem} from '@/client/problem'
-import {readSentence, type Sentence, transcribe, useAi} from '@/client/queries/ai'
-import MicIcon from '@/components/ui/MicIcon.vue'
-import {canRecord, MicRefused, record, type Recording} from '@/tasks/recorder'
+import {readSentence, type Sentence, useAi} from '@/client/queries/ai'
+import MicButton from '@/components/ui/MicButton.vue'
+import {useDictation} from '@/tasks/dictation'
 import {useLabels} from '@/client/queries/labels'
 import {takesTasks, useLists} from '@/client/queries/lists'
 import {useListPeople} from '@/client/queries/people'
@@ -207,9 +200,6 @@ const preview = ref<Sentence | null>(null)
 // The line as it was typed before the model read it: to go back to.
 const typed = ref('')
 const asking = ref(false)
-// The microphone is on, and then: what was said is being written down.
-const listening = ref(false)
-const writing = ref(false)
 
 const {user} = useSession()
 const {zone, today} = useNow()
@@ -217,9 +207,7 @@ const lists = useLists()
 const toasts = useToasts()
 const adding = useAddTask()
 const several = useAddingSeveral()
-const {ready: aiReady, speech} = useAi()
-// Where the server writes down what is said, and this browser can record it.
-const canSay = computed(() => speech.value && canRecord())
+const {ready: aiReady} = useAi()
 
 const style = computed(() => styleOf(user.value?.settings?.frontend_settings))
 const listPrefix = computed(() => prefixesOf(style.value)?.project ?? '')
@@ -485,83 +473,26 @@ async function askAi(): Promise<void> {
 	}
 }
 
-let recording: Recording | null = null
-let starting = false
-onBeforeUnmount(() => {
-	recording?.cancel()
-	recording = null
-})
-
-/** The microphone's button: starts listening, and when it listens, takes what was said. */
-async function mic(): Promise<void> {
-	if (listening.value) {
-		return heard()
-	}
-	if (busy.value || starting) {
-		return
-	}
-	starting = true
-	problem.value = ''
-	try {
-		const started = await record(() => void heard())
-		// Since the browser asked whether it may listen, the line is gone,
-		// or a task is being added: nobody would take what is said.
-		if (gone || busy.value) {
-			started.cancel()
-			return
+// The line can be said. What was said goes after what the line has
+// already, and where the server has a language model, it reads the line next.
+const {can: canSay, listening, writing, mic} = useDictation({
+	blocked: () => busy.value,
+	says: text => {
+		problem.value = text
+	},
+	// The line stays as it is while what was said is written down.
+	writes: on => {
+		busy.value = on
+	},
+	heard: async text => {
+		line.value = [line.value.trim(), text].filter(Boolean).join(' ')
+		if (aiReady.value) {
+			await askAi()
+		} else {
+			field.value?.focus()
 		}
-		recording = started
-		listening.value = true
-	} catch (error) {
-		problem.value = error instanceof MicRefused
-			? 'The microphone is blocked for this site. Allow it in the browser\'s settings, then try again.'
-			: 'The microphone couldn\'t be used.'
-	} finally {
-		starting = false
-	}
-}
-
-/**
- * Ends listening and has the server write down what was said. That goes
- * after what the line has already, and where the server has a language
- * model, it reads the line next.
- */
-async function heard(): Promise<void> {
-	const taken = recording
-	if (!taken || busy.value) {
-		return
-	}
-	recording = null
-	listening.value = false
-	busy.value = true
-	writing.value = true
-	let text: string
-	try {
-		// A clip with nothing in it (two quick taps) is not sent: nothing was heard.
-		const clip = await taken.stop()
-		text = clip.size ? await transcribe(clip) : ''
-	} catch (error) {
-		problem.value = `${sayProblem(error, 'What you said couldn\'t be written down.')} You can type it instead.`
-		return
-	} finally {
-		busy.value = false
-		writing.value = false
-	}
-	// The line went away while it was written down: nobody is there to read it to.
-	if (gone) {
-		return
-	}
-	if (!text) {
-		problem.value = 'Nothing was heard. Try again, a little closer to the microphone.'
-		return
-	}
-	line.value = [line.value.trim(), text].filter(Boolean).join(' ')
-	if (aiReady.value) {
-		await askAi()
-	} else {
-		field.value?.focus()
-	}
-}
+	},
+})
 
 /** Away with what the model read: the line is what was typed again, read the quick way. */
 function backToTyped(): void {
