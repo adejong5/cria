@@ -99,6 +99,15 @@ func TestFreeOf(t *testing.T) {
 		assert.Len(t, got.Stretches, 15)
 	})
 
+	t.Run("late in the day, a day that is over before a time could start", func(t *testing.T) {
+		findtime.ForgetAsks()
+		got, err := findtime.FreeOf(context.Background(), findtime.FreeAsked{User: me, Now: at(22, 23, 40), Zone: time.UTC, Minutes: 60, To: at(23, 0, 0)})
+		require.NoError(t, err)
+		assert.Empty(t, got.Stretches)
+		assert.Equal(t, at(23, 0, 30), got.From)
+		assert.Equal(t, got.From, got.To, "never to before from")
+	})
+
 	t.Run("a planned task and the person's own hours take their time", func(t *testing.T) {
 		// Task 30 is given to users 1 and 2.
 		plan(t, 30, at(23, 10, 0), true)

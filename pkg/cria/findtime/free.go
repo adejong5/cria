@@ -101,6 +101,11 @@ func FreeOf(ctx context.Context, asked FreeAsked) (*Free, error) {
 	if to.After(latest) {
 		to = latest
 	}
+	// Late in a day, the last day asked for can be over before the first
+	// time could start: nothing is looked at, from then to then.
+	if to.Before(from) {
+		to = from
+	}
 	out := &Free{Stretches: []Stretch{}, From: from, To: to, Minutes: asked.Minutes, CalendarSeen: true}
 	if to.Sub(from) < length {
 		return out, nil

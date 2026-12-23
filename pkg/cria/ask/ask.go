@@ -709,12 +709,17 @@ func (l *looking) free(ctx context.Context, q *wanted) any {
 // freeFound is what was found free, as the model is given it: by the day
 // and the clock where the person is.
 func (l *looking) freeFound(found *findtime.Free) *freeTimes {
+	// The day the last moment looked at is in: To is where it ends. Where
+	// nothing was looked at, that is the first day.
+	last := found.From
+	if found.To.After(found.From) {
+		last = found.To.Add(-time.Second)
+	}
 	out := &freeTimes{
 		Minutes:  found.Minutes,
 		FirstDay: found.From.In(l.asked.Zone).Format(time.DateOnly),
-		// The day the last moment looked at is in: To is where it ends.
-		LastDay: found.To.Add(-time.Second).In(l.asked.Zone).Format(time.DateOnly),
-		Free:    []freeTime{},
+		LastDay:  last.In(l.asked.Zone).Format(time.DateOnly),
+		Free:     []freeTime{},
 	}
 	if !found.CalendarSeen {
 		out.Calendar = "not looked at: no Google calendar is linked, or it couldn't be read. The times are free by the person's tasks and hours only."
