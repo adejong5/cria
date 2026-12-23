@@ -417,6 +417,12 @@ func Read(ctx context.Context, known *Known, asked Asked) (*Preview, error) {
 	return check(known, asked.List, text, &model, now)
 }
 
+// titleOf is a title as a task has it: its spaces single, and no longer
+// than a title can be.
+func titleOf(said string) string {
+	return ai.Cut(strings.Join(strings.Fields(said), " "), maxTitle)
+}
+
 // check makes a preview of the model's answer: what holds is taken, and
 // what doesn't is left out and named. It fails only when what is needed to
 // check couldn't be read: that is no fault of a field's.
@@ -438,9 +444,9 @@ func check(known *Known, defaultList int64, text string, model *said, now time.T
 	}
 
 	// A task has a title: without one from the model it is the sentence.
-	out.Title = ai.Cut(strings.Join(strings.Fields(model.Title), " "), maxTitle)
+	out.Title = titleOf(model.Title)
 	if out.Title == "" {
-		out.Title = ai.Cut(strings.Join(strings.Fields(text), " "), maxTitle)
+		out.Title = titleOf(text)
 		leaveOut(FieldTitle)
 	}
 	// The further tasks, each once: a model that repeats itself makes no task twice.
@@ -452,7 +458,7 @@ func check(known *Known, defaultList int64, text string, model *said, now time.T
 	}
 	had := []string{strings.ToLower(out.Title)}
 	for _, more := range further {
-		title := ai.Cut(strings.Join(strings.Fields(more), " "), maxTitle)
+		title := titleOf(more)
 		if title == "" || slices.Contains(had, strings.ToLower(title)) {
 			continue
 		}

@@ -642,7 +642,7 @@ async function submit(): Promise<void> {
 	// How many tasks are saved so far: a sentence can be several.
 	let added = 0
 	// What of the saved ones the server didn't take: said whether or not a later one fails.
-	const missed: Missed[] = []
+	const missed = new Set<Missed>()
 	let unsaved = ''
 	// Several are one change to the lists: they are asked for again once, after the last.
 	const release = several.hold()
@@ -653,25 +653,26 @@ async function submit(): Promise<void> {
 		}
 		const list = saved.wanted.list
 		unsaved = sayUnsaved(saved.dayAlone, saved.repeats)
-		missed.push(...(await adding.mutateAsync(saved.wanted)).missed)
+		const miss = (some: Missed[]) => some.forEach(each => missed.add(each))
+		miss((await adding.mutateAsync(saved.wanted)).missed)
 		// The further tasks of a sentence, one after the other. Each that is
 		// saved leaves the line: if one fails, what isn't saved yet is what is left there.
 		added = 1
 		// What was typed is no way back from here on: it would bring the saved task again.
 		typed.value = ''
 		const read = preview.value
-		const titles = read?.more ?? []
-		for (const [at, title] of titles.entries()) {
-			// The line is this one now, and what follows it the ones after.
-			preview.value = read && {...read, title, more: titles.slice(at + 1)}
-			line.value = title
-			const further = await adding.mutateAsync(savedOfPreview(read!, list, title).wanted)
-			missed.push(...further.missed.filter(each => !missed.includes(each)))
-			added++
+		if (read) {
+			for (const [at, title] of read.more.entries()) {
+				// The line is this one now, and what follows it the ones after.
+				preview.value = {...read, title, more: read.more.slice(at + 1)}
+				line.value = title
+				miss((await adding.mutateAsync(savedOfPreview(read, list, title).wanted)).missed)
+				added++
+			}
 		}
 		preview.value = null
 		line.value = ''
-		if (!missed.length && (props.says || list !== props.list || added > 1)) {
+		if (!missed.size && (props.says || list !== props.list || added > 1)) {
 			const where = (lists.data.value ?? []).find(each => each.id === list)
 			const inbox = list === user.value?.settings?.default_project_id
 			const what = added > 1 ? `${added} tasks` : 'Task'
@@ -693,10 +694,10 @@ async function submit(): Promise<void> {
 	} finally {
 		release()
 		// Of several it isn't said which: any of them can be the one.
-		if (missed.includes('day')) {
+		if (missed.has('day')) {
 			toasts.show(added > 1 ? 'Some of the tasks were added without their time or repeat. Open them to set it.' : unsaved, {problem: true})
 		}
-		if (missed.includes('labels')) {
+		if (missed.has('labels')) {
 			toasts.show(added > 1 ? 'Some of the tasks were added without all of their labels.' : 'The task was added, but not all of its labels.', {problem: true})
 		}
 		busy.value = false
