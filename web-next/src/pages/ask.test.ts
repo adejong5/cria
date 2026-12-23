@@ -195,10 +195,12 @@ describe('asking about one\'s tasks', () => {
 		// Nothing is asked while it listens.
 		expect(wrapper.find('button[type="submit"]').attributes('disabled')).toBeDefined()
 
+		// What is typed meanwhile is kept: what was said goes after it.
+		await wrapper.find('form input').setValue('In short: ')
 		await mic().trigger('click')
 		await flushPromises()
 		expect(sent.map(each => each.path)).toEqual(['/ai/transcribe', '/ai/ask'])
-		expect(sent[1]!.body).toEqual({question: 'What is overdue in house?', timezone: 'America/Chicago'})
+		expect(sent[1]!.body).toEqual({question: 'In short: What is overdue in house?', timezone: 'America/Chicago'})
 		expect(wrapper.find('[data-ask="answer"]').text()).toContain('Two tasks are overdue in House.')
 		expect(wrapper.find('[data-ai="listening"]').exists()).toBe(false)
 	})

@@ -152,15 +152,15 @@ onBeforeUnmount(() => {
 	leaving.abort()
 })
 
-// A question can be said: it is asked as soon as it is written down, as
-// much of it as a question can be long.
+// A question can be said: it goes after what the field has already, and is
+// asked as soon as it is written down, as much of it as a question can be long.
 const {can: canSay, listening, writing, mic} = useDictation({
 	blocked: () => asking.value,
 	says: text => {
 		problem.value = text
 	},
 	heard: text => {
-		question.value = text.slice(0, MAX_QUESTION)
+		question.value = [question.value.trim(), text].filter(Boolean).join(' ').slice(0, MAX_QUESTION)
 		return ask()
 	},
 })

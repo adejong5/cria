@@ -46,7 +46,8 @@ export function useDictation(field: {
 		if (listening.value) {
 			return take()
 		}
-		if (field.blocked() || starting) {
+		// Not while the last clip is still written down: its words are on their way.
+		if (field.blocked() || starting || writing.value) {
 			return
 		}
 		starting = true
