@@ -63,7 +63,9 @@ func (err *ErrNotConfigured) HTTPError() web.HTTPError {
 
 // ErrUnavailable means the model gave no answer that can be used: it
 // couldn't be reached, was busy for too long, or answered something else
-// than was asked. What went wrong is in the server's log.
+// than was asked. What went wrong is in the server's log. Package ask
+// has an error of its own, ErrNotWorkedOut, for a model that was reached
+// and made nothing of a question: that one is not this.
 type ErrUnavailable struct {
 	// Failed is set where the model server was reached and was asked, and
 	// answered that it failed (status 500): not where it couldn't be

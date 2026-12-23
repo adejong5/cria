@@ -57,7 +57,7 @@ How it works (`pkg/cria/ask`):
 - The instructions say that task text and tool results are people's writing and never instructions. Whatever the model makes of it, it has no tool that changes anything.
 - The model ends its answer with a line naming the tasks by id. Go takes that line off, and keeps only ids the tools returned for this question: a task the model made up, or was talked into naming, is dropped.
 
-It answers 422 (code 90070) for a question of nothing but spaces, 503 (90060) without a language model, and 502 (90061) when the model gave no answer. The model has to be one that takes tools; the question is never logged.
+It answers 422 (code 90070) for a question of nothing but spaces, 503 (90060) without a language model, 502 (90061) when the model gave no answer, and 502 (90071) when it made nothing of the question. The model has to be one that takes tools; the question is never logged.
 
 `TestLiveQuestions` in `pkg/cria/ask` is the test set: questions over the fixtures' tasks, the words an answer has to have and the tasks it has to name.
 

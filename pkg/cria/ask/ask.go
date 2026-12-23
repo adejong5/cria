@@ -876,8 +876,9 @@ func (l *looking) use(ctx context.Context, call ai.ToolCall) string {
 // a few times at most, using its tools in between; the last time it has
 // none left, and all of it within the time one answer may take
 // (cria.ai.timeout). It fails with ErrNoQuestion for nothing to answer or
-// more than is answered, and with the errors of package ai when the model
-// gives no answer.
+// more than is answered, with ErrNotWorkedOut when the model was reached
+// and made nothing of the question, and with the errors of package ai
+// when the model gives no answer.
 func Question(ctx context.Context, asked Asked) (*Answer, error) {
 	return question(ctx, asked, options{})
 }
