@@ -268,6 +268,29 @@ describe('asking from every screen', () => {
 		expect(asked(wrapper)).toHaveLength(0)
 	})
 
+	it('steps aside for a task of the answer also when it was opened over a task, that one or another', async () => {
+		const {wrapper, router, settled} = await open('/tasks/6', answering())
+		await press('a')
+		await asked(wrapper)[0]!.find('form input').setValue('What is left in House?')
+		await asked(wrapper)[0]!.find('form').trigger('submit')
+		await flushPromises()
+		// Another task than the one that shows.
+		await asked(wrapper)[0]!.find('[data-ask-task="5"] a').trigger('click')
+		await settled()
+		expect(asked(wrapper)).toHaveLength(0)
+		expect(panelTitle(wrapper)).toBe('Water the plants')
+		// And the one that shows: the address stays as it is.
+		await wrapper.find('[data-ask-open]').trigger('click')
+		await flushPromises()
+		await asked(wrapper)[0]!.find('[data-ask-task="5"] a').trigger('click')
+		await settled()
+		expect(router.currentRoute.value.fullPath).toBe('/tasks/5')
+		expect(asked(wrapper)).toHaveLength(0)
+		await wrapper.find('[data-task-panel] [data-close]').trigger('click')
+		await flushPromises()
+		expect(asked(wrapper)[0]!.find('[data-ask="answer"]').text()).toBe('One thing is left in House.')
+	})
+
 	it('gives up what it has when it is closed', async () => {
 		const {wrapper} = await open('/lists/2', answering())
 		await press('a')

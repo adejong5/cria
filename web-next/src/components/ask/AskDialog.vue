@@ -5,7 +5,10 @@
 		@update:open="shown"
 	>
 		<!-- Made when it is opened: it starts empty, and a question that is being answered is given up when it is closed. -->
-		<AskPanel v-if="open" />
+		<AskPanel
+			v-if="open"
+			@task="aside = true"
+		/>
 	</CDialog>
 </template>
 
@@ -26,12 +29,16 @@ const open = ref(false)
 
 // A task of the answer opens in the task's panel, which is part of the
 // page: nothing of the page can be reached under a dialog. So the dialog
-// steps aside for as long as a task shows, with what it has, and is there
-// again after.
+// steps aside when a task of the answer is opened, with what it has, and
+// is there again when no task shows any more. By the opening, not by the
+// address: Ask can be over a task already, and the address then changes to
+// another task's, or not at all.
 const route = useRoute()
 const aside = ref(false)
 watch(() => route.name === 'task', task => {
-	aside.value = task && open.value
+	if (!task) {
+		aside.value = false
+	}
 })
 
 /** The dialog was opened or closed: by the person, unless it only stepped aside. */

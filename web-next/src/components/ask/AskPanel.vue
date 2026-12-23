@@ -98,6 +98,7 @@
 						<RouterLink
 							:to="{name: 'task', params: {id: task.id}}"
 							class="flex min-h-tap flex-col justify-center rounded-card px-1 py-1.5 hover:bg-primary-soft"
+							@click="emit('task')"
 						>
 							<span :class="task.done ? 'text-muted line-through' : ''">{{ task.title }}</span>
 							<span class="text-sm text-muted">{{ under(task) }}</span>
@@ -130,6 +131,9 @@ import {useNow} from '@/tasks/now'
 /** The longest question the server takes. */
 // The server's limit: ask.MaxQuestion.
 const MAX_QUESTION = 500
+
+/** `task`: a task of the answer is being opened. */
+const emit = defineEmits<{task: []}>()
 
 const {ready, known} = useAi()
 const {zone, today} = useNow()
