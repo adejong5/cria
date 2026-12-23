@@ -1,6 +1,6 @@
 # A quick tour
 
-<Status milestone="frontend" />
+<Status />
 
 The new Cria app has a handful of screens. Here's what each one is for.
 
@@ -10,11 +10,11 @@ Where new tasks land when you don't pick a list. Clear it out when you have a mi
 
 ## Today
 
-Everything due today or overdue, for you and anything you share. When you finish something, check it off and enjoy the moment. That's what it's there for.
+Your tasks that are due today or overdue, from every list: the ones assigned to you, and the ones assigned to nobody. When you finish something, check it off and enjoy the moment. That's what it's there for.
 
 ## Upcoming
 
-The next few weeks, day by day. Drag a task to another day to move it.
+What's due after today, day by day. Open a task to move it to another day.
 
 ## Lists
 

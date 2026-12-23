@@ -2,7 +2,7 @@
 
 ## Web push
 
-<Status milestone="backend" />
+<Status />
 
 Browser notifications use the standard Web Push protocol with your own VAPID key pair. No outside account is needed. Messages are encrypted for the browser, so the browser vendor's push service that passes them on can't read them.
 

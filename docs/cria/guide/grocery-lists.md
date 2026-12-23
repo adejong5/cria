@@ -1,6 +1,6 @@
 # Grocery lists
 
-<Status milestone="frontend" />
+<Status />
 
 Each store is its own list inside a **Grocery stores** group, one list per store you shop at. A list becomes a store when you give it departments.
 
@@ -37,8 +37,6 @@ Got one wrong? Move the item to the right department once, and Cria keeps your c
 Each store remembers on its own, and the way you write an item doesn't matter: "Eggs", "eggs" and "egg" are the same item. Deleting a department also forgets the items that were in it. A store remembers its last 2,000 items.
 
 ## Items the store hasn't seen
-
-<Status />
 
 On a server with a [language model](/guide/voice-and-ai), an item the store hasn't seen doesn't wait for you: the model picks one of that store's departments for it. The item shows at once under **No department** and moves to its department a few seconds later.
 

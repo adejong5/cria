@@ -1,6 +1,6 @@
 # Labels and filters
 
-<Status milestone="frontend" />
+<Status />
 
 A label marks tasks that belong together, in whatever list they are. A filter shows the tasks that match what you ask, from every list.
 

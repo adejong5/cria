@@ -1,8 +1,8 @@
 # Lists, groups and sorting
 
-## Lists and groups
-
 <Status />
+
+## Lists and groups
 
 Every task lives in a list. Lists can sit inside other lists, which is how groups work. For example:
 
@@ -10,8 +10,6 @@ Every task lives in a list. Lists can sit inside other lists, which is how group
 - **Work**
 - **Grocery stores**: one list per store
 - **Christmas**: Gifts, Cards, Baking
-
-<Status milestone="frontend" />
 
 In the new app, groups fold open and closed in the sidebar, and the app remembers which are folded on that device.
 
@@ -22,8 +20,6 @@ The same menu makes a new list inside a list, edits its name, colour and group, 
 The Inbox isn't among the lists: it is the first entry of the navigation.
 
 ## Inbox, Today and Upcoming
-
-<Status milestone="frontend" />
 
 Three screens in the new app show tasks without you picking a list:
 
@@ -39,8 +35,6 @@ On Today, the line at the top adds a task that is due today, to your inbox.
 
 ## Checking tasks off
 
-<Status milestone="frontend" />
-
 Tap a task's circle to check it off. A message confirms it, with **Undo**. A repeating task isn't finished by this: it moves on to its next date, and the message says which. **Undo** puts it back.
 
 Checked-off tasks leave the open ones. In a list, **Show completed** lists them below, the last finished first, and each can be reopened there. The app remembers the choice on that device.
@@ -50,8 +44,6 @@ Under its title, a task shows when it is due (in red when it is late), and small
 A task's [subtasks](/guide/subtasks) show indented under it.
 
 ## Sorting
-
-<Status milestone="frontend" />
 
 Every list has a sort picker, and each list remembers its own choice on that device:
 

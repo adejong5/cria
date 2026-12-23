@@ -52,8 +52,8 @@ pnpm typecheck
 pnpm test
 ```
 
-Most of its screens are still to come (<Status milestone="frontend" />). An
-address that has no screen yet is handed to the classic app: the list is in
+A few screens are still only in the classic app, such as importing from other
+services, teams and the trash. An address that has no screen here is handed to the classic app: the list is in
 `src/router/classic.ts`, and an entry leaves it when its screen is built.
 
 ### The API client

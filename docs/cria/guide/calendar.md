@@ -1,6 +1,6 @@
 # Calendar and Google
 
-<Status milestone="frontend" />
+<Status />
 
 Link your Google account once, and Cria can show your calendars and put timed tasks on them.
 
@@ -48,8 +48,6 @@ Tasks with just a date, and no time, stay off the calendar.
 For now this only goes one way: moving the event in Google doesn't move the task.
 
 ## Finding a time
-
-<Status />
 
 Not sure when to fit something in? Ask Cria to find a time. It checks everyone's free and busy times and the tasks already planned, then suggests two or three good slots and says why. See [Voice and AI](/guide/voice-and-ai).
 

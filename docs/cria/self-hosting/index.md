@@ -42,12 +42,12 @@ A Whisper server turns voice clips into text. It's light enough to run on a CPU,
 
 ## Google Calendar
 
-<Status milestone="backend" />
+<Status />
 
 Optional. Needs a Google Cloud OAuth client. See [Google Calendar setup](/self-hosting/google-calendar).
 
 ## Push notifications
 
-<Status milestone="backend" />
+<Status />
 
 Web push needs only a key pair in Cria's config. The Android app also needs a free Firebase project. See [Push notifications setup](/self-hosting/push).

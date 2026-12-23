@@ -1,6 +1,6 @@
 # Google Calendar setup
 
-<Status milestone="backend" />
+<Status />
 
 Cria needs its own Google Cloud OAuth client to read calendars and create events. You set this up once, then each person links their own Google account.
 

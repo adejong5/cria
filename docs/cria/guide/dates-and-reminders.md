@@ -20,8 +20,6 @@ Add as many reminders to a task as you like. Each one is either:
 
 Relative reminders move when the task moves, so you never have to fix them by hand.
 
-<Status milestone="frontend" />
-
 In the new app, dates and reminders are in the task's panel. See [A task's details](/guide/task-details).
 
 - A reminder at a set time is read in your own time zone.
@@ -30,4 +28,4 @@ In the new app, dates and reminders are in the task's panel. See [A task's detai
 
 ## Where reminders show up
 
-Today, reminders arrive by email and inside the app. Push notifications on your phone and in the browser are on the way. See [Notifications](/guide/notifications).
+Reminders arrive as push notifications in each browser where you turn them on, by email, and in the app's own list. See [Notifications](/guide/notifications).

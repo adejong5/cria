@@ -1,6 +1,6 @@
 # Comments
 
-<Status milestone="frontend" />
+<Status />
 
 A task has a conversation under it. Everyone who can see the task can read its comments; everyone who can change the task can write one.
 
