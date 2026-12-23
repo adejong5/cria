@@ -6,8 +6,7 @@ import {setupClient} from '@/client/http'
 import {resetSession, startSession} from '@/auth/session'
 import {makeToken} from '@/auth/testToken'
 import {TOKEN_KEY} from '@/auth/token'
-import AskPage from '@/pages/AskPage.vue'
-import MorePage from '@/pages/MorePage.vue'
+import AskPanel from '@/components/ask/AskPanel.vue'
 import {setNow} from '@/tasks/now'
 import {microphone} from '@/tasks/testMicrophone'
 import {server, taskList, type World} from '@/tasks/testServer'
@@ -16,10 +15,8 @@ enableAutoUnmount(afterEach)
 
 const Nothing = {render: () => null}
 const routes = [
-	{path: '/ask', name: 'ask', component: AskPage},
-	{path: '/more', name: 'more', component: MorePage},
+	{path: '/today', name: 'today', component: Nothing},
 	{path: '/tasks/:id', name: 'task', component: Nothing},
-	...['notifications', 'labels', 'settings', 'about'].map(name => ({path: `/${name}`, name, component: Nothing})),
 ]
 
 const home = (ai?: World['ai']): World => ({
@@ -41,14 +38,14 @@ const overdue = {
 	],
 }
 
-async function open(path: string, world: World) {
+async function open(world: World) {
 	const sent = server(world)
 	await startSession()
 	await flushPromises()
 	const router = createRouter({history: createMemoryHistory(), routes})
-	await router.push(path)
+	await router.push('/today')
 	const queryClient = new QueryClient({defaultOptions: {queries: {retry: false}}})
-	const wrapper = mount(router.currentRoute.value.matched[0]!.components!.default as typeof AskPage, {
+	const wrapper = mount(AskPanel, {
 		global: {plugins: [router, [VueQueryPlugin, {queryClient}]] as [typeof router, [typeof VueQueryPlugin, {queryClient: QueryClient}]]},
 		attachTo: document.body,
 	})
@@ -78,29 +75,12 @@ afterEach(() => {
 })
 
 describe('asking about one\'s tasks', () => {
-	it('is linked to only where the server has a language model that answers', async () => {
-		const links = (wrapper: VueWrapper) => wrapper.findAll('nav a').map(link => link.text())
-		const without = await open('/more', home())
-		expect(links(without.wrapper)).toEqual(['Notifications', 'Labels', 'Settings', 'About', 'Classic app'])
-		without.wrapper.unmount()
-
-		resetSession()
-		const notReady = await open('/more', home({ready: false}))
-		expect(links(notReady.wrapper)).not.toContain('Ask')
-		notReady.wrapper.unmount()
-
-		resetSession()
-		const {wrapper} = await open('/more', home({ready: true}))
-		expect(links(wrapper)).toEqual(['Ask', 'Notifications', 'Labels', 'Settings', 'About', 'Classic app'])
-		expect(wrapper.find('nav a').attributes('href')).toBe('/ask')
-	})
-
 	it('says nothing is missing before the server has said so', async () => {
 		let letGo: () => void = () => {}
 		const waits = new Promise<void>(resolve => {
 			letGo = resolve
 		})
-		const {wrapper} = await open('/ask', {...home({ready: true}), holds: path => path === '/ai' ? waits : undefined})
+		const {wrapper} = await open({...home({ready: true}), holds: path => path === '/ai' ? waits : undefined})
 		expect(wrapper.find('[data-ask="off"]').exists()).toBe(false)
 		expect(wrapper.find('form').exists()).toBe(false)
 		letGo()
@@ -109,13 +89,13 @@ describe('asking about one\'s tasks', () => {
 	})
 
 	it('says so where there is no model, and takes no question', async () => {
-		const {wrapper} = await open('/ask', home())
+		const {wrapper} = await open(home())
 		expect(wrapper.find('[data-ask="off"]').text()).toContain('this server has none that answers right now')
 		expect(wrapper.find('form').exists()).toBe(false)
 	})
 
 	it('shows the answer as text, and its tasks as rows that open', async () => {
-		const {wrapper, sent} = await open('/ask', home({ready: true, answers: () => overdue}))
+		const {wrapper, sent} = await open(home({ready: true, answers: () => overdue}))
 		expect(wrapper.find('form button').attributes('disabled')).toBeDefined()
 		await ask(wrapper, '  what is overdue in house?  ')
 		// Asked with where the person is.
@@ -137,7 +117,7 @@ describe('asking about one\'s tasks', () => {
 	})
 
 	it('shows what the model wrote as text, never as markup', async () => {
-		const {wrapper} = await open('/ask', home({ready: true, answers: () => ({answer: '<img src=x onerror=alert(1)> <b>Nothing</b> is overdue.'})}))
+		const {wrapper} = await open(home({ready: true, answers: () => ({answer: '<img src=x onerror=alert(1)> <b>Nothing</b> is overdue.'})}))
 		await ask(wrapper, 'what is overdue?')
 		const answer = wrapper.find('[data-ask="answer"]')
 		expect(answer.text()).toBe('<img src=x onerror=alert(1)> <b>Nothing</b> is overdue.')
@@ -149,7 +129,7 @@ describe('asking about one\'s tasks', () => {
 		let letGo = () => {}
 		let waits: Promise<void> | undefined = undefined
 		const says = ['The first answer.', 'The second answer.']
-		const {wrapper, sent} = await open('/ask', {...home({ready: true, answers: () => ({answer: says.shift() ?? ''})}), holdsChange: () => waits})
+		const {wrapper, sent} = await open({...home({ready: true, answers: () => ({answer: says.shift() ?? ''})}), holdsChange: () => waits})
 		await ask(wrapper, 'one?')
 		expect(wrapper.find('[data-ask="answer"]').text()).toBe('The first answer.')
 
@@ -170,23 +150,23 @@ describe('asking about one\'s tasks', () => {
 
 	it('has a microphone only where the server writes down what is said and the browser can record', async () => {
 		// A browser that can't record.
-		const cannot = await open('/ask', home({ready: true, hears: 'x'}))
+		const cannot = await open(home({ready: true, hears: 'x'}))
 		expect(cannot.wrapper.find('[data-ai="mic"]').exists()).toBe(false)
 		cannot.wrapper.unmount()
 		microphone()
 		// A server that writes nothing down.
 		resetSession()
-		const noSpeech = await open('/ask', home({ready: true}))
+		const noSpeech = await open(home({ready: true}))
 		expect(noSpeech.wrapper.find('[data-ai="mic"]').exists()).toBe(false)
 		noSpeech.wrapper.unmount()
 		resetSession()
-		const both = await open('/ask', home({ready: true, hears: 'x'}))
+		const both = await open(home({ready: true, hears: 'x'}))
 		expect(both.wrapper.find('[data-ai="mic"]').exists()).toBe(true)
 	})
 
 	it('asks what was said as soon as it is written down', async () => {
 		microphone()
-		const {wrapper, sent} = await open('/ask', home({ready: true, hears: 'What is overdue in house?', answers: () => overdue}))
+		const {wrapper, sent} = await open(home({ready: true, hears: 'What is overdue in house?', answers: () => overdue}))
 		const mic = () => wrapper.find('[data-ai="mic"]')
 		await mic().trigger('click')
 		await flushPromises()
@@ -207,7 +187,7 @@ describe('asking about one\'s tasks', () => {
 
 	it('says so when the microphone is blocked, nothing was heard, or it couldn\'t be written down', async () => {
 		microphone(true)
-		const blocked = await open('/ask', home({ready: true, hears: 'x'}))
+		const blocked = await open(home({ready: true, hears: 'x'}))
 		await blocked.wrapper.find('[data-ai="mic"]').trigger('click')
 		await flushPromises()
 		expect(blocked.wrapper.find('[role="alert"]').text()).toContain('The microphone is blocked for this site.')
@@ -215,7 +195,7 @@ describe('asking about one\'s tasks', () => {
 
 		microphone()
 		resetSession()
-		const nothing = await open('/ask', home({ready: true, hears: ''}))
+		const nothing = await open(home({ready: true, hears: ''}))
 		await nothing.wrapper.find('[data-ai="mic"]').trigger('click')
 		await flushPromises()
 		await nothing.wrapper.find('[data-ai="mic"]').trigger('click')
@@ -225,7 +205,7 @@ describe('asking about one\'s tasks', () => {
 		nothing.wrapper.unmount()
 
 		resetSession()
-		const refused = await open('/ask', {...home({ready: true, hears: 'x'}), refuses: path => path === '/ai/transcribe'})
+		const refused = await open({...home({ready: true, hears: 'x'}), refuses: path => path === '/ai/transcribe'})
 		await refused.wrapper.find('[data-ai="mic"]').trigger('click')
 		await flushPromises()
 		await refused.wrapper.find('[data-ai="mic"]').trigger('click')
@@ -239,7 +219,7 @@ describe('asking about one\'s tasks', () => {
 		const waits = new Promise<void>(resolve => {
 			letGo = resolve
 		})
-		const {wrapper} = await open('/ask', {...home({ready: true, answers: () => ({answer: 'Too late.'})}), holdsChange: () => waits})
+		const {wrapper} = await open({...home({ready: true, answers: () => ({answer: 'Too late.'})}), holdsChange: () => waits})
 		// What the page asks the server with, as the browser would see it.
 		const asked = vi.spyOn(globalThis, 'fetch')
 		await ask(wrapper, 'one?')
@@ -253,7 +233,7 @@ describe('asking about one\'s tasks', () => {
 	})
 
 	it('says so when the model gives no answer, and keeps the question to ask again', async () => {
-		const {wrapper} = await open('/ask', {...home({ready: true}), refuses: path => path === '/ai/ask'})
+		const {wrapper} = await open({...home({ready: true}), refuses: path => path === '/ai/ask'})
 		await ask(wrapper, 'what is overdue?')
 		expect(wrapper.find('[role="alert"]').text()).toBe('The server has a problem. Try again in a moment.')
 		expect((wrapper.find('form input').element as HTMLInputElement).value).toBe('what is overdue?')

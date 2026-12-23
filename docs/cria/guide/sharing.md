@@ -23,6 +23,6 @@ If a list is shared with you and you can't manage it, its menu has **Shared with
 
 ## Assigning a task
 
-Assign a task to one or more people it's shared with. Assigned tasks show up in their Today and Upcoming, and reminders go to everyone assigned.
+Assign a task to one or more people it's shared with. Assigned tasks show up in their Today and calendar, and reminders go to everyone assigned.
 
 When a timed task has assignees, Cria will also invite them to its Google Calendar event. See [Calendar and Google](/guide/calendar).

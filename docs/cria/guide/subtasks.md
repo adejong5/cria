@@ -20,7 +20,7 @@ A subtask shows under its parent only where both are in view together. Where the
 
 - the two are in different lists,
 - the parent is checked off,
-- on Today and Upcoming, the two are due on different days.
+- on Today, the two are due on different days.
 
 ## Checking off
 

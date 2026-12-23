@@ -20,7 +20,6 @@ export const routes: RouteRecordRaw[] = [
 	{path: '/', redirect: to => typeof to.query.google === 'string' ? {name: 'calendar-settings', query: {google: to.query.google}} : {name: 'today'}},
 	{path: '/inbox', name: 'inbox', component: () => import('@/pages/ListPage.vue'), meta: {title: 'Inbox', needsPerson: true}},
 	{path: '/today', name: 'today', component: () => import('@/pages/TodayPage.vue'), meta: {title: 'Today', needsPerson: true}},
-	{path: '/upcoming', name: 'upcoming', component: () => import('@/pages/UpcomingPage.vue'), meta: {title: 'Upcoming', needsPerson: true}},
 	{path: '/calendar', name: 'calendar', component: () => import('@/pages/CalendarPage.vue'), meta: {title: 'Calendar', needsPerson: true}},
 	{path: '/settings', name: 'settings', component: () => import('@/pages/SettingsPage.vue'), meta: {title: 'Settings', needsPerson: true}},
 	{path: '/settings/calendar', name: 'calendar-settings', component: () => import('@/pages/CalendarSettingsPage.vue'), meta: {title: 'Google Calendar'}},
@@ -28,7 +27,6 @@ export const routes: RouteRecordRaw[] = [
 	{path: '/settings/notifications', name: 'notification-settings', component: () => import('@/pages/NotificationSettingsPage.vue'), meta: {title: 'Notification settings', needsPerson: true}},
 	{path: '/lists', name: 'lists', component: () => import('@/pages/ListsPage.vue'), meta: {title: 'Lists'}},
 	{path: '/lists/:id(\\d+)', name: 'list', component: () => import('@/pages/ListPage.vue'), meta: {title: 'List', needsPerson: true}},
-	{path: '/ask', name: 'ask', component: () => import('@/pages/AskPage.vue'), meta: {title: 'Ask', needsPerson: true}},
 	{path: '/labels', name: 'labels', component: () => import('@/pages/LabelsPage.vue'), meta: {title: 'Labels', needsPerson: true}},
 	{path: '/labels/:id(\\d+)', name: 'label', component: () => import('@/pages/LabelPage.vue'), meta: {title: 'Label', needsPerson: true}},
 	{path: '/filters/:id(\\d+)', name: 'filter', component: () => import('@/pages/FilterPage.vue'), meta: {title: 'Filter', needsPerson: true}},
@@ -39,5 +37,8 @@ export const routes: RouteRecordRaw[] = [
 	{path: '/about/look', name: 'look', component: () => import('@/pages/ComponentsPage.vue'), meta: {title: 'Look and feel'}},
 	{path: '/more', name: 'more', component: () => import('@/pages/MorePage.vue'), meta: {title: 'More'}},
 	{path: '/about', name: 'about', component: () => import('@/pages/AboutPage.vue'), meta: {title: 'About'}},
+	// Screens there were: what is due on the days ahead is in the calendar, and a question is asked from every screen.
+	{path: '/upcoming', redirect: {name: 'calendar'}},
+	{path: '/ask', redirect: {name: 'today'}},
 	{path: '/:rest(.*)*', name: 'not-found', component: () => import('@/pages/NotFound.vue'), meta: {title: 'Not found'}},
 ]

@@ -107,24 +107,6 @@ export function dueOn(rows: readonly Row[], day: Day): Row[] {
 	return rows.filter(row => row.due?.day === day).sort(withinDay)
 }
 
-/** What Upcoming shows: the days after today that have something due, in order. */
-export function forUpcoming(rows: readonly Row[], today: Day): {day: Day, rows: Row[]}[] {
-	const days = new Map<Day, Row[]>()
-	for (const row of rows) {
-		if (row.due !== null && !row.task.done && row.due.day > today) {
-			const inDay = days.get(row.due.day)
-			if (inDay) {
-				inDay.push(row)
-			} else {
-				days.set(row.due.day, [row])
-			}
-		}
-	}
-	return [...days.entries()]
-		.sort(([a], [b]) => a < b ? -1 : 1)
-		.map(([day, inDay]) => ({day, rows: inDay.sort(withinDay)}))
-}
-
 /**
  * The position that puts a task at `index` among the others of a list in
  * its manual order (counted without the task itself), or null when that

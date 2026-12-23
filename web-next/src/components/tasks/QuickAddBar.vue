@@ -1,15 +1,35 @@
 <template>
-	<!-- A phone: the main button, over the page, above the navigation. -->
-	<button
+	<!-- A phone: the main button, over the page, above the navigation. Where the server has a language model, it has a half that asks. -->
+	<div
 		v-if="ready"
-		type="button"
-		class="fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom))] right-4 z-10 inline-flex size-14 cursor-pointer items-center justify-center rounded-full bg-primary text-on-primary shadow-lg md:hidden"
-		aria-label="Add a task"
-		data-quick-add
-		@click="open = true"
+		class="fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom))] right-4 z-10 inline-flex h-14 items-stretch overflow-hidden rounded-full bg-primary text-on-primary shadow-lg md:hidden"
 	>
-		<NavIcon :path="PLUS" />
-	</button>
+		<template v-if="answers">
+			<button
+				type="button"
+				class="inline-flex w-13 cursor-pointer items-center justify-center pl-1.5"
+				aria-label="Ask about your tasks"
+				data-ask-open
+				@click="emit('ask')"
+			>
+				<NavIcon :path="ASK" />
+			</button>
+			<span
+				class="my-3.5 w-px bg-on-primary opacity-40"
+				aria-hidden="true"
+			/>
+		</template>
+		<button
+			type="button"
+			class="inline-flex cursor-pointer items-center justify-center"
+			:class="answers ? 'w-13 pr-1.5' : 'w-14'"
+			aria-label="Add a task"
+			data-quick-add
+			@click="open = true"
+		>
+			<NavIcon :path="PLUS" />
+		</button>
+	</div>
 	<CDialog
 		v-model:open="open"
 		title="Add a task"
@@ -29,13 +49,16 @@
 </template>
 
 <script setup lang="ts">
-import {computed, onBeforeUnmount, onMounted} from 'vue'
+import {computed} from 'vue'
 import {useSession} from '@/auth/session'
+import {useAi} from '@/client/queries/ai'
 import {takesTasks, useLists} from '@/client/queries/lists'
 import NavIcon from '@/components/NavIcon.vue'
 import QuickAdd from '@/components/tasks/QuickAdd.vue'
 import CDialog from '@/components/ui/CDialog.vue'
+import {ASK} from '@/layouts/navigation'
 import {useScreen} from '@/layouts/screen'
+import {useShortcut} from '@/layouts/shortcut'
 import {prefixesOf, styleOf} from '@/quickadd/style'
 
 /**
@@ -43,8 +66,12 @@ import {prefixesOf, styleOf} from '@/quickadd/style'
  * phone the round button. A task goes to the list that is being looked
  * at, or to the inbox, unless the line names another. It stays open, for
  * several tasks in a row.
+ *
+ * The round button is where a question is asked from too: `ask` says
+ * that it is wanted (AskDialog).
  */
 const open = defineModel<boolean>('open', {default: false})
+const emit = defineEmits<{ask: []}>()
 
 const PLUS = 'M12 5v14M5 12h14'
 
@@ -52,6 +79,7 @@ const screen = useScreen()
 const {user} = useSession()
 const lists = useLists()
 const ready = computed(() => user.value !== null)
+const {ready: answers} = useAi()
 
 const inbox = computed(() => user.value?.settings?.default_project_id || undefined)
 // The list on screen, when tasks can be added to it.
@@ -67,20 +95,8 @@ const example = computed(() => {
 	return prefixes ? `Milk tomorrow at 5pm ${prefixes.project}Groceries ${prefixes.label}errands !2` : 'Milk'
 })
 
-// Q opens it, from anywhere but a place that is typed in or a dialog.
-function onKey(event: KeyboardEvent): void {
-	// A browser that fills a field in sends a key press without a key.
-	if (event.key?.toLowerCase() !== 'q' || event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented || !ready.value) {
-		return
-	}
-	const at = event.target instanceof Element ? event.target : null
-	if (at?.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"], dialog[open]')) {
-		return
-	}
-	event.preventDefault()
+// Q opens it.
+useShortcut('q', () => {
 	open.value = true
-}
-
-onMounted(() => document.addEventListener('keydown', onKey))
-onBeforeUnmount(() => document.removeEventListener('keydown', onKey))
+}, () => ready.value)
 </script>

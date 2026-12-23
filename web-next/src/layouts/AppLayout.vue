@@ -25,14 +25,27 @@
 				>
 				Cria
 			</RouterLink>
-			<CButton
-				look="primary"
-				class="mb-3"
-				aria-keyshortcuts="q"
-				@click="adding = true"
-			>
-				Add a task
-			</CButton>
+			<div class="mb-3 flex gap-2">
+				<CButton
+					look="primary"
+					class="min-w-0 flex-1"
+					aria-keyshortcuts="q"
+					@click="adding = true"
+				>
+					Add a task
+				</CButton>
+				<!-- Where the server has a language model that answers. -->
+				<CButton
+					v-if="answers"
+					aria-keyshortcuts="a"
+					title="Ask about your tasks"
+					data-ask-open
+					@click="askDialog?.show()"
+				>
+					<NavIcon :path="ASK" />
+					Ask
+				</CButton>
+			</div>
 			<ul class="flex flex-col gap-1">
 				<li
 					v-for="item in navigation"
@@ -62,7 +75,7 @@
 					{{ name }}
 				</p>
 				<RouterLink
-					v-for="link in secondary"
+					v-for="link in secondaryNavigation"
 					:key="link.name"
 					:to="{name: link.name}"
 					class="flex items-center gap-2 hover:text-text"
@@ -109,7 +122,11 @@
 			/>
 		</template>
 
-		<QuickAddBar v-model:open="adding" />
+		<QuickAddBar
+			v-model:open="adding"
+			@ask="askDialog?.show()"
+		/>
+		<AskDialog ref="askDialog" />
 
 		<CToasts />
 
@@ -141,16 +158,18 @@
 </template>
 
 <script setup lang="ts">
-import {type Component, computed, nextTick, onScopeDispose, ref, shallowRef, watch} from 'vue'
+import {type Component, computed, nextTick, onScopeDispose, ref, shallowRef, useTemplateRef, watch} from 'vue'
 import {type RouteLocationNormalizedLoaded, RouterLink, RouterView, useRoute, useRouter} from 'vue-router'
 import NavIcon from '@/components/NavIcon.vue'
 import PersonGate from '@/components/PersonGate.vue'
+import {useAi} from '@/client/queries/ai'
+import AskDialog from '@/components/ask/AskDialog.vue'
 import UnreadCount from '@/components/UnreadCount.vue'
 import QuickAddBar from '@/components/tasks/QuickAddBar.vue'
 import TaskPanelFailed from '@/components/tasks/TaskPanelFailed.vue'
 import CButton from '@/components/ui/CButton.vue'
 import CToasts from '@/components/ui/CToasts.vue'
-import {navigation, phoneNavigation, useSecondaryNavigation} from '@/layouts/navigation'
+import {ASK, navigation, phoneNavigation, secondaryNavigation} from '@/layouts/navigation'
 import SignOutButton from '@/components/SignOutButton.vue'
 import FilterNav from '@/components/filters/FilterNav.vue'
 import ListTree from '@/components/lists/ListTree.vue'
@@ -159,7 +178,6 @@ import {CLASSIC_HOME} from '@/router/classic'
 import {provideScreen} from '@/layouts/screen'
 import {useWide} from '@/layouts/wide'
 
-const secondary = useSecondaryNavigation()
 
 // The panel's code is loaded when a task is first opened: its editor is
 // the largest part of the app. When that fails (an update took the file
@@ -171,6 +189,8 @@ const panelFailed = ref(false)
 const {name, user, userFailed} = useSession()
 const route = useRoute()
 const adding = ref(false)
+const askDialog = useTemplateRef('askDialog')
+const {ready: answers} = useAi()
 // The sidebar's lists are made only where the sidebar shows: on a phone they are the Lists screen.
 const wide = useWide()
 

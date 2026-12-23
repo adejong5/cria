@@ -39,7 +39,7 @@ Cria writes down what you said and has the AI read it, as above: you see the chi
 
 <Status />
 
-Open **Ask** (in the sidebar, or under **More** on a phone) and ask a question in plain words:
+Ask from any screen: on a phone, tap the speech-bubble half of the round button at the bottom right (the other half adds a task). On a computer, choose **Ask** beside **Add a task** in the sidebar, or press <kbd>A</kbd>. Ask opens over the screen you are on. Then ask a question in plain words:
 
 - "What did we finish last week?"
 - "What's overdue in House?"
@@ -47,7 +47,7 @@ Open **Ask** (in the sidebar, or under **More** on a phone) and ask a question i
 - "How many things are assigned to me?"
 - "I need three hours of daylight to change the tires. When could I do that this week?"
 
-Cria looks up the answer in your tasks, says it in a sentence or two, and lists the tasks it is about under it. Tap one to open it. An answer takes a little while, up to half a minute.
+Cria looks up the answer in your tasks, says it in a sentence or two, and lists the tasks it is about under it. Tap one to open it: the answer is still there when you close the task, until you close Ask. An answer takes a little while, up to half a minute.
 
 - **A time for something:** say how long it takes and when it should be, and Cria suggests times you are free: by your Google calendar, the tasks you have planned and the [hours you keep free of tasks](#find-a-time). It doesn't know where you are or what the weather will be: "daylight" is 9 am to 4 pm unless you name the hours yourself ("between 8 and 6"). It plans nothing: to keep a time, give a task that time. For a task that exists, and for one that is given to others too, use [Find a time](#find-a-time).
 - **Say it:** on a server with [speech-to-text](/self-hosting/whisper), a mic shows beside **Ask**. Tap it, say your question, and tap it again: the question is asked as soon as it is written down.

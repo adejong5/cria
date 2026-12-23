@@ -12,17 +12,13 @@ Where new tasks land when you don't pick a list. Clear it out when you have a mi
 
 Your tasks that are due today or overdue, from every list: the ones assigned to you, and the ones assigned to nobody. When you finish something, check it off and enjoy the moment. That's what it's there for.
 
-## Upcoming
-
-What's due after today, day by day. Open a task to move it to another day.
-
 ## Lists
 
 Your lists live in the sidebar, gathered into groups like Planning, Work, Grocery stores and Christmas. Open a list to see its tasks and pick how they're sorted. See [Lists, groups and sorting](/guide/lists-and-sorting).
 
 ## Calendar
 
-A week view of your shared Google calendars, with what's due on the selected day beside it. See [Calendar and Google](/guide/calendar).
+A week view of your shared Google calendars, with what's due on the selected day beside it. This is where you see what's coming up after today. See [Calendar and Google](/guide/calendar).
 
 ## The add bar and the mic
 

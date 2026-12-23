@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest'
-import {byDue, dueOn, forToday, forUpcoming, moved, ownOnly, positionAt, rowsFrom} from '@/tasks/rows'
+import {byDue, dueOn, forToday, moved, ownOnly, positionAt, rowsFrom} from '@/tasks/rows'
 import type {Task} from '@/tasks/task'
 
 const when = {today: '2026-12-18', zone: 'UTC'}
@@ -50,7 +50,7 @@ describe('forToday', () => {
 		// Meant for the 19th in Berlin: on the 18th in Honolulu it is still not today's.
 		const page = {tasks: [task(1, {due_date: '2026-12-18T23:00:00Z'})], schedules: [{task_id: 1, has_time: false, timezone: 'Europe/Berlin'}]}
 		expect(titles(forToday(rowsOf([page], 'Pacific/Honolulu'), when.today).today)).toEqual([])
-		expect(forUpcoming(rowsOf([page], 'Pacific/Honolulu'), when.today).map(group => group.day)).toEqual(['2026-12-19'])
+		expect(dueOn(rowsOf([page], 'Pacific/Honolulu'), '2026-12-19').map(row => row.task.id)).toEqual([1])
 	})
 
 	it('takes the day of a task with a time from where it is read', () => {
@@ -75,25 +75,6 @@ describe('dueOn', () => {
 		}])
 		expect(titles(dueOn(rows, '2026-12-18'))).toEqual([4, 2, 5, 1])
 		expect(titles(dueOn(rows, '2026-12-20'))).toEqual([])
-	})
-})
-
-describe('forUpcoming', () => {
-	it('groups what is due after today by day, in order', () => {
-		const rows = rowsOf([{
-			tasks: [
-				task(1, {due_date: '2026-12-21T00:00:00Z'}),
-				task(2, {due_date: '2026-12-19T15:00:00Z'}),
-				task(3, {due_date: '2026-12-19T00:00:00Z'}),
-				task(4, {due_date: '2026-12-18T00:00:00Z'}),
-				task(5),
-			],
-			schedules: [{task_id: 2, has_time: true}],
-		}])
-		expect(forUpcoming(rows, when.today).map(group => [group.day, titles(group.rows)])).toEqual([
-			['2026-12-19', [2, 3]],
-			['2026-12-21', [1]],
-		])
 	})
 })
 

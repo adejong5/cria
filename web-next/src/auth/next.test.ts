@@ -4,12 +4,12 @@ import {routes} from '@/router/routes'
 
 describe('safeNext', () => {
 	it('is the page that was asked for', () => {
-		expect(safeNext('/upcoming')).toBe('/upcoming')
+		expect(safeNext('/calendar')).toBe('/calendar')
 		expect(safeNext('/lists/3?sort=due#top')).toBe('/lists/3?sort=due#top')
 	})
 
 	it('is the start page for anything that isn\'t a page of this site', () => {
-		for (const next of [undefined, null, 3, '', 'upcoming', '//example.com', '/\\example.com', 'https://example.com/', 'javascript:alert(1)', '/\t/example.com', ['/a']]) {
+		for (const next of [undefined, null, 3, '', 'calendar', '//example.com', '/\\example.com', 'https://example.com/', 'javascript:alert(1)', '/\t/example.com', ['/a']]) {
 			expect(safeNext(next), String(next)).toBe('/')
 		}
 	})

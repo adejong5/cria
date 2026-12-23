@@ -78,7 +78,7 @@ test('a repeating task moves on to its next day when it is checked off', async (
 	const after = (await tasksRead({client: person.client, path: {task}})).data
 	expect([after.done, after.due_date?.slice(0, 10)]).toEqual([false, tomorrow])
 
-	await page.goto('/upcoming')
+	await page.goto('/inbox')
 	const next = page.locator('li[data-task]', {hasText: 'Take out the bins'})
 	await expect(next).toBeVisible()
 	await expect(page.getByRole('checkbox', {name: 'Done: Take out the bins'})).not.toBeChecked()
