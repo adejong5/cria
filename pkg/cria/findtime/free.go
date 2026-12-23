@@ -86,7 +86,7 @@ type Free struct {
 // more people than calendars are read of. FreeOf checks too: this is for
 // who wants to know before anything is counted or read.
 func (asked *FreeAsked) Check() error {
-	if len(asked.With) >= MaxPeople {
+	if len(asked.others()) >= MaxPeople {
 		return &ErrTooManyPeople{}
 	}
 	var err error
@@ -100,6 +100,21 @@ func (asked *FreeAsked) Check() error {
 		return &ErrInvalidLength{}
 	}
 	return nil
+}
+
+// others are the names of the others a time is asked for with, each
+// once: named twice, also with other capitals, is named once, and who
+// asks is no one else.
+func (asked *FreeAsked) others() []string {
+	var names []string
+	for _, name := range asked.With {
+		name = strings.TrimSpace(name)
+		if name == "" || strings.EqualFold(name, asked.User.Username) || slices.ContainsFunc(names, func(had string) bool { return strings.EqualFold(had, name) }) {
+			continue
+		}
+		names = append(names, name)
+	}
+	return names
 }
 
 // FreeOf is when a person is free: by their own calendars, the tasks
@@ -201,18 +216,13 @@ type company struct {
 // people do, and that is all.
 func companyOf(s *xorm.Session, asked FreeAsked) (*company, error) {
 	out := &company{notShared: []string{}}
-	var names, tried []string
-	for _, name := range asked.With {
-		name = strings.TrimSpace(name)
-		// Named twice, also with other capitals, is named once.
-		if name == "" || slices.ContainsFunc(names, func(had string) bool { return strings.EqualFold(had, name) }) {
-			continue
-		}
-		names = append(names, name)
-		tried = append(tried, name, strings.ToLower(name))
-	}
+	names := asked.others()
 	if len(names) == 0 {
 		return out, nil
+	}
+	tried := make([]string, 0, 2*len(names))
+	for _, name := range names {
+		tried = append(tried, name, strings.ToLower(name))
 	}
 	asker, err := user.GetUserByID(s, asked.User.ID)
 	if err != nil {
@@ -223,21 +233,25 @@ func companyOf(s *xorm.Session, asked FreeAsked) (*company, error) {
 	if err != nil {
 		return nil, fmt.Errorf("the people a time is asked for with: %w", err)
 	}
-	named := make(map[string]*user.User, len(found))
+	byName := make(map[string]*user.User, len(found))
 	for _, person := range found {
-		named[person.Username] = person
+		byName[person.Username] = person
+	}
+	// whose is the account a name is of: as it is written, or else in small letters.
+	whose := func(name string) *user.User {
+		if person := byName[name]; person != nil {
+			return person
+		}
+		return byName[strings.ToLower(name)]
 	}
 	var people []*user.User
 	for _, name := range names {
-		person := named[name]
-		if person == nil {
-			person = named[strings.ToLower(name)]
-		}
-		switch {
+		switch person := whose(name); {
 		case person == nil:
 			out.hours = append(out.hours, DefaultHours())
-		// Who asks is there already.
-		case person.ID != asker.ID && !slices.Contains(people, person):
+		// Who asks is there already. Their name is left out before, by the
+		// name they signed in with: the account's can be a newer one.
+		case person.ID != asker.ID:
 			people = append(people, person)
 		}
 	}
@@ -253,11 +267,7 @@ func companyOf(s *xorm.Session, asked FreeAsked) (*company, error) {
 	// By the names as they were asked for, in that order: how an account
 	// writes its name is not said of one that nothing is looked at of.
 	for _, name := range names {
-		person := named[name]
-		if person == nil {
-			person = named[strings.ToLower(name)]
-		}
-		if person == nil || slices.Contains(of.private, person) {
+		if person := whose(name); person == nil || slices.Contains(of.private, person) {
 			out.notShared = append(out.notShared, name)
 		}
 	}
@@ -265,47 +275,49 @@ func companyOf(s *xorm.Session, asked FreeAsked) (*company, error) {
 	return out, nil
 }
 
-// listsRead is how many of a person's lists are read to say whether two
-// people have one together.
+// listsRead is how many of the lists of who asks are read to say whether
+// someone could be given a task by them.
 const listsRead = 1000
 
 // givenTasksBy says of someone whether who asks could give them a task:
-// whether there is a list that person can see and who asks can add tasks
-// to. Who has more lists than are read may be said no of: nothing of
-// theirs is looked at then.
+// whether that person can see one of the lists who asks can add tasks to.
+// Of the lists of who asks no more are read than listsRead: who has more
+// may be said no of, and nothing of the other's is looked at then.
 func givenTasksBy(s *xorm.Session, asker *user.User) func(*user.User) (bool, error) {
-	lists := func(of *user.User) ([]*models.Project, error) {
-		read, _, _, err := (&models.Project{Expand: models.ProjectExpandableRights}).ReadAll(s, of, "", 1, listsRead)
-		if err != nil {
-			return nil, fmt.Errorf("the lists of user %d: %w", of.ID, err)
-		}
-		projects, ok := read.([]*models.Project)
-		if !ok {
-			return nil, fmt.Errorf("projects.ReadAll returned unexpected type %T", read)
-		}
-		return projects, nil
-	}
 	// Read when the first person is asked about: most questions name nobody who shares.
-	var writable map[int64]bool
+	var writable []int64
+	read := false
 	return func(person *user.User) (bool, error) {
-		if writable == nil {
-			own, err := lists(asker)
+		if !read {
+			found, _, _, err := (&models.Project{Expand: models.ProjectExpandableRights}).ReadAll(s, asker, "", 1, listsRead)
 			if err != nil {
-				return false, err
+				return false, fmt.Errorf("the lists of user %d: %w", asker.ID, err)
 			}
-			writable = map[int64]bool{}
-			for _, list := range own {
+			lists, ok := found.([]*models.Project)
+			if !ok {
+				return false, fmt.Errorf("projects.ReadAll returned unexpected type %T", found)
+			}
+			for _, list := range lists {
 				// A saved filter has an id below zero, and takes no tasks.
 				if list.ID > 0 && !list.IsArchived && list.MaxPermission != nil && *list.MaxPermission >= models.PermissionWrite {
-					writable[list.ID] = true
+					writable = append(writable, list.ID)
 				}
 			}
+			read = true
 		}
-		theirs, err := lists(person)
+		if len(writable) == 0 {
+			return false, nil
+		}
+		seen, err := models.CriaReadableProjects(s, person, writable)
 		if err != nil {
-			return false, err
+			return false, fmt.Errorf("the lists user %d has with user %d: %w", person.ID, asker.ID, err)
 		}
-		return slices.ContainsFunc(theirs, func(list *models.Project) bool { return writable[list.ID] }), nil
+		for _, can := range seen {
+			if can {
+				return true, nil
+			}
+		}
+		return false, nil
 	}
 }
 
