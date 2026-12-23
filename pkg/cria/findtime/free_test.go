@@ -243,10 +243,11 @@ func TestFreeOfWithOthers(t *testing.T) {
 		who, restore := read(nil)
 		defer restore()
 		with := asked
-		with.With = []string{"user3", "nobody-by-this-name", " User2 ", "user2", "user1", "", "USER3"}
+		with.With = []string{"user3", "nobody-by-this-name", " User2 ", "user2", "user1", "", "USER3", "NOBODY-by-this-name", "User1"}
 		got, err := findtime.FreeOf(context.Background(), with)
 		require.NoError(t, err)
-		// The second also by a capital the model gave the name, once, as the third is said once; who asks is no one else.
+		// The second also by a capital the model gave the name, once. A name in other capitals is said once,
+		// whether it is someone's or nobody's: that tells nothing of which. Who asks is no one else.
 		assert.Equal(t, []int64{1, 2}, *who)
 		assert.Equal(t, []string{"user3", "nobody-by-this-name"}, got.NotShared)
 		// The third's own hours, which would leave nothing, are not looked at: they sleep when most do.
@@ -280,6 +281,20 @@ func TestFreeOfWithOthers(t *testing.T) {
 		require.NoError(t, err)
 		assert.True(t, got.CalendarSeen)
 		assert.Equal(t, []string{"user2"}, got.CalendarsMissing)
+	})
+
+	t.Run("where no time is looked for, nobody is looked at, and that is said of everyone", func(t *testing.T) {
+		findtime.ForgetAsks()
+		who, restore := read(nil)
+		defer restore()
+		with := asked
+		with.To = now.Add(time.Hour)
+		with.With = []string{"user2", "user3", "nobody-by-this-name"}
+		got, err := findtime.FreeOf(context.Background(), with)
+		require.NoError(t, err)
+		assert.Empty(t, *who)
+		assert.Empty(t, got.Stretches)
+		assert.Equal(t, []string{"user2", "user3", "nobody-by-this-name"}, got.NotShared)
 	})
 
 	t.Run("no more people than calendars are read of", func(t *testing.T) {

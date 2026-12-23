@@ -105,14 +105,16 @@ func (asked *FreeAsked) Check() error {
 }
 
 // others are the names of the others a time is asked for with, as they
-// were asked for and each once, without the name of who asks. Whose a
-// name is, is said where the accounts are read (companyOf): there the
-// same person named twice, in other capitals, is one.
+// were asked for and each once, without the name of who asks. A name in
+// other capitals is the same name, by its first spelling, whether it is
+// someone's or not: what is said of a name must not tell whether it is.
+// Where a database has two accounts that differ in capitals alone, only
+// the one that is named first can be asked for.
 func (asked *FreeAsked) others() []string {
 	var names []string
 	for _, name := range asked.With {
 		name = strings.TrimSpace(name)
-		if name == "" || name == asked.User.Username || slices.Contains(names, name) {
+		if name == "" || strings.EqualFold(name, asked.User.Username) || slices.ContainsFunc(names, func(had string) bool { return strings.EqualFold(had, name) }) {
 			continue
 		}
 		names = append(names, name)
@@ -151,6 +153,8 @@ func FreeOf(ctx context.Context, asked FreeAsked) (*Free, error) {
 	}
 	out := &Free{Stretches: []Stretch{}, From: from, To: to, Minutes: asked.Minutes, CalendarSeen: true, CalendarsMissing: []string{}, NotShared: []string{}}
 	if to.Sub(from) < length {
+		// Nothing is looked at, of anyone.
+		out.NotShared = append(out.NotShared, asked.others()...)
 		return out, nil
 	}
 	if tooOften(asked.User.ID, asked.Now) {
@@ -248,22 +252,13 @@ func companyOf(s *xorm.Session, asked FreeAsked) (*company, error) {
 		}
 		return byName[strings.ToLower(name)]
 	}
-	// Each account once, by the first name it was asked for by: a name in
-	// other capitals can be the same person's, or where the database
-	// tells capitals apart someone else's. Who asks is there already.
-	type namedPerson struct {
-		name   string
-		person *user.User
-	}
-	var wanted []namedPerson
+	// No two names are one account's: they differ in more than capitals
+	// (others), and an account has its name as it is written or in small
+	// letters. Who asks is there already. Their name is left out before,
+	// by the name they signed in with: the account's can be a newer one.
 	var people []*user.User
 	for _, name := range names {
-		person := whose(name)
-		if person != nil && (person.ID == asker.ID || slices.Contains(people, person)) {
-			continue
-		}
-		wanted = append(wanted, namedPerson{name, person})
-		if person != nil {
+		if person := whose(name); person != nil && person.ID != asker.ID {
 			people = append(people, person)
 		}
 	}
@@ -278,13 +273,18 @@ func companyOf(s *xorm.Session, asked FreeAsked) (*company, error) {
 	out.sharing, out.private, out.met = of.sharing, of.private, of.met
 	// By the names as they were asked for, in that order: how an account
 	// writes its name is not said of one that nothing is looked at of.
-	for _, one := range wanted {
-		if one.person == nil || slices.Contains(of.private, one.person) {
-			out.notShared = append(out.notShared, one.name)
+	nobody := false
+	for _, name := range names {
+		person := whose(name)
+		if person == nil {
+			nobody = true
+		}
+		if person == nil || slices.Contains(of.private, person) {
+			out.notShared = append(out.notShared, name)
 		}
 	}
 	// A name that is nobody's keeps the hours most people do, as someone private does.
-	if len(wanted) > len(people) {
+	if nobody {
 		out.hours = append(out.hours, DefaultHours())
 	}
 	out.hours = append(out.hours, of.hours...)
@@ -298,8 +298,7 @@ const listsRead = 200
 // givenTasksBy says of someone whether who asks could give them a task:
 // whether that person can see one of the lists who asks can add tasks to.
 // Of the lists of who asks no more are read than listsRead: who has more
-// may be said no of, which is noted, and nothing of the other's is looked
-// at then.
+// may be said no of, and nothing of the other's is looked at then.
 func givenTasksBy(s *xorm.Session, asker *user.User) func(*user.User) (bool, error) {
 	// Read when the first person is asked about: most questions name nobody who shares.
 	var writable []int64
@@ -311,7 +310,7 @@ func givenTasksBy(s *xorm.Session, asker *user.User) func(*user.User) (bool, err
 				return false, err
 			}
 			if total > listsRead {
-				log.Warningf("[Cria AI] User %d has %d lists: whether someone can be given a task by them is said by the first %d", asker.ID, total, listsRead)
+				log.Debugf("[Cria AI] User %d has %d lists: whether someone can be given a task by them is said by the first %d", asker.ID, total, listsRead)
 			}
 			writable = idsOfLists(lists)
 			read = true
