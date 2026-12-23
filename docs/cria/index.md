@@ -3,7 +3,7 @@ layout: home
 
 hero:
   name: Cria
-  text: To-do lists you can share.
+  text: The to-do list that helps you do it.
   tagline: Tasks, groceries and plans, with voice entry and AI help, running on your own server.
   image:
     src: /logo.svg
