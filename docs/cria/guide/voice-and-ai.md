@@ -48,6 +48,7 @@ Open **Ask** (in the sidebar, or under **More** on a phone) and ask a question i
 
 Cria looks up the answer in your tasks, says it in a sentence or two, and lists the tasks it is about under it. Tap one to open it. An answer takes a little while, up to half a minute.
 
+- **Say it:** on a server with [speech-to-text](/self-hosting/whisper), a mic shows beside **Ask**. Tap it, say your question, and tap it again: the question is asked as soon as it is written down.
 - It can only see what you can see, and it can't change anything: asking it to finish or delete a task does nothing.
 - The answer is written by the AI. It is usually right about which tasks match, and the list under the answer is taken from your real tasks, but check what matters.
 - Only the last answer is shown, and nothing of it is kept.

@@ -25,15 +25,22 @@
 					placeholder="What is overdue in House?"
 					aria-label="A question about your tasks"
 					:maxlength="MAX_QUESTION"
-					:readonly="asking"
+					:readonly="asking || writing"
 					autocomplete="off"
 					enterkeyhint="search"
 				>
+				<MicButton
+					v-if="canSay"
+					:listening="listening"
+					:writing="writing"
+					:disabled="asking"
+					@click="mic"
+				/>
 				<CButton
 					look="primary"
 					type="submit"
 					:busy="asking"
-					:disabled="!question.trim()"
+					:disabled="!question.trim() || listening || writing"
 				>
 					Ask
 				</CButton>
@@ -42,7 +49,15 @@
 				It looks things up in the tasks you can see, and changes nothing. An answer can take half a minute.
 			</p>
 			<p
-				v-if="asking"
+				v-if="listening || writing"
+				class="px-1 text-muted"
+				role="status"
+				data-ai="listening"
+			>
+				{{ listening ? 'Listening. Tap the microphone again when you are done.' : 'Writing down what you said.' }}
+			</p>
+			<p
+				v-else-if="asking"
 				class="px-1 text-muted"
 				role="status"
 			>
@@ -105,7 +120,9 @@ import {RouterLink} from 'vue-router'
 import {sayProblem} from '@/client/problem'
 import {type AnswerTask, askQuestion, type Reply, useAi} from '@/client/queries/ai'
 import CButton from '@/components/ui/CButton.vue'
+import MicButton from '@/components/ui/MicButton.vue'
 import {dayLabel, instantAt, timeIn} from '@/tasks/days'
+import {useDictation} from '@/tasks/dictation'
 import {useNow} from '@/tasks/now'
 
 // A question about the person's tasks, answered by the server's language
@@ -135,9 +152,22 @@ onBeforeUnmount(() => {
 	leaving.abort()
 })
 
+// A question can be said: it goes after what the field has already, and is
+// asked as soon as it is written down, as much of it as a question can be long.
+const {can: canSay, listening, writing, mic} = useDictation({
+	blocked: () => asking.value,
+	says: text => {
+		problem.value = text
+	},
+	heard: text => {
+		question.value = [question.value.trim(), text].filter(Boolean).join(' ').slice(0, MAX_QUESTION)
+		return ask()
+	},
+})
+
 async function ask(): Promise<void> {
 	const text = question.value.trim()
-	if (!text || asking.value) {
+	if (!text || asking.value || listening.value || writing.value) {
 		return
 	}
 	asking.value = true

@@ -10,6 +10,7 @@ import QuickAdd from '@/components/tasks/QuickAdd.vue'
 import QuickAddBar from '@/components/tasks/QuickAddBar.vue'
 import {useToasts} from '@/components/ui/toasts'
 import {setNow} from '@/tasks/now'
+import {made, microphone} from '@/tasks/testMicrophone'
 import {server, taskList, type World} from '@/tasks/testServer'
 
 enableAutoUnmount(afterEach)
@@ -712,41 +713,6 @@ describe('the quick-add line, read by the server\'s language model', () => {
 })
 
 describe('the quick-add line, said aloud', () => {
-	/** Stands in for the browser's microphone and recorder. `refused` is the person saying no. */
-	const made: {stop(): void}[] = []
-	function microphone(refused = false, silent = false) {
-		const tracks = [{stop: vi.fn()}]
-		made.length = 0
-		class Recorder {
-			static isTypeSupported = (kind: string) => kind === 'audio/webm;codecs=opus'
-			state = 'inactive'
-			mimeType: string
-			ondataavailable: ((event: {data: Blob}) => void) | null = null
-			onstop: (() => void) | null = null
-			constructor(_stream: unknown, options?: {mimeType?: string}) {
-				this.mimeType = options?.mimeType ?? ''
-				made.push(this)
-			}
-			start() {
-				this.state = 'recording'
-			}
-			stop() {
-				this.state = 'inactive'
-				this.ondataavailable?.({data: new Blob(silent ? [] : ['some audio'], {type: this.mimeType})})
-				this.onstop?.()
-			}
-		}
-		vi.stubGlobal('MediaRecorder', Recorder)
-		vi.stubGlobal('navigator', {
-			...navigator,
-			mediaDevices: {
-				getUserMedia: refused
-					? () => Promise.reject(new DOMException('no', 'NotAllowedError'))
-					: () => Promise.resolve({getTracks: () => tracks}),
-			},
-		})
-		return tracks[0]!.stop
-	}
 	const hearing = (hears: string, ready = true): World => ({...home(), ai: {ready, hears, reads: () => ({title: 'Take the bins out', due_date: '2026-12-22', due_time: '20:00'})}})
 	const tap = async (wrapper: VueWrapper) => {
 		await wrapper.find('[data-ai="mic"]').trigger('click')

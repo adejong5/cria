@@ -9,6 +9,7 @@ import {TOKEN_KEY} from '@/auth/token'
 import AskPage from '@/pages/AskPage.vue'
 import MorePage from '@/pages/MorePage.vue'
 import {setNow} from '@/tasks/now'
+import {microphone} from '@/tasks/testMicrophone'
 import {server, taskList, type World} from '@/tasks/testServer'
 
 enableAutoUnmount(afterEach)
@@ -73,6 +74,7 @@ beforeEach(() => {
 
 afterEach(() => {
 	vi.useRealTimers()
+	vi.unstubAllGlobals()
 })
 
 describe('asking about one\'s tasks', () => {
@@ -164,6 +166,72 @@ describe('asking about one\'s tasks', () => {
 		expect(sent).toHaveLength(2)
 		expect(wrapper.find('[data-ask="reply"] p').text()).toBe('two?')
 		expect(wrapper.find('[data-ask="answer"]').text()).toBe('The second answer.')
+	})
+
+	it('has a microphone only where the server writes down what is said and the browser can record', async () => {
+		// A browser that can't record.
+		const cannot = await open('/ask', home({ready: true, hears: 'x'}))
+		expect(cannot.wrapper.find('[data-ai="mic"]').exists()).toBe(false)
+		cannot.wrapper.unmount()
+		microphone()
+		// A server that writes nothing down.
+		resetSession()
+		const noSpeech = await open('/ask', home({ready: true}))
+		expect(noSpeech.wrapper.find('[data-ai="mic"]').exists()).toBe(false)
+		noSpeech.wrapper.unmount()
+		resetSession()
+		const both = await open('/ask', home({ready: true, hears: 'x'}))
+		expect(both.wrapper.find('[data-ai="mic"]').exists()).toBe(true)
+	})
+
+	it('asks what was said as soon as it is written down', async () => {
+		microphone()
+		const {wrapper, sent} = await open('/ask', home({ready: true, hears: 'What is overdue in house?', answers: () => overdue}))
+		const mic = () => wrapper.find('[data-ai="mic"]')
+		await mic().trigger('click')
+		await flushPromises()
+		expect(mic().attributes('aria-pressed')).toBe('true')
+		expect(wrapper.find('[data-ai="listening"]').text()).toContain('Listening.')
+		// Nothing is asked while it listens.
+		expect(wrapper.find('button[type="submit"]').attributes('disabled')).toBeDefined()
+
+		// What is typed meanwhile is kept: what was said goes after it.
+		await wrapper.find('form input').setValue('In short: ')
+		await mic().trigger('click')
+		await flushPromises()
+		expect(sent.map(each => each.path)).toEqual(['/ai/transcribe', '/ai/ask'])
+		expect(sent[1]!.body).toEqual({question: 'In short: What is overdue in house?', timezone: 'America/Chicago'})
+		expect(wrapper.find('[data-ask="answer"]').text()).toContain('Two tasks are overdue in House.')
+		expect(wrapper.find('[data-ai="listening"]').exists()).toBe(false)
+	})
+
+	it('says so when the microphone is blocked, nothing was heard, or it couldn\'t be written down', async () => {
+		microphone(true)
+		const blocked = await open('/ask', home({ready: true, hears: 'x'}))
+		await blocked.wrapper.find('[data-ai="mic"]').trigger('click')
+		await flushPromises()
+		expect(blocked.wrapper.find('[role="alert"]').text()).toContain('The microphone is blocked for this site.')
+		blocked.wrapper.unmount()
+
+		microphone()
+		resetSession()
+		const nothing = await open('/ask', home({ready: true, hears: ''}))
+		await nothing.wrapper.find('[data-ai="mic"]').trigger('click')
+		await flushPromises()
+		await nothing.wrapper.find('[data-ai="mic"]').trigger('click')
+		await flushPromises()
+		expect(nothing.wrapper.find('[role="alert"]').text()).toContain('Nothing was heard.')
+		expect(nothing.sent.map(each => each.path)).toEqual(['/ai/transcribe'])
+		nothing.wrapper.unmount()
+
+		resetSession()
+		const refused = await open('/ask', {...home({ready: true, hears: 'x'}), refuses: path => path === '/ai/transcribe'})
+		await refused.wrapper.find('[data-ai="mic"]').trigger('click')
+		await flushPromises()
+		await refused.wrapper.find('[data-ai="mic"]').trigger('click')
+		await flushPromises()
+		expect(refused.wrapper.find('[role="alert"]').text()).toContain('You can type it instead.')
+		expect(refused.sent.map(each => each.path)).toEqual(['/ai/transcribe'])
 	})
 
 	it('gives a question up when the page is left before it is answered', async () => {
