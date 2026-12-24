@@ -34,21 +34,25 @@ func init() {
 	dumpCmd.Short = "Dump all vikunja data into a zip file: the database and the files, and with --with-config the config too."
 	// Upstream's command logs a dump that fails and ends as if it had
 	// worked. Whatever runs a backup has to learn that there is none.
-	// Upstream's command has nothing to run afterwards; what it gets one
-	// day still runs first.
+	// Upstream's command has nothing to run afterwards. What it gets one
+	// day in its declaration still runs first; one set in an init of
+	// upstream's would take the place of this, which a test looks out for.
 	after := dumpCmd.PostRun
 	dumpCmd.PostRun = func(cmd *cobra.Command, args []string) {
 		if after != nil {
 			after(cmd, args)
 		}
 		if criaDumpFailed {
-			os.Exit(1)
+			criaDumpExit(1)
 		}
 	}
 }
 
 // criaDumpFailed is whether the dump of this run failed.
 var criaDumpFailed bool
+
+// criaDumpExit ends the command. A test puts its own in its place.
+var criaDumpExit = os.Exit
 
 // criaDump makes the dump at path for upstream's dump command, which calls
 // it with its own dump.Dump as make, in place of calling that. Upstream logs

@@ -18,6 +18,7 @@ package cmd
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -46,4 +47,21 @@ func TestCriaDumpFails(t *testing.T) {
 		require.ErrorContains(t, err, "the database could not be read")
 		assert.True(t, criaDumpFailed)
 	}
+}
+
+// What the dump command runs afterwards ends it with an error when the dump
+// failed, and only then. An upstream that sets its own would fail here.
+func TestCriaDumpCommandEndsInError(t *testing.T) {
+	var status []int
+	criaDumpExit = func(code int) { status = append(status, code) }
+	t.Cleanup(func() { criaDumpExit, criaDumpFailed = os.Exit, false })
+	require.NotNil(t, dumpCmd.PostRun)
+
+	criaDumpFailed = false
+	dumpCmd.PostRun(dumpCmd, nil)
+	assert.Empty(t, status)
+
+	criaDumpFailed = true
+	dumpCmd.PostRun(dumpCmd, nil)
+	assert.Equal(t, []int{1}, status)
 }

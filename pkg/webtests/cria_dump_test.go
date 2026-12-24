@@ -65,6 +65,16 @@ func TestCriaTablesAreDumped(t *testing.T) {
 	assert.GreaterOrEqual(t, found, 10, "the test database has Cria's tables")
 }
 
+// criaSyncMigrationOnlyTables makes the tables the test setup leaves out,
+// those only a migration makes, which a dump reads too (as upstream's
+// setupTestingEnv does for its own tests).
+func criaSyncMigrationOnlyTables(t *testing.T) {
+	t.Helper()
+	engine, err := db.CreateTestEngine()
+	require.NoError(t, err)
+	require.NoError(t, engine.Sync2(append(append([]any{new(xormigrate.Migration)}, license.GetTables()...), migration.GetTables()...)...))
+}
+
 // What a dump holds of a table of Cria's brings its rows back as they were.
 func TestCriaDumpBringsBackASchedule(t *testing.T) {
 	e, err := setupTestEnv()
@@ -75,11 +85,7 @@ func TestCriaDumpBringsBackASchedule(t *testing.T) {
 	code, saved := criaSchedule(t, e, http.MethodPut, path, `{"has_time":true,"rrule":"RRULE:FREQ=WEEKLY;BYDAY=MO,TH","timezone":"America/New_York"}`, owner)
 	require.Equal(t, http.StatusOK, code)
 
-	// The test setup leaves out the tables only a migration makes, which a
-	// dump reads too (as in setupTestingEnv).
-	engine, err := db.CreateTestEngine()
-	require.NoError(t, err)
-	require.NoError(t, engine.Sync2(append(append([]any{new(xormigrate.Migration)}, license.GetTables()...), migration.GetTables()...)...))
+	criaSyncMigrationOnlyTables(t)
 
 	dumped, err := db.Dump()
 	require.NoError(t, err)
@@ -106,9 +112,7 @@ func TestCriaDumpBringsBackASchedule(t *testing.T) {
 func TestCriaDumpSettingsOnlyWhenAsked(t *testing.T) {
 	_, err := setupTestEnv()
 	require.NoError(t, err)
-	engine, err := db.CreateTestEngine()
-	require.NoError(t, err)
-	require.NoError(t, engine.Sync2(append(append([]any{new(xormigrate.Migration)}, license.GetTables()...), migration.GetTables()...)...))
+	criaSyncMigrationOnlyTables(t)
 
 	// The file that the file fixtures name.
 	files.InitTestFileFixtures(t)
