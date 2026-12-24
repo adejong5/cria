@@ -16,7 +16,7 @@ After a few seconds Cria shows what it read: the title in the line, and the rest
 
 - **Something is wrong?** Take its chip away with the ✕. Taking the date away also takes the repeat and the reminders, which count from it. Taking the list away also takes who it's for, since that depends on the list.
 - **The title** is yours to change before you add it.
-- **Several things at once** become a task each: "add milk, eggs and paper towels to the groceries list" is three tasks. The first is in the line and the others are chips that say **Also:**. Take one away with its ✕, then **Add all 3**. They share the rest: the list, the day, the labels. Something with "and" in its name, like fish and chips, stays one task.
+- **Several things at once** become a task each: "add milk, eggs and paper towels to the groceries list" is three tasks. The first is in the line and the others are chips that say **Also:**. Take one away with its ✕, or press **Add all 3**: the number is how many are left. They share the rest: the list, the day, the labels. Something with "and" in its name, like fish and chips, stays one task.
 - **Back to what I typed** drops what the AI read and gives you your line back, read the [quick way](/guide/adding-tasks).
 - It only picks from lists, labels and people that really exist, so it won't invent a list called "Chores-ish". A task only goes to another list when you name that list.
 - When the AI understood something it couldn't use, such as a person the list isn't shared with, Cria says so under the chips and leaves it out.
@@ -49,7 +49,7 @@ Ask from any screen: on a phone, tap the speech-bubble half of the round button 
 - "What does Sam still have to do?" (anyone you share a list with, by the name they gave themselves or their username)
 - "I need three hours of daylight to change the tires. When could I do that this week?"
 
-Cria looks up the answer in your tasks, says it in a sentence or two, and lists the tasks it is about under it. Tap one to open it: the answer is still there when you close the task, until you close Ask. An answer takes a little while, up to half a minute.
+Cria looks up the answer in your tasks, says it in a sentence or two, and lists the tasks it is about under it. Tap one to open it: the answer is still there when you close the task, until you close Ask. An answer takes a little while, often half a minute and at times longer.
 
 - **A time for something:** say how long it takes and when it should be, and Cria suggests times you are free: by your Google calendar, the tasks you have planned and the [hours you keep free of tasks](#find-a-time). It doesn't know where you are or what the weather will be: "daylight" is 9 am to 4 pm unless you name the hours yourself ("between 8 and 6"). Name someone else you have a list with ("when can Sam and I change the tires?"), by first name, whole name or username, and the times are free for both of you, if they share their time with you and you have a list together that you can add tasks to: the same people Find a time looks at for a task you give them. See [Find a time](#find-a-time). Cria then suggests up to three times and no more: it never lists everything that is free for someone else, and with others it doesn't take hours of the day ("between 10 and 11"): ask for days, and for daylight if it matters. Otherwise Cria says their time wasn't looked at and suggests times by your own days. It plans nothing by itself: under the answer, each time it suggests has a **Keep** button. Tap it, change what the task is called if you like, and **Add task** puts it in your inbox at that time, for as long as you asked for, which also puts it on your [calendar](/guide/calendar). The task is yours alone: open it to move it to a list or give it to the others. For a task that exists, and for one that is given to others too, use [Find a time](#find-a-time).
 - **Say it:** on a server with [speech-to-text](/self-hosting/whisper), a mic shows beside **Ask**. Tap it, say your question, and tap it again: the question is asked as soon as it is written down.
@@ -62,9 +62,9 @@ Cria looks up the answer in your tasks, says it in a sentence or two, and lists 
 
 <Status />
 
-Open a task and tap **Find a time** under its due date. Cria suggests up to three times when you, and everyone else the task is given to who shares their time with you, are free, each with a few words on why, like "Daylight for work outdoors". Tap one and the task is due then, which also puts it on your [calendar](/guide/calendar).
+Open a task and tap **Find a time** under its due date. Cria suggests up to three times when everyone the task is given to is free (you, when it is yours or given to nobody, and the others who share their time with you), each with a few words on why, like "Daylight for work outdoors". Tap one and the task is due then, which also puts it on your [calendar](/guide/calendar).
 
-What counts as taken, for you and for everyone who shares with you:
+What counts as taken, for each of those people:
 
 - events in the Google calendars each person has linked and shows in Cria (events for a whole day don't count),
 - tasks that already have a time,
@@ -72,8 +72,8 @@ What counts as taken, for you and for everyone who shares with you:
 
 Set your own hours under **Settings**, in **Hours kept free of tasks**. Until you do, Cria takes it that you sleep from 10 pm to 7 am and keeps no working hours free. Your hours are in the time zone you were in when you first set them, and stay in it when you change them somewhere else: the settings say which it is, and let you move them to where you are.
 
-- Times are looked for until the task is due. A task with no due date, or one that is overdue, gets the week ahead.
-- Nothing of someone else's is looked at unless they have named you under **People who may see when I am free**, in the same part of their settings. That covers Find a time for a task given to them, and asking Cria when you are both free, which it answers only for people you could give a task to. It works the other way round too: the people you name there can have Cria look at when you are free, as often as they like, and you aren't told when they do. Otherwise Cria says under the times that they don't share with you, and the times may not suit them. Someone who shares shows only when they are free, never what they are doing. Usernames have to be written exactly, capitals too: Cria doesn't say whether a name is someone's.
+- Times are looked for until the task is due, two weeks ahead at the most. A task with no due date, one that is overdue, or one due too soon for a time before it, gets the week ahead.
+- Nothing of someone else's is looked at unless they have named you under **People who may see when I am free**, in the same part of their settings. That covers Find a time for a task given to them, and asking Cria when you are both free, which it answers only for people you could give a task to. It works the other way round too: the people you name there can have Cria look at when you are free, up to twenty times in ten minutes each, and you aren't told when they do. Otherwise Cria says under the times that they don't share with you, and the times may not suit them. Someone who shares shows only when they are free, never what they are doing. Usernames have to be written exactly, capitals too: Cria doesn't say whether a name is someone's.
 - If someone who shares hasn't linked a Google account, Cria says so under the times. Their tasks and hours still count.
 - The times themselves come from the calendars, tasks and hours, not from the AI. The AI only chooses which three to show and says why, and it sees nothing of anyone's calendar.
 

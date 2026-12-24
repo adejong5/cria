@@ -27,7 +27,7 @@ If a change can't be saved, Cria says so and shows the task as the server has it
 - **Repeat**. See [Repeating tasks](/guide/repeating-tasks).
 - **List**. Choosing another list moves the task there.
 - **Priority**, P1 to P4.
-- **Labels**. Open **Add a label**, tick the ones you want, or type a new name and press Enter to create it.
+- **Labels**. Open **Add a label** (**Change the labels** once the task has one), tick the ones you want, or type a new name and press Enter to create it.
 - **Assigned to**. You can assign anyone the task's list is shared with.
 - **Reminders**. See [Due dates and reminders](/guide/dates-and-reminders).
 

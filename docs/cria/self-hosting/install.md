@@ -11,9 +11,12 @@ Cria is published as a Docker image on the GitHub Container Registry, at `ghcr.i
 | `latest` | The newest release |
 | `X.Y` | The newest patch of a minor version, like `0.2` |
 | `X.Y.Z` | One exact release |
+| `X.Y.Z-beta.N` | A beta of the release to come. `latest` and `X.Y` never point to one |
 | `main` | The latest build of `main`, not a release |
 
-Stick to `latest` or an `X.Y` tag unless you're testing something.
+The image is built for `linux/amd64` only.
+
+Stick to `latest` or an `X.Y` tag unless you're testing something. What a beta brings is not in `latest` until its release: the AI and speech features are in the `0.4.0` betas.
 
 ## Docker Compose
 
@@ -50,7 +53,7 @@ mkdir -p files db && sudo chown 1000:1000 files db
 docker compose up -d
 ```
 
-Then open `http://localhost:3456` and create everyone's accounts.
+Then open the address you set as `VIKUNJA_SERVICE_PUBLICURL` and create everyone's accounts. The app talks to the server at that address, so to try it on this machine before the proxy is set up, set it to `http://localhost:3456/` first.
 
 ## Close sign-ups
 

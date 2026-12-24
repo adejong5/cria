@@ -16,7 +16,7 @@ pnpm dev
 
 ## Publishing
 
-Every push to `main` that changes a file in the `paths` list of `.github/workflows/cria-docs.yml` (`docs/cria/`, `config-raw.json`, `frontend/.nvmrc` or the workflow itself) rebuilds the site and publishes it to GitHub Pages, at the repo's `github.io` address. You can also run it by hand from the Actions tab.
+Every push to `main` that changes a file in the `paths` list of `.github/workflows/cria-docs.yml` (`docs/cria/`, `config-raw.json`, `frontend/.nvmrc` or the workflow itself) rebuilds the site and publishes it to GitHub Pages, at the address linked under About on the repo's page. You can also run it by hand from the Actions tab.
 
 It needs Pages turned on once, under **Settings → Pages**, with **GitHub Actions** as the source.
 

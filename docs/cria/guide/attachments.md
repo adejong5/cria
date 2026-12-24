@@ -23,7 +23,7 @@ The administrator changes the limit with `files.maxsize`.
 
 ## Pictures and other files
 
-A picture shows as a small copy. Select it to see it large; **Download the original** there saves the file as it was added. Any other file has **Download**.
+A picture shows as a small copy. Select it to see it large; **Download the original** there saves the file as it was added. Every file, pictures too, has **Download** in its row.
 
 Cria shows the small copies the server makes. It never loads the original into the page, so a picture can't do anything by being looked at. A picture the server can't make a copy of (some formats, or a very large one) says "No preview" and can still be downloaded.
 

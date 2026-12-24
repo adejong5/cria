@@ -13,14 +13,14 @@ Your own settings are on one page: **Settings** in the sidebar, or under **More*
 ## Date, time and language
 
 - **Time zone** decides which day is today and when a reminder is due. Change it and Today changes at once.
-- **The week starts on** sets the first day in the calendar and the date pickers, and what Ask takes "this week", "last week" and "next week" to be.
-- **Language** is for the emails and notifications the server writes. The app itself is in English.
+- **The week starts on** sets the first day of the week in the calendar, and what Ask takes "this week", "last week" and "next week" to be.
+- **Language of emails and notifications** is for what the server writes. The app itself is in English.
 - **Inbox** is the list a new task goes to when you give it no other.
 
 ## Adding tasks and looks
 
 - **Shortcuts when adding a task**: Todoist's signs, Vikunja's, or none. The page shows the signs of the set you chose. See [Adding tasks](/guide/adding-tasks).
-- **Theme**, and light or dark. The theme is kept with your account, so it is the same wherever you sign in. See [Themes](/guide/themes).
+- **Theme**, and light, dark or as the device. The theme is kept with your account, so it is the same wherever you sign in. See [Themes](/guide/themes).
 
 ## Reminders by email
 
@@ -30,6 +30,8 @@ Your own settings are on one page: **Settings** in the sidebar, or under **More*
 Push notifications have a page of their own, linked from here. See [Notifications](/guide/notifications). So does [Google Calendar](/guide/calendar).
 
 ## Hours kept free of tasks
+
+This part shows only on a server with a [language model](/guide/voice-and-ai).
 
 - When you go to sleep and get up, when work starts and ends, and the days you work: Cria suggests no time for a task in these hours. See [Find a time](/guide/voice-and-ai#find-a-time).
 - **People who may see when I am free**: the usernames of the people who may have Cria look at your time, with Find a time for a task that is given to you, or by asking Cria when you and they are both free. They see times when you are free and never what you are doing. You aren't told when they look, and nobody you haven't named has anything of yours looked at. Empty until you add someone.

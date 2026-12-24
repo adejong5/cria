@@ -86,7 +86,7 @@ Make the key with:
 openssl rand -base64 32
 ```
 
-Pass the secret and the key from your deployment's secrets, not in `config.yml`. If something is missing or the key is not 32 bytes, linking stays off and the server's log says why.
+Pass the secret and the key from your deployment's secrets, not in `config.yml`. If something is missing or the key is not 32 bytes, linking stays off. For the key and a missing `service.publicurl` the server's log says why; a missing client ID or secret is not logged.
 
 ## 5. Link accounts
 
@@ -133,7 +133,7 @@ When the creator links later, their open tasks that are due from then on get eve
 ## What is stored
 
 - The account's email address and Google's id for it.
-- A refresh token, which lets Cria act for the account until it is unlinked. It is encrypted with your key (AES-256-GCM) before it is stored, and never leaves the server. A database dump alone can't use it.
+- A refresh token, which lets Cria act for the account until it is unlinked. It is encrypted with your key (AES-256-GCM) before it is stored, and never leaves the server. A copy of the database alone can't use it; a backup that also holds the key can.
 - Which calendars to show.
 - For each task with an event: Google's id of the event, and a keyed hash of each address Cria invited to it (enough to take that guest off again, not the address itself).
 

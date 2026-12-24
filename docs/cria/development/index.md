@@ -10,7 +10,7 @@ Cria is current upstream [Vikunja](https://github.com/go-vikunja/vikunja) with C
 | `web-next/` | Cria's web app, served at `/`. Vikunja's own app stays under `/classic`. |
 | `docs/cria/` | These docs. |
 | `.github/cria/` | Cria's CI checks, PR reviews and the upstream sync script. |
-| `.github/workflows/cria-*.yml` | Cria's CI, reviews and image build. |
+| `.github/workflows/cria-*.yml` | Cria's CI, reviews, image build and docs site. |
 
 ## Rules of the road
 

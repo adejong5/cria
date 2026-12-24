@@ -14,13 +14,13 @@ A subtask's own panel says **Subtask of** with a link to its parent, and **Take 
 
 ## In lists
 
-A subtask shows indented under its parent, however the list is sorted. The parent shows how many of its subtasks are done, like 1/3, and the arrow at the end of its row folds them away. The app remembers what you folded on that device.
+A subtask shows indented under its parent, however the list is sorted, except in a store's Department order, where every item is under its department. The parent shows how many of its subtasks are done, like 1/3, and the arrow at the end of its row folds them away. The app remembers what you folded on that device.
 
 A subtask shows under its parent only where both are in view together. Where they aren't, the subtask shows by itself with a link to its parent (↳). That happens when:
 
 - the two are in different lists,
 - the parent is checked off,
-- on Today, the two are due on different days.
+- on Today, one is overdue and the other is due today, or only one of them is on Today at all.
 
 ## Checking off
 

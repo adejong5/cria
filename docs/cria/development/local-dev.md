@@ -13,16 +13,16 @@ mage build          # build the binary
 ./vikunja           # run it on :3456
 ```
 
-Copy `config.yml.sample` to `config.yml` to change settings. SQLite is the default, so there's nothing else to set up.
+To change settings, run `mage generate:config-yaml true` to write `config.yml.sample`, and copy that to `config.yml`. SQLite is the default, so there's nothing else to set up.
 
 ### Tests
 
-Plain `go test` doesn't work for most packages. Use Mage:
+Plain `go test` needs `frontend/dist/index.html` to exist (see [Backend structure](/backend)); Mage makes it for you:
 
 ```sh
 mage test:feature                 # feature tests
 mage test:web                     # web tests
-mage test:filter TestTaskSchedule # one test
+mage test:filter TestCriaTaskSchedule # the tests whose names match
 ```
 
 Cria's own packages run with plain `go test ./pkg/cria/...` in CI.
@@ -86,7 +86,8 @@ its [push keys](/self-hosting/push).
 
 ### End-to-end tests
 
-`web-next/e2e/` has the flows a person goes through, in a real browser against
+The `run-e2e-tests` skill and `mage test:e2e` run the classic app's suite in
+`frontend/`, not this one. `web-next/e2e/` has the flows a person goes through, in a real browser against
 a real server: signing in, adding a task and checking it off, a repeating task,
 sorting and reordering a list, a grocery list in store order, a task opened from
 its address. Each runs on a desktop-sized and a phone-sized window.

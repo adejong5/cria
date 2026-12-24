@@ -12,8 +12,9 @@ Everything Cria would tell you about, on by default:
 - a task assigned to you
 - comments and mentions
 - overdue summaries
+- less often: a new or deleted task or a new list where you follow, being added to a team, a data export that is ready, and an API token about to stop working
 
-The overdue summary comes once a day, at the time you chose for overdue reminders. One overdue task is named, with **Done** and **Snooze** buttons; several come as a short list.
+The overdue summary comes once a day, at the time you chose for overdue reminders. One overdue task is named, with **Done** and **Snooze** buttons; several come as a short list. It comes only while **A summary of overdue tasks, every day** is ticked in [Settings](/guide/settings), which it is until you untick it.
 
 Email reminders keep working too, if you'd like a backup.
 

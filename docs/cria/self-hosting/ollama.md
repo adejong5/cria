@@ -2,6 +2,8 @@
 
 <Status />
 
+In the `0.4.0` betas for now, not yet in `latest`. See [image tags](/self-hosting/install#image-tags).
+
 Cria's AI features call a language model through [Ollama](https://ollama.com). You run Ollama yourself, on any machine on your network that has the GPU for it.
 
 ## What Cria asks the model to do

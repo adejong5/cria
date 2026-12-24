@@ -2,6 +2,8 @@
 
 <Status />
 
+In the `0.4.0` betas for now, not yet in `latest`. See [image tags](/self-hosting/install#image-tags).
+
 When someone taps the mic, Cria records a short clip and sends it to a speech-to-text server on your network, which turns it into text. Where you also run a [language model](/self-hosting/ollama), that text is then [read as a task](/guide/voice-and-ai). Without one, it goes in the add bar as if it was typed.
 
 Cria works with any server that speaks the transcription API OpenAI made common: `POST /v1/audio/transcriptions`. Servers built on [faster-whisper](https://github.com/SYSTRAN/faster-whisper) do, and so you can swap one for another. With each clip it sends the names of the speaker's lists as that API's `prompt`, which helps the model write a list's name the way it is spelled.
