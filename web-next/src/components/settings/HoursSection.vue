@@ -65,7 +65,7 @@
 				</p>
 			</fieldset>
 			<label class="flex flex-col gap-1 text-sm font-medium">
-				People who may find a time for tasks that are given to me
+				People who may see when I am free
 				<input
 					type="text"
 					class="min-h-tap rounded-control border border-border-strong bg-surface px-3 text-base font-normal text-text"
@@ -78,7 +78,7 @@
 					@change="setShared($event.target as HTMLInputElement)"
 				>
 				<span class="font-normal text-muted">
-					They see times when you are free, by your calendars, your tasks with a time and these hours, and never what you are doing at another time. For anyone else, nothing of yours is looked at. Write each username exactly: Cria doesn't say whether a name is someone's.
+					They can use Find a time for a task that is given to you, and ask Cria when you and they are both free. Either way they see times when you are free, by your calendars, your tasks with a time and these hours, and never what you are doing at another time. You aren't told when they look. For anyone else, nothing of yours is looked at. Write each username exactly: Cria doesn't say whether a name is someone's.
 				</span>
 			</label>
 			<p
