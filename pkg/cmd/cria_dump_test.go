@@ -18,6 +18,7 @@ package cmd
 
 import (
 	"archive/zip"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -27,32 +28,26 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// A dump without the config has neither the config file nor the environment
-// in it, and everything else as it was.
-func TestCriaDumpDropConfig(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "dump.zip")
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY, 0o600)
-	require.NoError(t, err)
-	w := zip.NewWriter(file)
-	entries := map[string]string{
-		"config.yml":                         "cria:\n  google:\n    encryptionkey: a-key\n",
-		".env":                               "VIKUNJA_CRIA_GOOGLE_ENCRYPTIONKEY=a-key\n",
-		"VERSION":                            "0.4.0",
-		"database/cria_google_accounts.json": `[{"user_id":1}]`,
-		"database/tasks.json":                `[{"id":1}]`,
-		"files/1":                            "a picture",
-	}
-	for name, content := range entries {
-		entry, err := w.Create(name)
+// criaTestDump writes what stands for a whole dump: entries by name.
+func criaTestDump(t *testing.T, entries map[string]string) func(string) error {
+	t.Helper()
+	return func(path string) error {
+		file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 		require.NoError(t, err)
-		_, err = entry.Write([]byte(content))
-		require.NoError(t, err)
+		w := zip.NewWriter(file)
+		for name, content := range entries {
+			entry, err := w.Create(name)
+			require.NoError(t, err)
+			_, err = entry.Write([]byte(content))
+			require.NoError(t, err)
+		}
+		require.NoError(t, w.Close())
+		return file.Close()
 	}
-	require.NoError(t, w.Close())
-	require.NoError(t, file.Close())
+}
 
-	require.NoError(t, criaDumpDropConfig(path))
-
+func criaTestEntries(t *testing.T, path string) map[string]string {
+	t.Helper()
 	left, err := zip.OpenReader(path)
 	require.NoError(t, err)
 	defer left.Close()
@@ -65,24 +60,78 @@ func TestCriaDumpDropConfig(t *testing.T) {
 		require.NoError(t, r.Close())
 		got[entry.Name] = string(content)
 	}
-	delete(entries, "config.yml")
-	delete(entries, ".env")
-	assert.Equal(t, entries, got)
-
-	info, err := os.Stat(path)
-	require.NoError(t, err)
-	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm(), "a dump is for its owner alone")
-	others, err := filepath.Glob(filepath.Join(filepath.Dir(path), ".dump-*"))
-	require.NoError(t, err)
-	assert.Empty(t, others, "nothing is left beside the dump")
+	return got
 }
 
-// What is no dump is left as it was.
-func TestCriaDumpDropConfigOfWhatIsNoDump(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "dump.zip")
-	require.NoError(t, os.WriteFile(path, []byte("not a zip"), 0o600))
-	require.Error(t, criaDumpDropConfig(path))
-	content, err := os.ReadFile(path)
-	require.NoError(t, err)
-	assert.Equal(t, "not a zip", string(content))
+// A dump without the config has neither the config file, by whatever name
+// it goes, nor the environment in it, and everything else as it was.
+func TestCriaDumpWithoutSettings(t *testing.T) {
+	kept := map[string]string{
+		"VERSION":                            "0.4.0",
+		"database/cria_google_accounts.json": `[{"user_id":1}]`,
+		"database/tasks.json":                `[{"id":1}]`,
+		"files/1":                            "a picture",
+	}
+	for _, config := range []string{"config.yml", "cria.yml", "settings.toml"} {
+		t.Run("a config file called "+config, func(t *testing.T) {
+			whole := map[string]string{
+				config: "cria:\n  google:\n    encryptionkey: a-key\n",
+				".env": "VIKUNJA_CRIA_GOOGLE_ENCRYPTIONKEY=a-key\n",
+			}
+			for name, content := range kept {
+				whole[name] = content
+			}
+			folder := t.TempDir()
+			path := filepath.Join(folder, "dump.zip")
+
+			written, err := criaDumpWithoutSettings(path, criaTestDump(t, whole))
+			require.NoError(t, err)
+			assert.Equal(t, path, written)
+			assert.Equal(t, kept, criaTestEntries(t, path))
+
+			info, err := os.Stat(path)
+			require.NoError(t, err)
+			assert.Equal(t, os.FileMode(0o600), info.Mode().Perm(), "a dump is for its owner alone")
+			all, err := os.ReadDir(folder)
+			require.NoError(t, err)
+			assert.Len(t, all, 1, "the whole dump is not left beside it")
+		})
+	}
+
+	t.Run("a dump that fails leaves nothing", func(t *testing.T) {
+		folder := t.TempDir()
+		_, err := criaDumpWithoutSettings(filepath.Join(folder, "dump.zip"), func(path string) error {
+			// Part of a dump, as upstream leaves it when it fails on the way.
+			require.NoError(t, os.WriteFile(path, []byte("PK part of a zip"), 0o600))
+			return errors.New("the database could not be read")
+		})
+		require.ErrorContains(t, err, "the database could not be read")
+		all, err := os.ReadDir(folder)
+		require.NoError(t, err)
+		assert.Empty(t, all)
+	})
+
+	t.Run("what is no dump leaves nothing", func(t *testing.T) {
+		folder := t.TempDir()
+		_, err := criaDumpWithoutSettings(filepath.Join(folder, "dump.zip"), func(path string) error {
+			return os.WriteFile(path, []byte("not a zip"), 0o600)
+		})
+		require.Error(t, err)
+		all, err := os.ReadDir(folder)
+		require.NoError(t, err)
+		assert.Empty(t, all)
+	})
+
+	t.Run("a file that is there already is not written over", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "dump.zip")
+		require.NoError(t, os.WriteFile(path, []byte("an older dump"), 0o600))
+		_, err := criaDumpWithoutSettings(path, func(string) error {
+			t.Fatal("no dump is made")
+			return nil
+		})
+		require.ErrorContains(t, err, "is there already")
+		content, err := os.ReadFile(path)
+		require.NoError(t, err)
+		assert.Equal(t, "an older dump", string(content))
+	})
 }

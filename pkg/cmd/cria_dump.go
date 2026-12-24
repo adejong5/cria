@@ -26,8 +26,10 @@ import (
 
 	"code.vikunja.io/api/pkg/config"
 	"code.vikunja.io/api/pkg/log"
+	"code.vikunja.io/api/pkg/modules/dump"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/viper"
 )
 
 // criaDumpWithoutConfig is dump's --without-config.
@@ -37,7 +39,8 @@ var criaDumpWithoutConfig bool
 // the database. With Cria's tables in it, that is the key beside what it
 // opens: the access to linked Google accounts, and the push keys beside the
 // subscriptions. --without-config leaves the settings out, for whoever keeps
-// them somewhere else. Upstream's command is wrapped here and not changed.
+// them somewhere else. Upstream's command is wrapped here and not changed:
+// with the flag, the dump is made here, by upstream's own dump.Dump.
 func init() {
 	dumpCmd.Flags().BoolVar(&criaDumpWithoutConfig, "without-config", false, "Leave the config file and the VIKUNJA_ environment variables out of the dump, so that none of the server's secrets and keys are in it. Keep them somewhere else: a restore needs the same ones.")
 	run := dumpCmd.Run
@@ -46,73 +49,82 @@ func init() {
 			run(cmd, args)
 			return
 		}
-		// The name is settled here, as upstream's command settles it, so
-		// that the file it writes is known.
-		if dumpFilenameFlag == "" {
-			dumpFilenameFlag = "vikunja-dump_" + time.Now().Format("2006-01-02_15-03-05")
+		name := dumpFilenameFlag
+		if name == "" {
+			name = "vikunja-dump_" + time.Now().Format("2006-01-02_15-04-05")
 		}
-		if !strings.HasSuffix(dumpFilenameFlag, ".zip") {
-			dumpFilenameFlag += ".zip"
+		if !strings.HasSuffix(name, ".zip") {
+			name += ".zip"
 		}
 		folder := config.ServiceRootpath.GetString()
 		if dumpPathFlag != "" {
 			folder = dumpPathFlag
 		}
-		written := filepath.Join(folder, dumpFilenameFlag)
-		// A file that is there already is not this dump: upstream's command
-		// doesn't write over one, and neither is it taken apart here.
-		if _, err := os.Stat(written); err == nil {
-			log.Criticalf("%s is there already", written)
+		written, err := criaDumpWithoutSettings(filepath.Join(folder, name), dump.Dump)
+		if err != nil {
+			log.Criticalf("No dump was made: %s", err)
 			return
 		}
-		run(cmd, args)
-		if _, err := os.Stat(written); err != nil {
-			// Nothing was written: upstream's command has said why.
-			return
-		}
-		if err := criaDumpDropConfig(written); err != nil {
-			// A dump with the settings in it is not what was asked for.
-			_ = os.Remove(written)
-			log.Criticalf("Could not take the config out of the dump, which is removed: %s", err)
-			return
-		}
-		log.Info("The config file and the environment are left out of the dump.")
+		log.Infof("Dump file saved at %s, without the config file and the environment.", written)
 	}
 }
 
-// criaDumpIsConfig says whether a dump's entry is the server's settings: its
-// config file or its environment, as a restore tells them.
-func criaDumpIsConfig(name string) bool {
-	return name == ".env" || strings.HasPrefix(name, "config")
+// criaDumpWithoutSettings makes a dump at path that has none of the server's
+// settings in it. The whole dump is first written beside it, by dump, and
+// removed again whatever comes of it: what stays is the dump without the
+// settings, or nothing. A file that is at path already is not written over.
+func criaDumpWithoutSettings(path string, dump func(string) error) (written string, err error) {
+	if _, err := os.Stat(path); err == nil {
+		return "", fmt.Errorf("%s is there already", path)
+	}
+	whole := path + ".with-config.part"
+	defer os.Remove(whole)
+	if err := dump(whole); err != nil {
+		return "", err
+	}
+	if err := criaDumpDropSettings(whole, path); err != nil {
+		return "", err
+	}
+	return path, nil
 }
 
-// criaDumpDropConfig rewrites a dump without the server's settings. The
-// other entries are copied as they are, without unpacking them. The dump is
-// replaced only by a whole new one.
-func criaDumpDropConfig(path string) (err error) {
-	from, err := zip.OpenReader(path)
+// criaDumpKeeps says whether a dump's entry stays in a dump without the
+// server's settings: the version, the database and the files do. Anything
+// else doesn't, by whatever name: the config file is in a dump under its own
+// name, which can be any, and the environment is in it as .env.
+func criaDumpKeeps(name string) bool {
+	return name == "VERSION" || strings.HasPrefix(name, "database/") || strings.HasPrefix(name, "files/")
+}
+
+// criaDumpDropSettings writes the dump at from to a new file at to, without
+// the server's settings. The entries that stay are copied as they are,
+// without unpacking them. Nothing is left at to unless all of it was written.
+func criaDumpDropSettings(from, to string) (err error) {
+	// A config file called VERSION would be in the dump under the name of
+	// the version, and can't be told from it.
+	if used := viper.ConfigFileUsed(); used != "" && criaDumpKeeps(filepath.Base(used)) {
+		return fmt.Errorf("the config file is called %s, which a dump without the config can't leave out", filepath.Base(used))
+	}
+	whole, err := zip.OpenReader(from)
 	if err != nil {
 		return err
 	}
-	defer from.Close()
+	defer whole.Close()
 
-	to, err := os.CreateTemp(filepath.Dir(path), ".dump-*.zip")
+	// For its owner alone, as upstream writes a dump, and never over a file.
+	out, err := os.OpenFile(to, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}
 	defer func() {
-		_ = to.Close()
+		_ = out.Close()
 		if err != nil {
-			_ = os.Remove(to.Name())
+			_ = os.Remove(to)
 		}
 	}()
-	// A dump is for its owner alone, as upstream writes it.
-	if err := to.Chmod(0o600); err != nil {
-		return err
-	}
-	w := zip.NewWriter(to)
-	for _, entry := range from.File {
-		if criaDumpIsConfig(entry.Name) {
+	w := zip.NewWriter(out)
+	for _, entry := range whole.File {
+		if !criaDumpKeeps(entry.Name) {
 			continue
 		}
 		if err := w.Copy(entry); err != nil {
@@ -122,8 +134,5 @@ func criaDumpDropConfig(path string) (err error) {
 	if err := w.Close(); err != nil {
 		return err
 	}
-	if err := to.Close(); err != nil {
-		return err
-	}
-	return os.Rename(to.Name(), path)
+	return out.Close()
 }
