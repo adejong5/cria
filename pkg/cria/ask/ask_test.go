@@ -835,6 +835,27 @@ func TestPeopleByName(t *testing.T) {
 		assert.JSONEq(t, `{"total":0}`, found[7], "nobody's name is searched for as a username, and finds nothing")
 	})
 
+	t.Run("an account whose username is me is never taken for who asks", func(t *testing.T) {
+		s := db.NewSession()
+		_, err := s.Exec("UPDATE users SET username = ?, name = ? WHERE id = 2", "me", "")
+		require.NoError(t, err)
+		require.NoError(t, s.Commit())
+		s.Close()
+		defer func() {
+			s := db.NewSession()
+			defer s.Close()
+			_, err := s.Exec("UPDATE users SET username = ?, name = ? WHERE id = 2", "user2", "Kim Lee")
+			require.NoError(t, err)
+			require.NoError(t, s.Commit())
+		}()
+		_, asked, err := talk(t, f, me, "x", uses(`search_tasks {"assignee":"me","status":"any"}`), aitest.Text("Fine.\nTASKS: none"))
+		require.NoError(t, err)
+		assert.NotContains(t, asked.Messages[1].Content, `"me"`, "not told of")
+		found := results(asked)
+		assert.Equal(t, []int64{30}, ids(t, found[0]), "me is who asks")
+		assert.Contains(t, found[0], `"assignees":["Alex","someone else"]`)
+	})
+
 	t.Run("free times take names, and say by name who wasn't looked at", func(t *testing.T) {
 		hours := findtime.DefaultHours()
 		hours.SleepTo = 9 * 60

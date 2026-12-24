@@ -309,13 +309,20 @@ func peopleWith(s *xorm.Session, u *user.User, lists []*models.Project) (people 
 			break
 		}
 		asked++
+		// Asked list by list, as the app's own pickers ask: who of a list's
+		// teams someone sees is upstream's to say, for each list, and one
+		// query of our own over all of them would be a second way to say
+		// it. The lists asked are few (maxListsAsked).
 		users, err := models.ListUsersFromProject(s, list, asker, "")
 		if err != nil {
 			return nil, nil, fmt.Errorf("the people of list %d: %w", list.ID, err)
 		}
 		slices.SortFunc(users, func(a, b *user.User) int { return cmp.Compare(a.ID, b.ID) })
 		for _, each := range users {
-			if !seen[each.ID] && len(out) <= maxPeople {
+			// An account whose username is "me" can't be told apart from who
+			// asks by anything the model could call it: it is not told of,
+			// and its tasks are said to be someone else's (calls).
+			if !seen[each.ID] && len(out) <= maxPeople && !strings.EqualFold(each.Username, "me") {
 				seen[each.ID] = true
 				out = append(out, person{username: each.Username, name: nameOf(each)})
 			}
@@ -401,12 +408,16 @@ func (h *has) whose(said string) (username, problem string) {
 }
 
 // calls is what the model is told someone of a username is called: the
-// username itself for someone it wasn't told of.
+// username itself for someone it wasn't told of. Not "me", though, which
+// is who asks: another account of that username is "someone else".
 func (h *has) calls(username string) string {
 	for _, each := range h.people {
 		if strings.EqualFold(each.username, username) {
 			return each.called
 		}
+	}
+	if strings.EqualFold(username, "me") {
+		return "someone else"
 	}
 	return username
 }
