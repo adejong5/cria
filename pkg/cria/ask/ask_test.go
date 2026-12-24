@@ -133,6 +133,18 @@ func TestQuestion(t *testing.T) {
 		// model server reads them once, and again only when they change.
 		assert.NotContains(t, system.Content, "2026-12")
 		assert.NotContains(t, system.Content, "14:05")
+		// Another question on another day has the same instructions and the same tools, to the letter.
+		f.Set(func(f *aitest.Fake) {
+			f.Status = 0
+			f.Answer = func(aitest.Asked) ai.Message { return aitest.Text("Nothing.\nTASKS: none") }
+		})
+		_, err = ask.Question(context.Background(), ask.Asked{Text: "and what is due?", User: me, Now: now.Add(26 * time.Hour), Zone: time.UTC})
+		require.NoError(t, err)
+		var next aitest.Asked
+		f.Set(func(f *aitest.Fake) { next = f.Asked[len(f.Asked)-1] })
+		assert.Equal(t, system, next.Messages[0])
+		assert.Equal(t, asked.Tools, next.Tools)
+		assert.True(t, strings.HasPrefix(next.Messages[1].Content, "It is now Wednesday 2026-12-23, 16:05."), next.Messages[1].Content)
 		assert.NotContains(t, system.Content, "overdue?", "the question is not part of the instructions")
 		// The people who asks has lists with, by what each is called: the first
 		// word of a name where only one of them has it, and a username failing a name.
