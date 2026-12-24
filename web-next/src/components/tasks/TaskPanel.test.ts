@@ -1383,10 +1383,10 @@ describe('finding a time for a task', () => {
 
 		const kept = await open(finding(() => ({...times, not_sharing: ['sam']})))
 		await look(kept.wrapper)
-		expect(kept.wrapper.find('[data-find="private"]').text()).toContain('sam hasn\'t named you as someone who may find a time for them')
+		expect(kept.wrapper.find('[data-find="private"]').text()).toContain('sam hasn\'t named you as someone who may see when they are free')
 		const both = await open(finding(() => ({...times, not_sharing: ['robin', 'sam']})))
 		await look(both.wrapper)
-		expect(both.wrapper.find('[data-find="private"]').text()).toContain('robin and sam haven\'t named you as someone who may find a time for them')
+		expect(both.wrapper.find('[data-find="private"]').text()).toContain('robin and sam haven\'t named you as someone who may see when they are free')
 
 		// The server says whether it looked until the task is due: an overdue task has the days ahead.
 		const due = await open(finding(() => ({slots: [], until_due: true})))

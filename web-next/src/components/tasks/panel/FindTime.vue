@@ -179,7 +179,7 @@ const missing = computed(() => {
 
 const notSharing = computed(() => {
 	const names = found.value?.notSharing ?? []
-	return `${listNames(names)} ${names.length === 1 ? 'hasn\'t' : 'haven\'t'} named you as someone who may find a time for them: nothing of theirs was looked at, and these times may not suit them. They can name you in their settings.`
+	return `${listNames(names)} ${names.length === 1 ? 'hasn\'t' : 'haven\'t'} named you as someone who may see when they are free: nothing of theirs was looked at, and these times may not suit them. They can name you in their settings.`
 })
 
 function take(time: FoundTime): void {
