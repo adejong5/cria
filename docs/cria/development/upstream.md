@@ -7,7 +7,7 @@ Cria follows upstream Vikunja's **release tags**, roughly once a month. Upstream
 Why it's set up this way, and how to keep syncs small:
 
 - Cria's code lives in `pkg/cria/` and `web-next/`, away from upstream's.
-- Each change to an upstream file is a short hook marked `// cria:` (or `<!-- cria: -->`). `git grep "cria:"` finds every place a sync can conflict.
+- Each change to an upstream file is a short hook marked `// cria:` (or `<!-- cria: -->`). `git grep "cria:"` finds them; the few files changed without a mark (`go.mod`, a test, the generated client) are listed with them in `CRIA.md`.
 - Cria adds its own `cria_` tables and never alters upstream ones.
 - The code still says "vikunja" in most places. Renaming it would make every sync conflict, so Cria is a display name only.
 

@@ -15,8 +15,8 @@ Agents open PRs; they never merge them.
 | Upstream sync | **Create a merge commit** | Squashing would flatten upstream's history into one commit. Git would lose track of what's merged, and every later sync would conflict on everything. |
 
 Rebase merging is turned off. A PR merges only once the `policy`, `lint`, `go (sqlite)`,
-`go (postgres)` and `web-next` checks pass. The current GitHub plan has no rulesets
-for a private repository, so this is a rule the maintainer keeps, not one GitHub
+`go (postgres)` and `web-next` checks pass. No ruleset or branch protection
+is set up, so this is a rule the maintainer keeps, not one GitHub
 enforces.
 
 If a sync PR is squashed by mistake, CI fails on `main` with instructions:
@@ -31,7 +31,8 @@ say why in the PR.
 1. `.github/cria/sync-upstream.sh v2.9.0` creates `sync/upstream-v2.9.0` and
    merges the tag. Resolve conflicts in the merge commit itself.
 2. Regenerate generated files rather than merging them by hand: the v2 OpenAPI
-   spec, `frontend/src/client/generated/`, `pkg/swagger/`.
+   spec, `frontend/src/client/generated/`, `web-next/src/client/generated/`,
+   `pkg/swagger/`.
 3. Open a PR titled `chore: merge upstream v2.9.0 (merge commit)` with the
    `upstream-sync` label. In the description, list upstream changes that touch
    Cria: new or changed v2 routes, migrations, and edits near `// cria:` hooks.
@@ -44,7 +45,7 @@ arriving any other way (a rebase, or a feature branch built on a sync branch).
 
 - Cria code lives in `pkg/cria/` and `web-next/`. Each place an upstream file
   must change is a short hook marked `// cria:` (or `<!-- cria: -->`), listed
-  in `CRIA.md`. `git grep "cria:"` finds every point where a sync can conflict.
+  in `CRIA.md`. `git grep "cria:"` finds every such hook; the few files changed without a mark are in the same table.
 - Cria never alters upstream tables. It adds its own `cria_`-prefixed tables
   keyed by upstream ids. Upstream migrations run in id order and can rebuild
   their own tables; a Cria column on them would collide in ways that are hard
@@ -142,8 +143,8 @@ Latest. A newer merge to `main` cancels an older `main` build still running, so
 A tag publishes nothing unless it is exactly `cria-vX.Y.Z` or `cria-vX.Y.Z-beta.N` and points to a commit
 that is on `main` (`ci.sh release-tag`). This catches mistakes, not abuse: a tag push
 runs the workflow from the tagged commit, which could change the check. Only people
-with write access can push tags, and on the current GitHub plan nothing narrower
-(a tag ruleset) is available.
+with write access can push tags, and nothing narrower
+(a tag ruleset) is set up.
 
 To release, tag `main` and push the tag:
 

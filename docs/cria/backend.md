@@ -28,11 +28,24 @@ from `pkg/cria/doc.go`); the linter accepts it there.
 
 ## Routes
 
-Follow the `api-v2-routes` skill. On top of it:
+Follow the `api-v2-routes` skill. It is upstream's file and is written for
+upstream's code, so where it and this page differ, this page wins:
+
+- A route that needs no login is opened from an `init()` in
+  `pkg/routes/cria_<feature>.go` (see below), not by adding to
+  `unauthenticatedAPIPaths` in `routes.go`.
+- A handler that locks before it writes opens `db.NewWriteSession` (see
+  [Locks](#locks)), not `db.NewSession`.
+- The client to regenerate is `web-next`'s as well as `frontend`'s.
+- The skill's `conditionalReadResponse` takes three arguments, not four: the
+  permission reaches the ETag through the body.
+- `mage test:filter` does run `pkg/webtests`.
+
+On top of it:
 
 - Operation IDs start with `cria-` and every operation has the `cria` tag. A test
   checks that the two always go together.
-- Paths are natural (`/tasks/{id}/schedule`), with no `/cria` prefix. If upstream
+- Paths are natural (`/tasks/{task}/schedule`), with no `/cria` prefix. If upstream
   later adds the same path, Huma refuses to start and CI fails, so the clash
   can't slip through. Use `/cria/...` only for something about Cria itself whose
   natural path upstream already has, like `/cria/info` next to upstream's `/info`.
@@ -54,7 +67,10 @@ Follow the `api-v2-routes` skill. On top of it:
 - Cria creates only `cria_`-prefixed tables and never changes upstream's tables.
   To attach data to a task or user, use a `cria_` table keyed by its ID.
 - A feature registers its migrations from an `init()` with
-  `migration.AddPluginMigrations`. Follow the `migration` skill.
+  `migration.AddPluginMigrations`. Follow the `migration` skill for what is
+  safe on every database, but not its `mage dev:make-migration` or its edits to
+  `pkg/migration/` and `pkg/models/`: a Cria migration is in its feature's
+  package and has no rollback.
 - Create a new table with `tx.Sync2`, marked
   `//nolint:forbidigo // brand-new table`. Never use plain `Sync` to change an
   existing table: it drops the table's other indexes. The first Cria migration

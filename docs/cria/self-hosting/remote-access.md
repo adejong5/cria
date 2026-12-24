@@ -2,7 +2,7 @@
 
 <Status />
 
-To use Cria away from home, and for the Android app and browser notifications to work at all, it needs to be reachable over HTTPS.
+To use Cria away from home, and for browser notifications (and, once there is one, the Android app) to work at all, it needs to be reachable over HTTPS.
 
 ## What you need
 
@@ -14,9 +14,9 @@ To use Cria away from home, and for the Android app and browser notifications to
 
 - **Close sign-ups first.** Set `VIKUNJA_SERVICE_ENABLEREGISTRATION` to `false` before Cria is reachable from outside, so strangers can't create accounts. See [Install with Docker](/self-hosting/install#close-sign-ups).
 - **Browser notifications need HTTPS.** Browsers won't allow web push from a plain `http://` address, except on `localhost`.
-- **Let the API through.** If you put an access gate (a login page in front of the whole site) on your proxy or tunnel, leave `/api/` open. The Android app talks to the API directly and can't get past a login page. Cria has its own login.
+- **Let the API through.** If you put an access gate (a login page in front of the whole site) on your proxy or tunnel, leave `/api/` open. Calendar apps, scripts and the planned Android app talk to the API directly and can't get past a login page. Cria has its own login.
 - **Keep the helpers private.** Ollama and the speech-to-text server don't need to be reachable from outside. Only the Cria server talks to them.
-- **Websockets.** Cria uses them for live updates, so make sure your proxy passes them through.
+- **Websockets.** The classic app under `/classic` uses them for live notifications, so let your proxy pass them through. Cria's own app doesn't need them.
 
 ## Example: Caddy
 

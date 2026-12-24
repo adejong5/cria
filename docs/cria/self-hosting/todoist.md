@@ -17,7 +17,7 @@ Whoever runs Cria needs to turn on the Todoist importer. Create an app in the [T
 
 ## Importing
 
-1. In Cria, open **Settings → Import from other services** and pick Todoist.
+1. Open the classic app (**More → Classic app** in Cria), and there **Settings → Import from other services**. Pick Todoist.
 2. Sign in to Todoist and allow access.
 3. Wait for the import to finish. Large accounts can take a few minutes.
 
