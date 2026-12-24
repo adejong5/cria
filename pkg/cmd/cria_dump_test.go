@@ -18,7 +18,6 @@ package cmd
 
 import (
 	"errors"
-	"os"
 	"path/filepath"
 	"testing"
 
@@ -26,6 +25,7 @@ import (
 	"code.vikunja.io/api/pkg/log"
 	"code.vikunja.io/api/pkg/modules/dump"
 
+	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -49,19 +49,19 @@ func TestCriaDumpFails(t *testing.T) {
 	}
 }
 
-// What the dump command runs afterwards ends it with an error when the dump
-// failed, and only then. An upstream that sets its own would fail here.
+// What the dump command runs afterwards ends it in an error when the dump
+// failed, and only then, after what upstream has it run afterwards.
 func TestCriaDumpCommandEndsInError(t *testing.T) {
-	var status []int
-	criaDumpExit = func(code int) { status = append(status, code) }
-	t.Cleanup(func() { criaDumpExit, criaDumpFailed = os.Exit, false })
-	require.NotNil(t, dumpCmd.PostRun)
+	upstream := dumpCmd.PostRun
+	ran := 0
+	dumpCmd.PostRun = func(*cobra.Command, []string) { ran++ }
+	t.Cleanup(func() { dumpCmd.PostRun, criaDumpFailed = upstream, false })
+	require.NotNil(t, dumpCmd.PostRunE)
 
 	criaDumpFailed = false
-	dumpCmd.PostRun(dumpCmd, nil)
-	assert.Empty(t, status)
+	require.NoError(t, dumpCmd.PostRunE(dumpCmd, nil))
 
 	criaDumpFailed = true
-	dumpCmd.PostRun(dumpCmd, nil)
-	assert.Equal(t, []int{1}, status)
+	require.ErrorIs(t, dumpCmd.PostRunE(dumpCmd, nil), errCriaDumpFailed)
+	assert.Equal(t, 2, ran)
 }

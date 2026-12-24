@@ -17,8 +17,8 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
-	"os"
 
 	"code.vikunja.io/api/pkg/log"
 	"code.vikunja.io/api/pkg/modules/dump"
@@ -32,29 +32,34 @@ func init() {
 	dumpCmd.Flags().BoolVar(&dump.CriaWithSettings, "with-config", false, "Put the config file and the VIKUNJA_ environment variables in the dump too. They hold the server's secrets and keys: whoever has such a dump can use the linked Google accounts and send push notifications. Without this, keep the settings somewhere else: a restore needs the same ones.")
 	// Upstream's says that a dump includes the config.
 	dumpCmd.Short = "Dump all vikunja data into a zip file: the database and the files, and with --with-config the config too."
-	// Upstream's command exits 0 when the dump fails: end with status 1, so
-	// that a backup job sees the failure. TestCriaDumpCommandEndsInError
-	// fails if upstream sets a PostRun of its own in an init.
-	after := dumpCmd.PostRun
-	dumpCmd.PostRun = func(cmd *cobra.Command, args []string) {
-		if after != nil {
-			after(cmd, args)
+	// Upstream's command exits 0 when the dump fails: end in an error, which
+	// Execute turns into status 1, so that a backup job sees the failure.
+	// Cobra runs a PostRunE in place of a PostRun, so upstream's runs from
+	// here, whenever it is set.
+	dumpCmd.PostRunE = func(cmd *cobra.Command, args []string) error {
+		if dumpCmd.PostRun != nil {
+			dumpCmd.PostRun(cmd, args)
 		}
 		if criaDumpFailed {
-			criaDumpExit(1)
+			return errCriaDumpFailed
 		}
+		return nil
 	}
+	// The error is logged already, and it is no mistake in how the command
+	// was called: cobra would print it again, and the usage after it.
+	dumpCmd.SilenceErrors = true
+	dumpCmd.SilenceUsage = true
 }
 
 // criaDumpFailed is whether the dump of this run failed.
 var criaDumpFailed bool
 
-// criaDumpExit ends the command. A test puts its own in its place.
-var criaDumpExit = os.Exit
+// errCriaDumpFailed is what the dump command ends in after a failed dump.
+var errCriaDumpFailed = errors.New("the dump failed")
 
 // criaDump makes the dump at path with makeDump. Upstream's Run calls it,
 // passing dump.Dump, and logs the error it returns; the command then ends
-// with status 1 (PostRun, above).
+// in an error (PostRunE, above).
 func criaDump(makeDump func(string) error, path string) error {
 	if !dump.CriaWithSettings {
 		// Upstream's dump goes on to say that no config file was found.
