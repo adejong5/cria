@@ -130,6 +130,15 @@ var asks = struct {
 	swept time.Time
 }{at: map[int64][]time.Time{}}
 
+// ForgetAsks forgets how often anyone had times found. It is for tests,
+// here and in the packages that find times through this one: they ask
+// often, all at one made-up minute, and a server never has a reason to.
+func ForgetAsks() {
+	asks.Lock()
+	defer asks.Unlock()
+	asks.at = map[int64][]time.Time{}
+}
+
 // tooOften counts a person's asking now, and says whether it is one too
 // many. It is kept in memory: a server that starts again forgets.
 func tooOften(userID int64, now time.Time) bool {

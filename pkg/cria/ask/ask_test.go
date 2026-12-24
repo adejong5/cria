@@ -61,22 +61,6 @@ func uses(calls ...string) ai.Message {
 	return out
 }
 
-// later is how many times free times were looked up afresh: see afresh.
-var later int
-
-// afresh has someone start over with how often free times may be found
-// for them. That is only so often in ten minutes for one person, counted
-// in memory, and every test here asks at the same minute: so a test that
-// looks up many has the count started over first. Free times that are
-// found an hour later than any before leave nothing counted but
-// themselves, which is one.
-func afresh(t *testing.T, u *user.User) {
-	t.Helper()
-	later++
-	_, err := findtime.FreeOf(context.Background(), findtime.FreeAsked{User: u, Now: now.Add(time.Duration(later) * time.Hour), Zone: time.UTC})
-	require.NoError(t, err)
-}
-
 // most is how much the tools give in the questions talk asks, or 0 for what there is room for.
 var most int
 
@@ -762,7 +746,8 @@ func TestFreeTimes(t *testing.T) {
 	db.LoadAndAssertFixtures(t)
 	f := aitest.Start(t)
 	me := person(t, 1)
-	afresh(t, me)
+	// Free times are found only so often for one person in a few minutes, and every test asks at one minute.
+	findtime.ForgetAsks()
 	// free is what free_times tells the model for its arguments.
 	free := func(t *testing.T, arguments string) string {
 		t.Helper()
@@ -884,7 +869,8 @@ func TestFreeTimes(t *testing.T) {
 	})
 
 	t.Run("the times an answer suggests are ones that were found free, each as long as was asked for", func(t *testing.T) {
-		afresh(t, me)
+		// Free times are found only so often for one person in a few minutes, and every test asks at one minute.
+		findtime.ForgetAsks()
 		// Free from seven until ten at night, tomorrow.
 		hours := findtime.DefaultHours()
 		require.NoError(t, findtime.SaveHours(1, hours))
@@ -913,10 +899,11 @@ func TestFreeTimes(t *testing.T) {
 		assert.Empty(t, got.Tasks)
 		assert.Len(t, got.Times, 3, "three at the most")
 
-		// Words that begin like the line are the answer's words, and no line.
-		got = suggests(t, tomorrow, "Times: tomorrow 09:00 to 10:30, or after lunch.\nTIMES: 2026-12-23 09:00 or so\nTASKS: none")
-		assert.Equal(t, "Times: tomorrow 09:00 to 10:30, or after lunch. TIMES: 2026-12-23 09:00 or so", got.Text)
-		assert.Empty(t, got.Times)
+		// Words that begin like the line, in other capitals, are the answer's
+		// words. The line in capitals is the line, whatever else is in it.
+		got = suggests(t, tomorrow, "Times: tomorrow 09:00 to 10:30, or after lunch.\nTIMES: 2026-12-23 09:00 to 10:30, or so\nTASKS: none")
+		assert.Equal(t, "Times: tomorrow 09:00 to 10:30, or after lunch.", got.Text)
+		assert.Equal(t, []ask.AnswerTime{{Start: at(23, 9, 0), End: at(23, 10, 30)}}, got.Times)
 
 		// An answer that is nothing but its times is an answer.
 		got = suggests(t, tomorrow, "TIMES: 2026-12-23 09:00.\nTASKS: none")
@@ -958,6 +945,9 @@ func TestFreeTimes(t *testing.T) {
 		// the model suggested something else, and nothing is kept for it.
 		got = suggests(t, `{"minutes":60,"from":"2026-12-23","to":"2026-12-24","with":["user2"]}`, "At three at night.\nTIMES: 2026-12-23 03:00\nTASKS: none")
 		assert.Empty(t, got.Times)
+		got = suggests(t, `{"minutes":60,"from":"2026-12-23","to":"2026-12-24","with":["user2"]}`, "At three at night.\nTIMES: at three\nTASKS: none")
+		assert.Equal(t, "At three at night.", got.Text)
+		assert.Empty(t, got.Times, "also when the line names no time that can be read")
 
 		// The rest is asked by someone else.
 		other := person(t, 2)
@@ -1022,7 +1012,8 @@ func TestQuestionSpelledOut(t *testing.T) {
 	db.LoadAndAssertFixtures(t)
 	f := aitest.Start(t)
 	me := person(t, 1)
-	afresh(t, me)
+	// Free times are found only so often for one person in a few minutes, and every test asks at one minute.
+	findtime.ForgetAsks()
 	// spelled is whether a question was asked spelled out: without tools, held to a schema.
 	spelled := func(asked aitest.Asked) bool { return len(asked.Tools) == 0 && len(asked.Format) > 0 }
 	ask1 := func(t *testing.T, fails func(aitest.Asked) int, answer func(asked aitest.Asked, n int) ai.Message) (*ask.Answer, []aitest.Asked, error) {

@@ -1300,10 +1300,10 @@ var (
 // The line of an answer that says when the times it suggests start, and
 // a start in it.
 var (
-	// Only a line that is the word as the model was told it, and nothing
-	// after it but starts: "Times: Wednesday at nine or…" is the answer's
-	// own words, and stays.
-	timesLine = regexp.MustCompile(`(?m)^[ \t]*TIMES:(?:[ \t;,]|none|\d{4}-\d{2}-\d{2}[ T]+\d{1,2}:\d{2})*\.?[ \t]*\r?(?:\n|$)`)
+	// Only a line that begins with the word as the model was told it, in
+	// capitals: whatever else is in it, the model meant the line. "Times:
+	// Wednesday at nine or…" is the answer's own words, and stays.
+	timesLine = regexp.MustCompile(`(?m)^[ \t]*TIMES:[^\n]*\n?`)
 	timeStart = regexp.MustCompile(`(\d{4}-\d{2}-\d{2})[ T]+(\d{1,2}:\d{2})`)
 )
 

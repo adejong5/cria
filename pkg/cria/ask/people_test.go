@@ -225,7 +225,7 @@ func TestPeopleByName(t *testing.T) {
 		hours.SleepTo = 9 * 60
 		hours.SharedWith = []string{"user1"}
 		require.NoError(t, findtime.SaveHours(2, hours))
-		afresh(t, me)
+		findtime.ForgetAsks()
 		_, asked, err := talk(t, f, me, "when can kim, sam and I change the tyres?",
 			uses(`free_times {"minutes":60,"to":"2026-12-23","with":["kim","Alex","Sam Jones","robin","user14"]}`),
 			aitest.Text("Wednesday.\nTASKS: none"))
