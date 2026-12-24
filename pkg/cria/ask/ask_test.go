@@ -440,6 +440,32 @@ func TestQuestion(t *testing.T) {
 		assert.JSONEq(t, `{"error":"group_by is list, label, assignee or priority"}`, found[4])
 		assert.Empty(t, got.Tasks, "a task that was only counted is none the answer can name")
 
+		// Two people the model isn't told of are both "someone else": a task
+		// that is given to both counts once for that.
+		s := db.NewSession()
+		_, err = s.Exec("UPDATE users SET username = ? WHERE id = 2", "ed@home")
+		require.NoError(t, err)
+		_, err = s.Exec("UPDATE users SET username = ? WHERE id = 13", "jo@home")
+		require.NoError(t, err)
+		_, err = s.Insert(&models.TaskAssginee{TaskID: 30, UserID: 13})
+		require.NoError(t, err)
+		require.NoError(t, s.Commit())
+		s.Close()
+		defer func() {
+			s := db.NewSession()
+			defer s.Close()
+			_, err := s.Exec("UPDATE users SET username = ? WHERE id = 2", "user2")
+			require.NoError(t, err)
+			_, err = s.Exec("UPDATE users SET username = ? WHERE id = 13", "user13")
+			require.NoError(t, err)
+			_, err = s.Where("task_id = 30 AND user_id = 13").Delete(&models.TaskAssginee{})
+			require.NoError(t, err)
+			require.NoError(t, s.Commit())
+		}()
+		_, asked, err = talk(t, f, me, "x", uses(`search_tasks {"group_by":"assignee","status":"any"}`), aitest.Text("Fine.\nTASKS: none"))
+		require.NoError(t, err)
+		assert.Contains(t, results(asked)[0], `{"name":"someone else","tasks":1}`)
+
 		// Of very many tasks the first are counted, and of very many counts
 		// the largest are given: both are said, next to how many tasks there are.
 		few := func(t *testing.T, counted, groups int) string {

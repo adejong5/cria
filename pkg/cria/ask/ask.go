@@ -173,7 +173,7 @@ The user gives a JSON document: the question, who asks (asker), and the other pe
 
 How to answer:
 - One to three short sentences of plain text, in the language of the question. No markdown, no lists.
-- Give the number when the question asks how many: the "total" of a search is the count, also when fewer tasks are shown. Search with count_only when only the number is asked for, and with group_by for the numbers by list, label, person or priority: say the largest few of its counts, and never add them up yourself when total says it.
+- Give the number when the question asks how many: the "total" of a search is the count, also when fewer tasks are shown. Search with count_only when only the number is asked for, and with group_by for the numbers by list, label, person or priority: say the largest few of its counts, and never add them up yourself when total says it. When its result has counted_first, only that many of the tasks were counted, the first by date: say that the numbers are of part of the tasks. When it has more_counts, smaller counts were left out.
 - Don't spell out long lists of tasks: the app shows the tasks you name below your answer.
 - End with one more line: TASKS: followed by the ids of the tasks your answer is about, like "TASKS: #12 #7", the ones that matter most first, at most %d. Write "TASKS: none" when it is about none. Use ids nowhere else.
 - When the tools found nothing, say so. Never make up a task.
@@ -294,7 +294,7 @@ func tools(known *has) []ai.Tool {
 		"status":     oneOf("open: not done (the default). done: done. any: both.", []string{"open", "done", "any"}),
 		"overdue":    map[string]any{"type": "boolean", "description": "true: only tasks that are not done and were due before now."},
 		"count_only": map[string]any{"type": "boolean", "description": "true: return only how many tasks match (total), and none of them. For questions that ask how many."},
-		"group_by":   oneOf("Returns none of the tasks that match, and how many of them there are in each list, with each label, given to each person, or of each priority: for \"how many in each list\", \"which list has the most\", \"who has the most to do\". A task with two labels, or given to two people, counts for both.", []string{"list", "label", "assignee", "priority"}),
+		"group_by":   oneOf("Returns none of the tasks that match, and how many of them there are in each list, with each label, given to each person, or of each priority: for \"how many in each list\", \"which list has the most\", \"who has the most to do\". A task with two labels, or given to two people, counts for both.", countable),
 		"due_from":   day("Only for a question that names when tasks are due: due on this day or later"),
 		"due_to":     day("Only for a question that names when tasks are due: due on this day or earlier"),
 		"done_from":  day("Only for a question that names when tasks were finished (\"last week\"): finished on this day or later"),
@@ -363,6 +363,9 @@ type searched struct {
 	Tasks []found `json:"tasks"`
 }
 
+// countable is what a search can count tasks by.
+var countable = []string{"list", "label", "assignee", "priority"}
+
 // counted is what a search that counts by something gives the model.
 type counted struct {
 	Total int64 `json:"total"`
@@ -415,8 +418,13 @@ func (l *looking) countBy(s *xorm.Session, by string, tasks []*models.Task, tota
 			if len(task.Assignees) == 0 {
 				tally["(nobody)"]++
 			}
+			// Several people can be called the same, "someone else": a task of two of them counts once.
+			names := map[string]bool{}
 			for _, assignee := range task.Assignees {
-				tally[l.known.calls(assignee.Username)]++
+				names[l.known.calls(assignee.Username)] = true
+			}
+			for name := range names {
+				tally[name]++
 			}
 		default:
 			name := priorities[task.Priority]
@@ -678,13 +686,16 @@ func (l *looking) lookUp(q *search) any {
 		OrderBy:        []string{order, "asc"},
 	}
 	by := strings.ToLower(strings.TrimSpace(q.GroupBy))
-	if by != "" && !slices.Contains([]string{"list", "label", "assignee", "priority"}, by) {
-		return map[string]string{"error": "group_by is list, label, assignee or priority"}
+	if by != "" && !slices.Contains(countable, by) {
+		return map[string]string{"error": "group_by is " + strings.Join(countable[:len(countable)-1], ", ") + " or " + countable[len(countable)-1]}
 	}
 	perPage := maxFound
 	switch {
 	case by != "":
-		// Counted here, of the tasks as they are read: the collection counts by nothing.
+		// Counted here, of the tasks as they are read: the collection counts
+		// by nothing. They are read as every search reads them, whole, so
+		// that what someone may see and what a filter means is said in one
+		// place, upstream's; a question has few searches (maxCalls).
 		perPage = cmp.Or(l.with.mostCounted, maxCounted)
 	case q.Count:
 		// The collection has no way to count alone: one task is read with
