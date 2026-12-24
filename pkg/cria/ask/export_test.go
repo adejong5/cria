@@ -19,7 +19,6 @@ package ask
 import (
 	"context"
 	"encoding/json"
-	"time"
 
 	"code.vikunja.io/api/pkg/models"
 	"code.vikunja.io/api/pkg/user"
@@ -27,6 +26,9 @@ import (
 
 // Room is how much the tools may give for a question of a size.
 func Room(said int) int { return room(said) }
+
+// MaxTokens is how much the model may write in one turn.
+const MaxTokens = maxTokens
 
 // QuestionWith is Question with what a test changes about it: how much
 // the tools give at most (0: what there is room for), and who is told of
@@ -48,13 +50,6 @@ func QuestionFew(ctx context.Context, asked Asked, people, lists int) (*Answer, 
 // many tasks to count them by something, and gives no more than so many counts.
 func QuestionCounting(ctx context.Context, asked Asked, counted, groups int) (*Answer, error) {
 	return question(ctx, asked, options{mostCounted: counted, mostGroups: groups})
-}
-
-// QuestionSoon is Question with the model given less time for a turn,
-// and fewer tokens to write in one (0: what a turn has), and with who is
-// told of every tool call: for a real model that others wait for too.
-func QuestionSoon(ctx context.Context, asked Asked, turn time.Duration, tokens int, looked func(name, arguments string)) (*Answer, error) {
-	return question(ctx, asked, options{turnTime: turn, mostTokens: tokens, looked: looked})
 }
 
 // Offered is how long what the model is told of its tools is, for someone

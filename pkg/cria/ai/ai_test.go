@@ -138,6 +138,12 @@ func TestChat(t *testing.T) {
 		require.ErrorAs(t, err, &cut)
 		assert.True(t, cut.Cut)
 		assert.False(t, cut.Failed)
+
+		// Without a limit of the question's, a model that stopped at one of its own has answered.
+		answer, err = ai.Chat(ctx, ai.Request{Messages: []ai.Message{{Role: "user", Content: "go"}}})
+		require.NoError(t, err)
+		assert.Equal(t, "on and on and", answer.Content)
+		assert.NotContains(t, last().Options, "num_predict")
 	})
 
 	t.Run("a server that refuses, or answers no JSON, is the model being unavailable", func(t *testing.T) {

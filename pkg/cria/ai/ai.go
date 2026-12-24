@@ -249,7 +249,9 @@ func Chat(ctx context.Context, req Request) (*Message, error) {
 		var status *statusError
 		return nil, &ErrUnavailable{Failed: errors.As(err, &status) && status.code == http.StatusInternalServerError}
 	}
-	if answer.DoneReason == "length" {
+	// Only where a limit was set: a model that stops at one of its own has
+	// answered, as it always did.
+	if req.Most > 0 && answer.DoneReason == "length" {
 		log.Errorf("[Cria AI] The model's answer was cut off at the %d tokens it may have", req.Most)
 		return nil, &ErrUnavailable{Cut: true}
 	}

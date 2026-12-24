@@ -1033,7 +1033,6 @@ func TestQuestionSpelledOut(t *testing.T) {
 	f := aitest.Start(t)
 	me := person(t, 1)
 	// Free times are found only so often for one person in a few minutes, and every test asks at one minute.
-	// Free times are found only so often for one person in a few minutes, and every test asks at one minute.
 	findtimetest.ForgetAsks()
 	// spelled is whether a question was asked spelled out: held to a schema.
 	spelled := func(asked aitest.Asked) bool { return len(asked.Format) > 0 }
@@ -1106,8 +1105,8 @@ func TestQuestionSpelledOut(t *testing.T) {
 		assert.Equal(t, "At three.", got.Text, "what was cut off is not shown")
 		require.Len(t, asked, 2)
 		assert.True(t, spelled(asked[1]))
-		assert.EqualValues(t, 400, asked[0].Options["num_predict"])
-		assert.EqualValues(t, 400, asked[1].Options["num_predict"])
+		assert.EqualValues(t, ask.MaxTokens, asked[0].Options["num_predict"])
+		assert.EqualValues(t, ask.MaxTokens, asked[1].Options["num_predict"])
 
 		// Cut off again when asked again: the question was not worked out.
 		restore = cut(func(aitest.Asked, int) bool { return true })

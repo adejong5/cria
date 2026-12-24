@@ -92,10 +92,13 @@ const (
 	// is a sentence, which could be written to be followed.
 	maxName      = 40
 	maxNameWords = 3
-	// maxTokens is how much the model may write in one turn: what the
-	// longest answer comes to (maxAnswer), or a turn's tool calls. A model
-	// that writes on and on is stopped there, in seconds and not a minute.
-	maxTokens = 400
+	// maxTokens is how much the model may write in one turn. One to three
+	// short sentences are asked for, which is far less: this is room for
+	// an answer as long as an answer may be (maxAnswer) in a script that
+	// takes a token for every two letters, the line of its tasks
+	// (maxNamed) and some to spare. A model that writes on and on is
+	// stopped there, well before a turn's time is up.
+	maxTokens = maxAnswer/2 + maxNamed*5 + 50
 	// turnTime is how long the model may take for one turn.
 	turnTime = time.Minute
 )
@@ -153,10 +156,6 @@ type options struct {
 	// count them by something, and how many counts it gives, or 0 for
 	// maxCounted and maxGroups.
 	mostCounted, mostGroups int
-	// turnTime and mostTokens are how long the model may take for a turn
-	// and how much it may write in one, or 0 for turnTime and maxTokens.
-	turnTime   time.Duration
-	mostTokens int
 }
 
 // Answer is what the model said, and the tasks it is about.
@@ -1216,7 +1215,7 @@ func question(ctx context.Context, asked Asked, with options) (*Answer, error) {
 	}
 	spelled := false
 	for turn := 1; turn <= maxTurns; turn++ {
-		req := ai.Request{Messages: messages, User: asked.User.ID, Limit: cmp.Or(with.turnTime, turnTime), Most: cmp.Or(with.mostTokens, maxTokens)}
+		req := ai.Request{Messages: messages, User: asked.User.ID, Limit: turnTime, Most: maxTokens}
 		if turn < maxTurns {
 			req.Tools = offered
 		}
