@@ -102,30 +102,6 @@
 						@open="opening"
 					/>
 				</ul>
-				<!-- What became of a task for a time of the answer before this one. -->
-				<p
-					v-if="late && late.id !== undefined"
-					class="px-1 text-sm text-muted"
-					role="status"
-					data-ask-late
-				>
-					Added “{{ late.title }}” to your inbox, from the answer before.
-					<RouterLink
-						:to="{name: 'task', params: {id: late.id}}"
-						class="font-medium text-primary-text underline"
-						@click="opening"
-					>
-						Open
-					</RouterLink>
-				</p>
-				<p
-					v-if="late?.problem"
-					class="px-1 text-danger"
-					role="alert"
-					data-ask-late-problem
-				>
-					{{ late.problem }}
-				</p>
 				<p
 					v-if="keptProblem"
 					class="px-1 text-danger"
@@ -158,6 +134,33 @@
 					Written by AI from your tasks. Check what matters.
 				</p>
 			</div>
+			<!--
+				What became of a task for a time of the answer before: said whatever
+				shows now, the next answer or that there is none.
+			-->
+			<p
+				v-if="late && late.id !== undefined"
+				class="px-1 text-sm text-muted"
+				role="status"
+				data-ask-late
+			>
+				Added “{{ late.title }}” to your inbox, from the answer before.
+				<RouterLink
+					:to="{name: 'task', params: {id: late.id}}"
+					class="font-medium text-primary-text underline"
+					@click="opening"
+				>
+					Open
+				</RouterLink>
+			</p>
+			<p
+				v-if="late?.problem"
+				class="px-1 text-danger"
+				role="alert"
+				data-ask-late-problem
+			>
+				{{ late.problem }}
+			</p>
 		</template>
 	</div>
 </template>

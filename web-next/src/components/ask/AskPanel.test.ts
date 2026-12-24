@@ -245,6 +245,24 @@ describe('asking about one\'s tasks', () => {
 		await flushPromises()
 		expect(wrapper.find('[data-ask-late]').exists()).toBe(false)
 		expect(wrapper.find('[data-ask-late-problem]').text()).toBe('“Change the tyres”, from the answer before, couldn\'t be added.')
+
+		// And when the next question isn't answered at all, what became of the task is said still.
+		holdsAnswer = undefined
+		holdsTask = new Promise<void>(resolve => {
+			made = resolve
+		})
+		await keep()
+		holdsAnswer = new Promise<void>((_, reject) => {
+			answer = () => reject(new Error('no'))
+		})
+		await ask(wrapper, 'and on Tuesday?')
+		made()
+		await flushPromises()
+		answer()
+		await flushPromises()
+		expect(wrapper.find('[data-ask="reply"]').exists()).toBe(false)
+		expect(wrapper.find('[role="alert"]').exists()).toBe(true)
+		expect(wrapper.find('[data-ask-late]').text()).toContain('Added “Change the tyres” to your inbox, from the answer before.')
 	})
 
 	it('shows what the model wrote as text, never as markup', async () => {

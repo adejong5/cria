@@ -1354,10 +1354,10 @@ func (l *looking) times(said string) (text string, out []AnswerTime, what string
 		}
 	}
 	last := l.freeGiven[len(l.freeGiven)-1]
-	if len(lines) > 0 || !last.picked || len(last.stretches) > maxKept {
+	if len(lines) > 0 || !last.picked {
 		return said, out, what
 	}
-	for _, free := range last.stretches {
+	for _, free := range last.stretches[:min(len(last.stretches), maxKept)] {
 		out = append(out, AnswerTime{Start: free.Start.UTC(), End: free.Start.Add(time.Duration(last.minutes) * time.Minute).UTC()})
 	}
 	// No times are for nothing: whatever the looking up that found none was for.
