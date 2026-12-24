@@ -59,7 +59,9 @@ func Dump(filename string) error {
 	} else {
 		log.Warning("No config file found, not including one in the dump. This usually happens when environment variables are used for configuration.")
 	}
-	log.Info("Dumped config file")
+	if CriaWithSettings { // cria: said only of a dump that has it
+		log.Info("Dumped config file")
+	} // cria:
 
 	env := os.Environ()
 	dotEnv := ""
