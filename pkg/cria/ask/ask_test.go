@@ -276,7 +276,16 @@ func TestQuestion(t *testing.T) {
 			require.Len(t, found, 1)
 			return ids(t, found[0])
 		}
-		// Task 2 was finished without a day to it: any range of days leaves it out.
+		// Task 2 was finished in 2023, before every first day here: one that is kept leaves it out.
+		finished := func(on any) {
+			s := db.NewSession()
+			defer s.Close()
+			_, err := s.Exec("UPDATE tasks SET done_at = ? WHERE id = 2", on)
+			require.NoError(t, err)
+			require.NoError(t, s.Commit())
+		}
+		finished(time.Date(2023, 6, 1, 12, 0, 0, 0, time.UTC))
+		defer finished(nil)
 		for _, made := range []string{
 			`{"list":"Test1","status":"done","done_from":"2024-01-01"}`,
 			`{"list":"Test1","done_from":"2020-01-01","done_to":"2099-12-31"}`,
