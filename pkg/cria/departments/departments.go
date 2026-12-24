@@ -98,9 +98,9 @@ func init() {
 		},
 	}})
 
-	db.AddCriaTestTable((&Department{}).TableName())
-	db.AddCriaTestTable((&TaskDepartment{}).TableName())
-	db.AddCriaTestTable((&Remembered{}).TableName())
+	db.AddCriaTable(&Department{})
+	db.AddCriaTable(&TaskDepartment{})
+	db.AddCriaTable(&Remembered{})
 
 	models.AddCriaTaskHooks(models.CriaTaskHooks{
 		Duplicated: duplicateTasks,

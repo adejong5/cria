@@ -18,12 +18,14 @@ package db
 
 var criaTestTables []string
 
-// AddCriaTestTable registers a Cria table for tests: LoadFixtures empties it
-// every time it loads upstream's fixtures, so each test starts without rows
-// an earlier one left behind. Cria's tables have no fixtures of their own.
-// Call it only from an init() function, next to the table's migration.
-func AddCriaTestTable(name string) {
-	criaTestTables = append(criaTestTables, name)
+// AddCriaTable registers a table of Cria's, from an init() function next to
+// the table's migration. A registered table is in a dump and is brought back
+// by a restore, as upstream's are (RegisterTables). And LoadFixtures empties
+// it every time it loads upstream's fixtures, so each test starts without
+// rows an earlier one left behind: Cria's tables have no fixtures of their own.
+func AddCriaTable(bean interface{ TableName() string }) {
+	RegisterTables([]interface{}{bean})
+	criaTestTables = append(criaTestTables, bean.TableName())
 }
 
 // criaEmptyTestTables empties the registered tables that exist. A test binary

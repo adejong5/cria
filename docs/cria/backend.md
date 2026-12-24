@@ -70,6 +70,9 @@ On top of it:
   safe on every database, but not its `mage dev:make-migration` or its edits to
   `pkg/migration/` and `pkg/models/`: a Cria migration is in its feature's
   package and has no rollback.
+- Register each table with `db.AddCriaTable` from the same `init()`. That puts
+  it in `vikunja dump` and has a restore bring it back; a test fails for a
+  `cria_` table that isn't registered.
 - Create a new table with `tx.Sync2`, marked
   `//nolint:forbidigo // brand-new table`. Never use plain `Sync` to change an
   existing table: it drops the table's other indexes. The first Cria migration
@@ -197,7 +200,7 @@ Upstream's test setup applies every Cria migration linked into the test binary
 tests that reach Cria's hooks.
 
 Cria's tables have no fixtures. A feature registers its tables with
-`db.AddCriaTestTable` from `init()`, next to the migration, and loading
+`db.AddCriaTable` from `init()`, next to the migration, and loading
 upstream's fixtures (`LoadAndAssertFixtures`, `setupTestEnv`) then empties them.
 So every test starts with empty `cria_` tables, upstream's tests included, and
 no test cleans up after itself.

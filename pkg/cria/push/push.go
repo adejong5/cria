@@ -99,8 +99,8 @@ func init() {
 		},
 	}})
 
-	db.AddCriaTestTable((&Subscription{}).TableName())
-	db.AddCriaTestTable((&Setting{}).TableName())
+	db.AddCriaTable(&Subscription{})
+	db.AddCriaTable(&Setting{})
 
 	events.RegisterListener((&notifications.NotificationCreatedEvent{}).Name(), &Listener{})
 
