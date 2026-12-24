@@ -153,10 +153,10 @@ type options struct {
 
 // Answer is what the model said, and the tasks it is about.
 type Answer struct {
-	Text  string       `json:"answer" readOnly:"true" doc:"The answer, as plain text."`
-	Tasks []AnswerTask `json:"tasks" readOnly:"true" doc:"The tasks the answer is about, the ones that matter most first. Every one is a task the user can see."`
-	Times []AnswerTime `json:"times" readOnly:"true" doc:"The times the answer suggests for something, three at the most: empty for an answer that suggests none. Each is inside a time the server found free, and as long as was asked for. Nothing is planned: to keep one, make a task that is due at its start and ends at its end, with a time of day."`
-	For   string       `json:"times_for" readOnly:"true" doc:"What the times are for, in a few words, as the model put it: a title for a task that keeps one. Empty when there are no times, or the model said nothing."`
+	Text     string       `json:"answer" readOnly:"true" doc:"The answer, as plain text."`
+	Tasks    []AnswerTask `json:"tasks" readOnly:"true" doc:"The tasks the answer is about, the ones that matter most first. Every one is a task the user can see."`
+	Times    []AnswerTime `json:"times" readOnly:"true" doc:"The times the answer suggests for something, three at the most: empty for an answer that suggests none. Each is inside a time the server found free, and as long as was asked for. Nothing is planned: to keep one, make a task that is due at its start and ends at its end, with a time of day."`
+	TimesFor string       `json:"times_for" readOnly:"true" doc:"What the times are for, in a few words, as the model put it: a title for a task that keeps one. Empty when there are no times, or the model said nothing."`
 }
 
 // AnswerTime is a time an answer suggests.
@@ -1312,8 +1312,9 @@ var (
 // line names, for as long as was asked for when the free times were
 // looked up, and only when all of that is inside one of them. So a time
 // is one the server found, whatever the model wrote. A model that wrote
-// no line at all, after it was last given a few times picked with someone
-// else's time, suggested those: they are the times.
+// no line at all, when the last looking up that gave it anything gave it
+// a few times picked with someone else's time, suggested those: they are
+// the times. A looking up that failed or was refused gave it nothing.
 func (l *looking) times(said string) (text string, out []AnswerTime, what string) {
 	out = []AnswerTime{}
 	lines := timesLine.FindAllString(said, -1)
@@ -1374,7 +1375,7 @@ func (l *looking) answer(said string) (*Answer, error) {
 	out := &Answer{Tasks: []AnswerTask{}}
 	// The line of times comes out first, wherever the model wrote it: the
 	// line of tasks is then the one the answer ends with.
-	said, out.Times, out.For = l.times(said)
+	said, out.Times, out.TimesFor = l.times(said)
 	// The tasks are the ones of the line the answer ends with. A "#12" in
 	// the words is left alone: it can be part of a title. Only a model that
 	// left the line out has its ids in brackets taken for it.

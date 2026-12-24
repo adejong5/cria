@@ -890,7 +890,7 @@ func TestFreeTimes(t *testing.T) {
 		assert.Equal(t, "Tomorrow at nine, or at two.", got.Text, "the line is no part of the words")
 		assert.Equal(t, []ask.AnswerTime{{Start: at(23, 9, 0), End: at(23, 10, 30)}, {Start: at(23, 14, 0), End: at(23, 15, 30)}}, got.Times,
 			"each once; none that ends after the free time does, is on a day that wasn't looked at, or starts before it")
-		assert.Equal(t, "Change the tyres", got.For)
+		assert.Equal(t, "Change the tyres", got.TimesFor)
 
 		got = suggests(t, tomorrow, "TIMES: 2026-12-23 09:00\nTomorrow at nine.\nTASKS: none")
 		assert.Equal(t, "Tomorrow at nine.", got.Text, "wherever the line is")
@@ -916,7 +916,7 @@ func TestFreeTimes(t *testing.T) {
 
 		got = suggests(t, tomorrow, "Tomorrow at nine.\nTASKS: none")
 		assert.Empty(t, got.Times, "a model that wrote no line suggests none that can be kept")
-		assert.Empty(t, got.For)
+		assert.Empty(t, got.TimesFor)
 		assert.JSONEq(t, `[]`, string(must(json.Marshal(got.Times))))
 
 		// A line of times with nothing looked up is no time.
@@ -935,12 +935,12 @@ func TestFreeTimes(t *testing.T) {
 		assert.LessOrEqual(t, len(got.Times), 3)
 		assert.Equal(t, at(23, 9, 0), got.Times[0].Start)
 		assert.Equal(t, at(23, 10, 0), got.Times[0].End)
-		assert.Empty(t, got.For, "the model said nothing of what for")
+		assert.Empty(t, got.TimesFor, "the model said nothing of what for")
 
 		// Nothing is free for both for that long: no times, and they are for nothing.
 		got = suggests(t, `{"minutes":840,"from":"2026-12-23","to":"2026-12-24","with":["user2"],"what":"A long day"}`, "Nothing suits you both.\nTASKS: none")
 		assert.Empty(t, got.Times)
-		assert.Empty(t, got.For)
+		assert.Empty(t, got.TimesFor)
 
 		// A line of times that are none of those is a line all the same:
 		// the model suggested something else, and nothing is kept for it.
@@ -971,7 +971,7 @@ func TestFreeTimes(t *testing.T) {
 			uses(`free_times {"minutes":90,"from":"2026-12-24","to":"2026-12-24","what":"Tyres"}`),
 			aitest.Text("Wednesday at ten or Thursday at ten.\nTIMES: 2026-12-23 10:00; 2026-12-24 10:00\nTASKS: none"))
 		assert.Equal(t, []ask.AnswerTime{{Start: at(23, 10, 0), End: at(23, 11, 0)}, {Start: at(24, 10, 0), End: at(24, 11, 30)}}, got.Times)
-		assert.Equal(t, "Yoga", got.For)
+		assert.Equal(t, "Yoga", got.TimesFor)
 
 		// What a looking up that found nothing was for is not what the times are for.
 		got = asks(t,
@@ -979,7 +979,7 @@ func TestFreeTimes(t *testing.T) {
 			uses(`free_times {"minutes":60,"earliest":"25:00","what":"Something else"}`),
 			aitest.Text("Wednesday at ten.\nTIMES: 2026-12-23 10:00\nTASKS: none"))
 		assert.Len(t, got.Times, 1)
-		assert.Equal(t, "Yoga", got.For)
+		assert.Equal(t, "Yoga", got.TimesFor)
 	})
 
 	t.Run("arguments that are none are said to the model, and nothing is looked up", func(t *testing.T) {

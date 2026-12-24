@@ -27,11 +27,11 @@ import (
 )
 
 const (
-	// Max is how often a person may have times found in Window: more than
+	// Max is how often a person may have times found in window: more than
 	// someone planning their tasks asks, and too few to map out what
 	// another person's days are like by asking again and again.
 	Max    = 20
-	Window = 10 * time.Minute
+	window = 10 * time.Minute
 )
 
 // asks are the times each person last had times found at.
@@ -49,7 +49,7 @@ func Asked(userID int64, now time.Time) (tooOften bool) {
 	defer asks.Unlock()
 	recent := asks.at[userID][:0]
 	for _, at := range asks.at[userID] {
-		if now.Sub(at) < Window {
+		if now.Sub(at) < window {
 			recent = append(recent, at)
 		}
 	}
@@ -59,10 +59,10 @@ func Asked(userID int64, now time.Time) (tooOften bool) {
 	}
 	asks.at[userID] = append(recent, now)
 	// Those who haven't asked in a while are not kept: looked for once in a while, not at every asking.
-	if now.Sub(asks.swept) >= Window {
+	if now.Sub(asks.swept) >= window {
 		asks.swept = now
 		for id, times := range asks.at {
-			if len(times) == 0 || now.Sub(times[len(times)-1]) >= Window {
+			if len(times) == 0 || now.Sub(times[len(times)-1]) >= window {
 				delete(asks.at, id)
 			}
 		}
