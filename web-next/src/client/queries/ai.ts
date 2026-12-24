@@ -139,7 +139,7 @@ export interface FoundTime {
 
 /**
  * The times found for a task, whose calendar couldn't be looked at, and
- * who doesn't let others find a time for them (usernames).
+ * who doesn't let others see when they are free (usernames).
  */
 export interface FoundTimes {
 	times: FoundTime[]

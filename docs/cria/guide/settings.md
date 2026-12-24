@@ -29,6 +29,11 @@ Your own settings are on one page: **Settings** in the sidebar, or under **More*
 
 Push notifications have a page of their own, linked from here. See [Notifications](/guide/notifications). So does [Google Calendar](/guide/calendar).
 
+## Hours kept free of tasks
+
+- When you go to sleep and get up, when work starts and ends, and the days you work: Cria suggests no time for a task in these hours. See [Find a time](/guide/voice-and-ai#find-a-time).
+- **People who may see when I am free**: the usernames of the people who may have Cria look at your time, with Find a time for a task that is given to you, or by asking Cria when you and they are both free. They see times when you are free and never what you are doing. You aren't told when they look, and nobody you haven't named has anything of yours looked at. Empty until you add someone.
+
 ## Signing in
 
 - **Password**: enter the current one and the new one. A new password signs you out everywhere, here too; sign in again with it.

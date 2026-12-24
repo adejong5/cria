@@ -1295,7 +1295,7 @@ export type CriaTimes = {
      */
     minutes?: number;
     /**
-     * The usernames of those the task is given to who haven't named the user as someone who may find a time for them (shared_with, in their hours). Nothing of theirs was looked at: the times may not suit them.
+     * The usernames of those the task is given to who haven't named the user as someone who may see when they are free (shared_with, in their hours). Nothing of theirs was looked at: the times may not suit them.
      */
     not_sharing?: Array<string> | null;
     /**
@@ -5568,7 +5568,7 @@ export type CriaTimesWritable = {
      */
     minutes?: number;
     /**
-     * The usernames of those the task is given to who haven't named the user as someone who may find a time for them (shared_with, in their hours). Nothing of theirs was looked at: the times may not suit them.
+     * The usernames of those the task is given to who haven't named the user as someone who may see when they are free (shared_with, in their hours). Nothing of theirs was looked at: the times may not suit them.
      */
     not_sharing?: Array<string> | null;
     /**
