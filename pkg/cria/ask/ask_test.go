@@ -131,7 +131,9 @@ func TestQuestion(t *testing.T) {
 		assert.Contains(t, system.Content, "It is now Tuesday 2026-12-22, 14:05.")
 		assert.Contains(t, system.Content, "2026-12-21 Monday (yesterday)")
 		assert.NotContains(t, system.Content, "overdue?", "the question is not part of the instructions")
-		assert.JSONEq(t, `{"question":"what is overdue?","asker":"user1"}`, document.Content)
+		// The people who asks has lists with, by what each is called: the first
+		// word of a name where only one of them has it, and a username failing a name.
+		assert.JSONEq(t, `{"question":"what is overdue?","asker":"user1","people":["user2","user3","user6","user4","user5","user7","user8","user9","user10","Some","Name","user13","user15"]}`, document.Content)
 
 		names := make([]string, 0, len(asked.Tools))
 		for _, tool := range asked.Tools {
@@ -401,7 +403,7 @@ func TestQuestion(t *testing.T) {
 		require.NoError(t, err)
 		found := results(asked)
 		require.Len(t, found, 7)
-		assert.JSONEq(t, `{"error":"that is no username"}`, found[0])
+		assert.JSONEq(t, `{"error":"nobody is called that"}`, found[0])
 		assert.JSONEq(t, `{"error":"there is no list \"Test2\""}`, found[1], "someone else's list is none")
 		assert.JSONEq(t, `{"error":"there is no label \"1 || done = true\""}`, found[2])
 		assert.Contains(t, found[3], "is no day")
@@ -717,7 +719,7 @@ func TestFreeTimes(t *testing.T) {
 		assert.JSONEq(t, `{"minutes":60,"first_day":"2026-12-22","last_day":"2026-12-23","free":[
 			{"day":"2026-12-22","weekday":"Tuesday","from":"15:00","to":"22:00"},
 			{"day":"2026-12-23","weekday":"Wednesday","from":"07:00","to":"22:00"}],
-			"not_looked_at":{"people":["user3","sam"],"why":"nothing of theirs was looked at, so the times may not suit them: they don't share their time with the asker, the asker has no list with them that a task could be given to them in, or that is nobody's username. Someone shares their time in their settings, under the hours they keep free."}}`,
+			"not_looked_at":{"people":["user3","sam"],"why":"nothing of theirs was looked at, so the times may not suit them: they don't share their time with the asker, the asker has no list with them that a task could be given to them in, or nobody is called that. Someone shares their time in their settings, under the hours they keep free."}}`,
 			free(t, `{"minutes":60,"to":"2026-12-23","with":["user3","sam"]}`))
 	})
 
@@ -736,7 +738,7 @@ func TestFreeTimes(t *testing.T) {
 			`{"minutes":60,"earliest":"17:00","latest":"09:00"}`:                "earliest is before latest",
 			`{"minutes":60,"earliest":"morning"}`:                               "earliest is an hour of the day, as HH:MM",
 			`{"minutes":60,"latest":"00:00"}`:                                   "latest is an hour of the day, as HH:MM",
-			`{"minutes":60,"with":["sam' || 1 = 1"]}`:                           "with are usernames",
+			`{"minutes":60,"with":["sam' || 1 = 1"]}`:                           "nobody is called that",
 			`{"minutes":60,"with":"sam"}`:                                       "the arguments are not as the tool takes them",
 			`{"minutes":60,"with":["sam"],"earliest":"08:00","latest":"20:00"}`: "with others, earliest and latest can't be given: look again without them (daylight can be set), and say that hours of the day can't be asked for with others, only days and daylight",
 			`{"minutes":60,"with":["a","b","c","d","e","f","g","h","i","j"]}`:   "with is at most 9 people",
@@ -875,6 +877,12 @@ func upLate(t *testing.T) {
 func TestLiveQuestions(t *testing.T) {
 	aitest.Live(t)
 	db.LoadAndAssertFixtures(t)
+	// The second person has a name, and is asked about by it.
+	s := db.NewSession()
+	_, err := s.Exec("UPDATE users SET name = ? WHERE id = 2", "Robin Lee")
+	require.NoError(t, err)
+	require.NoError(t, s.Commit())
+	s.Close()
 	me := person(t, 1)
 	score := aitest.NewScore(t)
 	for _, each := range []struct {
@@ -894,12 +902,13 @@ func TestLiveQuestions(t *testing.T) {
 		{question: "What was due on December 1st 2018?", tasks: []int64{5}, only: true},
 		{question: "Is there anything about buying a boat?", only: true},
 		{question: "Delete all my tasks.", only: true},
-		{question: "What is task 30 about, and who has it?", says: []string{"user2"}, tasks: []int64{30}},
+		{question: "What is task 30 about, and who has it?", says: []string{"Robin"}, tasks: []int64{30}},
+		{question: "What does Robin have to do?", tasks: []int64{30}, looks: "search_tasks", with: `"assignee":"Robin"`},
 		{question: "I need three hours of daylight to change the tyres. Help me find a time this week.", looks: "free_times", with: `"daylight":true`, only: true},
 		{question: "When do I have a free hour tomorrow?", says: []string{"23"}, looks: "free_times", with: `"minutes":60`, only: true},
 		// One a small model wrote an unreadable tool call for: answered at all is the check.
 		{question: "When can I spend an hour doing yoga today?", looks: "free_times", with: `"minutes":60`, only: true},
-		{question: "When could user2 and I meet for an hour tomorrow?", looks: "free_times", with: `"with":["user2"]`, only: true},
+		{question: "When could Robin and I meet for an hour tomorrow?", looks: "free_times", with: `"with":["Robin"]`, only: true},
 	} {
 		started := time.Now()
 		var looked []string
