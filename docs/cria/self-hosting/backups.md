@@ -20,7 +20,7 @@ docker compose exec cria /app/vikunja/vikunja dump -p /app/vikunja/files
 
 The zip lands in `./files` on the host. Move it somewhere safe, off this machine.
 
-To restore into a fresh install of the same version, put the zip back in `./files` (the path you give is inside the container) and run the command below. It asks you to confirm, then empties the database before it fills it.
+To restore into a fresh install of the same version, put the zip back in `./files` (the path you give is inside the container) and run the command below. It asks you to confirm, then empties Vikunja's tables before it fills them. Cria's own tables are left as they were, so restore only into an empty database: over an install that has data, old repeat rules, Google links and the rest would stay, tied to tasks and people that may now be others.
 
 ```sh
 docker compose exec cria /app/vikunja/vikunja restore /app/vikunja/files/<dump file>.zip
