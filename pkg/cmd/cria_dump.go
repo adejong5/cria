@@ -53,7 +53,13 @@ func init() {
 	dumpCmd.Flags().BoolVar(&criaDumpWithConfig, "with-config", false, "Put the config file and the VIKUNJA_ environment variables in the dump too. They hold the server's secrets and keys: whoever has such a dump can use the linked Google accounts and send push notifications. Without this, keep the settings somewhere else: a restore needs the same ones.")
 	// Upstream's command logs a dump that fails and ends as if it had
 	// worked. Whatever runs a backup has to learn that there is none.
-	dumpCmd.PostRun = func(_ *cobra.Command, _ []string) {
+	// Upstream's command has nothing to run afterwards; what it gets one
+	// day still runs first.
+	after := dumpCmd.PostRun
+	dumpCmd.PostRun = func(cmd *cobra.Command, args []string) {
+		if after != nil {
+			after(cmd, args)
+		}
 		if criaDumpFailed {
 			os.Exit(1)
 		}

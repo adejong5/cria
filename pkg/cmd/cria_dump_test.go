@@ -67,8 +67,6 @@ func criaTestEntries(t *testing.T, path string) map[string]string {
 	return got
 }
 
-// A dump without the config has neither the config file, by whatever name
-// it goes, nor the environment in it, and everything else as it was.
 // criaTestTemporary gives a test a temporary folder of its own, which the
 // whole dump goes to, and checks when the test is over that nothing is left
 // in it.
@@ -83,6 +81,8 @@ func criaTestTemporary(t *testing.T) {
 	})
 }
 
+// A dump without the config has neither the config file, by whatever name
+// it goes, nor the environment in it, and everything else as it was.
 func TestCriaDumpWithoutSettings(t *testing.T) {
 	kept := map[string]string{
 		"VERSION":                            "0.4.0",
