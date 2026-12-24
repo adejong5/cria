@@ -161,7 +161,7 @@ describe('asking about one\'s tasks', () => {
 		expect(rows()).toHaveLength(0)
 	})
 
-	it('doesn\'t say of a new answer\'s time that a task was added for it, when the task was of the answer before', async () => {
+	it('says beside a new answer that a task was added for the answer before, and not of one of its times', async () => {
 		let letGo = () => {}
 		const waits = new Promise<void>(resolve => {
 			letGo = resolve
@@ -186,6 +186,13 @@ describe('asking about one\'s tasks', () => {
 		expect(sent.some(each => each.path === '/projects/1/tasks')).toBe(true)
 		expect(wrapper.find('[data-ask-time]').text()).not.toContain('Added to your inbox.')
 		expect(wrapper.findAll('[data-ask-keep]')).toHaveLength(1)
+		// That it was made is said all the same, beside the new answer.
+		expect(wrapper.find('[data-ask-late]').text()).toContain('Added “Change the tyres” to your inbox, from the answer before.')
+		expect(wrapper.find('[data-ask-late] a').attributes('href')).toBe('/tasks/1')
+
+		// Until the next question.
+		await ask(wrapper, 'and on Monday?')
+		expect(wrapper.find('[data-ask-late]').exists()).toBe(false)
 	})
 
 	it('shows what the model wrote as text, never as markup', async () => {

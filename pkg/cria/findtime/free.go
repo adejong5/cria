@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"code.vikunja.io/api/pkg/cria"
+	"code.vikunja.io/api/pkg/cria/findtime/internal/often"
 	"code.vikunja.io/api/pkg/db"
 	"code.vikunja.io/api/pkg/log"
 	"code.vikunja.io/api/pkg/models"
@@ -193,7 +194,7 @@ func FreeOf(ctx context.Context, asked FreeAsked) (*Free, error) {
 	if to.Sub(from) < length {
 		return out, nil
 	}
-	if tooOften(asked.User.ID, asked.Now) {
+	if often.Asked(asked.User.ID, asked.Now) {
 		return nil, &ErrTooOften{}
 	}
 

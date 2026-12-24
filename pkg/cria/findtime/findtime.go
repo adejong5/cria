@@ -28,6 +28,7 @@ import (
 
 	"code.vikunja.io/api/pkg/cria"
 	"code.vikunja.io/api/pkg/cria/ai"
+	"code.vikunja.io/api/pkg/cria/findtime/internal/often"
 	"code.vikunja.io/api/pkg/cria/google"
 	"code.vikunja.io/api/pkg/cria/schedule"
 	"code.vikunja.io/api/pkg/cria/taskevents"
@@ -113,59 +114,6 @@ type Times struct {
 // asking are the people a time is being found for right now: one at a
 // time each, before anything is read for them.
 var asking sync.Map
-
-const (
-	// maxAsks is how often a person may have times found in askWindow:
-	// more than someone planning their tasks asks, and too few to map out
-	// what another person's days are like by asking again and again.
-	maxAsks   = 20
-	askWindow = 10 * time.Minute
-)
-
-// asks are the times each person last had times found at.
-var asks = struct {
-	sync.Mutex
-	at map[int64][]time.Time
-	// swept is when those who haven't asked in a while were last let go of.
-	swept time.Time
-}{at: map[int64][]time.Time{}}
-
-// ForgetAsks forgets how often anyone had times found. It is for tests,
-// here and in the packages that find times through this one: they ask
-// often, all at one made-up minute, and a server never has a reason to.
-func ForgetAsks() {
-	asks.Lock()
-	defer asks.Unlock()
-	asks.at = map[int64][]time.Time{}
-}
-
-// tooOften counts a person's asking now, and says whether it is one too
-// many. It is kept in memory: a server that starts again forgets.
-func tooOften(userID int64, now time.Time) bool {
-	asks.Lock()
-	defer asks.Unlock()
-	recent := asks.at[userID][:0]
-	for _, at := range asks.at[userID] {
-		if now.Sub(at) < askWindow {
-			recent = append(recent, at)
-		}
-	}
-	if len(recent) >= maxAsks {
-		asks.at[userID] = recent
-		return true
-	}
-	asks.at[userID] = append(recent, now)
-	// Those who haven't asked in a while are not kept: looked for once in a while, not at every asking.
-	if now.Sub(asks.swept) >= askWindow {
-		asks.swept = now
-		for id, times := range asks.at {
-			if len(times) == 0 || now.Sub(times[len(times)-1]) >= askWindow {
-				delete(asks.at, id)
-			}
-		}
-	}
-	return false
-}
 
 // eventsBetween reads a person's calendars. A test has its own.
 var eventsBetween = google.EventsBetween
@@ -284,7 +232,7 @@ func gather(s *xorm.Session, asked Asked, length time.Duration) (*about, error) 
 	// Counted once it is known to be a task the person may ask for, and
 	// before anything more is read: one that was refused is none, and one
 	// too many costs nothing.
-	if tooOften(asked.User.ID, asked.Now) {
+	if often.Asked(asked.User.ID, asked.Now) {
 		return nil, &ErrTooOften{}
 	}
 	// The task and who it is given to: nothing else of it is used.

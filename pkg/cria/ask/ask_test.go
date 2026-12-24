@@ -31,6 +31,7 @@ import (
 	"code.vikunja.io/api/pkg/cria/ai/aitest"
 	"code.vikunja.io/api/pkg/cria/ask"
 	"code.vikunja.io/api/pkg/cria/findtime"
+	"code.vikunja.io/api/pkg/cria/findtime/findtimetest"
 	"code.vikunja.io/api/pkg/cria/schedule"
 	"code.vikunja.io/api/pkg/db"
 	"code.vikunja.io/api/pkg/models"
@@ -747,7 +748,7 @@ func TestFreeTimes(t *testing.T) {
 	f := aitest.Start(t)
 	me := person(t, 1)
 	// Free times are found only so often for one person in a few minutes, and every test asks at one minute.
-	findtime.ForgetAsks()
+	findtimetest.ForgetAsks()
 	// free is what free_times tells the model for its arguments.
 	free := func(t *testing.T, arguments string) string {
 		t.Helper()
@@ -870,7 +871,7 @@ func TestFreeTimes(t *testing.T) {
 
 	t.Run("the times an answer suggests are ones that were found free, each as long as was asked for", func(t *testing.T) {
 		// Free times are found only so often for one person in a few minutes, and every test asks at one minute.
-		findtime.ForgetAsks()
+		findtimetest.ForgetAsks()
 		// Free from seven until ten at night, tomorrow.
 		hours := findtime.DefaultHours()
 		require.NoError(t, findtime.SaveHours(1, hours))
@@ -1013,7 +1014,7 @@ func TestQuestionSpelledOut(t *testing.T) {
 	f := aitest.Start(t)
 	me := person(t, 1)
 	// Free times are found only so often for one person in a few minutes, and every test asks at one minute.
-	findtime.ForgetAsks()
+	findtimetest.ForgetAsks()
 	// spelled is whether a question was asked spelled out: without tools, held to a schema.
 	spelled := func(asked aitest.Asked) bool { return len(asked.Tools) == 0 && len(asked.Format) > 0 }
 	ask1 := func(t *testing.T, fails func(aitest.Asked) int, answer func(asked aitest.Asked, n int) ai.Message) (*ask.Answer, []aitest.Asked, error) {
