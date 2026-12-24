@@ -45,6 +45,7 @@ Ask from any screen: on a phone, tap the speech-bubble half of the round button 
 - "What's overdue in House?"
 - "What's on for Saturday?"
 - "How many things are assigned to me?"
+- "Which list has the most open tasks?" or "Who has the most to do?"
 - "What does Sam still have to do?" (anyone you share a list with, by the name they gave themselves or their username)
 - "I need three hours of daylight to change the tires. When could I do that this week?"
 

@@ -63,6 +63,10 @@ const (
 	// maxNamed how many an answer may name.
 	maxFound = 20
 	maxNamed = 30
+	// maxCounted is how many tasks a search reads to count them by
+	// something, and maxGroups how many of the counts it gives the model.
+	maxCounted = 500
+	maxGroups  = 30
 	// maxFree is how many free times one asking gives the model, and
 	// maxFreeCalls how often it may ask for them in one question: each
 	// asking reads the person's calendars, and counts as a time found.
@@ -165,7 +169,7 @@ The user gives a JSON document: the question, who asks (asker), and the other pe
 
 How to answer:
 - One to three short sentences of plain text, in the language of the question. No markdown, no lists.
-- Give the number when the question asks how many: the "total" of a search is the count, also when fewer tasks are shown. Search with count_only when only the number is asked for.
+- Give the number when the question asks how many: the "total" of a search is the count, also when fewer tasks are shown. Search with count_only when only the number is asked for, and with group_by for the numbers by list, label, person or priority: say the largest few of its counts, and never add them up yourself when total says it.
 - Don't spell out long lists of tasks: the app shows the tasks you name below your answer.
 - End with one more line: TASKS: followed by the ids of the tasks your answer is about, like "TASKS: #12 #7", the ones that matter most first, at most %d. Write "TASKS: none" when it is about none. Use ids nowhere else.
 - When the tools found nothing, say so. Never make up a task.
@@ -265,6 +269,7 @@ type search struct {
 	Status   string `json:"status"`
 	Overdue  bool   `json:"overdue"`
 	Count    bool   `json:"count_only"`
+	GroupBy  string `json:"group_by"`
 	DueFrom  string `json:"due_from"`
 	DueTo    string `json:"due_to"`
 	DoneFrom string `json:"done_from"`
@@ -285,6 +290,7 @@ func tools(known *has) []ai.Tool {
 		"status":     oneOf("open: not done (the default). done: done. any: both.", []string{"open", "done", "any"}),
 		"overdue":    map[string]any{"type": "boolean", "description": "true: only tasks that are not done and were due before now."},
 		"count_only": map[string]any{"type": "boolean", "description": "true: return only how many tasks match (total), and none of them. For questions that ask how many."},
+		"group_by":   oneOf("Returns none of the tasks that match, and how many of them there are in each list, with each label, given to each person, or of each priority: for \"how many in each list\", \"which list has the most\", \"who has the most to do\". A task with two labels, or given to two people, counts for both.", []string{"list", "label", "assignee", "priority"}),
 		"due_from":   day("Only for a question that names when tasks are due: due on this day or later"),
 		"due_to":     day("Only for a question that names when tasks are due: due on this day or earlier"),
 		"done_from":  day("Only for a question that names when tasks were finished (\"last week\"): finished on this day or later"),
@@ -353,7 +359,84 @@ type searched struct {
 	Tasks []found `json:"tasks"`
 }
 
+// counted is what a search that counts by something gives the model.
+type counted struct {
+	Total int64 `json:"total"`
+	// Counted is how many tasks the counts are of, where that is fewer than there are.
+	Counted int     `json:"counted_first,omitempty"`
+	By      string  `json:"by"`
+	Counts  []count `json:"counts"`
+	// More says that there are counts past these: the smaller ones.
+	More bool `json:"more_counts,omitempty"`
+}
+
+// count is how many tasks there are of one list, label, person or priority.
+type count struct {
+	Name  string `json:"name"`
+	Tasks int    `json:"tasks"`
+}
+
 var priorities = map[int64]string{4: "p1", 3: "p2", 2: "p3"}
+
+// countBy counts tasks by their list, their labels, who they are given
+// to, or their priority: the largest count first, and maxGroups of them
+// at the most. Lists of one name are counted as one, as a search by a
+// list's name is a search in all of that name.
+func (l *looking) countBy(s *xorm.Session, by string, tasks []*models.Task, total int64) (*counted, error) {
+	var titles map[int64]string
+	if by == "list" {
+		var err error
+		if titles, err = l.listsOf(s, tasks); err != nil {
+			return nil, err
+		}
+	}
+	tally := map[string]int{}
+	for _, task := range tasks {
+		switch by {
+		case "list":
+			tally[titles[task.ProjectID]]++
+		case "label":
+			if len(task.Labels) == 0 {
+				tally["(no label)"]++
+			}
+			// Two labels of one name are one to the model: a task with both counts once.
+			names := map[string]bool{}
+			for _, label := range task.Labels {
+				names[told(label.Title)] = true
+			}
+			for name := range names {
+				tally[name]++
+			}
+		case "assignee":
+			if len(task.Assignees) == 0 {
+				tally["(nobody)"]++
+			}
+			for _, assignee := range task.Assignees {
+				tally[l.known.calls(assignee.Username)]++
+			}
+		default:
+			name := priorities[task.Priority]
+			if name == "" {
+				name = "(no priority)"
+			}
+			tally[name]++
+		}
+	}
+	out := &counted{Total: total, By: by, Counts: make([]count, 0, len(tally))}
+	if int64(len(tasks)) < total {
+		out.Counted = len(tasks)
+	}
+	for name, n := range tally {
+		out.Counts = append(out.Counts, count{Name: name, Tasks: n})
+	}
+	slices.SortFunc(out.Counts, func(a, b count) int {
+		return cmp.Or(cmp.Compare(b.Tasks, a.Tasks), cmp.Compare(a.Name, b.Name))
+	})
+	if len(out.Counts) > maxGroups {
+		out.Counts, out.More = out.Counts[:maxGroups], true
+	}
+	return out, nil
+}
 
 // looking is one question being answered: who asks, what they have, and
 // the tasks the tools gave the model so far.
@@ -590,8 +673,16 @@ func (l *looking) lookUp(q *search) any {
 		SortBy:         []string{sort, "id"},
 		OrderBy:        []string{order, "asc"},
 	}
+	by := strings.ToLower(strings.TrimSpace(q.GroupBy))
+	if by != "" && !slices.Contains([]string{"list", "label", "assignee", "priority"}, by) {
+		return map[string]string{"error": "group_by is list, label, assignee or priority"}
+	}
 	perPage := maxFound
-	if q.Count {
+	switch {
+	case by != "":
+		// Counted here, of the tasks as they are read: the collection counts by nothing.
+		perPage = maxCounted
+	case q.Count:
 		// The collection has no way to count alone: one task is read with
 		// all that belongs to it, and not used. That is what a count costs.
 		perPage = 1
@@ -602,13 +693,21 @@ func (l *looking) lookUp(q *search) any {
 		log.Errorf("[Cria AI] A search for a question failed (%T)", err)
 		return map[string]string{"error": "the search failed"}
 	}
-	if q.Count {
+	if by == "" && q.Count {
 		return map[string]int64{"total": total}
 	}
 	matched, ok := result.([]*models.Task)
 	if !ok {
 		log.Errorf("[Cria AI] A search for a question returned %T", result)
 		return map[string]string{"error": "the search failed"}
+	}
+	if by != "" {
+		counts, err := l.countBy(s, by, matched, total)
+		if err != nil {
+			log.Errorf("[Cria AI] The tasks of a search for a question couldn't be counted (%T)", err)
+			return map[string]string{"error": "the search failed"}
+		}
+		return counts
 	}
 	rows, err := l.rows(s, matched, false)
 	if err != nil {
