@@ -61,28 +61,36 @@ func uses(calls ...string) ai.Message {
 	return out
 }
 
-// talk has the model say its turns in order (the last one again when it
-// is asked more often), and returns the answer and what the model was
-// given in its last turn.
+// later is how many times free times were looked up afresh: see afresh.
+var later int
+
+// afresh has someone start over with how often free times may be found
+// for them. That is only so often in ten minutes for one person, counted
+// in memory, and every test here asks at the same minute: so a test that
+// looks up many has the count started over first. Free times that are
+// found an hour later than any before leave nothing counted but
+// themselves, which is one.
+func afresh(t *testing.T, u *user.User) {
+	t.Helper()
+	later++
+	_, err := findtime.FreeOf(context.Background(), findtime.FreeAsked{User: u, Now: now.Add(time.Duration(later) * time.Hour), Zone: time.UTC})
+	require.NoError(t, err)
+}
+
 // most is how much the tools give in the questions talk asks, or 0 for what there is room for.
 var most int
 
+// talk has the model say its turns in order (the last one again when it
+// is asked more often), and returns the answer and what the model was
+// given in its last turn.
 func talk(t *testing.T, f *aitest.Fake, u *user.User, question string, turns ...ai.Message) (*ask.Answer, *aitest.Asked, error) {
-	t.Helper()
-	return talkAt(t, f, u, now, question, turns...)
-}
-
-// talkAt is talk at another time than now. Free times are found only so
-// often in ten minutes for one person, in all the tests of this package
-// together: a test that is asked an hour later has that to itself.
-func talkAt(t *testing.T, f *aitest.Fake, u *user.User, at time.Time, question string, turns ...ai.Message) (*ask.Answer, *aitest.Asked, error) {
 	t.Helper()
 	from := f.Questions()
 	f.Set(func(f *aitest.Fake) {
 		f.Status = 0
 		f.Answer = func(aitest.Asked) ai.Message { return turns[min(f.Questions()-from, len(turns))-1] }
 	})
-	got, err := ask.QuestionWith(context.Background(), ask.Asked{Text: question, User: u, Now: at, Zone: time.UTC}, most, nil)
+	got, err := ask.QuestionWith(context.Background(), ask.Asked{Text: question, User: u, Now: now, Zone: time.UTC}, most, nil)
 	var last *aitest.Asked
 	f.Set(func(f *aitest.Fake) {
 		if len(f.Asked) > from {
@@ -754,6 +762,7 @@ func TestFreeTimes(t *testing.T) {
 	db.LoadAndAssertFixtures(t)
 	f := aitest.Start(t)
 	me := person(t, 1)
+	afresh(t, me)
 	// free is what free_times tells the model for its arguments.
 	free := func(t *testing.T, arguments string) string {
 		t.Helper()
@@ -875,6 +884,7 @@ func TestFreeTimes(t *testing.T) {
 	})
 
 	t.Run("the times an answer suggests are ones that were found free, each as long as was asked for", func(t *testing.T) {
+		afresh(t, me)
 		// Free from seven until ten at night, tomorrow.
 		hours := findtime.DefaultHours()
 		require.NoError(t, findtime.SaveHours(1, hours))
@@ -902,6 +912,19 @@ func TestFreeTimes(t *testing.T) {
 		got = suggests(t, tomorrow, "Tomorrow at nine.\nTASKS: none\nTIMES: 2026-12-23 09:00; 2026-12-23 10:30; 2026-12-23 12:00; 2026-12-23 13:30")
 		assert.Empty(t, got.Tasks)
 		assert.Len(t, got.Times, 3, "three at the most")
+
+		// Words that begin like the line are the answer's words, and no line.
+		got = suggests(t, tomorrow, "Times: tomorrow 09:00 to 10:30, or after lunch.\nTIMES: 2026-12-23 09:00 or so\nTASKS: none")
+		assert.Equal(t, "Times: tomorrow 09:00 to 10:30, or after lunch. TIMES: 2026-12-23 09:00 or so", got.Text)
+		assert.Empty(t, got.Times)
+
+		// An answer that is nothing but its times is an answer.
+		got = suggests(t, tomorrow, "TIMES: 2026-12-23 09:00.\nTASKS: none")
+		assert.Equal(t, "Here is what I found.", got.Text)
+		assert.Len(t, got.Times, 1)
+
+		got = suggests(t, tomorrow, "Tomorrow at nine.\nTIMES: none\nTASKS: none")
+		assert.Equal(t, "Tomorrow at nine.", got.Text)
 
 		got = suggests(t, tomorrow, "Tomorrow at nine.\nTASKS: none")
 		assert.Empty(t, got.Times, "a model that wrote no line suggests none that can be kept")
@@ -936,7 +959,7 @@ func TestFreeTimes(t *testing.T) {
 		got = suggests(t, `{"minutes":60,"from":"2026-12-23","to":"2026-12-24","with":["user2"]}`, "At three at night.\nTIMES: 2026-12-23 03:00\nTASKS: none")
 		assert.Empty(t, got.Times)
 
-		// The rest is asked by someone else: free times are found only so often for one person.
+		// The rest is asked by someone else.
 		other := person(t, 2)
 		asks := func(t *testing.T, turns ...ai.Message) *ask.Answer {
 			t.Helper()
@@ -999,6 +1022,7 @@ func TestQuestionSpelledOut(t *testing.T) {
 	db.LoadAndAssertFixtures(t)
 	f := aitest.Start(t)
 	me := person(t, 1)
+	afresh(t, me)
 	// spelled is whether a question was asked spelled out: without tools, held to a schema.
 	spelled := func(asked aitest.Asked) bool { return len(asked.Tools) == 0 && len(asked.Format) > 0 }
 	ask1 := func(t *testing.T, fails func(aitest.Asked) int, answer func(asked aitest.Asked, n int) ai.Message) (*ask.Answer, []aitest.Asked, error) {

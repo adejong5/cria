@@ -1300,7 +1300,10 @@ var (
 // The line of an answer that says when the times it suggests start, and
 // a start in it.
 var (
-	timesLine = regexp.MustCompile(`(?im)^[ \t]*TIMES:[^\n]*\n?`)
+	// Only a line that is the word as the model was told it, and nothing
+	// after it but starts: "Times: Wednesday at nine or…" is the answer's
+	// own words, and stays.
+	timesLine = regexp.MustCompile(`(?m)^[ \t]*TIMES:(?:[ \t;,]|none|\d{4}-\d{2}-\d{2}[ T]+\d{1,2}:\d{2})*\.?[ \t]*\r?(?:\n|$)`)
 	timeStart = regexp.MustCompile(`(\d{4}-\d{2}-\d{2})[ T]+(\d{1,2}:\d{2})`)
 )
 
@@ -1405,7 +1408,7 @@ func (l *looking) answer(said string) (*Answer, error) {
 	})
 	out.Text = ai.Cut(strings.Join(strings.Fields(text), " "), maxAnswer)
 	if out.Text == "" {
-		if len(out.Tasks) == 0 {
+		if len(out.Tasks) == 0 && len(out.Times) == 0 {
 			log.Errorf("[Cria AI] The model's answer to a question was empty")
 			return nil, &ErrNotWorkedOut{}
 		}
