@@ -102,9 +102,9 @@
 						@open="opening"
 					/>
 				</ul>
-				<!-- A task that was made for a time of the answer before this one. -->
+				<!-- What became of a task for a time of the answer before this one. -->
 				<p
-					v-if="late"
+					v-if="late && late.id !== undefined"
 					class="px-1 text-sm text-muted"
 					role="status"
 					data-ask-late
@@ -117,6 +117,14 @@
 					>
 						Open
 					</RouterLink>
+				</p>
+				<p
+					v-if="late?.problem"
+					class="px-1 text-danger"
+					role="alert"
+					data-ask-late-problem
+				>
+					{{ late.problem }}
 				</p>
 				<p
 					v-if="keptProblem"
@@ -198,10 +206,12 @@ const inbox = computed(() => user.value?.settings?.default_project_id || undefin
 const adding = useAddTask()
 /** How many questions were answered: the times of each answer are rows of their own. */
 const answered = ref(0)
+/** How many questions were asked: a task is of the answer that showed when its making began. */
+let questions = 0
 const kept = ref<Record<number, number>>({})
 const keptProblem = ref('')
-/** A task that was made for a time of the answer before the one that shows. */
-const late = ref<{id: number, title: string} | null>(null)
+/** What became of a task for a time of the answer before the one that shows. */
+const late = ref<{title: string, id?: number, problem?: string} | null>(null)
 
 // A question keeps the model busy, which answers one at a time for
 // everyone: one whose asker has closed the dialog is given up.
@@ -233,6 +243,7 @@ async function ask(): Promise<void> {
 	asking.value = true
 	problem.value = ''
 	late.value = null
+	questions++
 	try {
 		const answer = await askQuestion(text, zone.value, leaving.signal)
 		reply.value = answer
@@ -276,13 +287,15 @@ function when(time: {start: Date, end: Date}): string {
  * the task is then said beside the new answer, and not of one of its times.
  */
 async function add(at: number, named: string): Promise<void> {
-	const answer = reply.value
-	const time = answer?.times[at]
+	const time = reply.value?.times[at]
 	if (!time || !named || !inbox.value || adding.isPending.value) {
 		return
 	}
 	keptProblem.value = ''
-	const before = (): boolean => reply.value !== answer
+	// Another question was asked since: answered or not, this answer goes.
+	const asked = questions
+	const before = (): boolean => questions !== asked
+	const untimed = `“${named}” was added, but its time of day couldn't be saved. Open it and set the time.`
 	try {
 		const {task, missed} = await adding.mutateAsync({
 			list: inbox.value,
@@ -290,20 +303,22 @@ async function add(at: number, named: string): Promise<void> {
 			due: {day: dayIn(time.start, zone.value), zone: zone.value, minutes: minutesIn(time.start, zone.value), instant: time.start},
 			end: time.end,
 		})
+		if (before()) {
+			late.value = {title: named, id: task.id, problem: missed.includes('day') ? untimed : undefined}
+			return
+		}
 		if (task.id !== undefined) {
-			if (before()) {
-				late.value = {id: task.id, title: named}
-			} else {
-				kept.value = {...kept.value, [at]: task.id}
-			}
+			kept.value = {...kept.value, [at]: task.id}
 		}
 		if (missed.includes('day')) {
-			keptProblem.value = `“${named}” was added, but its time of day couldn't be saved. Open it and set the time.`
+			keptProblem.value = untimed
 		}
 	} catch (error) {
-		keptProblem.value = before()
-			? `“${named}”, from the answer before, couldn't be added.`
-			: sayProblem(error, 'The task couldn\'t be added.')
+		if (before()) {
+			late.value = {title: named, problem: `“${named}”, from the answer before, couldn't be added.`}
+			return
+		}
+		keptProblem.value = sayProblem(error, 'The task couldn\'t be added.')
 	}
 }
 

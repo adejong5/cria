@@ -195,6 +195,58 @@ describe('asking about one\'s tasks', () => {
 		expect(wrapper.find('[data-ask-late]').exists()).toBe(false)
 	})
 
+	it('says so too when the task was made while the next question was still being answered, or couldn\'t be', async () => {
+		let made = () => {}
+		let answer = () => {}
+		let holdsTask: Promise<void> | undefined = new Promise<void>(resolve => {
+			made = resolve
+		})
+		let holdsAnswer: Promise<void> | undefined = undefined
+		const suggested = {answer: 'Saturday at nine.', times: [{start: '2026-12-19T15:00:00Z', end: '2026-12-19T16:30:00Z'}], times_for: 'Change the tyres'}
+		const world: World = {
+			...home({ready: true, answers: () => suggested}),
+			holdsChange: path => path === '/projects/1/tasks' ? holdsTask : path === '/ai/ask' ? holdsAnswer : undefined,
+		}
+		const {wrapper} = await open(world)
+		const keep = async () => {
+			await wrapper.find('[data-ask-keep]').trigger('click')
+			await wrapper.find('[data-ask-time] form').trigger('submit')
+			await flushPromises()
+		}
+		await ask(wrapper, 'when can I change the tyres?')
+		await keep()
+
+		// The task is made after the next question was asked, and before it is answered.
+		holdsAnswer = new Promise<void>(resolve => {
+			answer = resolve
+		})
+		await ask(wrapper, 'and on Sunday?')
+		expect(wrapper.find('[role="status"]').text()).toBe('Looking it up…')
+		made()
+		await flushPromises()
+		answer()
+		await flushPromises()
+		expect(wrapper.find('[data-ask-time]').text()).not.toContain('Added to your inbox.')
+		expect(wrapper.find('[data-ask-late]').text()).toContain('Added “Change the tyres” to your inbox, from the answer before.')
+
+		// And one that couldn't be made is said as well.
+		holdsAnswer = undefined
+		holdsTask = new Promise<void>((_, reject) => {
+			made = () => reject(new Error('no'))
+		})
+		await keep()
+		holdsAnswer = new Promise<void>(resolve => {
+			answer = resolve
+		})
+		await ask(wrapper, 'and on Monday?')
+		made()
+		await flushPromises()
+		answer()
+		await flushPromises()
+		expect(wrapper.find('[data-ask-late]').exists()).toBe(false)
+		expect(wrapper.find('[data-ask-late-problem]').text()).toBe('“Change the tyres”, from the answer before, couldn\'t be added.')
+	})
+
 	it('shows what the model wrote as text, never as markup', async () => {
 		const {wrapper} = await open(home({ready: true, answers: () => ({answer: '<img src=x onerror=alert(1)> <b>Nothing</b> is overdue.'})}))
 		await ask(wrapper, 'what is overdue?')

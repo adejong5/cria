@@ -17,8 +17,8 @@
 // Package often counts how often a person has times found, so that it
 // isn't too often. It is apart from findtime for its tests' sake, and
 // those of the packages that find times through it: they ask often, all
-// at one made-up minute, and start the count over (findtimetest). A
-// server never has a reason to, and nothing outside findtime can.
+// at one made-up minute, and start the count over (findtimetest, which
+// does so in a test and nowhere else). A server never has a reason to.
 package often
 
 import (

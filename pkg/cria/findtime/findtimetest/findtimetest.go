@@ -18,9 +18,20 @@
 // through findtime.
 package findtimetest
 
-import "code.vikunja.io/api/pkg/cria/findtime/internal/often"
+import (
+	"testing"
+
+	"code.vikunja.io/api/pkg/cria/findtime/internal/often"
+)
 
 // ForgetAsks forgets how often anyone had times found. Times are found
 // for one person only so often in a few minutes, and tests ask often, all
-// at one made-up minute.
-func ForgetAsks() { often.Forget() }
+// at one made-up minute. That limit is what keeps someone from mapping
+// out another person's days by asking again and again, so this does
+// nothing of the kind outside a test: there it panics.
+func ForgetAsks() {
+	if !testing.Testing() {
+		panic("findtimetest: ForgetAsks is for tests")
+	}
+	often.Forget()
+}
