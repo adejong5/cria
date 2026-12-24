@@ -31,6 +31,7 @@ import (
 	"code.vikunja.io/api/pkg/cria/ai/aitest"
 	"code.vikunja.io/api/pkg/cria/ask"
 	"code.vikunja.io/api/pkg/cria/findtime"
+	"code.vikunja.io/api/pkg/cria/findtime/findtimetest"
 	"code.vikunja.io/api/pkg/cria/schedule"
 	"code.vikunja.io/api/pkg/db"
 	"code.vikunja.io/api/pkg/models"
@@ -61,12 +62,12 @@ func uses(calls ...string) ai.Message {
 	return out
 }
 
-// talk has the model say its turns in order (the last one again when it
-// is asked more often), and returns the answer and what the model was
-// given in its last turn.
 // most is how much the tools give in the questions talk asks, or 0 for what there is room for.
 var most int
 
+// talk has the model say its turns in order (the last one again when it
+// is asked more often), and returns the answer and what the model was
+// given in its last turn.
 func talk(t *testing.T, f *aitest.Fake, u *user.User, question string, turns ...ai.Message) (*ask.Answer, *aitest.Asked, error) {
 	t.Helper()
 	from := f.Questions()
@@ -122,7 +123,7 @@ func TestQuestion(t *testing.T) {
 	t.Run("what the model is given: instructions, the question and names as data, and tools that read", func(t *testing.T) {
 		got, asked, err := talk(t, f, me, "  what is\n overdue?  ", aitest.Text("Nothing is overdue.\nTASKS: none"))
 		require.NoError(t, err)
-		assert.Equal(t, &ask.Answer{Text: "Nothing is overdue.", Tasks: []ask.AnswerTask{}}, got)
+		assert.Equal(t, &ask.Answer{Text: "Nothing is overdue.", Tasks: []ask.AnswerTask{}, Times: []ask.AnswerTime{}}, got)
 
 		require.Len(t, asked.Messages, 2)
 		system, document := asked.Messages[0], asked.Messages[1]
@@ -566,7 +567,7 @@ func TestQuestion(t *testing.T) {
 		assert.Empty(t, asked.Tools, "it has to answer")
 		assert.Len(t, results(asked), 16, "four a turn")
 		// What it said in its last turn is the answer. Task 1 was never given to it this time.
-		assert.Equal(t, &ask.Answer{Text: "Still looking.", Tasks: []ask.AnswerTask{}}, got)
+		assert.Equal(t, &ask.Answer{Text: "Still looking.", Tasks: []ask.AnswerTask{}, Times: []ask.AnswerTime{}}, got)
 	})
 
 	t.Run("the tools give no more than the model can hold, and what isn't given can't be named", func(t *testing.T) {
@@ -746,6 +747,8 @@ func TestFreeTimes(t *testing.T) {
 	db.LoadAndAssertFixtures(t)
 	f := aitest.Start(t)
 	me := person(t, 1)
+	// Free times are found only so often for one person in a few minutes, and every test asks at one minute.
+	findtimetest.ForgetAsks()
 	// free is what free_times tells the model for its arguments.
 	free := func(t *testing.T, arguments string) string {
 		t.Helper()
@@ -761,7 +764,7 @@ func TestFreeTimes(t *testing.T) {
 			uses(`free_times {"minutes":180,"to":"2026-12-24","earliest":"09:00","latest":"16:30"}`),
 			aitest.Text("Wednesday 23 December from 09:00 to 12:00 is free, and so is Thursday.\nTASKS: none"))
 		require.NoError(t, err)
-		assert.Equal(t, &ask.Answer{Text: "Wednesday 23 December from 09:00 to 12:00 is free, and so is Thursday.", Tasks: []ask.AnswerTask{}}, got)
+		assert.Equal(t, &ask.Answer{Text: "Wednesday 23 December from 09:00 to 12:00 is free, and so is Thursday.", Tasks: []ask.AnswerTask{}, Times: []ask.AnswerTime{}}, got)
 		assert.Contains(t, asked.Messages[0].Content, "use free_times")
 		assert.JSONEq(t, `{"minutes":180,"first_day":"2026-12-22","last_day":"2026-12-24","free":[
 			{"day":"2026-12-23","weekday":"Wednesday","from":"09:00","to":"16:30"},
@@ -866,6 +869,119 @@ func TestFreeTimes(t *testing.T) {
 			free(t, `{"minutes":60,"to":"2026-12-23","with":["user3","sam"]}`))
 	})
 
+	t.Run("the times an answer suggests are ones that were found free, each as long as was asked for", func(t *testing.T) {
+		// Free times are found only so often for one person in a few minutes, and every test asks at one minute.
+		findtimetest.ForgetAsks()
+		// Free from seven until ten at night, tomorrow.
+		hours := findtime.DefaultHours()
+		require.NoError(t, findtime.SaveHours(1, hours))
+		at := func(day int, hour, minute int) time.Time {
+			return time.Date(2026, 12, day, hour, minute, 0, 0, time.UTC)
+		}
+		suggests := func(t *testing.T, arguments, says string) *ask.Answer {
+			t.Helper()
+			got, _, err := talk(t, f, me, "when can I change the tyres?", uses("free_times "+arguments), aitest.Text(says))
+			require.NoError(t, err)
+			return got
+		}
+		tomorrow := `{"minutes":90,"from":"2026-12-23","to":"2026-12-23","what":"  Change the\n tyres "}`
+
+		got := suggests(t, tomorrow, "Tomorrow at nine, or at two.\nTIMES: 2026-12-23 09:00; 2026-12-23T14:00, 2026-12-23 09:00; 2026-12-23 21:00; 2026-12-24 09:00; 2026-12-23 6:00\nTASKS: none")
+		assert.Equal(t, "Tomorrow at nine, or at two.", got.Text, "the line is no part of the words")
+		assert.Equal(t, []ask.AnswerTime{{Start: at(23, 9, 0), End: at(23, 10, 30)}, {Start: at(23, 14, 0), End: at(23, 15, 30)}}, got.Times,
+			"each once; none that ends after the free time does, is on a day that wasn't looked at, or starts before it")
+		assert.Equal(t, "Change the tyres", got.TimesFor)
+
+		got = suggests(t, tomorrow, "TIMES: 2026-12-23 09:00\nTomorrow at nine.\nTASKS: none")
+		assert.Equal(t, "Tomorrow at nine.", got.Text, "wherever the line is")
+		assert.Len(t, got.Times, 1)
+
+		got = suggests(t, tomorrow, "Tomorrow at nine.\nTASKS: none\nTIMES: 2026-12-23 09:00; 2026-12-23 10:30; 2026-12-23 12:00; 2026-12-23 13:30")
+		assert.Empty(t, got.Tasks)
+		assert.Len(t, got.Times, 3, "three at the most")
+
+		// Words that begin like the line, in other capitals, are the answer's
+		// words. The line in capitals is the line, whatever else is in it.
+		got = suggests(t, tomorrow, "Times: tomorrow 09:00 to 10:30, or after lunch.\nTIMES: 2026-12-23 09:00 to 10:30, or so\nTASKS: none")
+		assert.Equal(t, "Times: tomorrow 09:00 to 10:30, or after lunch.", got.Text)
+		assert.Equal(t, []ask.AnswerTime{{Start: at(23, 9, 0), End: at(23, 10, 30)}}, got.Times)
+
+		// An answer that is nothing but its times is an answer.
+		got = suggests(t, tomorrow, "TIMES: 2026-12-23 09:00.\nTASKS: none")
+		assert.Equal(t, "Here is what I found.", got.Text)
+		assert.Len(t, got.Times, 1)
+
+		got = suggests(t, tomorrow, "Tomorrow at nine.\nTIMES: none\nTASKS: none")
+		assert.Equal(t, "Tomorrow at nine.", got.Text)
+
+		got = suggests(t, tomorrow, "Tomorrow at nine.\nTASKS: none")
+		assert.Empty(t, got.Times, "a model that wrote no line suggests none that can be kept")
+		assert.Empty(t, got.TimesFor)
+		assert.JSONEq(t, `[]`, string(must(json.Marshal(got.Times))))
+
+		// A line of times with nothing looked up is no time.
+		none, _, err := talk(t, f, me, "x", aitest.Text("At nine.\nTIMES: 2026-12-23 09:00\nTASKS: none"))
+		require.NoError(t, err)
+		assert.Equal(t, &ask.Answer{Text: "At nine.", Tasks: []ask.AnswerTask{}, Times: []ask.AnswerTime{}}, none)
+
+		// With someone whose time was looked at, the model is given a few
+		// times of the length and no more: those are the times, line or not.
+		theirs := findtime.DefaultHours()
+		theirs.SleepTo = 9 * 60
+		theirs.SharedWith = []string{"user1"}
+		require.NoError(t, findtime.SaveHours(2, theirs))
+		got = suggests(t, `{"minutes":60,"from":"2026-12-23","to":"2026-12-24","with":["user2"]}`, "Wednesday at nine suits you both.\nTASKS: none")
+		require.NotEmpty(t, got.Times)
+		assert.LessOrEqual(t, len(got.Times), 3)
+		assert.Equal(t, at(23, 9, 0), got.Times[0].Start)
+		assert.Equal(t, at(23, 10, 0), got.Times[0].End)
+		assert.Empty(t, got.TimesFor, "the model said nothing of what for")
+
+		// Nothing is free for both for that long: no times, and they are for nothing.
+		got = suggests(t, `{"minutes":840,"from":"2026-12-23","to":"2026-12-24","with":["user2"],"what":"A long day"}`, "Nothing suits you both.\nTASKS: none")
+		assert.Empty(t, got.Times)
+		assert.Empty(t, got.TimesFor)
+
+		// A line of times that are none of those is a line all the same:
+		// the model suggested something else, and nothing is kept for it.
+		got = suggests(t, `{"minutes":60,"from":"2026-12-23","to":"2026-12-24","with":["user2"]}`, "At three at night.\nTIMES: 2026-12-23 03:00\nTASKS: none")
+		assert.Empty(t, got.Times)
+		got = suggests(t, `{"minutes":60,"from":"2026-12-23","to":"2026-12-24","with":["user2"]}`, "At three at night.\nTIMES: at three\nTASKS: none")
+		assert.Equal(t, "At three at night.", got.Text)
+		assert.Empty(t, got.Times, "also when the line names no time that can be read")
+
+		// The rest is asked by someone else.
+		other := person(t, 2)
+		asks := func(t *testing.T, turns ...ai.Message) *ask.Answer {
+			t.Helper()
+			got, _, err := talk(t, f, other, "when?", turns...)
+			require.NoError(t, err)
+			return got
+		}
+		// Their own time, which happens to be one time of the length: the
+		// model was given it as what is free, and suggested nothing.
+		got = asks(t, uses(`free_times {"minutes":60,"from":"2026-12-23","to":"2026-12-23","earliest":"10:00","latest":"11:00"}`), aitest.Text("Between ten and eleven.\nTASKS: none"))
+		assert.Empty(t, got.Times, "only times picked with someone else are the times without a line")
+
+		// Looked up twice, for two lengths: a time is as long as was asked
+		// for where it was found, and what the times are for is what the
+		// first of them is for.
+		got = asks(t,
+			uses(`free_times {"minutes":60,"from":"2026-12-23","to":"2026-12-23","what":"Yoga"}`),
+			uses(`free_times {"minutes":90,"from":"2026-12-24","to":"2026-12-24","what":"Tyres"}`),
+			aitest.Text("Wednesday at ten or Thursday at ten.\nTIMES: 2026-12-23 10:00; 2026-12-24 10:00\nTASKS: none"))
+		assert.Equal(t, []ask.AnswerTime{{Start: at(23, 10, 0), End: at(23, 11, 0)}, {Start: at(24, 10, 0), End: at(24, 11, 30)}}, got.Times)
+		assert.Equal(t, "Yoga", got.TimesFor)
+
+		// What a looking up that found nothing was for is not what the times are for.
+		got = asks(t,
+			uses(`free_times {"minutes":60,"from":"2026-12-23","to":"2026-12-23","what":"Yoga"}`),
+			uses(`free_times {"minutes":60,"earliest":"25:00","what":"Something else"}`),
+			aitest.Text("Wednesday at ten.\nTIMES: 2026-12-23 10:00\nTASKS: none"))
+		assert.Len(t, got.Times, 1)
+		assert.Equal(t, "Yoga", got.TimesFor)
+	})
+
 	t.Run("arguments that are none are said to the model, and nothing is looked up", func(t *testing.T) {
 		for arguments, problem := range map[string]string{
 			`{"minutes":5}`:                                                     "minutes is from 15 to 480, and no more than there are between earliest and latest (daylight is taken to be 09:00 to 16:00)",
@@ -897,6 +1013,8 @@ func TestQuestionSpelledOut(t *testing.T) {
 	db.LoadAndAssertFixtures(t)
 	f := aitest.Start(t)
 	me := person(t, 1)
+	// Free times are found only so often for one person in a few minutes, and every test asks at one minute.
+	findtimetest.ForgetAsks()
 	// spelled is whether a question was asked spelled out: without tools, held to a schema.
 	spelled := func(asked aitest.Asked) bool { return len(asked.Tools) == 0 && len(asked.Format) > 0 }
 	ask1 := func(t *testing.T, fails func(aitest.Asked) int, answer func(asked aitest.Asked, n int) ai.Message) (*ask.Answer, []aitest.Asked, error) {
@@ -1083,6 +1201,13 @@ func TestLiveQuestions(t *testing.T) {
 			score.Check(each.question+": names no other task", len(each.tasks), len(named))
 		}
 	}
+}
+
+func must[T any](value T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return value
 }
 
 func containsID(all []int64, id int64) bool {

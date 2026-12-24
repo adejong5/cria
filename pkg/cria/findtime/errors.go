@@ -21,6 +21,7 @@ import (
 	"net/http"
 
 	"code.vikunja.io/api/pkg/cria/ai"
+	"code.vikunja.io/api/pkg/cria/findtime/internal/often"
 	"code.vikunja.io/api/pkg/web"
 )
 
@@ -77,7 +78,7 @@ func (err *ErrTooManyPeople) HTTPError() web.HTTPError {
 type ErrTooOften struct{}
 
 func (*ErrTooOften) Error() string {
-	return fmt.Sprintf("times were found for you %d times in a few minutes: try again in a little while", maxAsks)
+	return fmt.Sprintf("times were found for you %d times in a few minutes: try again in a little while", often.Max)
 }
 
 // HTTPError holds the http error description

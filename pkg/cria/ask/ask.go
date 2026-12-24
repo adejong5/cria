@@ -75,6 +75,8 @@ const (
 	// asking reads the person's calendars, and counts as a time found.
 	maxFree      = 20
 	maxFreeCalls = 2
+	// maxKept is how many times an answer suggests that can be kept.
+	maxKept = 3
 	// longAgo is the year before which nothing was finished here.
 	longAgo = 2000
 	// How much of a task's writing goes to the model, in characters.
@@ -151,8 +153,16 @@ type options struct {
 
 // Answer is what the model said, and the tasks it is about.
 type Answer struct {
-	Text  string       `json:"answer" readOnly:"true" doc:"The answer, as plain text."`
-	Tasks []AnswerTask `json:"tasks" readOnly:"true" doc:"The tasks the answer is about, the ones that matter most first. Every one is a task the user can see."`
+	Text     string       `json:"answer" readOnly:"true" doc:"The answer, as plain text."`
+	Tasks    []AnswerTask `json:"tasks" readOnly:"true" doc:"The tasks the answer is about, the ones that matter most first. Every one is a task the user can see."`
+	Times    []AnswerTime `json:"times" readOnly:"true" doc:"The times the answer suggests for something, three at the most: empty for an answer that suggests none. Each is inside a time the server found free, and as long as was asked for. Nothing is planned: to keep one, make a task that is due at its start and ends at its end, with a time of day."`
+	TimesFor string       `json:"times_for" readOnly:"true" doc:"What the times are for, in a few words, as the model put it: a title for a task that keeps one. Empty when there are no times, or the model said nothing."`
+}
+
+// AnswerTime is a time an answer suggests.
+type AnswerTime struct {
+	Start time.Time `json:"start" readOnly:"true" doc:"When the time starts."`
+	End   time.Time `json:"end" readOnly:"true" doc:"When the time ends."`
 }
 
 // AnswerTask is a task as an answer shows it. (Its name is its own among
@@ -181,7 +191,7 @@ How to answer:
 - End with one more line: TASKS: followed by the ids of the tasks your answer is about, like "TASKS: #12 #7", the ones that matter most first, at most %d. Write "TASKS: none" when it is about none. Use ids nowhere else.
 - When the tools found nothing, say so. Never make up a task.
 
-Finding a time: when the question asks when something can be done, or for a time that is free, use free_times with how long the thing takes. It returns when the asker is free: by their calendar, the tasks they have planned and the hours they keep free of tasks. What is in a calendar can't be looked up. Suggest up to three times from what it returns that fit what the question says, each with its weekday, its date and the hours of the clock it starts and ends, and each as long as was asked for: a free time that is longer can be used in part. Prefer different days. For something that needs daylight, or is done outdoors, set daylight. When it returns nothing, say that no time is free from its first_day to its last_day: it knows nothing of other days, so say so when the question was about days it didn't look at. When the question names other people who do it too, give their names as with: the times are then free for everyone whose time could be looked at. With others it returns a few times of the length asked for and no more: suggest those. When it returns not_looked_at, say who wasn't looked at and why, and that the times may not suit them. When it says the calendar wasn't looked at, or names people in calendars_not_looked_at, say that too. Never name a time that isn't inside one it returned.
+Finding a time: when the question asks when something can be done, or for a time that is free, use free_times with how long the thing takes. It returns when the asker is free: by their calendar, the tasks they have planned and the hours they keep free of tasks. What is in a calendar can't be looked up. Suggest up to three times from what it returns that fit what the question says, each with its weekday, its date and the hours of the clock it starts and ends, and each as long as was asked for: a free time that is longer can be used in part. Prefer different days. For something that needs daylight, or is done outdoors, set daylight. When it returns nothing, say that no time is free from its first_day to its last_day: it knows nothing of other days, so say so when the question was about days it didn't look at. When the question names other people who do it too, give their names as with: the times are then free for everyone whose time could be looked at. With others it returns a few times of the length asked for and no more: suggest those. When it returns not_looked_at, say who wasn't looked at and why, and that the times may not suit them. When it says the calendar wasn't looked at, or names people in calendars_not_looked_at, say that too. Never name a time that isn't inside one it returned. Give free_times what the time is for, as what. When you suggest times, write one more line before the TASKS line: TIMES: followed by when each time you suggest starts, as YYYY-MM-DD HH:MM, with ; between them, like "TIMES: 2026-03-02 09:00; 2026-03-04 14:30".
 
 "Me", "my" and "I" in the question are the asker. Overdue means not done and due before now. A week starts on Monday. Search by days only when the question names a time ("last week", "on Friday"): a question without one, like "what did I finish?", is about all time, and its search has no days.`
 
@@ -316,6 +326,7 @@ func tools(known *has) []ai.Tool {
 				"minutes":  map[string]any{"type": "integer", "description": fmt.Sprintf("How long the thing takes, in minutes, from %d to %d. Three hours is 180. An hour when nothing says how long.", findtime.MinMinutes, findtime.MaxMinutes)},
 				"from":     day("The first day to look at. Leave out for today"),
 				"to":       day("The last day to look at. Leave out for a week from the first. At most two weeks from today"),
+				"what":     text("What the time is for, in a few words, as the title of a task: \"Change the tyres\"."),
 				"daylight": map[string]any{"type": "boolean", "description": "true: only times in daylight, for something that needs light or is done outdoors."},
 				"earliest": text("Only when the question names hours of the day (\"in the morning\", \"after five\"): no time starts before this hour, as HH:MM."),
 				"latest":   text("Only when the question names hours of the day: no time ends after this hour, as HH:MM."),
@@ -491,6 +502,9 @@ type looking struct {
 	// countCalls how often tasks were counted by something.
 	freeCalls  int
 	countCalls int
+	// freeGiven are the free times the model was given so far, of each
+	// time it looked them up.
+	freeGiven []givenFree
 }
 
 // listsOf are the titles of the lists that tasks are in. The tasks were
@@ -810,8 +824,23 @@ type wanted struct {
 	Earliest string `json:"earliest"`
 	Latest   string `json:"latest"`
 	Daylight bool   `json:"daylight"`
+	// What is what the time is for: a title for a task that keeps one.
+	What string `json:"what"`
 	// With are the names of others the time is to be free for too.
 	With []string `json:"with"`
+}
+
+// givenFree are the free times of one looking up, as the model was given
+// them: a time the answer suggests is one of these.
+type givenFree struct {
+	stretches []findtime.Stretch
+	// minutes is the length that was asked for, and what, what the model
+	// said the time is for.
+	minutes int
+	what    string
+	// picked says that the stretches are a few times of that length,
+	// picked with someone else's time looked at.
+	picked bool
 }
 
 // freeTime is a free time as the model is given it: its day, and the
@@ -969,12 +998,12 @@ func (l *looking) free(ctx context.Context, q *wanted) any {
 		}
 		return refusal("the free times couldn't be looked up")
 	}
-	return l.freeFound(found)
+	return l.freeFound(found, ai.Told(strings.Join(strings.Fields(q.What), " "), maxTitle))
 }
 
 // freeFound is what was found free, as the model is given it: by the day
 // and the clock where the person is.
-func (l *looking) freeFound(found *findtime.Free) *freeTimes {
+func (l *looking) freeFound(found *findtime.Free, what string) *freeTimes {
 	// The day the last moment looked at is in: To is where it ends. Where
 	// nothing was looked at, that is the first day.
 	last := found.From
@@ -995,11 +1024,13 @@ func (l *looking) freeFound(found *findtime.Free) *freeTimes {
 	}
 	out.CalendarsNotLookedAt = l.called(found.CalendarsMissing)
 	out.More = found.More
+	given := givenFree{minutes: found.Minutes, what: what, picked: found.Picked}
 	for _, each := range found.Stretches {
 		if len(out.Free) == maxFree {
 			out.More = true
 			break
 		}
+		given.stretches = append(given.stretches, each)
 		start, end := each.Start.In(l.asked.Zone), each.End.In(l.asked.Zone)
 		to := end.Format("15:04")
 		switch {
@@ -1011,6 +1042,7 @@ func (l *looking) freeFound(found *findtime.Free) *freeTimes {
 		}
 		out.Free = append(out.Free, freeTime{Day: start.Format(time.DateOnly), Weekday: start.Weekday().String(), From: start.Format("15:04"), To: to})
 	}
+	l.freeGiven = append(l.freeGiven, given)
 	return out
 }
 
@@ -1265,11 +1297,85 @@ var (
 	strayIDs = regexp.MustCompile(`\s*[(\[](?:\s*#\d+\s*(?:,|;|and|&)?)+\s*[)\]]`)
 )
 
+// The line of an answer that says when the times it suggests start, and
+// a start in it.
+var (
+	// Only a line that begins with the word as the model was told it, in
+	// capitals: whatever else is in it, the model meant the line. "Times:
+	// Wednesday at nine or…" is the answer's own words, and stays.
+	timesLine = regexp.MustCompile(`(?m)^[ \t]*TIMES:[^\n]*\n?`)
+	timeStart = regexp.MustCompile(`(\d{4}-\d{2}-\d{2})[ T]+(\d{1,2}:\d{2})`)
+)
+
+// times takes the line of times out of what the model said, and gives
+// the times it suggests, with what they are for: each from a start the
+// line names, for as long as was asked for when the free times were
+// looked up, and only when all of that is inside one of them. So a time
+// is one the server found, whatever the model wrote. A model that wrote
+// no line at all, when the last looking up that gave it anything gave it
+// a few times picked with someone else's time, suggested those: they are
+// the times. A looking up that failed or was refused gave it nothing.
+func (l *looking) times(said string) (text string, out []AnswerTime, what string) {
+	out = []AnswerTime{}
+	lines := timesLine.FindAllString(said, -1)
+	said = timesLine.ReplaceAllString(said, "")
+	if len(l.freeGiven) == 0 {
+		return said, out, ""
+	}
+	// among is the time that starts then, among the free times of the last looking up that has it.
+	among := func(start time.Time) (AnswerTime, string, bool) {
+		for _, given := range slices.Backward(l.freeGiven) {
+			end := start.Add(time.Duration(given.minutes) * time.Minute)
+			if slices.ContainsFunc(given.stretches, func(free findtime.Stretch) bool {
+				return !start.Before(free.Start) && !end.After(free.End)
+			}) {
+				return AnswerTime{Start: start, End: end}, given.what, true
+			}
+		}
+		return AnswerTime{}, "", false
+	}
+	for _, match := range timeStart.FindAllStringSubmatch(strings.Join(lines, " "), -1) {
+		if len(out) == maxKept {
+			break
+		}
+		start, err := time.ParseInLocation(time.DateOnly+" 15:04", match[1]+" "+match[2], l.asked.Zone)
+		if err != nil {
+			continue
+		}
+		start = start.UTC()
+		if slices.ContainsFunc(out, func(each AnswerTime) bool { return each.Start.Equal(start) }) {
+			continue
+		}
+		if found, of, ok := among(start); ok {
+			// What the times are for is what the first of them is for.
+			if len(out) == 0 {
+				what = of
+			}
+			out = append(out, found)
+		}
+	}
+	last := l.freeGiven[len(l.freeGiven)-1]
+	if len(lines) > 0 || !last.picked {
+		return said, out, what
+	}
+	for _, free := range last.stretches[:min(len(last.stretches), maxKept)] {
+		out = append(out, AnswerTime{Start: free.Start.UTC(), End: free.Start.Add(time.Duration(last.minutes) * time.Minute).UTC()})
+	}
+	// No times are for nothing: whatever the looking up that found none was for.
+	if len(out) == 0 {
+		return said, out, ""
+	}
+	return said, out, last.what
+}
+
 // answer makes of what the model said the text and its tasks: the ones
 // it names that the tools gave it. Another id is one it made up, or was
 // talked into, and is dropped.
 func (l *looking) answer(said string) (*Answer, error) {
 	out := &Answer{Tasks: []AnswerTask{}}
+	// The line of times comes out first, wherever the model wrote it: the
+	// line of tasks is then the one the answer ends with.
+	said, out.Times, out.TimesFor = l.times(said)
 	// The tasks are the ones of the line the answer ends with. A "#12" in
 	// the words is left alone: it can be part of a title. Only a model that
 	// left the line out has its ids in brackets taken for it.
@@ -1303,7 +1409,7 @@ func (l *looking) answer(said string) (*Answer, error) {
 	})
 	out.Text = ai.Cut(strings.Join(strings.Fields(text), " "), maxAnswer)
 	if out.Text == "" {
-		if len(out.Tasks) == 0 {
+		if len(out.Tasks) == 0 && len(out.Times) == 0 {
 			log.Errorf("[Cria AI] The model's answer to a question was empty")
 			return nil, &ErrNotWorkedOut{}
 		}

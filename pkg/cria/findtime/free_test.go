@@ -238,6 +238,7 @@ func TestFreeOfWithOthers(t *testing.T) {
 		// days are not to be read off. The second is up from nine.
 		assert.Equal(t, []string{"22 15:00-17:00", "22 17:00-19:00", "23 09:00-11:00"}, stretches(got))
 		assert.True(t, got.More)
+		assert.True(t, got.Picked)
 	})
 
 	t.Run("someone who doesn't, and a name that is nobody's: nothing of theirs is read, and they are said alike", func(t *testing.T) {
@@ -269,6 +270,7 @@ func TestFreeOfWithOthers(t *testing.T) {
 		// Their own days, whole: nobody else's are in them.
 		assert.Equal(t, []string{"22 15:00-22:00", "23 07:00-22:00"}, stretches(got))
 		assert.False(t, got.More)
+		assert.False(t, got.Picked, "nobody else's time was looked at")
 	})
 
 	t.Run("a calendar of someone else's that can't be read is said by their name", func(t *testing.T) {

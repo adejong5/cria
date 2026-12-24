@@ -85,6 +85,31 @@
 					{{ reply.text }}
 				</p>
 				<ul
+					v-if="reply.times.length"
+					class="flex flex-col"
+					aria-label="The times this suggests"
+				>
+					<AskTime
+						v-for="(time, at) in reply.times"
+						:key="`${answered}-${at}`"
+						:at="at"
+						:label="when(time)"
+						:suggested="reply.timesFor"
+						:kept="kept[at]"
+						:busy="adding.isPending.value"
+						:can-keep="Boolean(inbox)"
+						@add="named => add(at, named)"
+						@open="opening"
+					/>
+				</ul>
+				<p
+					v-if="keptProblem"
+					class="px-1 text-danger"
+					role="alert"
+				>
+					{{ keptProblem }}
+				</p>
+				<ul
 					v-if="reply.tasks.length"
 					class="flex flex-col"
 					aria-label="The tasks this is about"
@@ -109,18 +134,48 @@
 					Written by AI from your tasks. Check what matters.
 				</p>
 			</div>
+			<!--
+				What became of a task for a time of the answer before: said whatever
+				shows now, the next answer or that there is none.
+			-->
+			<p
+				v-if="late && late.id !== undefined"
+				class="px-1 text-sm text-muted"
+				role="status"
+				data-ask-late
+			>
+				Added “{{ late.title }}” to your inbox, from the answer before.
+				<RouterLink
+					:to="{name: 'task', params: {id: late.id}}"
+					class="font-medium text-primary-text underline"
+					@click="opening"
+				>
+					Open
+				</RouterLink>
+			</p>
+			<p
+				v-if="late?.problem"
+				class="px-1 text-danger"
+				role="alert"
+				data-ask-late-problem
+			>
+				{{ late.problem }}
+			</p>
 		</template>
 	</div>
 </template>
 
 <script setup lang="ts">
-import {onBeforeUnmount, ref, useTemplateRef} from 'vue'
+import {computed, onBeforeUnmount, ref, useTemplateRef} from 'vue'
 import {RouterLink} from 'vue-router'
+import {useSession} from '@/auth/session'
 import {ApiProblem, sayProblem} from '@/client/problem'
 import {type AnswerTask, askQuestion, NOT_WORKED_OUT, type Reply, useAi} from '@/client/queries/ai'
+import {useAddTask} from '@/client/queries/tasks'
+import AskTime from '@/components/ask/AskTime.vue'
 import CButton from '@/components/ui/CButton.vue'
 import MicButton from '@/components/ui/MicButton.vue'
-import {dayLabel, instantAt, timeIn} from '@/tasks/days'
+import {dayIn, dayLabel, instantAt, minutesIn, timeIn} from '@/tasks/days'
 import {useDictation} from '@/tasks/dictation'
 import {useNow} from '@/tasks/now'
 
@@ -145,6 +200,21 @@ const asked = ref('')
 const reply = ref<Reply | null>(null)
 const asking = ref(false)
 const problem = ref('')
+
+// A time the answer suggests can be kept: as a task in the inbox that is
+// due then, for as long as the time is. Each time is a row that names its
+// task (AskTime); `kept` are the tasks that were made, by their time.
+const {user} = useSession()
+const inbox = computed(() => user.value?.settings?.default_project_id || undefined)
+const adding = useAddTask()
+/** How many questions were answered: the times of each answer are rows of their own. */
+const answered = ref(0)
+/** How many questions were asked: a task is of the answer that showed when its making began. */
+let questions = 0
+const kept = ref<Record<number, number>>({})
+const keptProblem = ref('')
+/** What became of a task for a time of the answer before the one that shows. */
+const late = ref<{title: string, id?: number, problem?: string} | null>(null)
 
 // A question keeps the model busy, which answers one at a time for
 // everyone: one whose asker has closed the dialog is given up.
@@ -175,9 +245,14 @@ async function ask(): Promise<void> {
 	}
 	asking.value = true
 	problem.value = ''
+	late.value = null
+	questions++
 	try {
 		const answer = await askQuestion(text, zone.value, leaving.signal)
 		reply.value = answer
+		answered.value++
+		kept.value = {}
+		keptProblem.value = ''
 		asked.value = text
 		question.value = ''
 	} catch (error) {
@@ -200,6 +275,53 @@ async function ask(): Promise<void> {
 function opening(event: MouseEvent): void {
 	if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
 		emit('task')
+	}
+}
+
+/** A time as it is said: its day, and from when to when. */
+function when(time: {start: Date, end: Date}): string {
+	const day = dayLabel(dayIn(time.start, zone.value), today.value)
+	return `${day}, ${timeIn(time.start, zone.value)} to ${timeIn(time.end, zone.value)}`
+}
+
+/**
+ * Makes the task that keeps a time: in the inbox, due when the time starts,
+ * until it ends. Another question can be answered meanwhile: what became of
+ * the task is then said beside the new answer, and not of one of its times.
+ */
+async function add(at: number, named: string): Promise<void> {
+	const time = reply.value?.times[at]
+	if (!time || !named || !inbox.value || adding.isPending.value) {
+		return
+	}
+	keptProblem.value = ''
+	// Another question was asked since: answered or not, this answer goes.
+	const asked = questions
+	const before = (): boolean => questions !== asked
+	const untimed = `“${named}” was added, but its time of day couldn't be saved. Open it and set the time.`
+	try {
+		const {task, missed} = await adding.mutateAsync({
+			list: inbox.value,
+			title: named,
+			due: {day: dayIn(time.start, zone.value), zone: zone.value, minutes: minutesIn(time.start, zone.value), instant: time.start},
+			end: time.end,
+		})
+		if (before()) {
+			late.value = {title: named, id: task.id, problem: missed.includes('day') ? untimed : undefined}
+			return
+		}
+		if (task.id !== undefined) {
+			kept.value = {...kept.value, [at]: task.id}
+		}
+		if (missed.includes('day')) {
+			keptProblem.value = untimed
+		}
+	} catch (error) {
+		if (before()) {
+			late.value = {title: named, problem: `“${named}”, from the answer before, couldn't be added.`}
+			return
+		}
+		keptProblem.value = sayProblem(error, 'The task couldn\'t be added.')
 	}
 }
 

@@ -20,6 +20,7 @@ import (
 	"context"
 	"time"
 
+	"code.vikunja.io/api/pkg/cria/findtime/internal/often"
 	"code.vikunja.io/api/pkg/cria/google"
 	"code.vikunja.io/api/pkg/user"
 )
@@ -47,14 +48,10 @@ func Asking(userID int64) (done func()) {
 }
 
 // ForgetAsks forgets how often anyone had times found.
-func ForgetAsks() {
-	asks.Lock()
-	defer asks.Unlock()
-	asks.at = map[int64][]time.Time{}
-}
+func ForgetAsks() { often.Forget() }
 
 // MaxAsks is how often a person may have times found in a few minutes.
-const MaxAsks = maxAsks
+const MaxAsks = often.Max
 
 // SharesWith says whether hours share their person's time with someone.
 func SharesWith(h *Hours, asker *user.User) bool {

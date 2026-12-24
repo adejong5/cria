@@ -538,6 +538,8 @@ export interface Added {
 	list: number
 	title: string
 	due?: {day: Day, zone: string, minutes?: number | null, instant?: Date | null}
+	/** When it ends: only with a time of day it is due at, which is when it starts. */
+	end?: Date
 	/** How it repeats, as the server takes a rule ("FREQ=WEEKLY"). Only with a day it is due. */
 	repeat?: string
 	/** As the server counts it: 1 (low) to 5. */
@@ -596,13 +598,14 @@ export function useAddTask() {
 	const queries = useQueryClient()
 	return useMutation({
 		onMutate: () => began(queries),
-		mutationFn: async ({list, title, due, repeat, priority, people, labels, notes, reminders}: Added) => {
+		mutationFn: async ({list, title, due, end, repeat, priority, people, labels, notes, reminders}: Added) => {
 			const timed = due?.minutes !== undefined && due.minutes !== null
 			const made = (await tasksCreate({
 				path: {project: list},
 				body: {
 					title,
 					...(due ? {due_date: (timed ? due.instant ?? instantAt(due.day, due.minutes!, due.zone) : startOfDay(due.day, due.zone)).toISOString()} : {}),
+					...(timed && end ? {end_date: end.toISOString()} : {}),
 					...(priority ? {priority} : {}),
 					...(people?.length ? {assignees: people.map(id => byId<UserWritable>(id))} : {}),
 					...(notes ? {description: notes} : {}),
