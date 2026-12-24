@@ -20,7 +20,7 @@ The zip also holds the server's settings: its config file and its `VIKUNJA_` env
 docker compose exec cria /app/vikunja/vikunja dump -p /app/vikunja/files --without-config
 ```
 
-That needs room for the dump twice while it is made: the whole one is first written to the container's folder for temporary files, and removed again.
+That needs room for the dump twice while it is made: the whole one is first written to the container's folder for temporary files, and removed again. If the command is killed outright on the way, the whole dump stays there until the next `--without-config` dump, which removes it.
 
 Then keep the settings somewhere else, the Google encryption key above all: a restore needs the same ones, and without that key everyone has to link Google again.
 

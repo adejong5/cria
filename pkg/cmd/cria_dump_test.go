@@ -103,6 +103,20 @@ func TestCriaDumpWithoutSettings(t *testing.T) {
 		})
 	}
 
+	t.Run("the whole dump an earlier run left is removed", func(t *testing.T) {
+		temporary := t.TempDir()
+		t.Setenv("TMPDIR", temporary)
+		left := filepath.Join(temporary, "cria-dump-123")
+		require.NoError(t, os.Mkdir(left, 0o700))
+		require.NoError(t, os.WriteFile(filepath.Join(left, "dump.zip"), []byte("a whole dump"), 0o600))
+		other := filepath.Join(temporary, "something-else")
+		require.NoError(t, os.Mkdir(other, 0o700))
+
+		require.NoError(t, criaDumpWithoutSettings(filepath.Join(t.TempDir(), "dump.zip"), "", criaTestDump(t, kept)))
+		assert.NoDirExists(t, left)
+		assert.DirExists(t, other)
+	})
+
 	t.Run("a dump that fails leaves nothing", func(t *testing.T) {
 		folder := t.TempDir()
 		err := criaDumpWithoutSettings(filepath.Join(folder, "dump.zip"), "", func(path string) error {

@@ -38,20 +38,23 @@ import (
 // criaDumpWithoutConfig is dump's --without-config.
 var criaDumpWithoutConfig bool
 
+// criaDumpFolder is what the folder of a whole dump is called, before the
+// part of its name that is its own.
+const criaDumpFolder = "cria-dump-"
+
 // A dump holds the server's config file and its VIKUNJA_ environment beside
 // the database. With Cria's tables in it, that is the key beside what it
 // opens: the access to linked Google accounts, and the push keys beside the
 // subscriptions. --without-config leaves the settings out, for whoever keeps
-// them somewhere else. Upstream's command is wrapped here and not changed:
-// with the flag, the dump is made here, by upstream's own dump.Dump.
+// them somewhere else.
+//
+// Upstream's command is not changed. Its Run is replaced here by one that
+// makes the dump with upstream's own dump.Dump, with or without the flag:
+// upstream's only logs a dump that fails and ends as if it had worked, and
+// whatever runs a backup has to learn that there is none.
 func init() {
 	dumpCmd.Flags().BoolVar(&criaDumpWithoutConfig, "without-config", false, "Leave the config file and the VIKUNJA_ environment variables out of the dump, so that none of the server's secrets and keys are in it. Keep them somewhere else: a restore needs the same ones.")
-	run := dumpCmd.Run
-	dumpCmd.Run = func(cmd *cobra.Command, args []string) {
-		if !criaDumpWithoutConfig {
-			run(cmd, args)
-			return
-		}
+	dumpCmd.Run = func(_ *cobra.Command, _ []string) {
 		name := dumpFilenameFlag
 		if name == "" {
 			// Hours, minutes and seconds. Upstream's own name has the hour
@@ -66,12 +69,20 @@ func init() {
 			folder = dumpPathFlag
 		}
 		path := filepath.Join(folder, name)
+
+		if !criaDumpWithoutConfig {
+			if err := dump.Dump(path); err != nil {
+				log.Criticalf("No dump was made: %s", err)
+				os.Exit(1)
+			}
+			log.Warning("This dump holds the server's settings beside the database: the key to the linked Google accounts and the push keys among them. Whoever has the file can use them. Keep it private, or make it with --without-config.")
+			return
+		}
 		// Upstream's dump says where it saved a file: that one is the whole
 		// dump, and is gone again when this is done.
 		log.Infof("The whole dump is written to a temporary folder first, and removed again. The dump that stays will be at %s.", path)
 		if err := criaDumpWithoutSettings(path, viper.ConfigFileUsed(), dump.Dump); err != nil {
 			log.Criticalf("No dump was made: %s", err)
-			// Whatever runs a backup has to learn that there is none.
 			os.Exit(1)
 		}
 		log.Infof("The dump without the config file and the environment is at %s. The whole dump is removed.", path)
@@ -82,9 +93,10 @@ func init() {
 // settings in it. The whole dump is first written by dump, into a folder of
 // its own that only this user can read, in the system's folder for temporary
 // files and not beside the wanted one: that one is often a folder that is
-// kept. The folder is removed whatever comes of it, also when the command is
-// stopped on the way. What stays is the dump without the settings, or
-// nothing. A file that is at path already is not written over. configFile is
+// kept. The folder is removed when this is done or fails, and when the
+// command is stopped on the way. A process that is killed outright removes
+// nothing: what such a run left is removed by the next one. What stays is
+// the dump without the settings, or nothing. A file that is at path already is not written over. configFile is
 // the config file the server uses, if any, and makeDump writes a whole dump.
 func criaDumpWithoutSettings(path, configFile string, makeDump func(string) error) error {
 	if _, err := os.Stat(path); err == nil {
@@ -95,7 +107,13 @@ func criaDumpWithoutSettings(path, configFile string, makeDump func(string) erro
 	if configFile != "" && criaDumpKeeps(filepath.Base(configFile)) {
 		return fmt.Errorf("the config file is called %s, which a dump without the config can't leave out", filepath.Base(configFile))
 	}
-	private, err := os.MkdirTemp("", "cria-dump-")
+	// What a run that was killed left behind: a whole dump, with the settings.
+	if left, err := filepath.Glob(filepath.Join(os.TempDir(), criaDumpFolder+"*")); err == nil {
+		for _, folder := range left {
+			_ = os.RemoveAll(folder)
+		}
+	}
+	private, err := os.MkdirTemp("", criaDumpFolder)
 	if err != nil {
 		return err
 	}
