@@ -471,11 +471,12 @@ func (l *looking) filter(q *search) (filter, sort, order string, problem string)
 	// range: one would leave out what was finished without a day to it, as
 	// tasks brought in from elsewhere are.
 	doneFrom, doneTo := q.DoneFrom, q.DoneTo
-	if at, err := time.Parse(time.DateOnly, doneFrom); err == nil && at.Year() < longAgo {
-		doneFrom = ""
-	}
-	if at, err := time.Parse(time.DateOnly, doneTo); err == nil && at.Format(time.DateOnly) >= l.asked.Now.In(l.asked.Zone).Format(time.DateOnly) {
+	today := l.asked.Now.In(l.asked.Zone)
+	if at, err := time.Parse(time.DateOnly, doneTo); err == nil && at.Format(time.DateOnly) >= today.Format(time.DateOnly) {
 		doneTo = ""
+	}
+	if at, err := time.Parse(time.DateOnly, doneFrom); err == nil && (at.Year() < longAgo || doneTo == "" && madeUp(at, today, l.asked.Text)) {
+		doneFrom = ""
 	}
 	day("done_at", ">=", doneFrom, false)
 	day("done_at", "<", doneTo, true)
@@ -506,6 +507,17 @@ func (l *looking) filter(q *search) (filter, sort, order string, problem string)
 		parts = append(parts, fmt.Sprintf("assignees = '%s'", who))
 	}
 	return strings.Join(parts, " && "), sort, order, problem
+}
+
+// madeUp is a first day a small model gives a search that has no last
+// day, for a question that names no time: the first of January of a year
+// some time back, as a way of saying "ever". It is taken for made up
+// when the year is before last year (this year and last can be meant by
+// "this year" and "since last year") and is not written in the question.
+func madeUp(from, today time.Time, question string) bool {
+	return from.Month() == time.January && from.Day() == 1 &&
+		from.Year() < today.Year()-1 &&
+		!strings.Contains(question, strconv.Itoa(from.Year()))
 }
 
 // lookUp runs a search as the person, and gives the tasks that match

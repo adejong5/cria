@@ -268,6 +268,36 @@ func TestQuestion(t *testing.T) {
 		assert.Equal(t, []int64{6, 5, 28}, ids(t, found[2]))
 	})
 
+	t.Run("a first day the model made up for a question that names no time is none", func(t *testing.T) {
+		look := func(question, arguments string) []int64 {
+			_, asked, err := talk(t, f, me, question, uses("search_tasks "+arguments), aitest.Text("Fine.\nTASKS: none"))
+			require.NoError(t, err)
+			found := results(asked)
+			require.Len(t, found, 1)
+			return ids(t, found[0])
+		}
+		// Task 2 was finished without a day to it: any range of days leaves it out.
+		for _, made := range []string{
+			`{"list":"Test1","status":"done","done_from":"2024-01-01"}`,
+			`{"list":"Test1","done_from":"2020-01-01","done_to":"2099-12-31"}`,
+			`{"list":"Test1","done_from":"2020-01-01","done_to":"2026-12-22"}`,
+		} {
+			assert.Equal(t, []int64{2}, look("What did I finish in Test1?", made), made)
+		}
+		for question, meant := range map[string]string{
+			// The year is in the question.
+			"What did I finish in Test1 since 2024?": `{"list":"Test1","done_from":"2024-01-01"}`,
+			// This year and last can be meant without being written.
+			"What did I finish in Test1 this year?":       `{"list":"Test1","done_from":"2026-01-01"}`,
+			"What did I finish in Test1 since last year?": `{"list":"Test1","done_from":"2025-01-01"}`,
+			// A day that is no first of January, and a range that ends.
+			"What did I finish in Test1 since Monday?":  `{"list":"Test1","done_from":"2026-12-21"}`,
+			"What did I finish in Test1 two years ago?": `{"list":"Test1","done_from":"2024-01-01","done_to":"2024-12-31"}`,
+		} {
+			assert.Empty(t, look(question, meant), question)
+		}
+	})
+
 	t.Run("finished ever, as a model says it, is no range of days", func(t *testing.T) {
 		_, asked, err := talk(t, f, me, "x",
 			uses(
