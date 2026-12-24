@@ -22,7 +22,7 @@ Plain `go test` needs `frontend/dist/index.html` to exist (see [Backend structur
 ```sh
 mage test:feature                 # feature tests
 mage test:web                     # web tests
-mage test:filter TestCriaTaskSchedule # one test
+mage test:filter TestCriaTaskSchedule # the tests whose names match
 ```
 
 Cria's own packages run with plain `go test ./pkg/cria/...` in CI.
