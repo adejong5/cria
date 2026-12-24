@@ -77,15 +77,18 @@ const (
 	// maxLists and maxLabels are how many of each the model is told of.
 	maxLists  = 200
 	maxLabels = 100
-	// maxPeople is how many people the model is told of, and maxListsAsked
-	// of how many lists it is asked who they are shared with: asking one
-	// takes several queries.
-	maxPeople     = 30
-	maxListsAsked = 12
 	// maxName is how much of a person's name the model is told, in characters.
 	maxName = 60
 	// turnTime is how long the model may take for one turn.
 	turnTime = time.Minute
+)
+
+// maxPeople is how many people the model is told of besides who asks,
+// and maxListsAsked of how many lists it is asked who they are shared
+// with: asking one takes several queries. A test has fewer.
+var (
+	maxPeople     = 30
+	maxListsAsked = 12
 )
 
 const (
@@ -657,14 +660,14 @@ func (l *looking) filter(q *search) (filter, sort, order string, problem string)
 		parts = append(parts, "labels in "+ids)
 	}
 	if who := strings.TrimSpace(q.Assignee); who != "" {
-		who, wrong := l.known.whose(who)
-		if wrong != "" {
-			return "", "", "", wrong
+		username, unclear := l.known.whose(who)
+		if unclear != "" {
+			return "", "", "", unclear
 		}
-		if !plain.MatchString(who) {
+		if !plain.MatchString(username) {
 			return "", "", "", "nobody is called that"
 		}
-		parts = append(parts, fmt.Sprintf("assignees = '%s'", who))
+		parts = append(parts, fmt.Sprintf("assignees = '%s'", username))
 	}
 	return strings.Join(parts, " && "), sort, order, problem
 }
@@ -894,17 +897,17 @@ func (l *looking) freeAsked(q *wanted) (asked findtime.FreeAsked, wrong string) 
 		if who == "" {
 			continue
 		}
-		who, wrong := l.known.whose(who)
-		if wrong != "" {
-			return asked, wrong
+		username, unclear := l.known.whose(who)
+		if unclear != "" {
+			return asked, unclear
 		}
-		if strings.EqualFold(who, l.known.people[0].username) {
+		if strings.EqualFold(username, l.known.people[0].username) {
 			continue
 		}
-		if !plain.MatchString(who) {
+		if !plain.MatchString(username) {
 			return asked, "with are people's names"
 		}
-		asked.With = append(asked.With, who)
+		asked.With = append(asked.With, username)
 	}
 	// How many people, what a length is, and whether it fits in the hours, is findtime's to say.
 	if err := asked.Check(); err != nil {

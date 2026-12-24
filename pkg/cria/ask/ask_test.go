@@ -771,6 +771,32 @@ func TestPeopleByName(t *testing.T) {
 		assert.JSONEq(t, `{"question":"x","asker":"Alex","people":["Kim","Sam Jones","Sam Smith","user8","user9","user10","Some","Name","user13"]}`, asked.Messages[1].Content)
 	})
 
+	t.Run("of very many people and shared lists the first are told", func(t *testing.T) {
+		people := func(t *testing.T) []string {
+			t.Helper()
+			_, asked, err := talk(t, f, me, "x", aitest.Text("Nothing.\nTASKS: none"))
+			require.NoError(t, err)
+			var document struct{ People []string }
+			require.NoError(t, json.Unmarshal([]byte(asked.Messages[1].Content), &document))
+			return document.People
+		}
+		all := people(t)
+		require.Len(t, all, 9)
+
+		restore := ask.PeopleLimits(3, 12)
+		assert.Equal(t, all[:3], people(t), "no more people than that")
+		restore()
+
+		// One list is asked: the first that is shared, or someone else's. The
+		// first of the person's lists is their own and shared with nobody,
+		// and asking it would be the one asking there is.
+		restore = ask.PeopleLimits(30, 1)
+		defer restore()
+		few := people(t)
+		assert.NotEmpty(t, few, "a list of the person's own that nobody else is in is not asked")
+		assert.Less(t, len(few), len(all), "the people of the lists past the first aren't told")
+	})
+
 	t.Run("a search takes a name, and says who a task is given to by name", func(t *testing.T) {
 		_, asked, err := talk(t, f, me, "x",
 			uses(

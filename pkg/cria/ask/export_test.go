@@ -33,6 +33,14 @@ func QuestionWith(ctx context.Context, asked Asked, mostGiven int, looked func(n
 	return question(ctx, asked, options{mostGiven: mostGiven, looked: looked})
 }
 
+// PeopleLimits has the model told of fewer people, of fewer lists, and
+// returns the way back.
+func PeopleLimits(people, lists int) (restore func()) {
+	wasPeople, wasLists := maxPeople, maxListsAsked
+	maxPeople, maxListsAsked = people, lists
+	return func() { maxPeople, maxListsAsked = wasPeople, wasLists }
+}
+
 // Offered is how long what the model is told of its tools is, for someone
 // with these lists and labels, and the lists it is told of.
 func Offered(lists []*models.Project, labels []*models.Label) (size int, told []string) {
