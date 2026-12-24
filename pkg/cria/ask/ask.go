@@ -34,6 +34,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"code.vikunja.io/api/pkg/cria"
@@ -521,12 +522,26 @@ func (l *looking) filter(q *search) (filter, sort, order string, problem string)
 func madeUp(from, today time.Time, question string) bool {
 	return from.Month() == time.January && from.Day() == 1 &&
 		from.Year() < today.Year()-1 &&
-		!slices.Contains(numbers.FindAllString(question, -1), strconv.Itoa(from.Year()))
+		!slices.Contains(numbers.FindAllString(strings.Map(digit, question), -1), strconv.Itoa(from.Year()))
 }
 
 // numbers are the numbers written in a question, each whole: "2024" is
 // none of "20245".
 var numbers = regexp.MustCompile(`\d+`)
+
+// digit is a digit of any script as the one from 0 to 9 it stands for,
+// and anything else as it is. Unicode has the digits of a script in a
+// row from its zero on, so one's place in its row is what it stands for.
+func digit(r rune) rune {
+	if r < utf8.RuneSelf || !unicode.IsDigit(r) {
+		return r
+	}
+	before := rune(0)
+	for unicode.IsDigit(r - before - 1) {
+		before++
+	}
+	return '0' + before%10
+}
 
 // lookUp runs a search as the person, and gives the tasks that match
 // (none when only the count is wanted) and how many there are.
