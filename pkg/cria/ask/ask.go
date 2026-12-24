@@ -200,7 +200,7 @@ How to answer:
 
 Finding a time: when the question asks when something can be done, or for a time that is free, use free_times with how long the thing takes. It returns when the asker is free: by their calendar, the tasks they have planned and the hours they keep free of tasks. What is in a calendar can't be looked up. Suggest up to three times from what it returns that fit what the question says, each with its weekday, its date and the hours of the clock it starts and ends, and each as long as was asked for: a free time that is longer can be used in part. Prefer different days. For something that needs daylight, or is done outdoors, set daylight. When it returns nothing, say that no time is free from its first_day to its last_day: it knows nothing of other days, so say so when the question was about days it didn't look at. When the question names other people who do it too, give their names as with: the times are then free for everyone whose time could be looked at. With others it returns a few times of the length asked for and no more: suggest those. When it returns not_looked_at, say who wasn't looked at and why, and that the times may not suit them. When it says the calendar wasn't looked at, or names people in calendars_not_looked_at, say that too. Never name a time that isn't inside one it returned. Give free_times what the time is for, as what. When you suggest times, write one more line before the TASKS line: TIMES: followed by when each time you suggest starts, as YYYY-MM-DD HH:MM, with ; between them, like "TIMES: 2026-03-02 09:00; 2026-03-04 14:30".
 
-"Me", "my" and "I" in the question are the asker. Overdue means not done and due before now. A week starts on Monday: for "this week", "last week" and "next week" search from the Monday to the Sunday the user gives for it, never the seven days before or after today. Search by days only when the question names a time ("last week", "on Friday"): a question without one, like "what did I finish?", is about all time, and its search has no days.`
+"Me", "my" and "I" in the question are the asker. Overdue means not done and due before now. For "this week", "last week" and "next week" search from the first to the last day the user gives for it, never the seven days before or after today. Search by days only when the question names a time ("last week", "on Friday"): a question without one, like "what did I finish?", is about all time, and its search has no days.`
 
 // say is the model's instructions. Nothing in them changes from one
 // question to the next: a model server keeps what it read for the last
@@ -211,9 +211,9 @@ func say() string { return fmt.Sprintf(instructions, maxNamed) }
 
 // daysAround says what time it is, the days of the week before today and
 // the week after, each with its weekday, and from when to when last week,
-// this week and next week are, as the model is told them before the
-// document of the question.
-func daysAround(now time.Time) string {
+// this week and next week are for someone whose week starts on that day,
+// as the model is told them before the document of the question.
+func daysAround(now time.Time, weekStart time.Weekday) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "It is now %s, %s. The days around today:\n", now.Format("Monday 2006-01-02"), now.Format("15:04"))
 	for day := -7; day <= 7; day++ {
@@ -230,14 +230,16 @@ func daysAround(now time.Time) string {
 		b.WriteByte('\n')
 	}
 	// The weeks are worked out here and not by the model: one that is left
-	// to count takes "this week" for the seven days up to today.
-	monday := now.AddDate(0, 0, -(int(now.Weekday())+6)%7)
+	// to count takes "this week" for the seven days up to today, and knows
+	// nothing of the day the asker's week starts on.
+	begins := now.AddDate(0, 0, -(int(now.Weekday()-weekStart)+7)%7)
 	for _, week := range []struct {
 		name string
 		from int
 	}{{"Last week", -7}, {"This week", 0}, {"Next week", 7}} {
-		first := monday.AddDate(0, 0, week.from)
-		fmt.Fprintf(&b, "%s is Monday %s to Sunday %s.\n", week.name, first.Format(time.DateOnly), first.AddDate(0, 0, 6).Format(time.DateOnly))
+		first := begins.AddDate(0, 0, week.from)
+		last := first.AddDate(0, 0, 6)
+		fmt.Fprintf(&b, "%s is %s to %s.\n", week.name, first.Format("Monday 2006-01-02"), last.Format("Monday 2006-01-02"))
 	}
 	return b.String()
 }
@@ -252,6 +254,8 @@ type has struct {
 	// of an account, in small letters: such a word means that account,
 	// and nobody is called by it or found by it as a name.
 	taken map[string]bool
+	// weekStart is the day the asker's week starts on, by their settings.
+	weekStart time.Weekday
 }
 
 // gather collects the lists the person can see and the labels they can use.
@@ -285,7 +289,13 @@ func gather(s *xorm.Session, u *user.User, with options) (*has, error) {
 			out.labels = append(out.labels, &label.Label)
 		}
 	}
-	if out.people, out.taken, err = peopleWith(s, u, out.lists, with); err != nil {
+	// The account as it is saved: the one a request comes with has no settings.
+	asker, err := user.GetUserByID(s, u.ID)
+	if err != nil {
+		return nil, fmt.Errorf("user %d: %w", u.ID, err)
+	}
+	out.weekStart = time.Weekday(((asker.WeekStart % 7) + 7) % 7)
+	if out.people, out.taken, err = peopleWith(s, asker, out.lists, with); err != nil {
 		return nil, err
 	}
 	return out, nil
@@ -1209,7 +1219,7 @@ func question(ctx context.Context, asked Asked, with options) (*Answer, error) {
 	}
 	messages := []ai.Message{
 		{Role: "system", Content: say()},
-		{Role: "user", Content: daysAround(asked.Now.In(asked.Zone)) + "\n" + string(document)},
+		{Role: "user", Content: daysAround(asked.Now.In(asked.Zone), known.weekStart) + "\n" + string(document)},
 	}
 	// One answer's time for the whole question, however often the model is asked.
 	sender := ctx

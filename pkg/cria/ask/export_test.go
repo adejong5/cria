@@ -29,7 +29,7 @@ import (
 func Room(said int) int { return room(said) }
 
 // DaysAround is what the model is told of the time and the days around it.
-func DaysAround(now time.Time) string { return daysAround(now) }
+func DaysAround(now time.Time, weekStart time.Weekday) string { return daysAround(now, weekStart) }
 
 // MaxTokens is how much the model may write in one turn.
 const MaxTokens = maxTokens

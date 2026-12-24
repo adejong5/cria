@@ -13,7 +13,7 @@ Your own settings are on one page: **Settings** in the sidebar, or under **More*
 ## Date, time and language
 
 - **Time zone** decides which day is today and when a reminder is due. Change it and Today changes at once.
-- **The week starts on** sets the first day in the calendar and the date pickers.
+- **The week starts on** sets the first day in the calendar and the date pickers, and what Ask takes "this week", "last week" and "next week" to be.
 - **Language** is for the emails and notifications the server writes. The app itself is in English.
 - **Inbox** is the list a new task goes to when you give it no other.
 
