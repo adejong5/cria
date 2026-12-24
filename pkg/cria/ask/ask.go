@@ -34,6 +34,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"code.vikunja.io/api/pkg/cria"
@@ -471,11 +472,12 @@ func (l *looking) filter(q *search) (filter, sort, order string, problem string)
 	// range: one would leave out what was finished without a day to it, as
 	// tasks brought in from elsewhere are.
 	doneFrom, doneTo := q.DoneFrom, q.DoneTo
-	if at, err := time.Parse(time.DateOnly, doneFrom); err == nil && at.Year() < longAgo {
-		doneFrom = ""
-	}
-	if at, err := time.Parse(time.DateOnly, doneTo); err == nil && at.Format(time.DateOnly) >= l.asked.Now.In(l.asked.Zone).Format(time.DateOnly) {
+	today := l.asked.Now.In(l.asked.Zone)
+	if at, err := time.Parse(time.DateOnly, doneTo); err == nil && at.Format(time.DateOnly) >= today.Format(time.DateOnly) {
 		doneTo = ""
+	}
+	if at, err := time.Parse(time.DateOnly, doneFrom); err == nil && (at.Year() < longAgo || (doneTo == "" && madeUp(at, today, l.asked.Text))) {
+		doneFrom = ""
 	}
 	day("done_at", ">=", doneFrom, false)
 	day("done_at", "<", doneTo, true)
@@ -506,6 +508,39 @@ func (l *looking) filter(q *search) (filter, sort, order string, problem string)
 		parts = append(parts, fmt.Sprintf("assignees = '%s'", who))
 	}
 	return strings.Join(parts, " && "), sort, order, problem
+}
+
+// madeUp is a first day a small model gives a search that has no last
+// day, for a question that names no time: the first of January of a year
+// some time back, as a way of saying "ever". It is taken for made up
+// when the year is before last year (this year and last can be meant by
+// "this year" and "since last year") and is not written in the question.
+// What that costs, knowingly: a question that means such a day without
+// writing its year ("since two years ago") is answered from all time,
+// which has more in it than was asked for, and nothing left out. Words
+// for years are not looked for: questions come in any language.
+func madeUp(from, today time.Time, question string) bool {
+	return from.Month() == time.January && from.Day() == 1 &&
+		from.Year() < today.Year()-1 &&
+		!slices.Contains(numbers.FindAllString(strings.Map(digit, question), -1), strconv.Itoa(from.Year()))
+}
+
+// numbers are the numbers written in a question, each whole: "2024" is
+// none of "20245".
+var numbers = regexp.MustCompile(`\d+`)
+
+// digit is a digit of any script as the one from 0 to 9 it stands for,
+// and anything else as it is. Unicode has the digits of a script in a
+// row from its zero on, so one's place in its row is what it stands for.
+func digit(r rune) rune {
+	if r < utf8.RuneSelf || !unicode.IsDigit(r) {
+		return r
+	}
+	before := rune(0)
+	for unicode.IsDigit(r - before - 1) {
+		before++
+	}
+	return '0' + before%10
 }
 
 // lookUp runs a search as the person, and gives the tasks that match
