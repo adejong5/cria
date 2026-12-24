@@ -517,8 +517,12 @@ func (l *looking) filter(q *search) (filter, sort, order string, problem string)
 func madeUp(from, today time.Time, question string) bool {
 	return from.Month() == time.January && from.Day() == 1 &&
 		from.Year() < today.Year()-1 &&
-		!strings.Contains(question, strconv.Itoa(from.Year()))
+		!slices.Contains(numbers.FindAllString(question, -1), strconv.Itoa(from.Year()))
 }
+
+// numbers are the numbers written in a question, each whole: "2024" is
+// none of "20245".
+var numbers = regexp.MustCompile(`\d+`)
 
 // lookUp runs a search as the person, and gives the tasks that match
 // (none when only the count is wanted) and how many there are.
