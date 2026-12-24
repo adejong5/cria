@@ -51,9 +51,10 @@ const criaDumpLeftAfter = 24 * time.Hour
 // and holds them only when it is asked to, with --with-config.
 func init() {
 	dumpCmd.Flags().BoolVar(&criaDumpWithConfig, "with-config", false, "Put the config file and the VIKUNJA_ environment variables in the dump too. They hold the server's secrets and keys: whoever has such a dump can use the linked Google accounts and send push notifications. Without this, keep the settings somewhere else: a restore needs the same ones.")
+	// Upstream's says that a dump includes the config.
+	dumpCmd.Short = "Dump all vikunja data into a zip file: the database and the files, and with --with-config the config too."
 	// Upstream's command logs a dump that fails and ends as if it had
 	// worked. Whatever runs a backup has to learn that there is none.
-	dumpCmd.Short = "Dump all vikunja data into a zip file: the database and the files, and with --with-config the config too."
 	// Upstream's command has nothing to run afterwards; what it gets one
 	// day still runs first.
 	after := dumpCmd.PostRun
@@ -102,9 +103,10 @@ func criaDump(whole func(string) error, path string) error {
 // files and not beside the wanted one: that one is often a folder that is
 // kept. The folder is removed when this is done or fails, and when the
 // command is stopped on the way. A process that is killed outright removes
-// nothing: what such a run left is removed by the next one. What stays is
-// the dump without the settings, or nothing. A file that is at path already is not written over. configFile is
-// the config file the server uses, if any, and makeDump writes a whole dump.
+// nothing: what such a run left is removed by a later one. What stays is
+// the dump without the settings, or nothing. A file that is at path already
+// is not written over. configFile is the config file the server uses, if
+// any, and makeDump writes a whole dump.
 func criaDumpWithoutSettings(path, configFile string, makeDump func(string) error) error {
 	if _, err := os.Stat(path); err == nil {
 		return fmt.Errorf("%s is there already", path)
@@ -161,9 +163,10 @@ func criaDumpSweep() {
 }
 
 // criaDumpWhenStopped has remove run and the command end, with an error if
-// remove says that no dump was made, when the command is stopped: by a key, by whatever ends the process, or by
-// a terminal that closes. Stopped on the way, a whole dump would stay, with
-// every secret in it. What it returns ends the watching.
+// remove says that no dump was made, when the command is stopped: by a key,
+// by whatever ends the process, or by a terminal that closes. Stopped on the
+// way, a whole dump would stay, with every secret in it. What it returns
+// ends the watching.
 func criaDumpWhenStopped(remove func() (failed bool)) (done func()) {
 	stopped := make(chan os.Signal, 1)
 	signal.Notify(stopped, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
