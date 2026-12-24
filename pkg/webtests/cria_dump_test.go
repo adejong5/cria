@@ -48,7 +48,9 @@ func TestCriaTablesAreDumped(t *testing.T) {
 	}
 	found := 0
 	for _, table := range tables {
-		if !strings.HasPrefix(table.Name, "cria_") {
+		// cria_harness is the test harness's own table (criatest): where tests
+		// share a database it is there too, and no server ever has it.
+		if !strings.HasPrefix(table.Name, "cria_") || table.Name == "cria_harness" {
 			continue
 		}
 		found++
