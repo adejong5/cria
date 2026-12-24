@@ -23,6 +23,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -65,12 +66,15 @@ func init() {
 			folder = dumpPathFlag
 		}
 		path := filepath.Join(folder, name)
+		// Upstream's dump says where it saved a file: that one is the whole
+		// dump, and is gone again when this is done.
+		log.Infof("The whole dump is written to a temporary folder first, and removed again. The dump that stays will be at %s.", path)
 		if err := criaDumpWithoutSettings(path, viper.ConfigFileUsed(), dump.Dump); err != nil {
 			log.Criticalf("No dump was made: %s", err)
 			// Whatever runs a backup has to learn that there is none.
 			os.Exit(1)
 		}
-		log.Infof("Dump file saved at %s, without the config file and the environment.", path)
+		log.Infof("The dump without the config file and the environment is at %s. The whole dump is removed.", path)
 	}
 }
 
@@ -105,11 +109,17 @@ func criaDumpWithoutSettings(path, configFile string, makeDump func(string) erro
 		signal.Stop(stopped)
 		close(done)
 	}()
+	// ours is whether the file at path is this run's, and not yet whole:
+	// only then is it removed with the rest. A file someone else put there
+	// since, or the finished dump, is left alone.
+	var ours atomic.Bool
 	go func() {
 		select {
 		case <-stopped:
 			_ = os.RemoveAll(private)
-			_ = os.Remove(path)
+			if ours.Load() {
+				_ = os.Remove(path)
+			}
 			os.Exit(1)
 		case <-done:
 		}
@@ -119,7 +129,7 @@ func criaDumpWithoutSettings(path, configFile string, makeDump func(string) erro
 	if err := makeDump(whole); err != nil {
 		return err
 	}
-	return criaDumpDropSettings(whole, path)
+	return criaDumpDropSettings(whole, path, &ours)
 }
 
 // criaDumpKeeps says whether a dump's entry stays in a dump without the
@@ -133,7 +143,8 @@ func criaDumpKeeps(name string) bool {
 // criaDumpDropSettings writes the dump at from to a new file at to, without
 // the server's settings. The entries that stay are copied as they are,
 // without unpacking them. Nothing is left at to unless all of it was written.
-func criaDumpDropSettings(from, to string) (err error) {
+// ours is set while the file at to is this call's and not yet whole.
+func criaDumpDropSettings(from, to string, ours *atomic.Bool) (err error) {
 	whole, err := zip.OpenReader(from)
 	if err != nil {
 		return err
@@ -145,11 +156,13 @@ func criaDumpDropSettings(from, to string) (err error) {
 	if err != nil {
 		return err
 	}
+	ours.Store(true)
 	defer func() {
 		_ = out.Close()
 		if err != nil {
 			_ = os.Remove(to)
 		}
+		ours.Store(false)
 	}()
 	w := zip.NewWriter(out)
 	for _, entry := range whole.File {
