@@ -1025,7 +1025,6 @@ func (l *looking) freeFound(found *findtime.Free, what string) *freeTimes {
 	out.CalendarsNotLookedAt = l.called(found.CalendarsMissing)
 	out.More = found.More
 	given := givenFree{minutes: found.Minutes, what: what, picked: found.Picked}
-	defer func() { l.freeGiven = append(l.freeGiven, given) }()
 	for _, each := range found.Stretches {
 		if len(out.Free) == maxFree {
 			out.More = true
@@ -1043,6 +1042,7 @@ func (l *looking) freeFound(found *findtime.Free, what string) *freeTimes {
 		}
 		out.Free = append(out.Free, freeTime{Day: start.Format(time.DateOnly), Weekday: start.Weekday().String(), From: start.Format("15:04"), To: to})
 	}
+	l.freeGiven = append(l.freeGiven, given)
 	return out
 }
 
@@ -1331,8 +1331,11 @@ func (l *looking) times(said string) (text string, out []AnswerTime, what string
 		return AnswerTime{}, "", false
 	}
 	for _, match := range timeStart.FindAllStringSubmatch(strings.Join(lines, " "), -1) {
+		if len(out) == maxKept {
+			break
+		}
 		start, err := time.ParseInLocation(time.DateOnly+" 15:04", match[1]+" "+match[2], l.asked.Zone)
-		if err != nil || len(out) == maxKept {
+		if err != nil {
 			continue
 		}
 		start = start.UTC()
