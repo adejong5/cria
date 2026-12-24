@@ -285,10 +285,12 @@ func callEach(people []person, taken map[string]bool) {
 
 // peopleWith are who asks, first, and the people they have a list with:
 // everyone the app itself shows them as someone a list is shared with.
-// Only lists that can have someone else in them are asked: the ones that
-// are shared themselves, and the ones that are someone else's. A list
-// that is the person's own and shared only through the group it is in has
-// the people of that group, which is asked. Of very many shared lists the
+// Only lists that can have someone in them who is in no list asked
+// already are asked: the ones that are shared themselves, and the ones
+// that are someone else's. One that isn't shared itself and is in a group
+// the person sees is not: it has the people of that group, which is
+// asked, or is passed over for the same reason. So the lists of a shared
+// group don't use up what may be asked. Of very many shared lists the
 // first maxListsAsked are asked, and of very many people the first
 // maxPeople are told: anyone past that can still be named by username.
 // The people of a list are in the order of their accounts' ids, so that
@@ -313,11 +315,16 @@ func peopleWith(s *xorm.Session, u *user.User, lists []*models.Project, with opt
 	if err != nil {
 		return nil, nil, fmt.Errorf("the shared lists of user %d: %w", u.ID, err)
 	}
+	among := make(map[int64]bool, len(lists))
+	for _, list := range lists {
+		among[list.ID] = true
+	}
 	seen := map[int64]bool{asker.ID: true}
 	out := []person{{username: asker.Username, name: nameOf(asker)}}
 	asked := 0
 	for _, list := range lists {
-		if !shared[list.ID] && list.OwnerID == asker.ID {
+		inGroup := list.ParentProjectID != nil && among[*list.ParentProjectID]
+		if !shared[list.ID] && (list.OwnerID == asker.ID || inGroup) {
 			continue
 		}
 		// No list is asked once there are as many people as are told (who asks is one more).
