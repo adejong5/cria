@@ -140,6 +140,10 @@ type options struct {
 	// and of how many lists it is asked who they are shared with, or 0
 	// for maxPeople and maxListsAsked.
 	mostPeople, mostLists int
+	// mostCounted and mostGroups are how many tasks a search reads to
+	// count them by something, and how many counts it gives, or 0 for
+	// maxCounted and maxGroups.
+	mostCounted, mostGroups int
 }
 
 // Answer is what the model said, and the tasks it is about.
@@ -432,8 +436,8 @@ func (l *looking) countBy(s *xorm.Session, by string, tasks []*models.Task, tota
 	slices.SortFunc(out.Counts, func(a, b count) int {
 		return cmp.Or(cmp.Compare(b.Tasks, a.Tasks), cmp.Compare(a.Name, b.Name))
 	})
-	if len(out.Counts) > maxGroups {
-		out.Counts, out.More = out.Counts[:maxGroups], true
+	if most := cmp.Or(l.with.mostGroups, maxGroups); len(out.Counts) > most {
+		out.Counts, out.More = out.Counts[:most], true
 	}
 	return out, nil
 }
@@ -681,7 +685,7 @@ func (l *looking) lookUp(q *search) any {
 	switch {
 	case by != "":
 		// Counted here, of the tasks as they are read: the collection counts by nothing.
-		perPage = maxCounted
+		perPage = cmp.Or(l.with.mostCounted, maxCounted)
 	case q.Count:
 		// The collection has no way to count alone: one task is read with
 		// all that belongs to it, and not used. That is what a count costs.

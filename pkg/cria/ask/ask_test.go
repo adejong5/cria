@@ -439,6 +439,49 @@ func TestQuestion(t *testing.T) {
 		assert.Contains(t, found[3], `{"name":"Label #4 - visible via other task","tasks":2}`)
 		assert.JSONEq(t, `{"error":"group_by is list, label, assignee or priority"}`, found[4])
 		assert.Empty(t, got.Tasks, "a task that was only counted is none the answer can name")
+
+		// Of very many tasks the first are counted, and of very many counts
+		// the largest are given: both are said, next to how many tasks there are.
+		few := func(t *testing.T, counted, groups int) string {
+			t.Helper()
+			from := f.Questions()
+			f.Set(func(f *aitest.Fake) {
+				f.Status = 0
+				f.Answer = func(aitest.Asked) ai.Message {
+					if f.Questions()-from == 1 {
+						return uses(`search_tasks {"group_by":"list","status":"any"}`)
+					}
+					return aitest.Text("Fine.\nTASKS: none")
+				}
+			})
+			_, err := ask.QuestionCounting(context.Background(), ask.Asked{Text: "x", User: me, Now: now, Zone: time.UTC}, counted, groups)
+			require.NoError(t, err)
+			var last aitest.Asked
+			f.Set(func(f *aitest.Fake) { last = f.Asked[len(f.Asked)-1] })
+			return results(&last)[0]
+		}
+		var cut struct {
+			Total   int64
+			Counted int  `json:"counted_first"`
+			More    bool `json:"more_counts"`
+			Counts  []struct{ Tasks int }
+		}
+		require.NoError(t, json.Unmarshal([]byte(few(t, 3, 0)), &cut))
+		assert.Equal(t, lists.Total, cut.Total, "how many there are, whatever was counted")
+		assert.Equal(t, 3, cut.Counted)
+		sum = 0
+		for _, each := range cut.Counts {
+			sum += each.Tasks
+		}
+		assert.Equal(t, 3, sum, "no more tasks are counted than that")
+		assert.NotContains(t, found[0], "counted_first", "nothing is said of it where every task was counted")
+
+		cut.Counted, cut.More = 0, false
+		require.NoError(t, json.Unmarshal([]byte(few(t, 0, 2)), &cut))
+		assert.Len(t, cut.Counts, 2)
+		assert.True(t, cut.More)
+		assert.Equal(t, lists.Counts[0].Tasks, cut.Counts[0].Tasks, "the largest are the ones given")
+		assert.NotContains(t, found[0], "more_counts")
 	})
 
 	t.Run("what the model writes never becomes a filter as it is", func(t *testing.T) {
