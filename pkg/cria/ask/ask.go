@@ -668,7 +668,10 @@ func (l *looking) rows(s *xorm.Session, tasks []*models.Task, notes bool) ([]fou
 			row.DoneOn = task.DoneAt.In(l.asked.Zone).Format(time.DateOnly)
 			each.DoneOn = row.DoneOn
 		}
-		for _, assignee := range task.Assignees {
+		// In the order of their accounts, whatever order the database gives them in.
+		assignees := slices.Clone(task.Assignees)
+		slices.SortFunc(assignees, func(a, b *user.User) int { return cmp.Compare(a.ID, b.ID) })
+		for _, assignee := range assignees {
 			each.Assignees = append(each.Assignees, l.known.calls(assignee.Username))
 		}
 		for _, label := range task.Labels {
@@ -988,8 +991,10 @@ func (l *looking) freeAsked(q *wanted) (asked findtime.FreeAsked, wrong string) 
 	if q.Daylight && q.Earliest == "" && q.Latest == "" {
 		asked.Earliest, asked.Latest = findtime.LightFrom, findtime.LightTo
 	}
-	// What is a name, and whose it is, is findtime's to say: here only
-	// that "me" is who asks, and that nothing else than a name goes on.
+	// Whose name a word is, is looked up among the people the model was
+	// told of (whose): "me" and the name of who asks are left out, and a
+	// word that is nobody's goes on as a username, which has to be a plain
+	// word. Whose time is looked at is findtime's to say.
 	for _, who := range q.With {
 		who = strings.TrimSpace(who)
 		if who == "" {
