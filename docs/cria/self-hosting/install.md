@@ -16,7 +16,7 @@ Cria is published as a Docker image on the GitHub Container Registry, at `ghcr.i
 
 The image is built for `linux/amd64` only.
 
-Stick to `latest` or an `X.Y` tag unless you're testing something. What a beta brings is not in `latest` until its release: the AI and speech features are in the `0.4.0` betas.
+Stick to `latest` or an `X.Y` tag unless you're testing something. What a beta brings is not in `latest` until its release.
 
 ## Docker Compose
 
