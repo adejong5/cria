@@ -117,7 +117,12 @@ func criaTaskScheduleUpdate(ctx context.Context, in *criaScheduleUpdateInput) (*
 	if err != nil {
 		return nil, err
 	}
-	s := db.NewSession()
+	// A write session: the check and the reads come before the write, and
+	// the task's row is locked for it.
+	s, err := db.NewWriteSession()
+	if err != nil {
+		return nil, translateDomainError(err)
+	}
 	defer s.Close()
 	defer events.CleanupPending(s)
 
@@ -145,7 +150,11 @@ func criaTaskScheduleDelete(ctx context.Context, in *criaScheduleInput) (*emptyB
 	if err != nil {
 		return nil, err
 	}
-	s := db.NewSession()
+	// A write session: the check and the read come before the write.
+	s, err := db.NewWriteSession()
+	if err != nil {
+		return nil, translateDomainError(err)
+	}
 	defer s.Close()
 	defer events.CleanupPending(s)
 
