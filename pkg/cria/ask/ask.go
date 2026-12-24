@@ -386,7 +386,19 @@ type count struct {
 	Tasks int    `json:"tasks"`
 }
 
-var priorities = map[int64]string{4: "p1", 3: "p2", 2: "p3"}
+// priority is a task's priority as the app shows it: p1 for urgent and
+// above, p2 for high, p3 for medium and low, and none for a task without.
+func priority(of int64) string {
+	switch {
+	case of >= 4:
+		return "p1"
+	case of == 3:
+		return "p2"
+	case of >= 1:
+		return "p3"
+	}
+	return ""
+}
 
 // countBy counts tasks by their list, their labels, who they are given
 // to, or their priority: the largest count first, and maxGroups of them
@@ -443,7 +455,7 @@ func (l *looking) countBy(s *xorm.Session, by string, tasks []*models.Task, tota
 			}
 			add(names...)
 		default:
-			add(cmp.Or(priorities[task.Priority], "(no priority)"))
+			add(cmp.Or(priority(task.Priority), "(no priority)"))
 		}
 	}
 	out := &counted{Total: total, By: by, Counts: make([]count, 0, len(tally))}
@@ -533,7 +545,7 @@ func (l *looking) rows(s *xorm.Session, tasks []*models.Task, notes bool) ([]fou
 	out := make([]found, 0, len(tasks))
 	for _, task := range tasks {
 		row := AnswerTask{ID: task.ID, Title: strings.TrimSpace(task.Title), ListID: task.ProjectID, List: titles[task.ProjectID], Done: task.Done}
-		each := found{ID: task.ID, Title: ai.Cut(row.Title, maxTitle), List: row.List, Done: task.Done, Priority: priorities[task.Priority], Repeats: repeats[task.ID]}
+		each := found{ID: task.ID, Title: ai.Cut(row.Title, maxTitle), List: row.List, Done: task.Done, Priority: priority(task.Priority), Repeats: repeats[task.ID]}
 		if !task.DueDate.IsZero() {
 			due := task.DueDate.In(l.asked.Zone)
 			row.DueDate, each.Due = due.Format(time.DateOnly), due.Format(time.DateOnly)
@@ -699,7 +711,6 @@ func (l *looking) lookUp(q *search) any {
 		if l.countCalls == maxCountCalls {
 			return map[string]string{"error": "tasks were counted for this question as often as they can be: answer from those counts"}
 		}
-		l.countCalls++
 	}
 	s := db.NewReadSession()
 	defer s.Close()
@@ -727,6 +738,9 @@ func (l *looking) lookUp(q *search) any {
 		// The kind of error only: its words can hold what the model wrote, and that is from the question.
 		log.Errorf("[Cria AI] A search for a question failed (%T)", err)
 		return map[string]string{"error": "the search failed"}
+	}
+	if by != "" {
+		l.countCalls++
 	}
 	if by == "" && q.Count {
 		return map[string]int64{"total": total}

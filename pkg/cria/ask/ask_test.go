@@ -429,6 +429,8 @@ func TestQuestion(t *testing.T) {
 		assert.EqualValues(t, 19, byPriority.Total, "the open tasks of the list")
 		assert.Equal(t, 19, sum)
 		assert.Equal(t, "(no priority)", byPriority.Counts[0].Name)
+		assert.Contains(t, found[1], `{"name":"p1","tasks":1}`, "urgent and above, as the app shows it")
+		assert.Contains(t, found[1], `{"name":"p3","tasks":1}`, "low is the third, with medium")
 
 		people, _ := read(found[2])
 		assert.Contains(t, found[2], `{"name":"user1","tasks":1}`)
@@ -472,6 +474,7 @@ func TestQuestion(t *testing.T) {
 			uses(`search_tasks {"group_by":"assignee","status":"any"}`, `search_tasks {"group_by":"label","status":"any"}`, `search_tasks {"group_by":"list","status":"any"}`),
 			aitest.Text("Fine.\nTASKS: none"))
 		require.NoError(t, err)
+		first := found
 		found = results(asked)
 		assert.Contains(t, found[0], `{"name":"someone else","tasks":1}`)
 		assert.Contains(t, found[1], `{"name":"(no label)"`)
@@ -520,14 +523,14 @@ func TestQuestion(t *testing.T) {
 			sum += each.Tasks
 		}
 		assert.Equal(t, 3, sum, "no more tasks are counted than that")
-		assert.NotContains(t, found[0], "counted_first", "nothing is said of it where every task was counted")
+		assert.NotContains(t, first[0], "counted_first", "nothing is said of it where every task was counted")
 
 		cut.Counted, cut.More = 0, false
 		require.NoError(t, json.Unmarshal([]byte(few(t, 0, 2)), &cut))
 		assert.Len(t, cut.Counts, 2)
 		assert.True(t, cut.More)
 		assert.Equal(t, folded.Counts[0].Tasks, cut.Counts[0].Tasks, "the largest are the ones given")
-		assert.NotContains(t, found[0], "more_counts")
+		assert.NotContains(t, first[0], "more_counts")
 	})
 
 	t.Run("what the model writes never becomes a filter as it is", func(t *testing.T) {
