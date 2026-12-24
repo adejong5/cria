@@ -108,6 +108,10 @@ export interface AnswerTask {
 export interface Reply {
 	text: string
 	tasks: AnswerTask[]
+	/** The times it suggests for something: ones the server found free. None for most answers. */
+	times: {start: Date, end: Date}[]
+	/** What the times are for, as a title for a task that keeps one. Empty when the model said nothing. */
+	timesFor: string
 }
 
 /**
@@ -127,6 +131,11 @@ export async function askQuestion(question: string, zone: string, signal?: Abort
 			done: each.done === true,
 			due: isDay(each.due_date) ? {day: each.due_date, minutes: minutesOf(each.due_time ?? '')} : null,
 		}]),
+		times: (answer.times ?? []).flatMap(each => {
+			const start = new Date(each.start ?? ''), end = new Date(each.end ?? '')
+			return Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end <= start ? [] : [{start, end}]
+		}),
+		timesFor: answer.times_for ?? '',
 	}
 }
 

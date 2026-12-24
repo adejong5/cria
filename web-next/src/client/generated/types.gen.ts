@@ -255,6 +255,17 @@ export type AnswerTask = {
     readonly title?: string;
 };
 
+export type AnswerTime = {
+    /**
+     * When the time ends.
+     */
+    readonly end?: string;
+    /**
+     * When the time starts.
+     */
+    readonly start?: string;
+};
+
 export type ApiTokenRotateBodyBody = {
     /**
      * A URL to the JSON Schema for this object.
@@ -788,6 +799,14 @@ export type CriaAnswer = {
      * The tasks the answer is about, the ones that matter most first. Every one is a task the user can see.
      */
     readonly tasks?: Array<AnswerTask> | null;
+    /**
+     * The times the answer suggests for something, three at the most: empty for an answer that suggests none. Each is inside a time the server found free, and as long as was asked for. Nothing is planned: to keep one, make a task that is due at its start and ends at its end, with a time of day.
+     */
+    readonly times?: Array<AnswerTime> | null;
+    /**
+     * What the times are for, in a few words, as the model put it: a title for a task that keeps one. Empty when there are no times, or the model said nothing.
+     */
+    readonly times_for?: string;
 };
 
 export type CriaCalendarEvent = {

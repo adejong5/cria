@@ -69,12 +69,20 @@ var most int
 
 func talk(t *testing.T, f *aitest.Fake, u *user.User, question string, turns ...ai.Message) (*ask.Answer, *aitest.Asked, error) {
 	t.Helper()
+	return talkAt(t, f, u, now, question, turns...)
+}
+
+// talkAt is talk at another time than now. Free times are found only so
+// often in ten minutes for one person, in all the tests of this package
+// together: a test that is asked an hour later has that to itself.
+func talkAt(t *testing.T, f *aitest.Fake, u *user.User, at time.Time, question string, turns ...ai.Message) (*ask.Answer, *aitest.Asked, error) {
+	t.Helper()
 	from := f.Questions()
 	f.Set(func(f *aitest.Fake) {
 		f.Status = 0
 		f.Answer = func(aitest.Asked) ai.Message { return turns[min(f.Questions()-from, len(turns))-1] }
 	})
-	got, err := ask.QuestionWith(context.Background(), ask.Asked{Text: question, User: u, Now: now, Zone: time.UTC}, most, nil)
+	got, err := ask.QuestionWith(context.Background(), ask.Asked{Text: question, User: u, Now: at, Zone: time.UTC}, most, nil)
 	var last *aitest.Asked
 	f.Set(func(f *aitest.Fake) {
 		if len(f.Asked) > from {
@@ -122,7 +130,7 @@ func TestQuestion(t *testing.T) {
 	t.Run("what the model is given: instructions, the question and names as data, and tools that read", func(t *testing.T) {
 		got, asked, err := talk(t, f, me, "  what is\n overdue?  ", aitest.Text("Nothing is overdue.\nTASKS: none"))
 		require.NoError(t, err)
-		assert.Equal(t, &ask.Answer{Text: "Nothing is overdue.", Tasks: []ask.AnswerTask{}}, got)
+		assert.Equal(t, &ask.Answer{Text: "Nothing is overdue.", Tasks: []ask.AnswerTask{}, Times: []ask.AnswerTime{}}, got)
 
 		require.Len(t, asked.Messages, 2)
 		system, document := asked.Messages[0], asked.Messages[1]
@@ -566,7 +574,7 @@ func TestQuestion(t *testing.T) {
 		assert.Empty(t, asked.Tools, "it has to answer")
 		assert.Len(t, results(asked), 16, "four a turn")
 		// What it said in its last turn is the answer. Task 1 was never given to it this time.
-		assert.Equal(t, &ask.Answer{Text: "Still looking.", Tasks: []ask.AnswerTask{}}, got)
+		assert.Equal(t, &ask.Answer{Text: "Still looking.", Tasks: []ask.AnswerTask{}, Times: []ask.AnswerTime{}}, got)
 	})
 
 	t.Run("the tools give no more than the model can hold, and what isn't given can't be named", func(t *testing.T) {
@@ -761,7 +769,7 @@ func TestFreeTimes(t *testing.T) {
 			uses(`free_times {"minutes":180,"to":"2026-12-24","earliest":"09:00","latest":"16:30"}`),
 			aitest.Text("Wednesday 23 December from 09:00 to 12:00 is free, and so is Thursday.\nTASKS: none"))
 		require.NoError(t, err)
-		assert.Equal(t, &ask.Answer{Text: "Wednesday 23 December from 09:00 to 12:00 is free, and so is Thursday.", Tasks: []ask.AnswerTask{}}, got)
+		assert.Equal(t, &ask.Answer{Text: "Wednesday 23 December from 09:00 to 12:00 is free, and so is Thursday.", Tasks: []ask.AnswerTask{}, Times: []ask.AnswerTime{}}, got)
 		assert.Contains(t, asked.Messages[0].Content, "use free_times")
 		assert.JSONEq(t, `{"minutes":180,"first_day":"2026-12-22","last_day":"2026-12-24","free":[
 			{"day":"2026-12-23","weekday":"Wednesday","from":"09:00","to":"16:30"},
@@ -864,6 +872,59 @@ func TestFreeTimes(t *testing.T) {
 			{"day":"2026-12-23","weekday":"Wednesday","from":"07:00","to":"22:00"}],
 			"not_looked_at":{"people":["user3","sam"],"why":"nothing of theirs was looked at, so the times may not suit them: they don't share their time with the asker, the asker has no list with them that a task could be given to them in, or nobody is called that. Someone shares their time in their settings, under the hours they keep free."}}`,
 			free(t, `{"minutes":60,"to":"2026-12-23","with":["user3","sam"]}`))
+	})
+
+	t.Run("the times an answer suggests are ones that were found free, each as long as was asked for", func(t *testing.T) {
+		// Free from seven until ten at night, tomorrow.
+		hours := findtime.DefaultHours()
+		require.NoError(t, findtime.SaveHours(1, hours))
+		at := func(day int, hour, minute int) time.Time {
+			return time.Date(2026, 12, day, hour, minute, 0, 0, time.UTC)
+		}
+		suggests := func(t *testing.T, arguments, says string) *ask.Answer {
+			t.Helper()
+			got, _, err := talk(t, f, me, "when can I change the tyres?", uses("free_times "+arguments), aitest.Text(says))
+			require.NoError(t, err)
+			return got
+		}
+		tomorrow := `{"minutes":90,"from":"2026-12-23","to":"2026-12-23","what":"  Change the\n tyres "}`
+
+		got := suggests(t, tomorrow, "Tomorrow at nine, or at two.\nTIMES: 2026-12-23 09:00; 2026-12-23T14:00, 2026-12-23 09:00; 2026-12-23 21:00; 2026-12-24 09:00; 2026-12-23 6:00\nTASKS: none")
+		assert.Equal(t, "Tomorrow at nine, or at two.", got.Text, "the line is no part of the words")
+		assert.Equal(t, []ask.AnswerTime{{Start: at(23, 9, 0), End: at(23, 10, 30)}, {Start: at(23, 14, 0), End: at(23, 15, 30)}}, got.Times,
+			"each once; none that ends after the free time does, is on a day that wasn't looked at, or starts before it")
+		assert.Equal(t, "Change the tyres", got.For)
+
+		got = suggests(t, tomorrow, "TIMES: 2026-12-23 09:00\nTomorrow at nine.\nTASKS: none")
+		assert.Equal(t, "Tomorrow at nine.", got.Text, "wherever the line is")
+		assert.Len(t, got.Times, 1)
+
+		got = suggests(t, tomorrow, "Tomorrow at nine.\nTASKS: none\nTIMES: 2026-12-23 09:00; 2026-12-23 10:30; 2026-12-23 12:00; 2026-12-23 13:30")
+		assert.Empty(t, got.Tasks)
+		assert.Len(t, got.Times, 3, "three at the most")
+
+		got = suggests(t, tomorrow, "Tomorrow at nine.\nTASKS: none")
+		assert.Empty(t, got.Times, "a model that wrote no line suggests none that can be kept")
+		assert.Empty(t, got.For)
+		assert.JSONEq(t, `[]`, string(must(json.Marshal(got.Times))))
+
+		// A line of times with nothing looked up is no time.
+		none, _, err := talk(t, f, me, "x", aitest.Text("At nine.\nTIMES: 2026-12-23 09:00\nTASKS: none"))
+		require.NoError(t, err)
+		assert.Equal(t, &ask.Answer{Text: "At nine.", Tasks: []ask.AnswerTask{}, Times: []ask.AnswerTime{}}, none)
+
+		// With someone whose time was looked at, the model is given a few
+		// times of the length and no more: those are the times, line or not.
+		theirs := findtime.DefaultHours()
+		theirs.SleepTo = 9 * 60
+		theirs.SharedWith = []string{"user1"}
+		require.NoError(t, findtime.SaveHours(2, theirs))
+		got = suggests(t, `{"minutes":60,"from":"2026-12-23","to":"2026-12-24","with":["user2"]}`, "Wednesday at nine suits you both.\nTASKS: none")
+		require.NotEmpty(t, got.Times)
+		assert.LessOrEqual(t, len(got.Times), 3)
+		assert.Equal(t, at(23, 9, 0), got.Times[0].Start)
+		assert.Equal(t, at(23, 10, 0), got.Times[0].End)
+		assert.Empty(t, got.For, "the model said nothing of what for")
 	})
 
 	t.Run("arguments that are none are said to the model, and nothing is looked up", func(t *testing.T) {
@@ -1083,6 +1144,13 @@ func TestLiveQuestions(t *testing.T) {
 			score.Check(each.question+": names no other task", len(each.tasks), len(named))
 		}
 	}
+}
+
+func must[T any](value T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return value
 }
 
 func containsID(all []int64, id int64) bool {

@@ -116,6 +116,51 @@ describe('asking about one\'s tasks', () => {
 		expect((wrapper.find('form input').element as HTMLInputElement).value).toBe('')
 	})
 
+	it('keeps a time the answer suggests as a task in the inbox, named by the person', async () => {
+		const suggested = {
+			answer: 'Saturday at nine, or Sunday at two.',
+			times: [
+				{start: '2026-12-19T15:00:00Z', end: '2026-12-19T16:30:00Z'},
+				{start: '2026-12-20T20:00:00Z', end: '2026-12-20T21:30:00Z'},
+				{start: 'no time', end: '2026-12-20T21:30:00Z'},
+			],
+			times_for: 'Change the tyres',
+		}
+		const {wrapper, sent} = await open(home({ready: true, answers: () => suggested}))
+		await ask(wrapper, 'when can I change the tyres?')
+		const rows = () => wrapper.findAll('[data-ask-time]')
+		expect(rows().map(row => row.find('span').text())).toEqual(['Tomorrow, 9:00 AM to 10:30 AM', 'Sunday, 2:00 PM to 3:30 PM'])
+		expect(wrapper.findAll('[data-ask-keep]')).toHaveLength(2)
+
+		// The model's words for it are a start: the person says what the task is called.
+		await rows()[1]!.find('[data-ask-keep]').trigger('click')
+		const title = rows()[1]!.find('form input')
+		expect((title.element as HTMLInputElement).value).toBe('Change the tyres')
+		await title.setValue('  Swap the tyres ')
+		await rows()[1]!.find('form').trigger('submit')
+		await flushPromises()
+		expect(sent.slice(1)).toEqual([
+			{method: 'POST', path: '/projects/1/tasks', body: {title: 'Swap the tyres', due_date: '2026-12-20T20:00:00.000Z', end_date: '2026-12-20T21:30:00.000Z'}},
+			{method: 'PUT', path: '/tasks/1/schedule', body: {has_time: true, timezone: 'America/Chicago', rrule: '', repeat_from: 'due'}},
+		])
+		expect(rows()[1]!.text()).toContain('Added to your inbox.')
+		expect(rows()[1]!.find('a').attributes('href')).toBe('/tasks/1')
+		expect(rows()[1]!.find('form').exists()).toBe(false)
+		// The other time can be kept too, and this one not twice.
+		expect(wrapper.findAll('[data-ask-keep]')).toHaveLength(1)
+
+		// Naming one can be given up, and nothing is made.
+		await rows()[0]!.find('[data-ask-keep]').trigger('click')
+		await rows()[0]!.findAll('form button')[1]!.trigger('click')
+		expect(rows()[0]!.find('form').exists()).toBe(false)
+		expect(sent).toHaveLength(3)
+
+		// The next answer has its own times.
+		suggested.times = []
+		await ask(wrapper, 'and next week?')
+		expect(rows()).toHaveLength(0)
+	})
+
 	it('shows what the model wrote as text, never as markup', async () => {
 		const {wrapper} = await open(home({ready: true, answers: () => ({answer: '<img src=x onerror=alert(1)> <b>Nothing</b> is overdue.'})}))
 		await ask(wrapper, 'what is overdue?')
