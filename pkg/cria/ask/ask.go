@@ -475,7 +475,7 @@ func (l *looking) filter(q *search) (filter, sort, order string, problem string)
 	if at, err := time.Parse(time.DateOnly, doneTo); err == nil && at.Format(time.DateOnly) >= today.Format(time.DateOnly) {
 		doneTo = ""
 	}
-	if at, err := time.Parse(time.DateOnly, doneFrom); err == nil && (at.Year() < longAgo || doneTo == "" && madeUp(at, today, l.asked.Text)) {
+	if at, err := time.Parse(time.DateOnly, doneFrom); err == nil && (at.Year() < longAgo || (doneTo == "" && madeUp(at, today, l.asked.Text))) {
 		doneFrom = ""
 	}
 	day("done_at", ">=", doneFrom, false)
