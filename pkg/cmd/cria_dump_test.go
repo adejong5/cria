@@ -84,9 +84,11 @@ func TestCriaDumpWithoutSettings(t *testing.T) {
 			folder := t.TempDir()
 			path := filepath.Join(folder, "dump.zip")
 
-			written, err := criaDumpWithoutSettings(path, "/etc/"+config, criaTestDump(t, whole))
-			require.NoError(t, err)
-			assert.Equal(t, path, written)
+			// The whole dump goes to the temporary folder: one of this test's own.
+			temporary := t.TempDir()
+			t.Setenv("TMPDIR", temporary)
+
+			require.NoError(t, criaDumpWithoutSettings(path, "/etc/"+config, criaTestDump(t, whole)))
 			assert.Equal(t, kept, criaTestEntries(t, path))
 
 			info, err := os.Stat(path)
@@ -95,7 +97,7 @@ func TestCriaDumpWithoutSettings(t *testing.T) {
 			all, err := os.ReadDir(folder)
 			require.NoError(t, err)
 			assert.Len(t, all, 1, "the whole dump was never beside it")
-			leftovers, err := filepath.Glob(filepath.Join(os.TempDir(), "cria-dump-*"))
+			leftovers, err := os.ReadDir(temporary)
 			require.NoError(t, err)
 			assert.Empty(t, leftovers, "the whole dump is removed")
 		})
@@ -103,7 +105,7 @@ func TestCriaDumpWithoutSettings(t *testing.T) {
 
 	t.Run("a dump that fails leaves nothing", func(t *testing.T) {
 		folder := t.TempDir()
-		_, err := criaDumpWithoutSettings(filepath.Join(folder, "dump.zip"), "", func(path string) error {
+		err := criaDumpWithoutSettings(filepath.Join(folder, "dump.zip"), "", func(path string) error {
 			// Part of a dump, as upstream leaves it when it fails on the way.
 			require.NoError(t, os.WriteFile(path, []byte("PK part of a zip"), 0o600))
 			return errors.New("the database could not be read")
@@ -116,7 +118,7 @@ func TestCriaDumpWithoutSettings(t *testing.T) {
 
 	t.Run("what is no dump leaves nothing", func(t *testing.T) {
 		folder := t.TempDir()
-		_, err := criaDumpWithoutSettings(filepath.Join(folder, "dump.zip"), "", func(path string) error {
+		err := criaDumpWithoutSettings(filepath.Join(folder, "dump.zip"), "", func(path string) error {
 			return os.WriteFile(path, []byte("not a zip"), 0o600)
 		})
 		require.Error(t, err)
@@ -127,7 +129,7 @@ func TestCriaDumpWithoutSettings(t *testing.T) {
 
 	t.Run("a config file that goes by a name that stays is refused before anything is dumped", func(t *testing.T) {
 		folder := t.TempDir()
-		_, err := criaDumpWithoutSettings(filepath.Join(folder, "dump.zip"), "/etc/VERSION", func(string) error {
+		err := criaDumpWithoutSettings(filepath.Join(folder, "dump.zip"), "/etc/VERSION", func(string) error {
 			t.Fatal("no dump is made")
 			return nil
 		})
@@ -140,7 +142,7 @@ func TestCriaDumpWithoutSettings(t *testing.T) {
 	t.Run("a file that is there already is not written over", func(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "dump.zip")
 		require.NoError(t, os.WriteFile(path, []byte("an older dump"), 0o600))
-		_, err := criaDumpWithoutSettings(path, "", func(string) error {
+		err := criaDumpWithoutSettings(path, "", func(string) error {
 			t.Fatal("no dump is made")
 			return nil
 		})

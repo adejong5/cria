@@ -64,12 +64,13 @@ func init() {
 		if dumpPathFlag != "" {
 			folder = dumpPathFlag
 		}
-		written, err := criaDumpWithoutSettings(filepath.Join(folder, name), viper.ConfigFileUsed(), dump.Dump)
-		if err != nil {
+		path := filepath.Join(folder, name)
+		if err := criaDumpWithoutSettings(path, viper.ConfigFileUsed(), dump.Dump); err != nil {
 			log.Criticalf("No dump was made: %s", err)
-			return
+			// Whatever runs a backup has to learn that there is none.
+			os.Exit(1)
 		}
-		log.Infof("Dump file saved at %s, without the config file and the environment.", written)
+		log.Infof("Dump file saved at %s, without the config file and the environment.", path)
 	}
 }
 
@@ -79,25 +80,26 @@ func init() {
 // files and not beside the wanted one: that one is often a folder that is
 // kept. The folder is removed whatever comes of it, also when the command is
 // stopped on the way. What stays is the dump without the settings, or
-// nothing. A file that is at path already is not written over. config is the
-// config file the server uses, if any.
-func criaDumpWithoutSettings(path, config string, dump func(string) error) (written string, err error) {
+// nothing. A file that is at path already is not written over. configFile is
+// the config file the server uses, if any, and makeDump writes a whole dump.
+func criaDumpWithoutSettings(path, configFile string, makeDump func(string) error) error {
 	if _, err := os.Stat(path); err == nil {
-		return "", fmt.Errorf("%s is there already", path)
+		return fmt.Errorf("%s is there already", path)
 	}
 	// A config file called VERSION would be in the dump under the name of
 	// the version, and couldn't be told from it.
-	if config != "" && criaDumpKeeps(filepath.Base(config)) {
-		return "", fmt.Errorf("the config file is called %s, which a dump without the config can't leave out", filepath.Base(config))
+	if configFile != "" && criaDumpKeeps(filepath.Base(configFile)) {
+		return fmt.Errorf("the config file is called %s, which a dump without the config can't leave out", filepath.Base(configFile))
 	}
 	private, err := os.MkdirTemp("", "cria-dump-")
 	if err != nil {
-		return "", err
+		return err
 	}
 	defer os.RemoveAll(private)
-	// Stopped on the way, the whole dump would stay, with every secret in it.
+	// Stopped on the way, the whole dump would stay, with every secret in it:
+	// by a key, by whatever ends the process, or by a terminal that closes.
 	stopped := make(chan os.Signal, 1)
-	signal.Notify(stopped, os.Interrupt, syscall.SIGTERM)
+	signal.Notify(stopped, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	done := make(chan struct{})
 	defer func() {
 		signal.Stop(stopped)
@@ -114,13 +116,10 @@ func criaDumpWithoutSettings(path, config string, dump func(string) error) (writ
 	}()
 
 	whole := filepath.Join(private, "dump.zip")
-	if err := dump(whole); err != nil {
-		return "", err
+	if err := makeDump(whole); err != nil {
+		return err
 	}
-	if err := criaDumpDropSettings(whole, path); err != nil {
-		return "", err
-	}
-	return path, nil
+	return criaDumpDropSettings(whole, path)
 }
 
 // criaDumpKeeps says whether a dump's entry stays in a dump without the
