@@ -115,6 +115,31 @@ func TestChat(t *testing.T) {
 		assert.JSONEq(t, `{"n":1}`, string(answer.ToolCalls[0].Function.Arguments))
 	})
 
+	t.Run("an answer can be no longer than is said, and one that is cut off there is none", func(t *testing.T) {
+		f.Set(func(f *aitest.Fake) { f.Answer = func(aitest.Asked) ai.Message { return aitest.Text("on and on and") } })
+		last := func() (asked aitest.Asked) {
+			f.Set(func(f *aitest.Fake) { asked = f.Asked[len(f.Asked)-1] })
+			return asked
+		}
+		// Nothing is said of it: the model writes as much as it likes.
+		_, err := ai.Chat(ctx, ai.Request{Messages: []ai.Message{{Role: "user", Content: "go"}}})
+		require.NoError(t, err)
+		assert.NotContains(t, last().Options, "num_predict")
+
+		answer, err := ai.Chat(ctx, ai.Request{Messages: []ai.Message{{Role: "user", Content: "go"}}, Most: 50})
+		require.NoError(t, err)
+		assert.Equal(t, "on and on and", answer.Content, "the model stopped by itself")
+		assert.InDelta(t, 50, last().Options["num_predict"], 0)
+
+		f.Set(func(f *aitest.Fake) { f.Cuts = func(aitest.Asked) bool { return true } })
+		defer f.Set(func(f *aitest.Fake) { f.Cuts = nil })
+		_, err = ai.Chat(ctx, ai.Request{Messages: []ai.Message{{Role: "user", Content: "go"}}, Most: 50})
+		var cut *ai.ErrUnavailable
+		require.ErrorAs(t, err, &cut)
+		assert.True(t, cut.Cut)
+		assert.False(t, cut.Failed)
+	})
+
 	t.Run("a server that refuses, or answers no JSON, is the model being unavailable", func(t *testing.T) {
 		f.Set(func(f *aitest.Fake) { f.Status = http.StatusInternalServerError })
 		_, err := ai.Chat(ctx, ai.Request{})

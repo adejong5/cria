@@ -83,7 +83,7 @@ func TestPeopleByName(t *testing.T) {
 			Asker  string
 			People []string
 		}
-		require.NoError(t, json.Unmarshal([]byte(asked.Messages[1].Content), &document))
+		require.NoError(t, json.Unmarshal([]byte(documentOf(asked.Messages[1].Content)), &document))
 		assert.Equal(t, "Alex", document.Asker)
 		assert.Equal(t, []string{"Kim", "user3", "user6", "user4", "user5", "user7", "user8", "user9", "user10", "user11", "user12", "User13", "user15"}, document.People,
 			"nobody is called by a word that is another account's username, and what is no name is not told")
@@ -102,7 +102,7 @@ func TestPeopleByName(t *testing.T) {
 			var asked aitest.Asked
 			f.Set(func(f *aitest.Fake) { asked = f.Asked[len(f.Asked)-1] })
 			var document struct{ People []string }
-			require.NoError(t, json.Unmarshal([]byte(asked.Messages[1].Content), &document))
+			require.NoError(t, json.Unmarshal([]byte(documentOf(asked.Messages[1].Content)), &document))
 			return document.People
 		}
 		all := people(t, 0, 0)

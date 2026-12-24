@@ -61,6 +61,9 @@ type Fake struct {
 	// Fails, when set, says for a question the status it is answered with
 	// instead, or 0 for its answer: for a server that fails at times.
 	Fails func(asked Asked) int
+	// Cuts, when set, says for a question whether its answer is cut off:
+	// for a model that writes more than it may.
+	Cuts func(asked Asked) bool
 	// Raw, when set, is the body every request is answered with instead,
 	// as it is: for a server that answers something else than JSON.
 	Raw string
@@ -107,7 +110,7 @@ func JSON(t testing.TB, value any) ai.Message {
 
 func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
-	status, raw, models, answers, fails := f.Status, f.Raw, f.Models, f.Answer, f.Fails
+	status, raw, models, answers, fails, cuts := f.Status, f.Raw, f.Models, f.Answer, f.Fails, f.Cuts
 	f.mu.Unlock()
 	if status != 0 {
 		http.Error(w, `{"error":"no"}`, status)
@@ -145,7 +148,11 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 		if answers != nil {
 			answer = answers(asked)
 		}
-		writeJSON(w, map[string]any{"model": asked.Model, "message": answer, "done": true})
+		reason := "stop"
+		if cuts != nil && cuts(asked) {
+			reason = "length"
+		}
+		writeJSON(w, map[string]any{"model": asked.Model, "message": answer, "done": true, "done_reason": reason})
 	default:
 		http.NotFound(w, r)
 	}

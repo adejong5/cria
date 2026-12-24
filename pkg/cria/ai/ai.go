@@ -157,6 +157,11 @@ type Request struct {
 	// Limit is how long the model may take once it is asked, or 0 for
 	// what is left of the time limit.
 	Limit time.Duration
+	// Most is the most tokens the model may write, or 0 for as many as it
+	// likes. A small model at times writes on and on: without this, until
+	// its time is up, with everyone else's questions waiting. An answer
+	// that is cut off at it fails with ErrUnavailable (Cut).
+	Most int
 	// Finish has a question that the model was asked finished though who
 	// asked has left: for an answer that is kept for others. One that is
 	// still waiting its turn is dropped when who asked leaves, as any is.
@@ -208,6 +213,9 @@ func Chat(ctx context.Context, req Request) (*Message, error) {
 	}
 
 	options := map[string]any{"temperature": 0, "num_ctx": ContextSize()}
+	if req.Most > 0 {
+		options["num_predict"] = req.Most
+	}
 	body := map[string]any{
 		"model":    Model(),
 		"messages": req.Messages,
@@ -230,6 +238,8 @@ func Chat(ctx context.Context, req Request) (*Message, error) {
 	}
 	var answer struct {
 		Message Message `json:"message"`
+		// Why the model stopped: "length" when it had written all it may.
+		DoneReason string `json:"done_reason"`
 	}
 	if err := call(ctx, http.MethodPost, base+"/api/chat", body, &answer); err != nil {
 		if gone := asker.Err(); gone != nil {
@@ -238,6 +248,10 @@ func Chat(ctx context.Context, req Request) (*Message, error) {
 		log.Errorf("[Cria AI] Asking the model: %s", err)
 		var status *statusError
 		return nil, &ErrUnavailable{Failed: errors.As(err, &status) && status.code == http.StatusInternalServerError}
+	}
+	if answer.DoneReason == "length" {
+		log.Errorf("[Cria AI] The model's answer was cut off at the %d tokens it may have", req.Most)
+		return nil, &ErrUnavailable{Cut: true}
 	}
 	return &answer.Message, nil
 }
