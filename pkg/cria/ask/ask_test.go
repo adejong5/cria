@@ -153,7 +153,7 @@ func TestQuestion(t *testing.T) {
 		// is said before the document: after the instructions and the tools.
 		assert.True(t, strings.HasPrefix(document.Content, "It is now Tuesday 2026-12-22, 14:05. The days around today:\n2026-12-15 Tuesday\n"), document.Content)
 		assert.Contains(t, document.Content, "2026-12-21 Monday (yesterday)\n2026-12-22 Tuesday (today)\n2026-12-23 Wednesday (tomorrow)\n")
-		assert.Contains(t, document.Content, "2026-12-29 Tuesday\n\n{")
+		assert.Contains(t, document.Content, "2026-12-29 Tuesday\nLast week is Monday 2026-12-14 to Sunday 2026-12-20.\nThis week is Monday 2026-12-21 to Sunday 2026-12-27.\nNext week is Monday 2026-12-28 to Sunday 2027-01-03.\n\n{")
 
 		names := make([]string, 0, len(asked.Tools))
 		for _, tool := range asked.Tools {
@@ -762,6 +762,41 @@ func TestQuestion(t *testing.T) {
 
 // Now is a Tuesday, five past two. User 1 has said nothing of their hours,
 // which is asleep from ten to seven, until a test has them up late.
+// A week is Monday to Sunday whatever day it is asked on: the model is
+// told the days of each, and doesn't count them itself.
+func TestDaysAroundWeeks(t *testing.T) {
+	for _, c := range []struct {
+		now  time.Time
+		this string
+		last string
+		next string
+	}{
+		{
+			now:  time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC), // a Monday, as it begins
+			last: "Last week is Monday 2026-12-14 to Sunday 2026-12-20.\n",
+			this: "This week is Monday 2026-12-21 to Sunday 2026-12-27.\n",
+			next: "Next week is Monday 2026-12-28 to Sunday 2027-01-03.\n",
+		},
+		{
+			now:  time.Date(2026, 12, 27, 23, 59, 0, 0, time.UTC), // the Sunday of the same week, as it ends
+			last: "Last week is Monday 2026-12-14 to Sunday 2026-12-20.\n",
+			this: "This week is Monday 2026-12-21 to Sunday 2026-12-27.\n",
+			next: "Next week is Monday 2026-12-28 to Sunday 2027-01-03.\n",
+		},
+		{
+			now:  time.Date(2027, 1, 1, 9, 0, 0, 0, time.FixedZone("", -5*3600)), // a Friday, the week began last year
+			last: "Last week is Monday 2026-12-21 to Sunday 2026-12-27.\n",
+			this: "This week is Monday 2026-12-28 to Sunday 2027-01-03.\n",
+			next: "Next week is Monday 2027-01-04 to Sunday 2027-01-10.\n",
+		},
+	} {
+		said := ask.DaysAround(c.now)
+		assert.Contains(t, said, c.last, c.now)
+		assert.Contains(t, said, c.this, c.now)
+		assert.Contains(t, said, c.next, c.now)
+	}
+}
+
 func TestFreeTimes(t *testing.T) {
 	db.LoadAndAssertFixtures(t)
 	f := aitest.Start(t)

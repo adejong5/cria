@@ -19,6 +19,7 @@ package ask
 import (
 	"context"
 	"encoding/json"
+	"time"
 
 	"code.vikunja.io/api/pkg/models"
 	"code.vikunja.io/api/pkg/user"
@@ -26,6 +27,9 @@ import (
 
 // Room is how much the tools may give for a question of a size.
 func Room(said int) int { return room(said) }
+
+// DaysAround is what the model is told of the time and the days around it.
+func DaysAround(now time.Time) string { return daysAround(now) }
 
 // MaxTokens is how much the model may write in one turn.
 const MaxTokens = maxTokens
