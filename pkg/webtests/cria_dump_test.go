@@ -121,11 +121,13 @@ func TestCriaDumpSettingsOnlyWhenAsked(t *testing.T) {
 	// setting from the environment.
 	configFile := filepath.Join(t.TempDir(), "cria.yml")
 	require.NoError(t, os.WriteFile(configFile, []byte("cria:\n  google:\n    encryptionkey: a-key\n"), 0o600))
-	used := viper.ConfigFileUsed()
+	// Viper can't be told that there is no config file again, so all of
+	// what it holds is put back as it was.
+	before := *viper.GetViper()
 	viper.SetConfigFile(configFile)
 	t.Setenv("VIKUNJA_CRIA_GOOGLE_ENCRYPTIONKEY", "a-key")
 	t.Cleanup(func() {
-		viper.SetConfigFile(used)
+		*viper.GetViper() = before
 		dump.CriaWithSettings = false
 	})
 
@@ -152,4 +154,11 @@ func TestCriaDumpSettingsOnlyWhenAsked(t *testing.T) {
 	assert.ElementsMatch(t, []string{"cria.yml", ".env"}, settings)
 	assert.Equal(t, with, without, "everything else is in a dump either way")
 	assert.Positive(t, without)
+}
+
+// The test above leaves the config file as it found it: here, none.
+func TestCriaDumpLeavesNoConfigFile(t *testing.T) {
+	before := viper.ConfigFileUsed()
+	t.Run("a dump with a config file", TestCriaDumpSettingsOnlyWhenAsked)
+	assert.Equal(t, before, viper.ConfigFileUsed())
 }
