@@ -9,7 +9,7 @@ Cria keeps everything in two places: the **database** and the **files folder** (
 Back up the database with its own tool: `pg_dump` or `mysqldump`, or for SQLite a copy of the database file while Cria is stopped. Together with a copy of the files folder, that is everything.
 
 ::: warning The built-in dump leaves out Cria's own data
-The `dump` command below comes from Vikunja and saves Vikunja's tables, the files and the config in one zip. It doesn't save the tables Cria adds: repeat rules and due times, store departments, linked Google accounts, push subscriptions and settings, and the hours kept free of tasks. A restore from it brings back tasks without them. Don't rely on it alone.
+The `dump` command below comes from Vikunja and saves Vikunja's tables, the files and the config in one zip. It doesn't save any of the tables Cria adds (the ones named `cria_`): repeat rules and due times, store departments and what Cria has learned of them, linked Google accounts and each task's calendar event, push subscriptions and settings, and the hours kept free of tasks. A restore from it brings back tasks without them. Don't rely on it alone.
 :::
 
 To write that zip into the mounted `files` folder, so it survives the container being replaced:
