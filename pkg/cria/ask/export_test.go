@@ -43,6 +43,12 @@ func QuestionFew(ctx context.Context, asked Asked, people, lists int) (*Answer, 
 	return question(ctx, asked, options{mostPeople: people, mostLists: lists})
 }
 
+// QuestionCounting is Question with a search that reads no more than so
+// many tasks to count them by something, and gives no more than so many counts.
+func QuestionCounting(ctx context.Context, asked Asked, counted, groups int) (*Answer, error) {
+	return question(ctx, asked, options{mostCounted: counted, mostGroups: groups})
+}
+
 // Offered is how long what the model is told of its tools is, for someone
 // with these lists and labels, and the lists it is told of.
 func Offered(lists []*models.Project, labels []*models.Label) (size int, told []string) {

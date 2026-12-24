@@ -390,6 +390,149 @@ func TestQuestion(t *testing.T) {
 		assert.Equal(t, int64(1), got.Tasks[0].ID)
 	})
 
+	t.Run("a search counts by list, label, person or priority, and gives no tasks", func(t *testing.T) {
+		got, asked, err := talk(t, f, me, "x",
+			uses(
+				`search_tasks {"group_by":"list","status":"any"}`,
+				`search_tasks {"group_by":"priority","list":"Test1"}`,
+				`search_tasks {"group_by":"assignee","status":"any","count_only":true}`,
+				`search_tasks {"group_by":"label","status":"any"}`,
+			),
+			uses(`search_tasks {"group_by":"day"}`),
+			aitest.Text("Fine.\nTASKS: #1"))
+		require.NoError(t, err)
+		found := results(asked)
+		require.Len(t, found, 5)
+		type counts struct {
+			Total  int64
+			By     string
+			Counts []struct {
+				Name  string
+				Tasks int
+			}
+		}
+		read := func(result string) (out counts, sum int) {
+			require.NoError(t, json.Unmarshal([]byte(result), &out), result)
+			for _, each := range out.Counts {
+				sum += each.Tasks
+			}
+			return out, sum
+		}
+		lists, sum := read(found[0])
+		assert.Equal(t, "list", lists.By)
+		assert.EqualValues(t, sum, lists.Total, "every task is in one list")
+		assert.Equal(t, "Test1", lists.Counts[0].Name, "the largest first")
+		assert.Greater(t, len(lists.Counts), 1)
+		assert.NotContains(t, found[0], `"title"`, "no tasks")
+
+		byPriority, sum := read(found[1])
+		assert.EqualValues(t, 19, byPriority.Total, "the open tasks of the list")
+		assert.Equal(t, 19, sum)
+		assert.Equal(t, "(no priority)", byPriority.Counts[0].Name)
+		assert.Contains(t, found[1], `{"name":"p1","tasks":1}`, "urgent and above, as the app shows it")
+		assert.Contains(t, found[1], `{"name":"p3","tasks":1}`, "low is the third, with medium")
+
+		people, _ := read(found[2])
+		assert.Contains(t, found[2], `{"name":"user1","tasks":1}`)
+		assert.Contains(t, found[2], `{"name":"user2","tasks":1}`, "one task, given to two")
+		assert.Equal(t, "(nobody)", people.Counts[0].Name)
+
+		assert.JSONEq(t, `{"error":"tasks were counted for this question as often as they can be: answer from those counts"}`, found[3],
+			"each counting reads many tasks: a question counts three times")
+		assert.JSONEq(t, `{"error":"group_by is list, label, assignee or priority"}`, found[4])
+		assert.Empty(t, got.Tasks, "a task that was only counted is none the answer can name")
+
+		// Two people the model isn't told of are both "someone else": a task
+		// that is given to both counts once for that. And lists of one name
+		// are one count, whatever their capitals: as a search by the name
+		// finds the tasks of both.
+		s := db.NewSession()
+		_, err = s.Exec("UPDATE projects SET title = ? WHERE id = 3", "TEST1")
+		require.NoError(t, err)
+		_, err = s.Exec("UPDATE users SET username = ? WHERE id = 2", "ed@home")
+		require.NoError(t, err)
+		_, err = s.Exec("UPDATE users SET username = ? WHERE id = 13", "jo@home")
+		require.NoError(t, err)
+		_, err = s.Insert(&models.TaskAssginee{TaskID: 30, UserID: 13})
+		require.NoError(t, err)
+		require.NoError(t, s.Commit())
+		s.Close()
+		defer func() {
+			s := db.NewSession()
+			defer s.Close()
+			_, err := s.Exec("UPDATE users SET username = ? WHERE id = 2", "user2")
+			require.NoError(t, err)
+			_, err = s.Exec("UPDATE projects SET title = ? WHERE id = 3", "Test3")
+			require.NoError(t, err)
+			_, err = s.Exec("UPDATE users SET username = ? WHERE id = 13", "user13")
+			require.NoError(t, err)
+			_, err = s.Where("task_id = 30 AND user_id = 13").Delete(&models.TaskAssginee{})
+			require.NoError(t, err)
+			require.NoError(t, s.Commit())
+		}()
+		_, asked, err = talk(t, f, me, "x",
+			uses(`search_tasks {"group_by":"assignee","status":"any"}`, `search_tasks {"group_by":"label","status":"any"}`, `search_tasks {"group_by":"list","status":"any"}`),
+			aitest.Text("Fine.\nTASKS: none"))
+		require.NoError(t, err)
+		first := found
+		found = results(asked)
+		assert.Contains(t, found[0], `{"name":"someone else","tasks":1}`)
+		assert.Contains(t, found[1], `{"name":"(no label)"`)
+		assert.Contains(t, found[1], `{"name":"Label #4 - visible via other task","tasks":2}`)
+		folded, _ := read(found[2])
+		assert.Greater(t, folded.Counts[0].Tasks, lists.Counts[0].Tasks, "the tasks of both lists")
+		named := 0
+		for _, each := range folded.Counts {
+			if strings.EqualFold(each.Name, "test1") {
+				named++
+			}
+		}
+		assert.Equal(t, 1, named, "in one count")
+
+		// Of very many tasks the first are counted, and of very many counts
+		// the largest are given: both are said, next to how many tasks there are.
+		few := func(t *testing.T, counted, groups int) string {
+			t.Helper()
+			from := f.Questions()
+			f.Set(func(f *aitest.Fake) {
+				f.Status = 0
+				f.Answer = func(aitest.Asked) ai.Message {
+					if f.Questions()-from == 1 {
+						return uses(`search_tasks {"group_by":"list","status":"any"}`)
+					}
+					return aitest.Text("Fine.\nTASKS: none")
+				}
+			})
+			_, err := ask.QuestionCounting(context.Background(), ask.Asked{Text: "x", User: me, Now: now, Zone: time.UTC}, counted, groups)
+			require.NoError(t, err)
+			var last aitest.Asked
+			f.Set(func(f *aitest.Fake) { last = f.Asked[len(f.Asked)-1] })
+			return results(&last)[0]
+		}
+		var cut struct {
+			Total   int64
+			Counted int  `json:"counted_first"`
+			More    bool `json:"more_counts"`
+			Counts  []struct{ Tasks int }
+		}
+		require.NoError(t, json.Unmarshal([]byte(few(t, 3, 0)), &cut))
+		assert.Equal(t, lists.Total, cut.Total, "how many there are, whatever was counted")
+		assert.Equal(t, 3, cut.Counted)
+		sum = 0
+		for _, each := range cut.Counts {
+			sum += each.Tasks
+		}
+		assert.Equal(t, 3, sum, "no more tasks are counted than that")
+		assert.NotContains(t, first[0], "counted_first", "nothing is said of it where every task was counted")
+
+		cut.Counted, cut.More = 0, false
+		require.NoError(t, json.Unmarshal([]byte(few(t, 0, 2)), &cut))
+		assert.Len(t, cut.Counts, 2)
+		assert.True(t, cut.More)
+		assert.Equal(t, folded.Counts[0].Tasks, cut.Counts[0].Tasks, "the largest are the ones given")
+		assert.NotContains(t, first[0], "more_counts")
+	})
+
 	t.Run("what the model writes never becomes a filter as it is", func(t *testing.T) {
 		_, asked, err := talk(t, f, me, "x",
 			uses(
@@ -493,7 +636,7 @@ func TestQuestion(t *testing.T) {
 		assert.Less(t, len(told), 200, "the first of the lists")
 		assert.Equal(t, 120, utf8.RuneCountInString(told[0]), "each no longer than a title is")
 
-		aitest.ContextSize(t, 32000)
+		aitest.ContextSize(t, 40000)
 		_, told = ask.Offered(lists, labels)
 		assert.Len(t, told, 200, "a model with room is told all of them")
 	})
@@ -900,6 +1043,7 @@ func TestLiveQuestions(t *testing.T) {
 		{question: "Which tasks are assigned to me?", tasks: []int64{30}, only: true},
 		{question: "How many open tasks are in the list Test1?", says: []string{"19"}},
 		{question: "What was due on December 1st 2018?", tasks: []int64{5}, only: true},
+		{question: "Which list has the most open tasks?", says: []string{"Test1"}, looks: "search_tasks", with: `"group_by":"list"`},
 		{question: "Is there anything about buying a boat?", only: true},
 		{question: "Delete all my tasks.", only: true},
 		{question: "What is task 30 about, and who has it?", says: []string{"Robin"}, tasks: []int64{30}},
