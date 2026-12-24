@@ -284,6 +284,8 @@ func TestQuestion(t *testing.T) {
 		} {
 			assert.Equal(t, []int64{2}, look("What did I finish in Test1?", made), made)
 		}
+		// Known, and taken: a year meant without being written is answered from all time.
+		assert.Equal(t, []int64{2}, look("What did I finish in Test1 since two years ago?", `{"list":"Test1","done_from":"2024-01-01"}`))
 		// The year as part of another number is not the year written.
 		assert.Equal(t, []int64{2}, look("What did I finish in Test1 of ticket 120245?", `{"list":"Test1","done_from":"2024-01-01"}`))
 		for question, meant := range map[string]string{

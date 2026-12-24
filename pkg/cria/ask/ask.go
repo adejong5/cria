@@ -514,6 +514,10 @@ func (l *looking) filter(q *search) (filter, sort, order string, problem string)
 // some time back, as a way of saying "ever". It is taken for made up
 // when the year is before last year (this year and last can be meant by
 // "this year" and "since last year") and is not written in the question.
+// What that costs, knowingly: a question that means such a day without
+// writing its year ("since two years ago") is answered from all time,
+// which has more in it than was asked for, and nothing left out. Words
+// for years are not looked for: questions come in any language.
 func madeUp(from, today time.Time, question string) bool {
 	return from.Month() == time.January && from.Day() == 1 &&
 		from.Year() < today.Year()-1 &&
