@@ -28,6 +28,10 @@ To restore into a fresh install of the same version, put the zip back in `./file
 docker compose exec cria /app/vikunja/vikunja restore /app/vikunja/files/<dump file>.zip
 ```
 
+Before it asks, it reminds you that this server needs the settings of the one the dump came from.
+
+Both commands read the server's settings the way the server does, so they work as shown in the running Cria container. In a container you start only for a dump or a restore, pass the same settings: its config file or its `VIKUNJA_` variables, the database's among them. Without a public URL (`service.publicurl` in the config file, or `VIKUNJA_SERVICE_PUBLICURL`), and with CORS on as it is by default, either command stops at once, before it reads anything, with `service.publicurl is required when cors.enable is true`.
+
 A dump made by `0.4.0-beta.6` or anything older holds none of Cria's own tables: repeat rules and due times, store departments and what Cria has learned of them, linked Google accounts and each task's calendar event, push subscriptions and settings, and the hours kept free of tasks. A restore from one brings tasks back without them, and on PostgreSQL those versions can't restore a dump that has a task in it at all. So on those versions back up the database with its own tool.
 
 Your database's own tool works as well: `pg_dump` or `mysqldump`, or for SQLite a copy of the database file while Cria is stopped. Together with a copy of the files folder, that is everything too.
