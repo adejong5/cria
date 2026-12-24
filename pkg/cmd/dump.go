@@ -58,7 +58,7 @@ var dumpCmd = &cobra.Command{
 			path = dumpPathFlag
 		}
 
-		if err := criaDump(dump.Dump, filepath.Join(path, filename)); err != nil { // cria: --without-config, and a dump that fails ends in an error
+		if err := criaDump(dump.Dump, filepath.Join(path, filename)); err != nil { // cria: a dump without the settings, and one that fails ends in an error
 			log.Critical(err.Error())
 		}
 	},

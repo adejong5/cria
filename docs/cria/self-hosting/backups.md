@@ -6,7 +6,7 @@
 
 Cria keeps everything in two places: the **database** and the **files folder** (attachments and backgrounds). Back up both.
 
-The simplest way is Cria's own dump, which bundles the database (Cria's own tables too), the files and the config into one zip. Write it into the mounted `files` folder so it survives the container being replaced:
+The simplest way is Cria's own dump, which bundles the database (Cria's own tables too) and the files into one zip. Write it into the mounted `files` folder so it survives the container being replaced:
 
 ```sh
 docker compose exec cria /app/vikunja/vikunja dump -p /app/vikunja/files
@@ -14,15 +14,15 @@ docker compose exec cria /app/vikunja/vikunja dump -p /app/vikunja/files
 
 The zip lands in `./files` on the host. Move it somewhere safe, off this machine.
 
-The zip also holds the server's settings: its config file and its `VIKUNJA_` environment variables, with every secret and key in them. To leave them out, add `--without-config`:
+The zip doesn't hold the server's settings: its config file and its `VIKUNJA_` environment variables, with every secret and key in them. Keep those somewhere else, the Google encryption key above all: a restore needs the same ones, and without that key everyone has to link Google again. (Vikunja's own dump puts them in the zip. Cria's leaves them out, because with them the zip would hold the key beside the Google access it opens.)
+
+To have them in the zip all the same, add `--with-config`:
 
 ```sh
-docker compose exec cria /app/vikunja/vikunja dump -p /app/vikunja/files --without-config
+docker compose exec cria /app/vikunja/vikunja dump -p /app/vikunja/files --with-config
 ```
 
-That needs room for the dump twice while it is made: the whole one is first written to the container's folder for temporary files, and removed again. If the command is killed outright on the way, the whole dump stays there. A `--without-config` dump removes such a leftover once it is a day old.
-
-Then keep the settings somewhere else, the Google encryption key above all: a restore needs the same ones, and without that key everyone has to link Google again.
+A dump without the settings needs room for the dump twice while it is made: the whole one is first written to the container's folder for temporary files, and removed again. If the command is killed outright on the way, the whole dump stays there; a later dump removes such a leftover once it is a day old.
 
 To restore into a fresh install of the same version, put the zip back in `./files` (the path you give is inside the container) and run the command below. It asks you to confirm, then empties the database before it fills it.
 
@@ -35,7 +35,7 @@ A dump made by `0.4.0-beta.6` or anything older holds none of Cria's own tables:
 Your database's own tool works as well: `pg_dump` or `mysqldump`, or for SQLite a copy of the database file while Cria is stopped. Together with a copy of the files folder, that is everything too.
 
 ::: warning Keep backups private
-A backup holds everything: every task, password hashes, API and CalDAV tokens, the access to each linked Google account, and every browser's push subscription. The Google access is encrypted in the database, but the dump zip also holds the server's config and `VIKUNJA_` environment variables, the key that opens it and the push keys among them. So whoever has a dump zip can read the linked Google calendars and send notifications to people's browsers, unless it was made with `--without-config`. Keep dumps somewhere only you can read, encrypt them if they leave the machine, and delete old ones you no longer need.
+A backup holds everything: every task, password hashes, API and CalDAV tokens, the access to each linked Google account, and every browser's push subscription. The Google access is encrypted in the database. A dump made with `--with-config` also holds the server's config and `VIKUNJA_` environment variables, the key that opens it and the push keys among them: whoever has such a zip can read the linked Google calendars and send notifications to people's browsers. Keep dumps somewhere only you can read, encrypt them if they leave the machine, and delete old ones you no longer need.
 :::
 
 ## Updates

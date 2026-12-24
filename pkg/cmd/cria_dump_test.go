@@ -69,10 +69,21 @@ func criaTestEntries(t *testing.T, path string) map[string]string {
 
 // A dump without the config has neither the config file, by whatever name
 // it goes, nor the environment in it, and everything else as it was.
+// criaTestTemporary gives a test a temporary folder of its own, which the
+// whole dump goes to, and checks when the test is over that nothing is left
+// in it.
+func criaTestTemporary(t *testing.T) {
+	t.Helper()
+	temporary := t.TempDir()
+	t.Setenv("TMPDIR", temporary)
+	t.Cleanup(func() {
+		left, err := os.ReadDir(temporary)
+		require.NoError(t, err)
+		assert.Empty(t, left, "the whole dump is removed")
+	})
+}
+
 func TestCriaDumpWithoutSettings(t *testing.T) {
-	// The whole dump goes to the temporary folder, and what is left there is
-	// removed: every case has one of its own (a case sets it again).
-	t.Setenv("TMPDIR", t.TempDir())
 	kept := map[string]string{
 		"VERSION":                            "0.4.0",
 		"database/cria_google_accounts.json": `[{"user_id":1}]`,
@@ -91,9 +102,7 @@ func TestCriaDumpWithoutSettings(t *testing.T) {
 			folder := t.TempDir()
 			path := filepath.Join(folder, "dump.zip")
 
-			// The whole dump goes to the temporary folder: one of this test's own.
-			temporary := t.TempDir()
-			t.Setenv("TMPDIR", temporary)
+			criaTestTemporary(t)
 
 			require.NoError(t, criaDumpWithoutSettings(path, "/etc/"+config, criaTestDump(t, whole)))
 			assert.Equal(t, kept, criaTestEntries(t, path))
@@ -104,13 +113,11 @@ func TestCriaDumpWithoutSettings(t *testing.T) {
 			all, err := os.ReadDir(folder)
 			require.NoError(t, err)
 			assert.Len(t, all, 1, "the whole dump was never beside it")
-			leftovers, err := os.ReadDir(temporary)
-			require.NoError(t, err)
-			assert.Empty(t, leftovers, "the whole dump is removed")
 		})
 	}
 
 	t.Run("a dump that fails leaves nothing", func(t *testing.T) {
+		criaTestTemporary(t)
 		folder := t.TempDir()
 		err := criaDumpWithoutSettings(filepath.Join(folder, "dump.zip"), "", func(path string) error {
 			// Part of a dump, as upstream leaves it when it fails on the way.
@@ -124,6 +131,7 @@ func TestCriaDumpWithoutSettings(t *testing.T) {
 	})
 
 	t.Run("what is no dump leaves nothing", func(t *testing.T) {
+		criaTestTemporary(t)
 		folder := t.TempDir()
 		err := criaDumpWithoutSettings(filepath.Join(folder, "dump.zip"), "", func(path string) error {
 			return os.WriteFile(path, []byte("not a zip"), 0o600)
@@ -135,6 +143,7 @@ func TestCriaDumpWithoutSettings(t *testing.T) {
 	})
 
 	t.Run("a config file that goes by a name that stays is refused before anything is dumped", func(t *testing.T) {
+		criaTestTemporary(t)
 		folder := t.TempDir()
 		err := criaDumpWithoutSettings(filepath.Join(folder, "dump.zip"), "/etc/VERSION", func(string) error {
 			t.Fatal("no dump is made")
@@ -147,6 +156,7 @@ func TestCriaDumpWithoutSettings(t *testing.T) {
 	})
 
 	t.Run("a file that is there already is not written over", func(t *testing.T) {
+		criaTestTemporary(t)
 		path := filepath.Join(t.TempDir(), "dump.zip")
 		require.NoError(t, os.WriteFile(path, []byte("an older dump"), 0o600))
 		err := criaDumpWithoutSettings(path, "", func(string) error {
@@ -185,15 +195,40 @@ func TestCriaDumpSweep(t *testing.T) {
 
 // The command learns of a dump that failed, with the settings or without.
 func TestCriaDumpFails(t *testing.T) {
-	t.Setenv("TMPDIR", t.TempDir())
+	criaTestTemporary(t)
 	config.InitDefaultConfig()
 	log.InitLogger()
-	for _, without := range []bool{false, true} {
-		criaDumpFailed, criaDumpWithoutConfig = false, without
-		t.Cleanup(func() { criaDumpFailed, criaDumpWithoutConfig = false, false })
+	for _, with := range []bool{false, true} {
+		criaDumpFailed, criaDumpWithConfig = false, with
+		t.Cleanup(func() { criaDumpFailed, criaDumpWithConfig = false, false })
 
 		err := criaDump(func(string) error { return errors.New("the database could not be read") }, filepath.Join(t.TempDir(), "dump.zip"))
 		require.ErrorContains(t, err, "the database could not be read")
 		assert.True(t, criaDumpFailed)
 	}
+}
+
+// A dump has the settings in it only when it is asked to.
+func TestCriaDumpSettingsOnlyWhenAsked(t *testing.T) {
+	criaTestTemporary(t)
+	config.InitDefaultConfig()
+	log.InitLogger()
+	whole := map[string]string{
+		"config.yml":          "service:\n  secret: a-secret\n",
+		".env":                "VIKUNJA_CRIA_GOOGLE_ENCRYPTIONKEY=a-key\n",
+		"VERSION":             "0.4.0",
+		"database/tasks.json": `[{"id":1}]`,
+	}
+	t.Cleanup(func() { criaDumpFailed, criaDumpWithConfig = false, false })
+
+	criaDumpWithConfig = false
+	path := filepath.Join(t.TempDir(), "dump.zip")
+	require.NoError(t, criaDump(criaTestDump(t, whole), path))
+	assert.Equal(t, map[string]string{"VERSION": "0.4.0", "database/tasks.json": `[{"id":1}]`}, criaTestEntries(t, path))
+
+	criaDumpWithConfig = true
+	path = filepath.Join(t.TempDir(), "dump.zip")
+	require.NoError(t, criaDump(criaTestDump(t, whole), path))
+	assert.Equal(t, whole, criaTestEntries(t, path))
+	assert.False(t, criaDumpFailed)
 }

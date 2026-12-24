@@ -33,8 +33,8 @@ import (
 	"github.com/spf13/viper"
 )
 
-// criaDumpWithoutConfig is dump's --without-config.
-var criaDumpWithoutConfig bool
+// criaDumpWithConfig is dump's --with-config.
+var criaDumpWithConfig bool
 
 // criaDumpFolder is what the folder of a whole dump is called, before the
 // part of its name that is its own.
@@ -44,13 +44,13 @@ const criaDumpFolder = "cria-dump-"
 // taken for one that a killed run left, and removed: longer than a dump takes.
 const criaDumpLeftAfter = 24 * time.Hour
 
-// A dump holds the server's config file and its VIKUNJA_ environment beside
-// the database. With Cria's tables in it, that is the key beside what it
-// opens: the access to linked Google accounts, and the push keys beside the
-// subscriptions. --without-config leaves the settings out, for whoever keeps
-// them somewhere else.
+// Upstream's dump holds the server's config file and its VIKUNJA_
+// environment beside the database. With Cria's tables in it, that would be
+// the key beside what it opens: the access to linked Google accounts, and
+// the push keys beside the subscriptions. So a dump leaves the settings out,
+// and holds them only when it is asked to, with --with-config.
 func init() {
-	dumpCmd.Flags().BoolVar(&criaDumpWithoutConfig, "without-config", false, "Leave the config file and the VIKUNJA_ environment variables out of the dump, so that none of the server's secrets and keys are in it. Keep them somewhere else: a restore needs the same ones.")
+	dumpCmd.Flags().BoolVar(&criaDumpWithConfig, "with-config", false, "Put the config file and the VIKUNJA_ environment variables in the dump too. They hold the server's secrets and keys: whoever has such a dump can use the linked Google accounts and send push notifications. Without this, keep the settings somewhere else: a restore needs the same ones.")
 	// Upstream's command logs a dump that fails and ends as if it had
 	// worked. Whatever runs a backup has to learn that there is none.
 	dumpCmd.PostRun = func(_ *cobra.Command, _ []string) {
@@ -64,16 +64,18 @@ func init() {
 var criaDumpFailed bool
 
 // criaDump makes the dump at path for upstream's dump command, which calls
-// it with its own dump.Dump as whole, in place of calling that: with the
-// server's settings, or without them. Upstream logs the error it returns;
-// the command then ends with an error (PostRun, above).
+// it with its own dump.Dump as whole, in place of calling that: without the
+// server's settings, or with them. Upstream logs the error it returns; the
+// command then ends with an error (PostRun, above).
 func criaDump(whole func(string) error, path string) error {
-	if !criaDumpWithoutConfig {
+	// What a run that was killed left, whichever kind of dump this one is.
+	criaDumpSweep()
+	if criaDumpWithConfig {
 		if err := whole(path); err != nil {
 			criaDumpFailed = true
 			return fmt.Errorf("no dump was made: %w", err)
 		}
-		log.Warning("This dump holds the server's settings beside the database: the key to the linked Google accounts and the push keys among them. Whoever has the file can use them. Keep it private, or make it with --without-config.")
+		log.Warning("This dump holds the server's settings beside the database: the key to the linked Google accounts and the push keys among them. Whoever has the file can use them. Keep it private.")
 		return nil
 	}
 	// Upstream's dump says where it saved a file: that one is the whole
@@ -83,7 +85,7 @@ func criaDump(whole func(string) error, path string) error {
 		criaDumpFailed = true
 		return fmt.Errorf("no dump was made: %w", err)
 	}
-	log.Infof("The dump without the config file and the environment is at %s. The whole dump is removed.", path)
+	log.Infof("The dump is at %s, without the config file and the environment: keep those somewhere else, or dump with --with-config. The whole dump is removed.", path)
 	return nil
 }
 
@@ -105,14 +107,14 @@ func criaDumpWithoutSettings(path, configFile string, makeDump func(string) erro
 	if configFile != "" && criaDumpKeeps(filepath.Base(configFile)) {
 		return fmt.Errorf("the config file is called %s, which a dump without the config can't leave out", filepath.Base(configFile))
 	}
-	criaDumpSweep()
 	private, err := os.MkdirTemp("", criaDumpFolder)
 	if err != nil {
 		return fmt.Errorf("making a folder for the whole dump: %w", err)
 	}
-	defer os.RemoveAll(private)
 	// ours is whether the file at path is this run's, and not yet whole.
 	var ours atomic.Bool
+	// The watching ends last, after the folder is removed: a stop in
+	// between would end the command with the whole dump still there.
 	defer criaDumpWhenStopped(func() {
 		_ = os.RemoveAll(private)
 		// A file someone else put there since, or the finished dump, is
@@ -121,6 +123,7 @@ func criaDumpWithoutSettings(path, configFile string, makeDump func(string) erro
 			_ = os.Remove(path)
 		}
 	})()
+	defer os.RemoveAll(private)
 
 	whole := filepath.Join(private, "dump.zip")
 	if err := makeDump(whole); err != nil {
