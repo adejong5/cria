@@ -28,6 +28,7 @@ import (
 	"code.vikunja.io/api/pkg/config"
 	"code.vikunja.io/api/pkg/log"
 
+	"github.com/spf13/viper"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -155,6 +156,17 @@ func TestCriaDumpWithoutSettings(t *testing.T) {
 		assert.Empty(t, all)
 	})
 
+	t.Run("an entry that is new to Cria is not left out without a word", func(t *testing.T) {
+		criaTestTemporary(t)
+		folder := t.TempDir()
+		whole := map[string]string{"VERSION": "0.4.0", "config.yml": "a: b\n", ".env": "", "plugins/one.json": "{}"}
+		err := criaDumpWithoutSettings(filepath.Join(folder, "dump.zip"), "/etc/config.yml", criaTestDump(t, whole))
+		require.ErrorContains(t, err, "plugins/one.json")
+		all, err := os.ReadDir(folder)
+		require.NoError(t, err)
+		assert.Empty(t, all)
+	})
+
 	t.Run("a file that is there already is not written over", func(t *testing.T) {
 		criaTestTemporary(t)
 		path := filepath.Join(t.TempDir(), "dump.zip")
@@ -219,7 +231,12 @@ func TestCriaDumpSettingsOnlyWhenAsked(t *testing.T) {
 		"VERSION":             "0.4.0",
 		"database/tasks.json": `[{"id":1}]`,
 	}
-	t.Cleanup(func() { criaDumpFailed, criaDumpWithConfig = false, false })
+	// The config file the server uses: a dump has it under its own name.
+	viper.SetConfigFile("/etc/config.yml")
+	t.Cleanup(func() {
+		viper.SetConfigFile("")
+		criaDumpFailed, criaDumpWithConfig = false, false
+	})
 
 	criaDumpWithConfig = false
 	path := filepath.Join(t.TempDir(), "dump.zip")

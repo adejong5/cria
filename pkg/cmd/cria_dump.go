@@ -140,7 +140,7 @@ func criaDumpWithoutSettings(path, configFile string, makeDump func(string) erro
 	if err := makeDump(whole); err != nil {
 		return fmt.Errorf("writing the whole dump: %w", err)
 	}
-	if err := criaDumpDropSettings(whole, path, &ours); err != nil {
+	if err := criaDumpDropSettings(whole, path, configFile, &ours); err != nil {
 		return err
 	}
 	made.Store(true)
@@ -199,19 +199,33 @@ func criaDumpKeeps(name string) bool {
 // the server's settings. The entries that stay are copied as they are,
 // without unpacking them. Nothing is left at to unless all of it was written.
 // ours is set while the file at to is this call's and not yet whole.
-func criaDumpDropSettings(from, to string, ours *atomic.Bool) (err error) {
+//
+// What is left out is the config file, configFile, and the environment. An
+// entry that is neither kept nor one of those is one upstream's dump has
+// got since: no dump is made, because leaving it out without a word would
+// only show when a restore lacks it.
+func criaDumpDropSettings(from, to, configFile string, ours *atomic.Bool) (err error) {
 	whole, err := zip.OpenReader(from)
 	if err != nil {
 		return fmt.Errorf("reading the whole dump: %w", err)
 	}
 	defer whole.Close()
 
+	for _, entry := range whole.File {
+		if !criaDumpKeeps(entry.Name) && entry.Name != ".env" && (configFile == "" || entry.Name != filepath.Base(configFile)) {
+			return fmt.Errorf("the dump has %s in it, and this version doesn't know whether that is one of the server's settings: dump with --with-config", entry.Name)
+		}
+	}
+
 	// For its owner alone, as upstream writes a dump, and never over a file.
+	// The file is this call's from before it is made: stopped in between,
+	// an empty one would stay and be in the way of the next dump.
+	ours.Store(true)
 	out, err := os.OpenFile(to, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
+		ours.Store(false)
 		return fmt.Errorf("making the dump without the settings: %w", err)
 	}
-	ours.Store(true)
 	defer func() {
 		_ = out.Close()
 		if err != nil {
