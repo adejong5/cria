@@ -22,8 +22,6 @@ To have them in the zip all the same, add `--with-config`:
 docker compose exec cria /app/vikunja/vikunja dump -p /app/vikunja/files --with-config
 ```
 
-A dump without the settings needs room for the dump twice while it is made: the whole one is first written to the container's folder for temporary files, and removed again. If the command is killed outright on the way, the whole dump stays there; a later dump removes such a leftover once it is a day old.
-
 To restore into a fresh install of the same version, put the zip back in `./files` (the path you give is inside the container) and run the command below. It asks you to confirm, then empties the database before it fills it.
 
 ```sh

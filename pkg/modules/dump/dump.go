@@ -49,7 +49,7 @@ func Dump(filename string) error {
 
 	// Config
 	log.Info("Start dumping config file...")
-	if viper.ConfigFileUsed() != "" {
+	if viper.ConfigFileUsed() != "" && CriaWithSettings { // cria: only with --with-config
 		err = writeFileToZip(viper.ConfigFileUsed(), dumpWriter)
 		if err != nil {
 			return fmt.Errorf("error saving config file: %w", err)
@@ -66,7 +66,7 @@ func Dump(filename string) error {
 			dotEnv += e + "\n"
 		}
 	}
-	if dotEnv != "" {
+	if dotEnv != "" && CriaWithSettings { // cria: only with --with-config
 		err = utils.WriteBytesToZip(".env", []byte(dotEnv), dumpWriter)
 		if err != nil {
 			return fmt.Errorf("error saving env file: %w", err)

@@ -17,15 +17,21 @@
 package webtests
 
 import (
+	"archive/zip"
 	"encoding/json"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"code.vikunja.io/api/pkg/db"
+	"code.vikunja.io/api/pkg/files"
 	"code.vikunja.io/api/pkg/license"
+	"code.vikunja.io/api/pkg/modules/dump"
 	"code.vikunja.io/api/pkg/modules/migration"
 
+	"github.com/spf13/viper"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"src.techknowlogick.com/xormigrate"
@@ -93,4 +99,53 @@ func TestCriaDumpBringsBackASchedule(t *testing.T) {
 	code, back := criaSchedule(t, e, http.MethodGet, path, "", owner)
 	require.Equal(t, http.StatusOK, code)
 	assert.Equal(t, saved, back)
+}
+
+// A dump has the server's settings in it only when it is asked to: without
+// them it holds the version, the database and the files, and nothing else.
+func TestCriaDumpSettingsOnlyWhenAsked(t *testing.T) {
+	_, err := setupTestEnv()
+	require.NoError(t, err)
+	engine, err := db.CreateTestEngine()
+	require.NoError(t, err)
+	require.NoError(t, engine.Sync2(append(append([]any{new(xormigrate.Migration)}, license.GetTables()...), migration.GetTables()...)...))
+
+	// The file that the file fixtures name.
+	files.InitTestFileFixtures(t)
+
+	// The config file the server uses, under a name of its own, and a
+	// setting from the environment.
+	configFile := filepath.Join(t.TempDir(), "cria.yml")
+	require.NoError(t, os.WriteFile(configFile, []byte("cria:\n  google:\n    encryptionkey: a-key\n"), 0o600))
+	used := viper.ConfigFileUsed()
+	viper.SetConfigFile(configFile)
+	t.Setenv("VIKUNJA_CRIA_GOOGLE_ENCRYPTIONKEY", "a-key")
+	t.Cleanup(func() {
+		viper.SetConfigFile(used)
+		dump.CriaWithSettings = false
+	})
+
+	entries := func(with bool) (settings []string, others int) {
+		dump.CriaWithSettings = with
+		path := filepath.Join(t.TempDir(), "dump.zip")
+		require.NoError(t, dump.Dump(path))
+		made, err := zip.OpenReader(path)
+		require.NoError(t, err)
+		defer made.Close()
+		for _, entry := range made.File {
+			if entry.Name == "VERSION" || strings.HasPrefix(entry.Name, "database/") || strings.HasPrefix(entry.Name, "files/") {
+				others++
+				continue
+			}
+			settings = append(settings, entry.Name)
+		}
+		return settings, others
+	}
+
+	settings, without := entries(false)
+	assert.Empty(t, settings)
+	settings, with := entries(true)
+	assert.ElementsMatch(t, []string{"cria.yml", ".env"}, settings)
+	assert.Equal(t, with, without, "everything else is in a dump either way")
+	assert.Positive(t, without)
 }
