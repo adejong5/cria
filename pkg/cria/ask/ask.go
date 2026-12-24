@@ -502,12 +502,9 @@ type looking struct {
 	// countCalls how often tasks were counted by something.
 	freeCalls  int
 	countCalls int
-	// freeGiven are the free times the model was given so far, minutes the
-	// length the last of them were asked for, and what, what the model
-	// said they are for.
-	freeGiven []findtime.Stretch
-	minutes   int
-	what      string
+	// freeGiven are the free times the model was given so far, of each
+	// time it looked them up.
+	freeGiven []givenFree
 }
 
 // listsOf are the titles of the lists that tasks are in. The tasks were
@@ -833,6 +830,19 @@ type wanted struct {
 	With []string `json:"with"`
 }
 
+// givenFree are the free times of one looking up, as the model was given
+// them: a time the answer suggests is one of these.
+type givenFree struct {
+	stretches []findtime.Stretch
+	// minutes is the length that was asked for, and what, what the model
+	// said the time is for.
+	minutes int
+	what    string
+	// picked says that the stretches are a few times of that length,
+	// picked with someone else's time looked at.
+	picked bool
+}
+
 // freeTime is a free time as the model is given it: its day, and the
 // hours of the clock it is from and to, where the person is.
 type freeTime struct {
@@ -976,9 +986,6 @@ func (l *looking) free(ctx context.Context, q *wanted) any {
 		return refusal(wrong)
 	}
 	l.freeCalls++
-	if what := ai.Told(strings.Join(strings.Fields(q.What), " "), maxTitle); what != "" {
-		l.what = what
-	}
 	found, err := findtime.FreeOf(ctx, asked)
 	if err != nil {
 		var often *findtime.ErrTooOften
@@ -991,12 +998,12 @@ func (l *looking) free(ctx context.Context, q *wanted) any {
 		}
 		return refusal("the free times couldn't be looked up")
 	}
-	return l.freeFound(found)
+	return l.freeFound(found, ai.Told(strings.Join(strings.Fields(q.What), " "), maxTitle))
 }
 
 // freeFound is what was found free, as the model is given it: by the day
 // and the clock where the person is.
-func (l *looking) freeFound(found *findtime.Free) *freeTimes {
+func (l *looking) freeFound(found *findtime.Free, what string) *freeTimes {
 	// The day the last moment looked at is in: To is where it ends. Where
 	// nothing was looked at, that is the first day.
 	last := found.From
@@ -1017,13 +1024,14 @@ func (l *looking) freeFound(found *findtime.Free) *freeTimes {
 	}
 	out.CalendarsNotLookedAt = l.called(found.CalendarsMissing)
 	out.More = found.More
-	l.minutes = found.Minutes
+	given := givenFree{minutes: found.Minutes, what: what, picked: found.Picked}
+	defer func() { l.freeGiven = append(l.freeGiven, given) }()
 	for _, each := range found.Stretches {
 		if len(out.Free) == maxFree {
 			out.More = true
 			break
 		}
-		l.freeGiven = append(l.freeGiven, each)
+		given.stretches = append(given.stretches, each)
 		start, end := each.Start.In(l.asked.Zone), each.End.In(l.asked.Zone)
 		to := end.Format("15:04")
 		switch {
@@ -1297,44 +1305,56 @@ var (
 )
 
 // times takes the line of times out of what the model said, and gives
-// the times it suggests: each from a start the line names, for as long
-// as was asked for, and only when all of that is inside a free time the
-// model was given. So a time is one the server found, whatever the model
-// wrote. A model that wrote no such time, after it was given a few times
-// of the length asked for and no more (as it is with others), suggested
-// those: they are the times.
-func (l *looking) times(said string) (string, []AnswerTime) {
-	out := []AnswerTime{}
+// the times it suggests, with what they are for: each from a start the
+// line names, for as long as was asked for when the free times were
+// looked up, and only when all of that is inside one of them. So a time
+// is one the server found, whatever the model wrote. A model that wrote
+// no line at all, after it was last given a few times picked with someone
+// else's time, suggested those: they are the times.
+func (l *looking) times(said string) (text string, out []AnswerTime, what string) {
+	out = []AnswerTime{}
 	lines := timesLine.FindAllString(said, -1)
 	said = timesLine.ReplaceAllString(said, "")
-	if l.minutes == 0 || len(l.freeGiven) == 0 {
-		return said, out
+	if len(l.freeGiven) == 0 {
+		return said, out, ""
 	}
-	length := time.Duration(l.minutes) * time.Minute
+	// among is the time that starts then, among the free times of the last looking up that has it.
+	among := func(start time.Time) (AnswerTime, string, bool) {
+		for _, given := range slices.Backward(l.freeGiven) {
+			end := start.Add(time.Duration(given.minutes) * time.Minute)
+			if slices.ContainsFunc(given.stretches, func(free findtime.Stretch) bool {
+				return !start.Before(free.Start) && !end.After(free.End)
+			}) {
+				return AnswerTime{Start: start, End: end}, given.what, true
+			}
+		}
+		return AnswerTime{}, "", false
+	}
 	for _, match := range timeStart.FindAllStringSubmatch(strings.Join(lines, " "), -1) {
 		start, err := time.ParseInLocation(time.DateOnly+" 15:04", match[1]+" "+match[2], l.asked.Zone)
 		if err != nil || len(out) == maxKept {
 			continue
 		}
 		start = start.UTC()
-		inside := slices.ContainsFunc(l.freeGiven, func(free findtime.Stretch) bool {
-			return !start.Before(free.Start) && !start.Add(length).After(free.End)
-		})
-		given := slices.ContainsFunc(out, func(each AnswerTime) bool { return each.Start.Equal(start) })
-		if inside && !given {
-			out = append(out, AnswerTime{Start: start, End: start.Add(length)})
+		if slices.ContainsFunc(out, func(each AnswerTime) bool { return each.Start.Equal(start) }) {
+			continue
+		}
+		if found, of, ok := among(start); ok {
+			// What the times are for is what the first of them is for.
+			if len(out) == 0 {
+				what = of
+			}
+			out = append(out, found)
 		}
 	}
-	if len(out) > 0 || len(l.freeGiven) > maxKept {
-		return said, out
+	last := l.freeGiven[len(l.freeGiven)-1]
+	if len(lines) > 0 || !last.picked || len(last.stretches) > maxKept {
+		return said, out, what
 	}
-	for _, free := range l.freeGiven {
-		if free.End.Sub(free.Start) != length {
-			return said, []AnswerTime{}
-		}
-		out = append(out, AnswerTime{Start: free.Start.UTC(), End: free.End.UTC()})
+	for _, free := range last.stretches {
+		out = append(out, AnswerTime{Start: free.Start.UTC(), End: free.Start.Add(time.Duration(last.minutes) * time.Minute).UTC()})
 	}
-	return said, out
+	return said, out, last.what
 }
 
 // answer makes of what the model said the text and its tasks: the ones
@@ -1344,10 +1364,7 @@ func (l *looking) answer(said string) (*Answer, error) {
 	out := &Answer{Tasks: []AnswerTask{}}
 	// The line of times comes out first, wherever the model wrote it: the
 	// line of tasks is then the one the answer ends with.
-	said, out.Times = l.times(said)
-	if len(out.Times) > 0 {
-		out.For = l.what
-	}
+	said, out.Times, out.For = l.times(said)
 	// The tasks are the ones of the line the answer ends with. A "#12" in
 	// the words is left alone: it can be part of a title. Only a model that
 	// left the line out has its ids in brackets taken for it.

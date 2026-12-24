@@ -67,6 +67,9 @@ type Free struct {
 	// of that length and no more, and More says that there are others.
 	Stretches []Stretch
 	More      bool
+	// Picked says that someone else's time was looked at, and so that the
+	// stretches are those few times.
+	Picked bool
 	// From and To are the stretch that was looked in, and Minutes the
 	// least a time in it is long.
 	From, To time.Time
@@ -239,7 +242,7 @@ func FreeOf(ctx context.Context, asked FreeAsked) (*Free, error) {
 		// More: of the times of other mornings, afternoons and evenings, not of the half hours beside these.
 		offered := offer(free(taken, from, to, length), asked.Zone)
 		found = few(offered, asked.Zone)
-		out.More = len(offered) > len(found)
+		out.More, out.Picked = len(offered) > len(found), true
 	} else {
 		found = gaps(taken, from, to, length)
 	}

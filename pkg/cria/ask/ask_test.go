@@ -925,6 +925,42 @@ func TestFreeTimes(t *testing.T) {
 		assert.Equal(t, at(23, 9, 0), got.Times[0].Start)
 		assert.Equal(t, at(23, 10, 0), got.Times[0].End)
 		assert.Empty(t, got.For, "the model said nothing of what for")
+
+		// A line of times that are none of those is a line all the same:
+		// the model suggested something else, and nothing is kept for it.
+		got = suggests(t, `{"minutes":60,"from":"2026-12-23","to":"2026-12-24","with":["user2"]}`, "At three at night.\nTIMES: 2026-12-23 03:00\nTASKS: none")
+		assert.Empty(t, got.Times)
+
+		// The rest is asked by someone else: free times are found only so often for one person.
+		other := person(t, 2)
+		asks := func(t *testing.T, turns ...ai.Message) *ask.Answer {
+			t.Helper()
+			got, _, err := talk(t, f, other, "when?", turns...)
+			require.NoError(t, err)
+			return got
+		}
+		// Their own time, which happens to be one time of the length: the
+		// model was given it as what is free, and suggested nothing.
+		got = asks(t, uses(`free_times {"minutes":60,"from":"2026-12-23","to":"2026-12-23","earliest":"10:00","latest":"11:00"}`), aitest.Text("Between ten and eleven.\nTASKS: none"))
+		assert.Empty(t, got.Times, "only times picked with someone else are the times without a line")
+
+		// Looked up twice, for two lengths: a time is as long as was asked
+		// for where it was found, and what the times are for is what the
+		// first of them is for.
+		got = asks(t,
+			uses(`free_times {"minutes":60,"from":"2026-12-23","to":"2026-12-23","what":"Yoga"}`),
+			uses(`free_times {"minutes":90,"from":"2026-12-24","to":"2026-12-24","what":"Tyres"}`),
+			aitest.Text("Wednesday at ten or Thursday at ten.\nTIMES: 2026-12-23 10:00; 2026-12-24 10:00\nTASKS: none"))
+		assert.Equal(t, []ask.AnswerTime{{Start: at(23, 10, 0), End: at(23, 11, 0)}, {Start: at(24, 10, 0), End: at(24, 11, 30)}}, got.Times)
+		assert.Equal(t, "Yoga", got.For)
+
+		// What a looking up that found nothing was for is not what the times are for.
+		got = asks(t,
+			uses(`free_times {"minutes":60,"from":"2026-12-23","to":"2026-12-23","what":"Yoga"}`),
+			uses(`free_times {"minutes":60,"earliest":"25:00","what":"Something else"}`),
+			aitest.Text("Wednesday at ten.\nTIMES: 2026-12-23 10:00\nTASKS: none"))
+		assert.Len(t, got.Times, 1)
+		assert.Equal(t, "Yoga", got.For)
 	})
 
 	t.Run("arguments that are none are said to the model, and nothing is looked up", func(t *testing.T) {
