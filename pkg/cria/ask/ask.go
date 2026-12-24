@@ -67,6 +67,9 @@ const (
 	// something, and maxGroups how many of the counts it gives the model.
 	maxCounted = 500
 	maxGroups  = 30
+	// maxCountCalls is how often a question may count tasks by something:
+	// each counting reads up to maxCounted whole tasks.
+	maxCountCalls = 3
 	// maxFree is how many free times one asking gives the model, and
 	// maxFreeCalls how often it may ask for them in one question: each
 	// asking reads the person's calendars, and counts as a time found.
@@ -397,49 +400,58 @@ func (l *looking) countBy(s *xorm.Session, by string, tasks []*models.Task, tota
 			return nil, err
 		}
 	}
-	tally := map[string]int{}
+	// A name counts as a search by it finds: cut as the model is told it,
+	// and whatever its capitals. It is written as it was first met.
+	tally, written := map[string]int{}, map[string]string{}
+	add := func(names ...string) {
+		met := map[string]bool{}
+		for _, name := range names {
+			name = told(name)
+			key := strings.ToLower(name)
+			// Two labels of one name are one to the model, and several people
+			// can be called "someone else": a task of both counts once.
+			if met[key] {
+				continue
+			}
+			met[key] = true
+			if _, known := written[key]; !known {
+				written[key] = name
+			}
+			tally[key]++
+		}
+	}
 	for _, task := range tasks {
 		switch by {
 		case "list":
-			tally[titles[task.ProjectID]]++
+			add(titles[task.ProjectID])
 		case "label":
-			if len(task.Labels) == 0 {
-				tally["(no label)"]++
-			}
-			// Two labels of one name are one to the model: a task with both counts once.
-			names := map[string]bool{}
+			names := []string{}
 			for _, label := range task.Labels {
-				names[told(label.Title)] = true
+				names = append(names, label.Title)
 			}
-			for name := range names {
-				tally[name]++
+			if len(names) == 0 {
+				names = []string{"(no label)"}
 			}
+			add(names...)
 		case "assignee":
-			if len(task.Assignees) == 0 {
-				tally["(nobody)"]++
-			}
-			// Several people can be called the same, "someone else": a task of two of them counts once.
-			names := map[string]bool{}
+			names := []string{}
 			for _, assignee := range task.Assignees {
-				names[l.known.calls(assignee.Username)] = true
+				names = append(names, l.known.calls(assignee.Username))
 			}
-			for name := range names {
-				tally[name]++
+			if len(names) == 0 {
+				names = []string{"(nobody)"}
 			}
+			add(names...)
 		default:
-			name := priorities[task.Priority]
-			if name == "" {
-				name = "(no priority)"
-			}
-			tally[name]++
+			add(cmp.Or(priorities[task.Priority], "(no priority)"))
 		}
 	}
 	out := &counted{Total: total, By: by, Counts: make([]count, 0, len(tally))}
 	if int64(len(tasks)) < total {
 		out.Counted = len(tasks)
 	}
-	for name, n := range tally {
-		out.Counts = append(out.Counts, count{Name: name, Tasks: n})
+	for key, n := range tally {
+		out.Counts = append(out.Counts, count{Name: written[key], Tasks: n})
 	}
 	slices.SortFunc(out.Counts, func(a, b count) int {
 		return cmp.Or(cmp.Compare(b.Tasks, a.Tasks), cmp.Compare(a.Name, b.Name))
@@ -463,8 +475,10 @@ type looking struct {
 	// room how many they may.
 	given int
 	room  int
-	// freeCalls is how often free times were looked up so far.
-	freeCalls int
+	// freeCalls is how often free times were looked up so far, and
+	// countCalls how often tasks were counted by something.
+	freeCalls  int
+	countCalls int
 }
 
 // listsOf are the titles of the lists that tasks are in. The tasks were
@@ -677,6 +691,16 @@ func (l *looking) lookUp(q *search) any {
 	if problem != "" {
 		return map[string]string{"error": problem}
 	}
+	by := strings.ToLower(strings.TrimSpace(q.GroupBy))
+	if by != "" {
+		if !slices.Contains(countable, by) {
+			return map[string]string{"error": "group_by is " + strings.Join(countable[:len(countable)-1], ", ") + " or " + countable[len(countable)-1]}
+		}
+		if l.countCalls == maxCountCalls {
+			return map[string]string{"error": "tasks were counted for this question as often as they can be: answer from those counts"}
+		}
+		l.countCalls++
+	}
 	s := db.NewReadSession()
 	defer s.Close()
 	tasks := &models.TaskCollection{
@@ -685,17 +709,13 @@ func (l *looking) lookUp(q *search) any {
 		SortBy:         []string{sort, "id"},
 		OrderBy:        []string{order, "asc"},
 	}
-	by := strings.ToLower(strings.TrimSpace(q.GroupBy))
-	if by != "" && !slices.Contains(countable, by) {
-		return map[string]string{"error": "group_by is " + strings.Join(countable[:len(countable)-1], ", ") + " or " + countable[len(countable)-1]}
-	}
 	perPage := maxFound
 	switch {
 	case by != "":
 		// Counted here, of the tasks as they are read: the collection counts
 		// by nothing. They are read as every search reads them, whole, so
 		// that what someone may see and what a filter means is said in one
-		// place, upstream's; a question has few searches (maxCalls).
+		// place, upstream's. A question counts only so often (maxCountCalls).
 		perPage = cmp.Or(l.with.mostCounted, maxCounted)
 	case q.Count:
 		// The collection has no way to count alone: one task is read with
