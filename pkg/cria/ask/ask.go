@@ -78,8 +78,11 @@ const (
 	// maxLists and maxLabels are how many of each the model is told of.
 	maxLists  = 200
 	maxLabels = 100
-	// maxName is how much of a person's name the model is told, in characters.
-	maxName = 60
+	// maxName is how long a name the model is told can be, in characters,
+	// and maxNameWords in words: a name is a few words, and what is longer
+	// is a sentence, which could be written to be followed.
+	maxName      = 40
+	maxNameWords = 3
 	// turnTime is how long the model may take for one turn.
 	turnTime = time.Minute
 )
@@ -225,12 +228,13 @@ func spaced(name string) string { return strings.Join(strings.Fields(name), " ")
 var aName = regexp.MustCompile(`^[\p{L}\p{M}\p{N} .'’-]+$`)
 
 // nameOf is the name someone gave themselves as the model is told it,
-// and none when it is made of anything a name isn't: a name is another
-// person's writing, and goes into every question of who has a list with
-// them. Someone without a name goes by their username.
+// and none when it is made of anything a name isn't, or is longer than
+// a name is: a name is another person's writing, and goes into every
+// question of who has a list with them. Someone without such a name goes
+// by their username.
 func nameOf(u *user.User) string {
-	name := ai.Told(spaced(u.Name), maxName)
-	if !aName.MatchString(name) {
+	name := spaced(u.Name)
+	if !aName.MatchString(name) || utf8.RuneCountInString(name) > maxName || len(strings.Fields(name)) > maxNameWords {
 		return ""
 	}
 	return name
@@ -316,6 +320,7 @@ func peopleWith(s *xorm.Session, u *user.User, lists []*models.Project, with opt
 		if !shared[list.ID] && list.OwnerID == asker.ID {
 			continue
 		}
+		// No list is asked once there are as many people as are told (who asks is one more).
 		if asked == mostLists || len(out) > mostPeople {
 			break
 		}

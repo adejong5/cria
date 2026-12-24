@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 
 	"code.vikunja.io/api/pkg/models"
+	"code.vikunja.io/api/pkg/user"
 )
 
 // Room is how much the tools may give for a question of a size.
@@ -32,6 +33,9 @@ func Room(said int) int { return room(said) }
 func QuestionWith(ctx context.Context, asked Asked, mostGiven int, looked func(name, arguments string)) (*Answer, error) {
 	return question(ctx, asked, options{mostGiven: mostGiven, looked: looked})
 }
+
+// NameOf is the name of someone who gave themselves this one, as the model is told it.
+func NameOf(name string) string { return nameOf(&user.User{Name: name}) }
 
 // QuestionFew is Question with the model told of no more than so many
 // people, of no more than so many lists.
