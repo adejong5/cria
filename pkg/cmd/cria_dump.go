@@ -53,6 +53,7 @@ func init() {
 	dumpCmd.Flags().BoolVar(&criaDumpWithConfig, "with-config", false, "Put the config file and the VIKUNJA_ environment variables in the dump too. They hold the server's secrets and keys: whoever has such a dump can use the linked Google accounts and send push notifications. Without this, keep the settings somewhere else: a restore needs the same ones.")
 	// Upstream's command logs a dump that fails and ends as if it had
 	// worked. Whatever runs a backup has to learn that there is none.
+	dumpCmd.Short = "Dump all vikunja data into a zip file: the database and the files, and with --with-config the config too."
 	// Upstream's command has nothing to run afterwards; what it gets one
 	// day still runs first.
 	after := dumpCmd.PostRun
@@ -118,16 +119,18 @@ func criaDumpWithoutSettings(path, configFile string, makeDump func(string) erro
 		return fmt.Errorf("making a folder for the whole dump: %w", err)
 	}
 	// ours is whether the file at path is this run's, and not yet whole.
-	var ours atomic.Bool
+	// made is whether the dump is: stopped after that, there is a dump.
+	var ours, made atomic.Bool
 	// The watching ends last, after the folder is removed: a stop in
 	// between would end the command with the whole dump still there.
-	defer criaDumpWhenStopped(func() {
+	defer criaDumpWhenStopped(func() (failed bool) {
 		_ = os.RemoveAll(private)
 		// A file someone else put there since, or the finished dump, is
 		// left alone.
 		if ours.Load() {
 			_ = os.Remove(path)
 		}
+		return !made.Load()
 	})()
 	defer os.RemoveAll(private)
 
@@ -135,7 +138,11 @@ func criaDumpWithoutSettings(path, configFile string, makeDump func(string) erro
 	if err := makeDump(whole); err != nil {
 		return fmt.Errorf("writing the whole dump: %w", err)
 	}
-	return criaDumpDropSettings(whole, path, &ours)
+	if err := criaDumpDropSettings(whole, path, &ours); err != nil {
+		return err
+	}
+	made.Store(true)
+	return nil
 }
 
 // criaDumpSweep removes what a run that was killed left behind: a whole
@@ -153,19 +160,21 @@ func criaDumpSweep() {
 	}
 }
 
-// criaDumpWhenStopped has remove run, and the command end with an error,
-// when the command is stopped: by a key, by whatever ends the process, or by
+// criaDumpWhenStopped has remove run and the command end, with an error if
+// remove says that no dump was made, when the command is stopped: by a key, by whatever ends the process, or by
 // a terminal that closes. Stopped on the way, a whole dump would stay, with
 // every secret in it. What it returns ends the watching.
-func criaDumpWhenStopped(remove func()) (done func()) {
+func criaDumpWhenStopped(remove func() (failed bool)) (done func()) {
 	stopped := make(chan os.Signal, 1)
 	signal.Notify(stopped, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	over := make(chan struct{})
 	go func() {
 		select {
 		case <-stopped:
-			remove()
-			os.Exit(1)
+			if remove() {
+				os.Exit(1)
+			}
+			os.Exit(0)
 		case <-over:
 		}
 	}()
