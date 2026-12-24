@@ -29,6 +29,7 @@ import (
 
 	"code.vikunja.io/api/pkg/log"
 
+	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 )
 
@@ -50,21 +51,27 @@ const criaDumpLeftAfter = 24 * time.Hour
 // them somewhere else.
 func init() {
 	dumpCmd.Flags().BoolVar(&criaDumpWithoutConfig, "without-config", false, "Leave the config file and the VIKUNJA_ environment variables out of the dump, so that none of the server's secrets and keys are in it. Keep them somewhere else: a restore needs the same ones.")
+	// Upstream's command logs a dump that fails and ends as if it had
+	// worked. Whatever runs a backup has to learn that there is none.
+	dumpCmd.PostRun = func(_ *cobra.Command, _ []string) {
+		if criaDumpFailed {
+			os.Exit(1)
+		}
+	}
 }
+
+// criaDumpFailed is whether the dump of this run failed.
+var criaDumpFailed bool
 
 // criaDump makes the dump at path for upstream's dump command, which calls
 // it with its own dump.Dump as whole, in place of calling that: with the
-// server's settings, or without them. It
-// returns only when the dump is made. A dump that fails ends the command
-// with an error: upstream's command only logs it and ends as if it had
-// worked, and whatever runs a backup has to learn that there is none.
-//
-//nolint:unparam // it stands where dump.Dump stood, and answers as it does
+// server's settings, or without them. Upstream logs the error it returns;
+// the command then ends with an error (PostRun, above).
 func criaDump(whole func(string) error, path string) error {
 	if !criaDumpWithoutConfig {
 		if err := whole(path); err != nil {
-			log.Criticalf("No dump was made: %s", err)
-			os.Exit(1)
+			criaDumpFailed = true
+			return fmt.Errorf("no dump was made: %w", err)
 		}
 		log.Warning("This dump holds the server's settings beside the database: the key to the linked Google accounts and the push keys among them. Whoever has the file can use them. Keep it private, or make it with --without-config.")
 		return nil
@@ -73,8 +80,8 @@ func criaDump(whole func(string) error, path string) error {
 	// dump, and is gone again when this is done.
 	log.Infof("The whole dump is written to a temporary folder first, and removed again. The dump that stays will be at %s.", path)
 	if err := criaDumpWithoutSettings(path, viper.ConfigFileUsed(), whole); err != nil {
-		log.Criticalf("No dump was made: %s", err)
-		os.Exit(1)
+		criaDumpFailed = true
+		return fmt.Errorf("no dump was made: %w", err)
 	}
 	log.Infof("The dump without the config file and the environment is at %s. The whole dump is removed.", path)
 	return nil

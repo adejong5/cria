@@ -25,6 +25,9 @@ import (
 	"testing"
 	"time"
 
+	"code.vikunja.io/api/pkg/config"
+	"code.vikunja.io/api/pkg/log"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -178,4 +181,19 @@ func TestCriaDumpSweep(t *testing.T) {
 	assert.NoDirExists(t, left)
 	assert.DirExists(t, going)
 	assert.DirExists(t, other)
+}
+
+// The command learns of a dump that failed, with the settings or without.
+func TestCriaDumpFails(t *testing.T) {
+	t.Setenv("TMPDIR", t.TempDir())
+	config.InitDefaultConfig()
+	log.InitLogger()
+	for _, without := range []bool{false, true} {
+		criaDumpFailed, criaDumpWithoutConfig = false, without
+		t.Cleanup(func() { criaDumpFailed, criaDumpWithoutConfig = false, false })
+
+		err := criaDump(func(string) error { return errors.New("the database could not be read") }, filepath.Join(t.TempDir(), "dump.zip"))
+		require.ErrorContains(t, err, "the database could not be read")
+		assert.True(t, criaDumpFailed)
+	}
 }
