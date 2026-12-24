@@ -792,9 +792,9 @@ func TestPeopleByName(t *testing.T) {
 	t.Run("each is called by a name no other of them answers to", func(t *testing.T) {
 		_, asked, err := talk(t, f, me, "x", aitest.Text("Nothing.\nTASKS: none"))
 		require.NoError(t, err)
-		// Two of a first name are called by their whole names, and someone
-		// whose name is another's username by their own username.
-		assert.JSONEq(t, `{"question":"x","asker":"Alex","people":["Kim","Sam Jones","Sam Smith","user4","user5","user7","user8","User14 Stone","user10","user11","Me Smith","User13","user15"]}`, asked.Messages[1].Content,
+		// One word of a name and no more: two of a first name go by their
+		// usernames, and so does someone whose first name is another's username, or "me".
+		assert.JSONEq(t, `{"question":"x","asker":"Alex","people":["Kim","user3","user6","user4","user5","user7","user8","user9","user10","user11","user12","User13","user15"]}`, asked.Messages[1].Content,
 			"nobody is called by a word that is another account's username, and what is no name is not told")
 	})
 
@@ -860,7 +860,7 @@ func TestPeopleByName(t *testing.T) {
 			assert.NotContains(t, each, "user2", "no username where there is a name")
 		}
 		assert.Equal(t, []int64{30}, ids(t, found[3]), "who asks, by name")
-		assert.JSONEq(t, `{"error":"more than one person is called that: Sam Jones, Sam Smith. Say which of them"}`, found[4])
+		assert.JSONEq(t, `{"error":"more than one person is called that: user3, user6. Say which of them"}`, found[4])
 		assert.JSONEq(t, `{"total":0}`, found[5], "one of them, by the whole name")
 		assert.JSONEq(t, `{"total":0}`, found[6], "a username before a name that is the same")
 		assert.JSONEq(t, `{"total":0}`, found[7], "nobody's name is searched for as a username, and finds nothing")
@@ -901,7 +901,7 @@ func TestPeopleByName(t *testing.T) {
 			Not  struct{ People []string } `json:"not_looked_at"`
 		}
 		require.NoError(t, json.Unmarshal([]byte(results(asked)[0]), &got))
-		assert.Equal(t, []string{"Sam Jones", "robin", "user14"}, got.Not.People,
+		assert.Equal(t, []string{"user3", "robin", "user14"}, got.Not.People,
 			"by what they are called, a name that is nobody's as it was said, and an account's username as that account: not as who took it for a name")
 		require.NotEmpty(t, got.Free)
 		assert.Equal(t, "2026-12-23", got.Free[len(got.Free)-1].Day)

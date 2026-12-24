@@ -215,8 +215,10 @@ type person struct {
 	// name is the name they gave themselves: empty for someone who gave none.
 	name string
 	// called is what the model is told to call them, and no two people are
-	// called the same: the first word of their name, the whole of it where
-	// someone else has that word too, and their username failing both.
+	// called the same: the first word of their name, or their username
+	// where someone else answers to that word too. Never more of a name
+	// than one word: a name is its bearer's writing, and several words
+	// could be written to be followed.
 	called string
 }
 
@@ -259,12 +261,11 @@ func callEach(people []person, taken map[string]bool) {
 		}
 		return !taken[strings.ToLower(word)] || strings.EqualFold(word, of.username)
 	}
-	// How many people answer to a word: by their username, their name, or its first word.
+	// How many people answer to a word: by their username, or the first word of their name.
 	answer := map[string]int{}
 	for _, each := range people {
 		words := map[string]bool{strings.ToLower(each.username): true}
 		if each.name != "" {
-			words[strings.ToLower(each.name)] = true
 			words[strings.ToLower(firstOf(each.name))] = true
 		}
 		for word := range words {
@@ -272,13 +273,9 @@ func callEach(people []person, taken map[string]bool) {
 		}
 	}
 	for i, each := range people {
-		switch first := firstOf(each.name); {
-		case first != "" && answer[strings.ToLower(first)] == 1 && free(first, each):
+		people[i].called = each.username
+		if first := firstOf(each.name); first != "" && answer[strings.ToLower(first)] == 1 && free(first, each) {
 			people[i].called = first
-		case each.name != "" && answer[strings.ToLower(each.name)] == 1 && free(each.name, each):
-			people[i].called = each.name
-		default:
-			people[i].called = each.username
 		}
 	}
 }
@@ -308,16 +305,14 @@ func peopleWith(s *xorm.Session, u *user.User, lists []*models.Project, with opt
 		return nil, nil, fmt.Errorf("user %d: %w", u.ID, err)
 	}
 	ids := make([]int64, 0, len(lists))
+	among := make(map[int64]bool, len(lists))
 	for _, list := range lists {
 		ids = append(ids, list.ID)
+		among[list.ID] = true
 	}
 	shared, err := models.CriaSharedProjects(s, ids)
 	if err != nil {
 		return nil, nil, fmt.Errorf("the shared lists of user %d: %w", u.ID, err)
-	}
-	among := make(map[int64]bool, len(lists))
-	for _, list := range lists {
-		among[list.ID] = true
 	}
 	seen := map[int64]bool{asker.ID: true}
 	out := []person{{username: asker.Username, name: nameOf(asker)}}
@@ -400,8 +395,17 @@ func (h *has) whose(said string) (username, problem string) {
 	if len(h.people) > 0 && strings.EqualFold(said, "me") {
 		return h.people[0].username, ""
 	}
-	for i, by := range []func(person) string{
-		func(p person) string { return p.username },
+	// A username first: one of these people's, or else an account's that
+	// none of them has, which means that account.
+	for _, each := range h.people {
+		if strings.EqualFold(each.username, said) {
+			return each.username, ""
+		}
+	}
+	if h.taken[strings.ToLower(said)] {
+		return said, ""
+	}
+	for _, by := range []func(person) string{
 		func(p person) string { return p.called },
 		func(p person) string { return p.name },
 		func(p person) string { return firstOf(p.name) },
@@ -414,10 +418,6 @@ func (h *has) whose(said string) (username, problem string) {
 		}
 		if len(found) == 1 {
 			return found[0].username, ""
-		}
-		// None of these people has it as their username, and an account does.
-		if i == 0 && len(found) == 0 && h.taken[strings.ToLower(said)] {
-			return said, ""
 		}
 		if len(found) > 1 {
 			names := make([]string, 0, len(found))
