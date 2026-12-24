@@ -49,7 +49,9 @@ func Dump(filename string) error {
 
 	// Config
 	log.Info("Start dumping config file...")
-	if viper.ConfigFileUsed() != "" && CriaWithSettings { // cria: only with --with-config
+	if !CriaWithSettings { //nolint:gocritic // cria: only with --with-config; the chain keeps upstream's lines as they are
+		log.Info(criaSettingsLeftOut) // cria:
+	} else if viper.ConfigFileUsed() != "" { // cria:
 		err = writeFileToZip(viper.ConfigFileUsed(), dumpWriter)
 		if err != nil {
 			return fmt.Errorf("error saving config file: %w", err)

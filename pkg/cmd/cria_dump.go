@@ -49,7 +49,21 @@ func init() {
 	// was called: cobra would print it again, and the usage after it.
 	dumpCmd.SilenceErrors = true
 	dumpCmd.SilenceUsage = true
+
+	// A dump without the settings has no list of them for upstream's
+	// restore to show and ask about. So a restore says, before it asks to
+	// be confirmed, what has to be the same on this server.
+	restore := restoreCmd.PreRun
+	restoreCmd.PreRun = func(cmd *cobra.Command, args []string) {
+		if restore != nil {
+			restore(cmd, args)
+		}
+		log.Warning(criaRestoreNeedsSettings)
+	}
 }
+
+// criaRestoreNeedsSettings is what a restore says before it asks.
+const criaRestoreNeedsSettings = "A dump made without --with-config holds no settings. To restore one, this server needs the settings of the server the dump came from, cria.google.encryptionkey above all: with another key, every linked Google account has to be linked again."
 
 // criaDumpFailed is whether the dump of this run failed.
 var criaDumpFailed bool
@@ -61,16 +75,12 @@ var errCriaDumpFailed = errors.New("the dump failed")
 // passing dump.Dump, and logs the error it returns; the command then ends
 // in an error (PostRunE, above).
 func criaDump(makeDump func(string) error, path string) error {
-	if !dump.CriaWithSettings {
-		// Upstream's dump goes on to say that no config file was found.
-		log.Info("This dump leaves out the config file and the environment: keep those somewhere else, or dump with --with-config.")
-	}
 	if err := makeDump(path); err != nil {
 		criaDumpFailed = true
 		// Upstream's dump makes the file first and leaves it when a later
-		// step fails. It isn't removed here: when making it failed, the
-		// file at path is someone else's.
-		return fmt.Errorf("the dump failed (part of one may be left at %s): %w", path, err)
+		// step fails. The path isn't named here: when making the file
+		// failed, what is there is someone else's, and not to be removed.
+		return fmt.Errorf("the dump failed, and what it wrote, if anything, is not a whole dump: %w", err)
 	}
 	if dump.CriaWithSettings {
 		log.Warning("This dump holds the server's settings beside the database: the key to the linked Google accounts and the push keys among them. Whoever has the file can use them. Keep it private.")

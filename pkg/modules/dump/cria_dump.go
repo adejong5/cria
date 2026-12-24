@@ -23,3 +23,7 @@ package dump
 // subscriptions. So a dump leaves them out, and holds them only when it is
 // asked to, with the dump command's --with-config.
 var CriaWithSettings bool
+
+// criaSettingsLeftOut is what a dump without the settings logs where
+// upstream's dumps the config file.
+const criaSettingsLeftOut = "The config file and the environment are left out of this dump: keep them somewhere else, or dump with --with-config."
