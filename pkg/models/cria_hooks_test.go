@@ -28,6 +28,22 @@ import (
 	"xorm.io/builder"
 )
 
+func TestCriaSharedProjects(t *testing.T) {
+	db.LoadAndAssertFixtures(t)
+	s := db.NewSession()
+	defer s.Close()
+
+	// 3 is shared with a person and with a team, 9 with a person, 6 with a
+	// team, and 1 and 12 with nobody. 9999 is no list.
+	shared, err := CriaSharedProjects(s, []int64{1, 3, 6, 9, 12, 9999})
+	require.NoError(t, err)
+	assert.Equal(t, map[int64]bool{3: true, 6: true, 9: true}, shared)
+
+	none, err := CriaSharedProjects(s, nil)
+	require.NoError(t, err)
+	assert.Empty(t, none)
+}
+
 func TestCriaProjectTitles(t *testing.T) {
 	db.LoadAndAssertFixtures(t)
 	s := db.NewSession()

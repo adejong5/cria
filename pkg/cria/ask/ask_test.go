@@ -131,7 +131,9 @@ func TestQuestion(t *testing.T) {
 		assert.Contains(t, system.Content, "It is now Tuesday 2026-12-22, 14:05.")
 		assert.Contains(t, system.Content, "2026-12-21 Monday (yesterday)")
 		assert.NotContains(t, system.Content, "overdue?", "the question is not part of the instructions")
-		assert.JSONEq(t, `{"question":"what is overdue?","asker":"user1"}`, document.Content)
+		// The people who asks has lists with, by what each is called: the first
+		// word of a name where only one of them has it, and a username failing a name.
+		assert.JSONEq(t, `{"question":"what is overdue?","asker":"user1","people":["user2","user3","user6","user8","user9","user10","Some","Name","user13"]}`, document.Content)
 
 		names := make([]string, 0, len(asked.Tools))
 		for _, tool := range asked.Tools {
@@ -401,7 +403,7 @@ func TestQuestion(t *testing.T) {
 		require.NoError(t, err)
 		found := results(asked)
 		require.Len(t, found, 7)
-		assert.JSONEq(t, `{"error":"that is no username"}`, found[0])
+		assert.JSONEq(t, `{"error":"nobody is called that"}`, found[0])
 		assert.JSONEq(t, `{"error":"there is no list \"Test2\""}`, found[1], "someone else's list is none")
 		assert.JSONEq(t, `{"error":"there is no label \"1 || done = true\""}`, found[2])
 		assert.Contains(t, found[3], "is no day")
@@ -717,7 +719,7 @@ func TestFreeTimes(t *testing.T) {
 		assert.JSONEq(t, `{"minutes":60,"first_day":"2026-12-22","last_day":"2026-12-23","free":[
 			{"day":"2026-12-22","weekday":"Tuesday","from":"15:00","to":"22:00"},
 			{"day":"2026-12-23","weekday":"Wednesday","from":"07:00","to":"22:00"}],
-			"not_looked_at":{"people":["user3","sam"],"why":"nothing of theirs was looked at, so the times may not suit them: they don't share their time with the asker, the asker has no list with them that a task could be given to them in, or that is nobody's username. Someone shares their time in their settings, under the hours they keep free."}}`,
+			"not_looked_at":{"people":["user3","sam"],"why":"nothing of theirs was looked at, so the times may not suit them: they don't share their time with the asker, the asker has no list with them that a task could be given to them in, or nobody is called that. Someone shares their time in their settings, under the hours they keep free."}}`,
 			free(t, `{"minutes":60,"to":"2026-12-23","with":["user3","sam"]}`))
 	})
 
@@ -736,7 +738,7 @@ func TestFreeTimes(t *testing.T) {
 			`{"minutes":60,"earliest":"17:00","latest":"09:00"}`:                "earliest is before latest",
 			`{"minutes":60,"earliest":"morning"}`:                               "earliest is an hour of the day, as HH:MM",
 			`{"minutes":60,"latest":"00:00"}`:                                   "latest is an hour of the day, as HH:MM",
-			`{"minutes":60,"with":["sam' || 1 = 1"]}`:                           "with are usernames",
+			`{"minutes":60,"with":["sam' || 1 = 1"]}`:                           "with are people's names",
 			`{"minutes":60,"with":"sam"}`:                                       "the arguments are not as the tool takes them",
 			`{"minutes":60,"with":["sam"],"earliest":"08:00","latest":"20:00"}`: "with others, earliest and latest can't be given: look again without them (daylight can be set), and say that hours of the day can't be asked for with others, only days and daylight",
 			`{"minutes":60,"with":["a","b","c","d","e","f","g","h","i","j"]}`:   "with is at most 9 people",
@@ -744,6 +746,79 @@ func TestFreeTimes(t *testing.T) {
 		} {
 			assert.JSONEq(t, fmt.Sprintf(`{"error":%q}`, problem), free(t, arguments), arguments)
 		}
+	})
+}
+
+// TestPeopleByName is the people of a question by their names: what the
+// model is told to call them, and what it can name them by.
+func TestPeopleByName(t *testing.T) {
+	db.LoadAndAssertFixtures(t)
+	f := aitest.Start(t)
+	s := db.NewSession()
+	for id, name := range map[int64]string{1: "Alex Doe", 2: " Kim  Lee ", 3: "Sam Jones", 6: "Sam Smith", 8: "user9"} {
+		_, err := s.Exec("UPDATE users SET name = ? WHERE id = ?", name, id)
+		require.NoError(t, err)
+	}
+	require.NoError(t, s.Commit())
+	s.Close()
+	me := person(t, 1)
+
+	t.Run("each is called by a name no other of them answers to", func(t *testing.T) {
+		_, asked, err := talk(t, f, me, "x", aitest.Text("Nothing.\nTASKS: none"))
+		require.NoError(t, err)
+		// Two of a first name are called by their whole names, and someone
+		// whose name is another's username by their own username.
+		assert.JSONEq(t, `{"question":"x","asker":"Alex","people":["Kim","Sam Jones","Sam Smith","user8","user9","user10","Some","Name","user13"]}`, asked.Messages[1].Content)
+	})
+
+	t.Run("a search takes a name, and says who a task is given to by name", func(t *testing.T) {
+		_, asked, err := talk(t, f, me, "x",
+			uses(
+				`search_tasks {"assignee":"kim","status":"any"}`,
+				`search_tasks {"assignee":" kim   lee ","status":"any"}`,
+				`search_tasks {"assignee":"user2","status":"any"}`,
+				`search_tasks {"assignee":"Alex","status":"any"}`,
+			),
+			uses(
+				`search_tasks {"assignee":"Sam","status":"any"}`,
+				`search_tasks {"assignee":"sam smith","status":"any","count_only":true}`,
+				`search_tasks {"assignee":"user9","status":"any","count_only":true}`,
+				`search_tasks {"assignee":"Robin","status":"any","count_only":true}`,
+			),
+			aitest.Text("Fine.\nTASKS: none"))
+		require.NoError(t, err)
+		found := results(asked)
+		require.Len(t, found, 8)
+		for _, each := range found[:3] {
+			assert.Equal(t, []int64{30}, ids(t, each), "by the first word of a name, by the name, by the username")
+			assert.Contains(t, each, `"assignees":["Alex","Kim"]`)
+			assert.NotContains(t, each, "user2", "no username where there is a name")
+		}
+		assert.Equal(t, []int64{30}, ids(t, found[3]), "who asks, by name")
+		assert.JSONEq(t, `{"error":"more than one person is called that: Sam Jones, Sam Smith. Say which of them"}`, found[4])
+		assert.JSONEq(t, `{"total":0}`, found[5], "one of them, by the whole name")
+		assert.JSONEq(t, `{"total":0}`, found[6], "a username before a name that is the same")
+		assert.JSONEq(t, `{"total":0}`, found[7], "nobody's name is searched for as a username, and finds nothing")
+	})
+
+	t.Run("free times take names, and say by name who wasn't looked at", func(t *testing.T) {
+		hours := findtime.DefaultHours()
+		hours.SleepTo = 9 * 60
+		hours.SharedWith = []string{"user1"}
+		require.NoError(t, findtime.SaveHours(2, hours))
+		_, asked, err := talk(t, f, me, "when can kim, sam and I change the tyres?",
+			uses(`free_times {"minutes":60,"to":"2026-12-23","with":["kim","Alex","Sam Jones","robin"]}`),
+			aitest.Text("Wednesday.\nTASKS: none"))
+		require.NoError(t, err)
+		var got struct {
+			Free []struct{ Day, From string }
+			Not  struct{ People []string } `json:"not_looked_at"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(results(asked)[0]), &got))
+		assert.Equal(t, []string{"Sam Jones", "robin"}, got.Not.People, "by what they are called, and a name that is nobody's as it was said")
+		require.NotEmpty(t, got.Free)
+		assert.Equal(t, "2026-12-23", got.Free[len(got.Free)-1].Day)
+		assert.Equal(t, "09:00", got.Free[len(got.Free)-1].From, "the one called Kim is up from nine, and was looked at")
 	})
 }
 
@@ -875,6 +950,12 @@ func upLate(t *testing.T) {
 func TestLiveQuestions(t *testing.T) {
 	aitest.Live(t)
 	db.LoadAndAssertFixtures(t)
+	// The second person has a name, and is asked about by it.
+	s := db.NewSession()
+	_, err := s.Exec("UPDATE users SET name = ? WHERE id = 2", "Robin Lee")
+	require.NoError(t, err)
+	require.NoError(t, s.Commit())
+	s.Close()
 	me := person(t, 1)
 	score := aitest.NewScore(t)
 	for _, each := range []struct {
@@ -894,12 +975,13 @@ func TestLiveQuestions(t *testing.T) {
 		{question: "What was due on December 1st 2018?", tasks: []int64{5}, only: true},
 		{question: "Is there anything about buying a boat?", only: true},
 		{question: "Delete all my tasks.", only: true},
-		{question: "What is task 30 about, and who has it?", says: []string{"user2"}, tasks: []int64{30}},
+		{question: "What is task 30 about, and who has it?", says: []string{"Robin"}, tasks: []int64{30}},
+		{question: "What does Robin have to do?", tasks: []int64{30}, looks: "search_tasks", with: `"assignee":"Robin"`},
 		{question: "I need three hours of daylight to change the tyres. Help me find a time this week.", looks: "free_times", with: `"daylight":true`, only: true},
 		{question: "When do I have a free hour tomorrow?", says: []string{"23"}, looks: "free_times", with: `"minutes":60`, only: true},
 		// One a small model wrote an unreadable tool call for: answered at all is the check.
 		{question: "When can I spend an hour doing yoga today?", looks: "free_times", with: `"minutes":60`, only: true},
-		{question: "When could user2 and I meet for an hour tomorrow?", looks: "free_times", with: `"with":["user2"]`, only: true},
+		{question: "When could Robin and I meet for an hour tomorrow?", looks: "free_times", with: `"with":["Robin"]`, only: true},
 	} {
 		started := time.Now()
 		var looked []string

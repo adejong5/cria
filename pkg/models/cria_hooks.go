@@ -268,6 +268,26 @@ func CriaProjectTitles(s *xorm.Session, userID int64, limit int) ([]string, erro
 	return titles, err
 }
 
+// CriaSharedProjects reports which of the given projects are shared with a
+// person or a team themselves: not the ones that are only through a parent.
+// It reads the two tables of shares and nothing of who they are with.
+func CriaSharedProjects(s *xorm.Session, projectIDs []int64) (map[int64]bool, error) {
+	shared := make(map[int64]bool, len(projectIDs))
+	if len(projectIDs) == 0 {
+		return shared, nil
+	}
+	for _, table := range []string{"users_projects", "team_projects"} {
+		var ids []int64
+		if err := s.Table(table).Distinct("project_id").In("project_id", projectIDs).Find(&ids); err != nil {
+			return nil, err
+		}
+		for _, id := range ids {
+			shared[id] = true
+		}
+	}
+	return shared, nil
+}
+
 // CriaReadableProjects reports which of the given projects a can read. It is
 // the batch form of Project.CanRead and runs the same check, so the two can't
 // disagree. A project that doesn't exist, or is in the trash, is not readable.
