@@ -31,9 +31,8 @@ from `pkg/cria/doc.go`); the linter accepts it there.
 Follow the `api-v2-routes` skill. It is upstream's file and is written for
 upstream's code, so where it and this page differ, this page wins:
 
-- A route that needs no login is opened from an `init()` in
-  `pkg/routes/cria_<feature>.go` (see below), not by adding to
-  `unauthenticatedAPIPaths` in `routes.go`.
+- A route that needs no login is opened without editing `routes.go` (see
+  below).
 - A handler that locks before it writes opens `db.NewWriteSession` (see
   [Locks](#locks)), not `db.NewSession`.
 - The client to regenerate is `web-next`'s as well as `frontend`'s.
