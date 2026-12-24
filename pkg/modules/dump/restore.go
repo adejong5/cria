@@ -360,6 +360,7 @@ func restoreTableData(tables map[string]*zip.File) error {
 		"project_views":  {"position"},
 		"projects":       {"position"},
 		"task_positions": {"position"},
+		"tasks":          {"percent_done"}, // cria: PostgreSQL dumps it as base64, like the positions
 	}
 
 	// Restore all db data
