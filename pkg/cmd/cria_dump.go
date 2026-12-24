@@ -20,8 +20,10 @@ import (
 	"archive/zip"
 	"fmt"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"code.vikunja.io/api/pkg/config"
@@ -51,6 +53,8 @@ func init() {
 		}
 		name := dumpFilenameFlag
 		if name == "" {
+			// Hours, minutes and seconds. Upstream's own name has the hour
+			// twice and no minutes; that slip is not copied.
 			name = "vikunja-dump_" + time.Now().Format("2006-01-02_15-04-05")
 		}
 		if !strings.HasSuffix(name, ".zip") {
@@ -60,7 +64,7 @@ func init() {
 		if dumpPathFlag != "" {
 			folder = dumpPathFlag
 		}
-		written, err := criaDumpWithoutSettings(filepath.Join(folder, name), dump.Dump)
+		written, err := criaDumpWithoutSettings(filepath.Join(folder, name), viper.ConfigFileUsed(), dump.Dump)
 		if err != nil {
 			log.Criticalf("No dump was made: %s", err)
 			return
@@ -70,15 +74,46 @@ func init() {
 }
 
 // criaDumpWithoutSettings makes a dump at path that has none of the server's
-// settings in it. The whole dump is first written beside it, by dump, and
-// removed again whatever comes of it: what stays is the dump without the
-// settings, or nothing. A file that is at path already is not written over.
-func criaDumpWithoutSettings(path string, dump func(string) error) (written string, err error) {
+// settings in it. The whole dump is first written by dump, into a folder of
+// its own that only this user can read, in the system's folder for temporary
+// files and not beside the wanted one: that one is often a folder that is
+// kept. The folder is removed whatever comes of it, also when the command is
+// stopped on the way. What stays is the dump without the settings, or
+// nothing. A file that is at path already is not written over. config is the
+// config file the server uses, if any.
+func criaDumpWithoutSettings(path, config string, dump func(string) error) (written string, err error) {
 	if _, err := os.Stat(path); err == nil {
 		return "", fmt.Errorf("%s is there already", path)
 	}
-	whole := path + ".with-config.part"
-	defer os.Remove(whole)
+	// A config file called VERSION would be in the dump under the name of
+	// the version, and couldn't be told from it.
+	if config != "" && criaDumpKeeps(filepath.Base(config)) {
+		return "", fmt.Errorf("the config file is called %s, which a dump without the config can't leave out", filepath.Base(config))
+	}
+	private, err := os.MkdirTemp("", "cria-dump-")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(private)
+	// Stopped on the way, the whole dump would stay, with every secret in it.
+	stopped := make(chan os.Signal, 1)
+	signal.Notify(stopped, os.Interrupt, syscall.SIGTERM)
+	done := make(chan struct{})
+	defer func() {
+		signal.Stop(stopped)
+		close(done)
+	}()
+	go func() {
+		select {
+		case <-stopped:
+			_ = os.RemoveAll(private)
+			_ = os.Remove(path)
+			os.Exit(1)
+		case <-done:
+		}
+	}()
+
+	whole := filepath.Join(private, "dump.zip")
 	if err := dump(whole); err != nil {
 		return "", err
 	}
@@ -100,11 +135,6 @@ func criaDumpKeeps(name string) bool {
 // the server's settings. The entries that stay are copied as they are,
 // without unpacking them. Nothing is left at to unless all of it was written.
 func criaDumpDropSettings(from, to string) (err error) {
-	// A config file called VERSION would be in the dump under the name of
-	// the version, and can't be told from it.
-	if used := viper.ConfigFileUsed(); used != "" && criaDumpKeeps(filepath.Base(used)) {
-		return fmt.Errorf("the config file is called %s, which a dump without the config can't leave out", filepath.Base(used))
-	}
 	whole, err := zip.OpenReader(from)
 	if err != nil {
 		return err
