@@ -242,9 +242,13 @@ func firstOf(name string) string {
 
 // callEach says what each of some people is called: see person. A word
 // that is taken, the username of an account, is what nobody else is
-// called: someone could name themselves after another to be taken for them.
+// called: someone could name themselves after another to be taken for
+// them. And nobody is called "me", which is who asks (whose).
 func callEach(people []person, taken map[string]bool) {
 	free := func(word string, of person) bool {
+		if strings.EqualFold(word, "me") {
+			return false
+		}
 		return !taken[strings.ToLower(word)] || strings.EqualFold(word, of.username)
 	}
 	// How many people answer to a word: by their username, their name, or its first word.

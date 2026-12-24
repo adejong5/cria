@@ -276,7 +276,7 @@ func CriaSharedProjects(s *xorm.Session, projectIDs []int64) (map[int64]bool, er
 	if len(projectIDs) == 0 {
 		return shared, nil
 	}
-	for _, table := range []string{"users_projects", "team_projects"} {
+	for _, table := range []any{&ProjectUser{}, &TeamProject{}} {
 		var ids []int64
 		if err := s.Table(table).Distinct("project_id").In("project_id", projectIDs).Find(&ids); err != nil {
 			return nil, err
