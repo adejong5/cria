@@ -25,6 +25,7 @@
 package ask
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -193,6 +194,10 @@ type has struct {
 	labels []*models.Label
 	// people are who asks, first, and the people they have a list with.
 	people []person
+	// taken are the words of those people's names that are the username
+	// of an account, in small letters: such a word means that account,
+	// and nobody is called by it or found by it as a name.
+	taken map[string]bool
 }
 
 // person is someone as the model knows them: by what they are called.
@@ -211,6 +216,22 @@ type person struct {
 // spaced is a name with one space between its words and none around them.
 func spaced(name string) string { return strings.Join(strings.Fields(name), " ") }
 
+// aName is what a name the model is told is made of: letters, digits,
+// spaces, and the few signs names have.
+var aName = regexp.MustCompile(`^[\p{L}\p{M}\p{N} .'’-]+$`)
+
+// nameOf is the name someone gave themselves as the model is told it,
+// and none when it is made of anything a name isn't: a name is another
+// person's writing, and goes into every question of who has a list with
+// them. Someone without a name goes by their username.
+func nameOf(u *user.User) string {
+	name := ai.Told(spaced(u.Name), maxName)
+	if !aName.MatchString(name) {
+		return ""
+	}
+	return name
+}
+
 // firstOf is the first word of a name.
 func firstOf(name string) string {
 	if words := strings.Fields(name); len(words) > 0 {
@@ -219,8 +240,13 @@ func firstOf(name string) string {
 	return ""
 }
 
-// callEach says what each of some people is called: see person.
-func callEach(people []person) {
+// callEach says what each of some people is called: see person. A word
+// that is taken, the username of an account, is what nobody else is
+// called: someone could name themselves after another to be taken for them.
+func callEach(people []person, taken map[string]bool) {
+	free := func(word string, of person) bool {
+		return !taken[strings.ToLower(word)] || strings.EqualFold(word, of.username)
+	}
 	// How many people answer to a word: by their username, their name, or its first word.
 	answer := map[string]int{}
 	for _, each := range people {
@@ -235,9 +261,9 @@ func callEach(people []person) {
 	}
 	for i, each := range people {
 		switch first := firstOf(each.name); {
-		case first != "" && answer[strings.ToLower(first)] == 1:
+		case first != "" && answer[strings.ToLower(first)] == 1 && free(first, each):
 			people[i].called = first
-		case each.name != "" && answer[strings.ToLower(each.name)] == 1:
+		case each.name != "" && answer[strings.ToLower(each.name)] == 1 && free(each.name, each):
 			people[i].called = each.name
 		default:
 			people[i].called = each.username
@@ -253,10 +279,12 @@ func callEach(people []person) {
 // the people of that group, which is asked. Of very many shared lists the
 // first maxListsAsked are asked, and of very many people the first
 // maxPeople are told: anyone past that can still be named by username.
-func peopleWith(s *xorm.Session, u *user.User, lists []*models.Project) ([]person, error) {
+// The people of a list are in the order of their accounts' ids, so that
+// who is told of very many doesn't change from one question to the next.
+func peopleWith(s *xorm.Session, u *user.User, lists []*models.Project) (people []person, taken map[string]bool, err error) {
 	asker, err := user.GetUserByID(s, u.ID)
 	if err != nil {
-		return nil, fmt.Errorf("user %d: %w", u.ID, err)
+		return nil, nil, fmt.Errorf("user %d: %w", u.ID, err)
 	}
 	ids := make([]int64, 0, len(lists))
 	for _, list := range lists {
@@ -264,10 +292,10 @@ func peopleWith(s *xorm.Session, u *user.User, lists []*models.Project) ([]perso
 	}
 	shared, err := models.CriaSharedProjects(s, ids)
 	if err != nil {
-		return nil, fmt.Errorf("the shared lists of user %d: %w", u.ID, err)
+		return nil, nil, fmt.Errorf("the shared lists of user %d: %w", u.ID, err)
 	}
 	seen := map[int64]bool{asker.ID: true}
-	out := []person{{username: asker.Username, name: ai.Told(spaced(asker.Name), maxName)}}
+	out := []person{{username: asker.Username, name: nameOf(asker)}}
 	asked := 0
 	for _, list := range lists {
 		if !shared[list.ID] && list.OwnerID == asker.ID {
@@ -279,31 +307,66 @@ func peopleWith(s *xorm.Session, u *user.User, lists []*models.Project) ([]perso
 		asked++
 		users, err := models.ListUsersFromProject(s, list, asker, "")
 		if err != nil {
-			return nil, fmt.Errorf("the people of list %d: %w", list.ID, err)
+			return nil, nil, fmt.Errorf("the people of list %d: %w", list.ID, err)
 		}
+		slices.SortFunc(users, func(a, b *user.User) int { return cmp.Compare(a.ID, b.ID) })
 		for _, each := range users {
 			if !seen[each.ID] && len(out) <= maxPeople {
 				seen[each.ID] = true
-				out = append(out, person{username: each.Username, name: ai.Told(spaced(each.Name), maxName)})
+				out = append(out, person{username: each.Username, name: nameOf(each)})
 			}
 		}
 	}
-	callEach(out)
-	return out, nil
+	if taken, err = usernamesIn(s, out); err != nil {
+		return nil, nil, err
+	}
+	callEach(out, taken)
+	return out, taken, nil
+}
+
+// usernamesIn are the words of people's names, and the names of one
+// word, that are the username of an account, in small letters. A
+// username is found as it is written or in small letters, which is how
+// one the model names is found too (findtime). That an account has a
+// username is nothing the person who asks couldn't learn: the app's own
+// search for people finds an account by its exact username.
+func usernamesIn(s *xorm.Session, people []person) (map[string]bool, error) {
+	var words []string
+	for _, each := range people {
+		for _, word := range []string{each.name, firstOf(each.name)} {
+			if word != "" && plain.MatchString(word) {
+				words = append(words, word, strings.ToLower(word))
+			}
+		}
+	}
+	taken := map[string]bool{}
+	if len(words) == 0 {
+		return taken, nil
+	}
+	found, err := user.GetUsersByUsername(s, words, false)
+	if err != nil {
+		return nil, fmt.Errorf("the usernames among people's names: %w", err)
+	}
+	for _, each := range found {
+		taken[strings.ToLower(each.Username)] = true
+	}
+	return taken, nil
 }
 
 // whose is the username of who the model named: "me" is who asks, and
 // anyone else is found by their username, by what they are called, by
 // their name, or by its first word, in that order and capitals aside. A
 // word that is nobody's is given back as it is: it can be the username of
-// someone the model wasn't told of. Two people answering to a word is a
+// someone the model wasn't told of. So is a word that is an account's
+// username and none of these people's: it means that account, whatever
+// someone here calls themselves. Two people answering to a word is a
 // problem the model is told.
 func (h *has) whose(said string) (username, problem string) {
 	said = spaced(said)
 	if len(h.people) > 0 && strings.EqualFold(said, "me") {
 		return h.people[0].username, ""
 	}
-	for _, by := range []func(person) string{
+	for i, by := range []func(person) string{
 		func(p person) string { return p.username },
 		func(p person) string { return p.called },
 		func(p person) string { return p.name },
@@ -317,6 +380,10 @@ func (h *has) whose(said string) (username, problem string) {
 		}
 		if len(found) == 1 {
 			return found[0].username, ""
+		}
+		// None of these people has it as their username, and an account does.
+		if i == 0 && len(found) == 0 && h.taken[strings.ToLower(said)] {
+			return said, ""
 		}
 		if len(found) > 1 {
 			names := make([]string, 0, len(found))
@@ -371,7 +438,7 @@ func gather(s *xorm.Session, u *user.User) (*has, error) {
 			out.labels = append(out.labels, &label.Label)
 		}
 	}
-	if out.people, err = peopleWith(s, u, out.lists); err != nil {
+	if out.people, out.taken, err = peopleWith(s, u, out.lists); err != nil {
 		return nil, err
 	}
 	return out, nil
