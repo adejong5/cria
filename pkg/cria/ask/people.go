@@ -122,17 +122,13 @@ func callEach(people []person, taken map[string]bool) {
 // maxPeople are told: anyone past that can still be named by username.
 // The people of a list are in the order of their accounts' ids, so that
 // who is told of very many doesn't change from one question to the next.
-func peopleWith(s *xorm.Session, u *user.User, lists []*models.Project, with options) (people []person, taken map[string]bool, err error) {
+func peopleWith(s *xorm.Session, asker *user.User, lists []*models.Project, with options) (people []person, taken map[string]bool, err error) {
 	mostPeople, mostLists := maxPeople, maxListsAsked
 	if with.mostPeople > 0 {
 		mostPeople = with.mostPeople
 	}
 	if with.mostLists > 0 {
 		mostLists = with.mostLists
-	}
-	asker, err := user.GetUserByID(s, u.ID)
-	if err != nil {
-		return nil, nil, fmt.Errorf("user %d: %w", u.ID, err)
 	}
 	ids := make([]int64, 0, len(lists))
 	among := make(map[int64]bool, len(lists))
@@ -142,7 +138,7 @@ func peopleWith(s *xorm.Session, u *user.User, lists []*models.Project, with opt
 	}
 	shared, err := models.CriaSharedProjects(s, ids)
 	if err != nil {
-		return nil, nil, fmt.Errorf("the shared lists of user %d: %w", u.ID, err)
+		return nil, nil, fmt.Errorf("the shared lists of user %d: %w", asker.ID, err)
 	}
 	seen := map[int64]bool{asker.ID: true}
 	out := []person{{username: asker.Username, name: nameOf(asker)}}

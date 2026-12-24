@@ -153,7 +153,7 @@ func TestQuestion(t *testing.T) {
 		// is said before the document: after the instructions and the tools.
 		assert.True(t, strings.HasPrefix(document.Content, "It is now Tuesday 2026-12-22, 14:05. The days around today:\n2026-12-15 Tuesday\n"), document.Content)
 		assert.Contains(t, document.Content, "2026-12-21 Monday (yesterday)\n2026-12-22 Tuesday (today)\n2026-12-23 Wednesday (tomorrow)\n")
-		assert.Contains(t, document.Content, "2026-12-29 Tuesday\n\n{")
+		assert.Contains(t, document.Content, "2026-12-29 Tuesday\nLast week is Sunday 2026-12-13 to Saturday 2026-12-19.\nThis week is Sunday 2026-12-20 to Saturday 2026-12-26.\nNext week is Sunday 2026-12-27 to Saturday 2027-01-02.\n\n{")
 
 		names := make([]string, 0, len(asked.Tools))
 		for _, tool := range asked.Tools {
@@ -758,6 +758,71 @@ func TestQuestion(t *testing.T) {
 		_, err = ask.Question(context.Background(), ask.Asked{Text: "x", User: me, Now: now, Zone: time.UTC})
 		require.ErrorAs(t, err, new(*ai.ErrNotConfigured))
 	})
+}
+
+// A week is seven days from the day the asker's week starts on, whatever
+// day it is asked on: the model is told the days of each, and doesn't
+// count them itself.
+func TestDaysAroundWeeks(t *testing.T) {
+	for _, c := range []struct {
+		now    time.Time
+		starts time.Weekday
+		said   string
+	}{
+		{
+			now:    time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC), // a Monday, as it begins
+			starts: time.Monday,
+			said:   "Last week is Monday 2026-12-14 to Sunday 2026-12-20.\nThis week is Monday 2026-12-21 to Sunday 2026-12-27.\nNext week is Monday 2026-12-28 to Sunday 2027-01-03.\n",
+		},
+		{
+			now:    time.Date(2026, 12, 27, 23, 59, 0, 0, time.UTC), // the Sunday of the same week, as it ends
+			starts: time.Monday,
+			said:   "Last week is Monday 2026-12-14 to Sunday 2026-12-20.\nThis week is Monday 2026-12-21 to Sunday 2026-12-27.\nNext week is Monday 2026-12-28 to Sunday 2027-01-03.\n",
+		},
+		{
+			now:    time.Date(2027, 1, 1, 9, 0, 0, 0, time.FixedZone("", -5*3600)), // a Friday, the week began last year
+			starts: time.Monday,
+			said:   "Last week is Monday 2026-12-21 to Sunday 2026-12-27.\nThis week is Monday 2026-12-28 to Sunday 2027-01-03.\nNext week is Monday 2027-01-04 to Sunday 2027-01-10.\n",
+		},
+		{
+			now:    time.Date(2026, 12, 27, 23, 59, 0, 0, time.UTC), // that Sunday begins the week of someone whose week starts on it
+			starts: time.Sunday,
+			said:   "Last week is Sunday 2026-12-20 to Saturday 2026-12-26.\nThis week is Sunday 2026-12-27 to Saturday 2027-01-02.\nNext week is Sunday 2027-01-03 to Saturday 2027-01-09.\n",
+		},
+		{
+			now:    time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC), // a Saturday ends it
+			starts: time.Sunday,
+			said:   "Last week is Sunday 2026-12-13 to Saturday 2026-12-19.\nThis week is Sunday 2026-12-20 to Saturday 2026-12-26.\nNext week is Sunday 2026-12-27 to Saturday 2027-01-02.\n",
+		},
+		{
+			now:    time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC), // a Thursday, in a week that starts on Saturday
+			starts: time.Saturday,
+			said:   "Last week is Saturday 2026-12-12 to Friday 2026-12-18.\nThis week is Saturday 2026-12-19 to Friday 2026-12-25.\nNext week is Saturday 2026-12-26 to Friday 2027-01-01.\n",
+		},
+	} {
+		assert.Contains(t, ask.DaysAround(c.now, c.starts), c.said, "%s, a week from %s", c.now, c.starts)
+	}
+}
+
+// The week the model is told is the asker's: it starts on the day their
+// settings say, read from their account as it is saved.
+func TestQuestionWeekStart(t *testing.T) {
+	db.LoadAndAssertFixtures(t)
+	f := aitest.Start(t)
+	for starts, this := range map[int]string{
+		0: "This week is Sunday 2026-12-20 to Saturday 2026-12-26.\n",
+		1: "This week is Monday 2026-12-21 to Sunday 2026-12-27.\n",
+	} {
+		s := db.NewSession()
+		_, err := s.Exec("UPDATE users SET week_start = ? WHERE id = 1", starts)
+		require.NoError(t, err)
+		require.NoError(t, s.Commit())
+		s.Close()
+		// The account as a request comes with it: no settings.
+		_, asked, err := talk(t, f, &user.User{ID: 1}, "what is due this week?", aitest.Text("Nothing.\nTASKS: none"))
+		require.NoError(t, err)
+		assert.Contains(t, asked.Messages[1].Content, this)
+	}
 }
 
 // Now is a Tuesday, five past two. User 1 has said nothing of their hours,
