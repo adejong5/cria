@@ -58,7 +58,7 @@ var dumpCmd = &cobra.Command{
 			path = dumpPathFlag
 		}
 
-		if err := dump.Dump(filepath.Join(path, filename)); err != nil {
+		if err := criaDump(dump.Dump, filepath.Join(path, filename)); err != nil { // cria: a dump that fails ends in an error
 			log.Critical(err.Error())
 		}
 	},

@@ -133,7 +133,7 @@ When the creator links later, their open tasks that are due from then on get eve
 ## What is stored
 
 - The account's email address and Google's id for it.
-- A refresh token, which lets Cria act for the account until it is unlinked. It is encrypted with your key (AES-256-GCM) before it is stored, and never leaves the server. A copy of the database alone can't use it; a backup that also holds the key can.
+- A refresh token, which lets Cria act for the account until it is unlinked. It is encrypted with your key (AES-256-GCM) before it is stored, and never leaves the server. A copy of the database alone can't use it. Nor can the server's [dump](/self-hosting/backups), unless it is made with `--with-config`, which puts the key beside it.
 - Which calendars to show.
 - For each task with an event: Google's id of the event, and a keyed hash of each address Cria invited to it (enough to take that guest off again, not the address itself).
 

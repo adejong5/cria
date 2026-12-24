@@ -104,7 +104,7 @@ func init() {
 		},
 	}})
 
-	db.AddCriaTestTable((&Event{}).TableName())
+	db.AddCriaTable(&Event{})
 
 	for _, name := range []string{
 		(&models.TaskCreatedEvent{}).Name(),

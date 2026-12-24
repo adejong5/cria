@@ -75,8 +75,8 @@ func init() {
 		},
 	}})
 
-	db.AddCriaTestTable((&Account{}).TableName())
-	db.AddCriaTestTable((&ShownCalendar{}).TableName())
+	db.AddCriaTable(&Account{})
+	db.AddCriaTable(&ShownCalendar{})
 
 	models.AddCriaUserDeleted(userDeleted)
 }

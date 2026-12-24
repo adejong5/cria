@@ -49,7 +49,9 @@ func Dump(filename string) error {
 
 	// Config
 	log.Info("Start dumping config file...")
-	if viper.ConfigFileUsed() != "" {
+	if !CriaWithSettings { //nolint:gocritic // cria: only with --with-config; the chain keeps upstream's lines as they are
+		log.Info(criaSettingsLeftOut) // cria:
+	} else if viper.ConfigFileUsed() != "" { // cria:
 		err = writeFileToZip(viper.ConfigFileUsed(), dumpWriter)
 		if err != nil {
 			return fmt.Errorf("error saving config file: %w", err)
@@ -57,7 +59,9 @@ func Dump(filename string) error {
 	} else {
 		log.Warning("No config file found, not including one in the dump. This usually happens when environment variables are used for configuration.")
 	}
-	log.Info("Dumped config file")
+	if CriaWithSettings { // cria: said only of a dump that has it
+		log.Info("Dumped config file")
+	} // cria:
 
 	env := os.Environ()
 	dotEnv := ""
@@ -66,7 +70,7 @@ func Dump(filename string) error {
 			dotEnv += e + "\n"
 		}
 	}
-	if dotEnv != "" {
+	if dotEnv != "" && CriaWithSettings { // cria: only with --with-config
 		err = utils.WriteBytesToZip(".env", []byte(dotEnv), dumpWriter)
 		if err != nil {
 			return fmt.Errorf("error saving env file: %w", err)

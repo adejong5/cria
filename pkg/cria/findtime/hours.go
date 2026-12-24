@@ -88,7 +88,7 @@ func init() {
 			return tx.Sync2(&Hours{}) //nolint:forbidigo // a brand-new table
 		},
 	}})
-	db.AddCriaTestTable((&Hours{}).TableName())
+	db.AddCriaTable(&Hours{})
 
 	// A deleted user's hours go with them. What others shared with them
 	// is shared with a name: an account made later with that name has
