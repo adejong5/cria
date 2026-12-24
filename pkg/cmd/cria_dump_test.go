@@ -107,27 +107,6 @@ func TestCriaDumpWithoutSettings(t *testing.T) {
 		})
 	}
 
-	t.Run("the whole dump an earlier run left is removed", func(t *testing.T) {
-		temporary := t.TempDir()
-		t.Setenv("TMPDIR", temporary)
-		left := filepath.Join(temporary, "cria-dump-123")
-		require.NoError(t, os.Mkdir(left, 0o700))
-		require.NoError(t, os.WriteFile(filepath.Join(left, "dump.zip"), []byte("a whole dump"), 0o600))
-		days := time.Now().Add(-48 * time.Hour)
-		require.NoError(t, os.Chtimes(left, days, days))
-		// One that is young may be a dump that is being made: it stays.
-		going := filepath.Join(temporary, "cria-dump-456")
-		require.NoError(t, os.Mkdir(going, 0o700))
-		other := filepath.Join(temporary, "something-else")
-		require.NoError(t, os.Mkdir(other, 0o700))
-		require.NoError(t, os.Chtimes(other, days, days))
-
-		require.NoError(t, criaDumpWithoutSettings(filepath.Join(t.TempDir(), "dump.zip"), "", criaTestDump(t, kept)))
-		assert.NoDirExists(t, left)
-		assert.DirExists(t, going)
-		assert.DirExists(t, other)
-	})
-
 	t.Run("a dump that fails leaves nothing", func(t *testing.T) {
 		folder := t.TempDir()
 		err := criaDumpWithoutSettings(filepath.Join(folder, "dump.zip"), "", func(path string) error {
@@ -176,4 +155,27 @@ func TestCriaDumpWithoutSettings(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "an older dump", string(content))
 	})
+}
+
+// What a killed run left in the temporary folder is removed once it is older
+// than any run takes. A younger one may be a dump that is being made.
+func TestCriaDumpSweep(t *testing.T) {
+	temporary := t.TempDir()
+	t.Setenv("TMPDIR", temporary)
+	days := time.Now().Add(-48 * time.Hour)
+	left := filepath.Join(temporary, "cria-dump-123")
+	require.NoError(t, os.Mkdir(left, 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(left, "dump.zip"), []byte("a whole dump"), 0o600))
+	require.NoError(t, os.Chtimes(left, days, days))
+	going := filepath.Join(temporary, "cria-dump-456")
+	require.NoError(t, os.Mkdir(going, 0o700))
+	other := filepath.Join(temporary, "something-else")
+	require.NoError(t, os.Mkdir(other, 0o700))
+	require.NoError(t, os.Chtimes(other, days, days))
+
+	criaDumpSweep()
+
+	assert.NoDirExists(t, left)
+	assert.DirExists(t, going)
+	assert.DirExists(t, other)
 }
