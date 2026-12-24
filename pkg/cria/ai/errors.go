@@ -72,6 +72,9 @@ type ErrUnavailable struct {
 	// reached, took too long, or said it is not there for now. A model
 	// that wrote what its server can't read fails so.
 	Failed bool
+	// Cut is set where the model was still writing when its answer was as
+	// long as it may be (Request.Most): what there is of it is no answer.
+	Cut bool
 }
 
 func (*ErrUnavailable) Error() string { return "the language model gave no answer, try again later" }

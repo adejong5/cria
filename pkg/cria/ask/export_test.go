@@ -27,6 +27,9 @@ import (
 // Room is how much the tools may give for a question of a size.
 func Room(said int) int { return room(said) }
 
+// MaxTokens is how much the model may write in one turn.
+const MaxTokens = maxTokens
+
 // QuestionWith is Question with what a test changes about it: how much
 // the tools give at most (0: what there is room for), and who is told of
 // every tool call the model makes.
