@@ -161,6 +161,33 @@ describe('asking about one\'s tasks', () => {
 		expect(rows()).toHaveLength(0)
 	})
 
+	it('doesn\'t say of a new answer\'s time that a task was added for it, when the task was of the answer before', async () => {
+		let letGo = () => {}
+		const waits = new Promise<void>(resolve => {
+			letGo = resolve
+		})
+		const suggested = {answer: 'Saturday at nine.', times: [{start: '2026-12-19T15:00:00Z', end: '2026-12-19T16:30:00Z'}], times_for: 'Change the tyres'}
+		const {wrapper, sent} = await open({
+			...home({ready: true, answers: () => suggested}),
+			holdsChange: path => path === '/projects/1/tasks' ? waits : undefined,
+		})
+		await ask(wrapper, 'when can I change the tyres?')
+		await wrapper.find('[data-ask-keep]').trigger('click')
+		await wrapper.find('[data-ask-time] form').trigger('submit')
+		await flushPromises()
+
+		// The task is still being made when another question is answered.
+		suggested.answer = 'Sunday at two.'
+		suggested.times = [{start: '2026-12-20T20:00:00Z', end: '2026-12-20T21:30:00Z'}]
+		await ask(wrapper, 'and on Sunday?')
+		expect(wrapper.find('[data-ask="answer"]').text()).toBe('Sunday at two.')
+		letGo()
+		await flushPromises()
+		expect(sent.some(each => each.path === '/projects/1/tasks')).toBe(true)
+		expect(wrapper.find('[data-ask-time]').text()).not.toContain('Added to your inbox.')
+		expect(wrapper.findAll('[data-ask-keep]')).toHaveLength(1)
+	})
+
 	it('shows what the model wrote as text, never as markup', async () => {
 		const {wrapper} = await open(home({ready: true, answers: () => ({answer: '<img src=x onerror=alert(1)> <b>Nothing</b> is overdue.'})}))
 		await ask(wrapper, 'what is overdue?')

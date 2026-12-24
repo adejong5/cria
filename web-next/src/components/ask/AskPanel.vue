@@ -315,7 +315,10 @@ async function keep(at: number): Promise<void> {
 
 /** Makes the task that keeps a time: in the inbox, due when the time starts, until it ends. */
 async function add(at: number): Promise<void> {
-	const time = reply.value?.times[at]
+	// The answer the time is of: a task that is made after another question
+	// was answered is none of the new answer's.
+	const answer = reply.value
+	const time = answer?.times[at]
 	const named = title.value.trim()
 	if (!time || !named || !inbox.value || adding.isPending.value) {
 		return
@@ -328,6 +331,9 @@ async function add(at: number): Promise<void> {
 			due: {day: dayIn(time.start, zone.value), zone: zone.value, minutes: minutesIn(time.start, zone.value), instant: time.start},
 			end: time.end,
 		})
+		if (reply.value !== answer) {
+			return
+		}
 		if (task.id !== undefined) {
 			kept.value = {...kept.value, [at]: task.id}
 		}
@@ -336,6 +342,9 @@ async function add(at: number): Promise<void> {
 			keptProblem.value = 'The task was added, but its time of day couldn\'t be saved. Open it and set the time.'
 		}
 	} catch (error) {
+		if (reply.value !== answer) {
+			return
+		}
 		keptProblem.value = sayProblem(error, 'The task couldn\'t be added.')
 	}
 }

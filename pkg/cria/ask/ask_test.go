@@ -926,6 +926,11 @@ func TestFreeTimes(t *testing.T) {
 		assert.Equal(t, at(23, 10, 0), got.Times[0].End)
 		assert.Empty(t, got.For, "the model said nothing of what for")
 
+		// Nothing is free for both for that long: no times, and they are for nothing.
+		got = suggests(t, `{"minutes":840,"from":"2026-12-23","to":"2026-12-24","with":["user2"],"what":"A long day"}`, "Nothing suits you both.\nTASKS: none")
+		assert.Empty(t, got.Times)
+		assert.Empty(t, got.For)
+
 		// A line of times that are none of those is a line all the same:
 		// the model suggested something else, and nothing is kept for it.
 		got = suggests(t, `{"minutes":60,"from":"2026-12-23","to":"2026-12-24","with":["user2"]}`, "At three at night.\nTIMES: 2026-12-23 03:00\nTASKS: none")
