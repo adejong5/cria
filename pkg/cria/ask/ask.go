@@ -86,8 +86,8 @@ const (
 
 // maxPeople is how many people the model is told of besides who asks,
 // and maxListsAsked of how many lists it is asked who they are shared
-// with: asking one takes several queries. A test has fewer.
-var (
+// with: asking one takes several queries. A test can have fewer (options).
+const (
 	maxPeople     = 30
 	maxListsAsked = 12
 )
@@ -129,6 +129,10 @@ type options struct {
 	mostGiven int
 	// looked is told of every tool call the model makes, when it is set.
 	looked func(name, arguments string)
+	// mostPeople and mostLists are how many people the model is told of,
+	// and of how many lists it is asked who they are shared with, or 0
+	// for maxPeople and maxListsAsked.
+	mostPeople, mostLists int
 }
 
 // Answer is what the model said, and the tasks it is about.
@@ -285,7 +289,14 @@ func callEach(people []person, taken map[string]bool) {
 // maxPeople are told: anyone past that can still be named by username.
 // The people of a list are in the order of their accounts' ids, so that
 // who is told of very many doesn't change from one question to the next.
-func peopleWith(s *xorm.Session, u *user.User, lists []*models.Project) (people []person, taken map[string]bool, err error) {
+func peopleWith(s *xorm.Session, u *user.User, lists []*models.Project, with options) (people []person, taken map[string]bool, err error) {
+	mostPeople, mostLists := maxPeople, maxListsAsked
+	if with.mostPeople > 0 {
+		mostPeople = with.mostPeople
+	}
+	if with.mostLists > 0 {
+		mostLists = with.mostLists
+	}
 	asker, err := user.GetUserByID(s, u.ID)
 	if err != nil {
 		return nil, nil, fmt.Errorf("user %d: %w", u.ID, err)
@@ -305,7 +316,7 @@ func peopleWith(s *xorm.Session, u *user.User, lists []*models.Project) (people 
 		if !shared[list.ID] && list.OwnerID == asker.ID {
 			continue
 		}
-		if asked == maxListsAsked || len(out) > maxPeople {
+		if asked == mostLists || len(out) > mostPeople {
 			break
 		}
 		asked++
@@ -322,7 +333,7 @@ func peopleWith(s *xorm.Session, u *user.User, lists []*models.Project) (people 
 			// An account whose username is "me" can't be told apart from who
 			// asks by anything the model could call it: it is not told of,
 			// and its tasks are said to be someone else's (calls).
-			if !seen[each.ID] && len(out) <= maxPeople && !strings.EqualFold(each.Username, "me") {
+			if !seen[each.ID] && len(out) <= mostPeople && !strings.EqualFold(each.Username, "me") {
 				seen[each.ID] = true
 				out = append(out, person{username: each.Username, name: nameOf(each)})
 			}
@@ -426,7 +437,7 @@ func (h *has) calls(username string) string {
 // The lists are read the way the app's own are, which reads more of each
 // than its name: that is the one place that says which lists a person
 // sees, and a second way to say it could come to say something else.
-func gather(s *xorm.Session, u *user.User) (*has, error) {
+func gather(s *xorm.Session, u *user.User, with options) (*has, error) {
 	read, _, _, err := (&models.Project{}).ReadAll(s, u, "", 1, maxLists)
 	if err != nil {
 		return nil, fmt.Errorf("the lists of user %d: %w", u.ID, err)
@@ -453,7 +464,7 @@ func gather(s *xorm.Session, u *user.User) (*has, error) {
 			out.labels = append(out.labels, &label.Label)
 		}
 	}
-	if out.people, out.taken, err = peopleWith(s, u, out.lists); err != nil {
+	if out.people, out.taken, err = peopleWith(s, u, out.lists, with); err != nil {
 		return nil, err
 	}
 	return out, nil
@@ -652,8 +663,8 @@ func (l *looking) rows(s *xorm.Session, tasks []*models.Task, notes bool) ([]fou
 			row.DoneOn = task.DoneAt.In(l.asked.Zone).Format(time.DateOnly)
 			each.DoneOn = row.DoneOn
 		}
-		for _, person := range task.Assignees {
-			each.Assignees = append(each.Assignees, l.known.calls(person.Username))
+		for _, assignee := range task.Assignees {
+			each.Assignees = append(each.Assignees, l.known.calls(assignee.Username))
 		}
 		for _, label := range task.Labels {
 			each.Labels = append(each.Labels, told(label.Title))
@@ -1190,7 +1201,7 @@ func question(ctx context.Context, asked Asked, with options) (*Answer, error) {
 		asked.Zone = time.UTC
 	}
 	s := db.NewReadSession()
-	known, err := gather(s, asked.User)
+	known, err := gather(s, asked.User, with)
 	s.Close()
 	if err != nil {
 		return nil, err

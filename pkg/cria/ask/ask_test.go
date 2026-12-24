@@ -777,27 +777,29 @@ func TestPeopleByName(t *testing.T) {
 	})
 
 	t.Run("of very many people and shared lists the first are told", func(t *testing.T) {
-		people := func(t *testing.T) []string {
+		// people are who the model is told of, when it is told of so many at the most, of so many lists.
+		people := func(t *testing.T, most, lists int) []string {
 			t.Helper()
-			_, asked, err := talk(t, f, me, "x", aitest.Text("Nothing.\nTASKS: none"))
+			f.Set(func(f *aitest.Fake) {
+				f.Status = 0
+				f.Answer = func(aitest.Asked) ai.Message { return aitest.Text("Nothing.\nTASKS: none") }
+			})
+			_, err := ask.QuestionFew(context.Background(), ask.Asked{Text: "x", User: me, Now: now, Zone: time.UTC}, most, lists)
 			require.NoError(t, err)
+			var asked aitest.Asked
+			f.Set(func(f *aitest.Fake) { asked = f.Asked[len(f.Asked)-1] })
 			var document struct{ People []string }
 			require.NoError(t, json.Unmarshal([]byte(asked.Messages[1].Content), &document))
 			return document.People
 		}
-		all := people(t)
+		all := people(t, 0, 0)
 		require.Len(t, all, 9)
-
-		restore := ask.PeopleLimits(3, 12)
-		assert.Equal(t, all[:3], people(t), "no more people than that")
-		restore()
+		assert.Equal(t, all[:3], people(t, 3, 0), "no more people than that")
 
 		// One list is asked: the first that is shared, or someone else's. The
 		// first of the person's lists is their own and shared with nobody,
 		// and asking it would be the one asking there is.
-		restore = ask.PeopleLimits(30, 1)
-		defer restore()
-		few := people(t)
+		few := people(t, 0, 1)
 		assert.NotEmpty(t, few, "a list of the person's own that nobody else is in is not asked")
 		assert.Less(t, len(few), len(all), "the people of the lists past the first aren't told")
 	})
