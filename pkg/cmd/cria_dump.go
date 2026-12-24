@@ -62,7 +62,10 @@ func criaDump(makeDump func(string) error, path string) error {
 	}
 	if err := makeDump(path); err != nil {
 		criaDumpFailed = true
-		return fmt.Errorf("no dump was made: %w", err)
+		// Upstream's dump makes the file first and leaves it when a later
+		// step fails. It isn't removed here: when making it failed, the
+		// file at path is someone else's.
+		return fmt.Errorf("the dump failed (part of one may be left at %s): %w", path, err)
 	}
 	if dump.CriaWithSettings {
 		log.Warning("This dump holds the server's settings beside the database: the key to the linked Google accounts and the push keys among them. Whoever has the file can use them. Keep it private.")

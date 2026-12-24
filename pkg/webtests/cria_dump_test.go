@@ -110,6 +110,13 @@ func TestCriaDumpBringsBackASchedule(t *testing.T) {
 // A dump has the server's settings in it only when it is asked to: without
 // them it holds the version, the database and the files, and nothing else.
 func TestCriaDumpSettingsOnlyWhenAsked(t *testing.T) {
+	// Later tests find the config file as it was: here, none.
+	before := viper.ConfigFileUsed()
+	t.Run("a dump", criaDumpSettingsOnlyWhenAsked)
+	assert.Equal(t, before, viper.ConfigFileUsed())
+}
+
+func criaDumpSettingsOnlyWhenAsked(t *testing.T) {
 	_, err := setupTestEnv()
 	require.NoError(t, err)
 	criaSyncMigrationOnlyTables(t)
@@ -154,11 +161,4 @@ func TestCriaDumpSettingsOnlyWhenAsked(t *testing.T) {
 	assert.ElementsMatch(t, []string{"cria.yml", ".env"}, settings)
 	assert.Equal(t, with, without, "everything else is in a dump either way")
 	assert.Positive(t, without)
-}
-
-// The test above leaves the config file as it found it: here, none.
-func TestCriaDumpLeavesNoConfigFile(t *testing.T) {
-	before := viper.ConfigFileUsed()
-	t.Run("a dump with a config file", TestCriaDumpSettingsOnlyWhenAsked)
-	assert.Equal(t, before, viper.ConfigFileUsed())
 }
