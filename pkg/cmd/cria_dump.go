@@ -32,11 +32,9 @@ func init() {
 	dumpCmd.Flags().BoolVar(&dump.CriaWithSettings, "with-config", false, "Put the config file and the VIKUNJA_ environment variables in the dump too. They hold the server's secrets and keys: whoever has such a dump can use the linked Google accounts and send push notifications. Without this, keep the settings somewhere else: a restore needs the same ones.")
 	// Upstream's says that a dump includes the config.
 	dumpCmd.Short = "Dump all vikunja data into a zip file: the database and the files, and with --with-config the config too."
-	// Upstream's command logs a dump that fails and ends as if it had
-	// worked. Whatever runs a backup has to learn that there is none.
-	// Upstream's command has nothing to run afterwards. What it gets one
-	// day in its declaration still runs first; one set in an init of
-	// upstream's would take the place of this, which a test looks out for.
+	// Upstream's command exits 0 when the dump fails: end with status 1, so
+	// that a backup job sees the failure. TestCriaDumpCommandEndsInError
+	// fails if upstream sets a PostRun of its own in an init.
 	after := dumpCmd.PostRun
 	dumpCmd.PostRun = func(cmd *cobra.Command, args []string) {
 		if after != nil {
@@ -54,9 +52,9 @@ var criaDumpFailed bool
 // criaDumpExit ends the command. A test puts its own in its place.
 var criaDumpExit = os.Exit
 
-// criaDump makes the dump at path for upstream's dump command, which calls
-// it with its own dump.Dump as make, in place of calling that. Upstream logs
-// the error it returns; the command then ends with an error (PostRun, above).
+// criaDump makes the dump at path with makeDump. Upstream's Run calls it,
+// passing dump.Dump, and logs the error it returns; the command then ends
+// with status 1 (PostRun, above).
 func criaDump(makeDump func(string) error, path string) error {
 	if !dump.CriaWithSettings {
 		// Upstream's dump goes on to say that no config file was found.
