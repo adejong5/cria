@@ -23,6 +23,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -66,6 +67,9 @@ func criaTestEntries(t *testing.T, path string) map[string]string {
 // A dump without the config has neither the config file, by whatever name
 // it goes, nor the environment in it, and everything else as it was.
 func TestCriaDumpWithoutSettings(t *testing.T) {
+	// The whole dump goes to the temporary folder, and what is left there is
+	// removed: every case has one of its own (a case sets it again).
+	t.Setenv("TMPDIR", t.TempDir())
 	kept := map[string]string{
 		"VERSION":                            "0.4.0",
 		"database/cria_google_accounts.json": `[{"user_id":1}]`,
@@ -109,11 +113,18 @@ func TestCriaDumpWithoutSettings(t *testing.T) {
 		left := filepath.Join(temporary, "cria-dump-123")
 		require.NoError(t, os.Mkdir(left, 0o700))
 		require.NoError(t, os.WriteFile(filepath.Join(left, "dump.zip"), []byte("a whole dump"), 0o600))
+		days := time.Now().Add(-48 * time.Hour)
+		require.NoError(t, os.Chtimes(left, days, days))
+		// One that is young may be a dump that is being made: it stays.
+		going := filepath.Join(temporary, "cria-dump-456")
+		require.NoError(t, os.Mkdir(going, 0o700))
 		other := filepath.Join(temporary, "something-else")
 		require.NoError(t, os.Mkdir(other, 0o700))
+		require.NoError(t, os.Chtimes(other, days, days))
 
 		require.NoError(t, criaDumpWithoutSettings(filepath.Join(t.TempDir(), "dump.zip"), "", criaTestDump(t, kept)))
 		assert.NoDirExists(t, left)
+		assert.DirExists(t, going)
 		assert.DirExists(t, other)
 	})
 

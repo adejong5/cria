@@ -42,6 +42,10 @@ var criaDumpWithoutConfig bool
 // part of its name that is its own.
 const criaDumpFolder = "cria-dump-"
 
+// criaDumpLeftAfter is how old the folder of a whole dump is before it is
+// taken for one that a killed run left, and removed: longer than a dump takes.
+const criaDumpLeftAfter = 24 * time.Hour
+
 // A dump holds the server's config file and its VIKUNJA_ environment beside
 // the database. With Cria's tables in it, that is the key beside what it
 // opens: the access to linked Google accounts, and the push keys beside the
@@ -108,14 +112,18 @@ func criaDumpWithoutSettings(path, configFile string, makeDump func(string) erro
 		return fmt.Errorf("the config file is called %s, which a dump without the config can't leave out", filepath.Base(configFile))
 	}
 	// What a run that was killed left behind: a whole dump, with the settings.
+	// Only one that is older than any run takes: a younger one may be the
+	// folder of a dump that is being made right now.
 	if left, err := filepath.Glob(filepath.Join(os.TempDir(), criaDumpFolder+"*")); err == nil {
 		for _, folder := range left {
-			_ = os.RemoveAll(folder)
+			if info, err := os.Stat(folder); err == nil && time.Since(info.ModTime()) > criaDumpLeftAfter {
+				_ = os.RemoveAll(folder)
+			}
 		}
 	}
 	private, err := os.MkdirTemp("", criaDumpFolder)
 	if err != nil {
-		return err
+		return fmt.Errorf("making a folder for the whole dump: %w", err)
 	}
 	defer os.RemoveAll(private)
 	// Stopped on the way, the whole dump would stay, with every secret in it:
@@ -145,7 +153,7 @@ func criaDumpWithoutSettings(path, configFile string, makeDump func(string) erro
 
 	whole := filepath.Join(private, "dump.zip")
 	if err := makeDump(whole); err != nil {
-		return err
+		return fmt.Errorf("writing the whole dump: %w", err)
 	}
 	return criaDumpDropSettings(whole, path, &ours)
 }
@@ -165,14 +173,14 @@ func criaDumpKeeps(name string) bool {
 func criaDumpDropSettings(from, to string, ours *atomic.Bool) (err error) {
 	whole, err := zip.OpenReader(from)
 	if err != nil {
-		return err
+		return fmt.Errorf("reading the whole dump: %w", err)
 	}
 	defer whole.Close()
 
 	// For its owner alone, as upstream writes a dump, and never over a file.
 	out, err := os.OpenFile(to, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
-		return err
+		return fmt.Errorf("making the dump without the settings: %w", err)
 	}
 	ours.Store(true)
 	defer func() {
@@ -192,7 +200,10 @@ func criaDumpDropSettings(from, to string, ours *atomic.Bool) (err error) {
 		}
 	}
 	if err := w.Close(); err != nil {
-		return err
+		return fmt.Errorf("finishing the dump without the settings: %w", err)
 	}
-	return out.Close()
+	if err := out.Close(); err != nil {
+		return fmt.Errorf("finishing the dump without the settings: %w", err)
+	}
+	return nil
 }
