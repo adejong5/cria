@@ -1015,7 +1015,7 @@ func (l *looking) freeAsked(q *wanted) (asked findtime.FreeAsked, wrong string) 
 			continue
 		}
 		if !plain.MatchString(username) {
-			return asked, "with are people's names"
+			return asked, "nobody is called that"
 		}
 		asked.With = append(asked.With, username)
 	}
