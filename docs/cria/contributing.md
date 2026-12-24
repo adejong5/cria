@@ -45,7 +45,7 @@ arriving any other way (a rebase, or a feature branch built on a sync branch).
 
 - Cria code lives in `pkg/cria/` and `web-next/`. Each place an upstream file
   must change is a short hook marked `// cria:` (or `<!-- cria: -->`), listed
-  in `CRIA.md`. `git grep "cria:"` finds every such hook; the few files changed without a mark are in the same table.
+  in `CRIA.md`. `git grep "cria:"` finds every such hook; files changed without a mark (replaced, removed, or for example `go.mod`) are in the same table.
 - Cria never alters upstream tables. It adds its own `cria_`-prefixed tables
   keyed by upstream ids. Upstream migrations run in id order and can rebuild
   their own tables; a Cria column on them would collide in ways that are hard
