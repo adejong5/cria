@@ -333,7 +333,7 @@ describe('hours kept free of tasks', () => {
 		expect((wrapper.find('[data-hours="sleep_from"]').element as HTMLInputElement).value).toBe('22:00')
 	})
 
-	it('names the people who may find a time for the person', async () => {
+	it('names the people who may see when the person is free', async () => {
 		const {wrapper, sent} = await open(home({}, {ai: {ready: true}}))
 		const shared = wrapper.find('[data-hours-shared]')
 		expect((shared.element as HTMLInputElement).value).toBe('')

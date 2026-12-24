@@ -107,7 +107,7 @@ type Times struct {
 	Minutes          int      `json:"minutes" doc:"How long each time is, in minutes."`
 	CalendarsMissing []string `json:"calendars_missing" doc:"The usernames of those the task is given to whose Google calendar couldn't be looked at: none is linked, or Google didn't answer. Their planned tasks and their hours still count."`
 	UntilDue         bool     `json:"until_due" doc:"Whether times were looked for only until the task is due. False for a task with no day it is due, one that is overdue or due too soon for a time before it, and one due in more than two weeks: those have the days ahead."`
-	NotSharing       []string `json:"not_sharing" doc:"The usernames of those the task is given to who haven't named the user as someone who may find a time for them (shared_with, in their hours). Nothing of theirs was looked at: the times may not suit them."`
+	NotSharing       []string `json:"not_sharing" doc:"The usernames of those the task is given to who haven't named the user as someone who may see when they are free (shared_with, in their hours). Nothing of theirs was looked at: the times may not suit them."`
 }
 
 // asking are the people a time is being found for right now: one at a
@@ -241,8 +241,8 @@ type about struct {
 	// day is due at that day's midnight there, wherever who asks is.
 	dueZone *time.Location
 	// Those of the task's people whose calendars, tasks and hours count:
-	// who asks, when the task is theirs to do, and those who let others
-	// find a time for them. private are the usernames of the task's other
+	// who asks, when the task is theirs to do, and those who let who asks
+	// see when they are free. private are the usernames of the task's other
 	// people, of whom nothing is looked at. Someone who asks for a task
 	// that is given to others only is not one of its people: the time is
 	// not theirs to keep free.
