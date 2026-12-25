@@ -30,14 +30,24 @@ public class NativePlugin extends Plugin {
             call.reject("A sign-in has a server and a token.");
             return;
         }
-        session().begin(server, refresh);
+        try {
+            session().begin(server, refresh);
+        } catch (SessionStore.NotKept e) {
+            call.reject("The sign-in could not be kept on this phone.");
+            return;
+        }
         call.resolve();
     }
 
     /** Forgets the sign-in. */
     @PluginMethod
     public void end(PluginCall call) {
-        session().end();
+        try {
+            session().end();
+        } catch (SessionStore.NotKept e) {
+            call.reject("The sign-in could not be removed from this phone.");
+            return;
+        }
         call.resolve();
     }
 
@@ -52,23 +62,15 @@ public class NativePlugin extends Plugin {
             call.reject("A token is asked for a server.");
             return;
         }
-        Session session = session();
         JSObject answer = new JSObject();
-        String kept = session.server();
-        if (kept != null && !kept.equals(server)) {
-            // A sign-in at another server: that one's is not this one's to see.
-            session.end();
-            kept = null;
-        }
-        if (kept == null) {
-            answer.put("token", JSONObject.NULL);
-            call.resolve(answer);
-            return;
-        }
         try {
-            answer.put("token", session.access());
+            answer.put("token", session().access(server));
         } catch (Session.SignedOut e) {
+            // None is kept for this server, or the server ended it.
             answer.put("token", JSONObject.NULL);
+        } catch (SessionStore.NotKept e) {
+            call.reject("The sign-in could not be kept on this phone.");
+            return;
         } catch (IOException e) {
             // Without the reason: an error's words can hold an address.
             call.reject("The server can't be reached.");

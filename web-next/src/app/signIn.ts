@@ -197,7 +197,7 @@ const onDevice: Keeper = {
 		// The app turned to another server while this was on its way: what
 		// came back is not kept for the new one.
 		if (data.refresh_token && serverAddress() === server) {
-			await this.began(server, data.refresh_token)
+			await onDevice.began(server, data.refresh_token)
 		}
 		return data.access_token ?? null
 	},

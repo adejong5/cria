@@ -5,6 +5,14 @@ public interface SessionStore {
     /** What is kept under a name, or null. */
     String get(String name);
 
-    /** Keeps the values, all at once. A null value forgets its name. */
-    void set(java.util.Map<String, String> values);
+    /** The values could not be written: the phone's storage failed. */
+    final class NotKept extends java.io.IOException {
+
+        public NotKept() {
+            super("The sign-in could not be written to the phone's storage");
+        }
+    }
+
+    /** Keeps the values, all at once. A null value forgets its name. Throws NotKept when they are not written. */
+    void set(java.util.Map<String, String> values) throws NotKept;
 }

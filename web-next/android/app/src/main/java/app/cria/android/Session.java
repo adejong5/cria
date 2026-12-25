@@ -58,8 +58,11 @@ public final class Session {
         this.clock = clock;
     }
 
-    /** A sign-in began: at this server, continued with this token. Whatever was kept before is forgotten. */
-    public synchronized void begin(String server, String refresh) {
+    /**
+     * A sign-in began: at this server, continued with this token. Whatever
+     * was kept before is forgotten. Throws when the phone doesn't keep it.
+     */
+    public synchronized void begin(String server, String refresh) throws SessionStore.NotKept {
         Map<String, String> values = new HashMap<>();
         values.put(SERVER, server);
         values.put(REFRESH, refresh);
@@ -68,8 +71,8 @@ public final class Session {
         store.set(values);
     }
 
-    /** Forgets the sign-in, without a word to the server. */
-    public synchronized void end() {
+    /** Forgets the sign-in, without a word to the server. Throws when the phone's storage fails: it is still kept then. */
+    public synchronized void end() throws SessionStore.NotKept {
         Map<String, String> values = new HashMap<>();
         values.put(SERVER, null);
         values.put(REFRESH, null);
@@ -84,10 +87,26 @@ public final class Session {
     }
 
     /**
+     * A token for the sign-in at this server, as the pages ask for one. A
+     * sign-in kept for another server is not this one's to see: it is
+     * forgotten, and there is none.
+     */
+    public synchronized String access(String server) throws SignedOut, IOException {
+        String kept = server();
+        if (kept != null && !kept.equals(server)) {
+            end();
+            throw new SignedOut();
+        }
+        return access();
+    }
+
+    /**
      * A token for a request to the server. Swapped for a new one first when
      * it is about to stop working. Throws SignedOut when there is no
      * sign-in or the server ends it, and IOException when the server
-     * can't be asked: the sign-in stays as it is then, to try again.
+     * can't be asked: the sign-in stays as it is then, to try again. The
+     * IOException is a SessionStore.NotKept when the server gave a token
+     * that the phone then failed to keep.
      */
     public synchronized String access() throws SignedOut, IOException {
         String server = store.get(SERVER);
@@ -113,7 +132,11 @@ public final class Session {
         }
         if (status >= 400 && status < 500 && status != 429) {
             // Refused: it continues nothing any more, and is not kept.
-            end();
+            try {
+                end();
+            } catch (SessionStore.NotKept e) {
+                // It stays, and is refused again the next time.
+            }
             throw new SignedOut();
         }
         if (status != 200) {

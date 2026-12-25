@@ -25,6 +25,8 @@ public class SessionTest {
     static final class MemoryStore implements SessionStore {
 
         final Map<String, String> kept = new HashMap<>();
+        /** Whether writing fails, as a phone's storage can. */
+        boolean fails;
 
         @Override
         public synchronized String get(String name) {
@@ -32,7 +34,10 @@ public class SessionTest {
         }
 
         @Override
-        public synchronized void set(Map<String, String> values) {
+        public synchronized void set(Map<String, String> values) throws NotKept {
+            if (fails) {
+                throw new NotKept();
+            }
             for (Map.Entry<String, String> value : values.entrySet()) {
                 if (value.getValue() == null) {
                     kept.remove(value.getKey());
@@ -76,7 +81,7 @@ public class SessionTest {
     }
 
     @Test
-    public void withoutASignInThereIsNoToken() {
+    public void withoutASignInThereIsNoToken() throws Exception {
         assertNull(session.server());
         assertThrows(Session.SignedOut.class, session::access);
         assertEquals(0, server.getRequestCount());
@@ -120,7 +125,7 @@ public class SessionTest {
     }
 
     @Test
-    public void aRefusalEndsTheSignIn() {
+    public void aRefusalEndsTheSignIn() throws Exception {
         session.begin(address(), "first");
         server.enqueue(new MockResponse.Builder().code(400).body("{\"error\":\"invalid_grant\"}").build());
 
@@ -146,7 +151,7 @@ public class SessionTest {
     }
 
     @Test
-    public void anAnswerWithoutATokenChangesNothing() {
+    public void anAnswerWithoutATokenChangesNothing() throws Exception {
         session.begin(address(), "first");
         server.enqueue(new MockResponse.Builder().code(200).body("<html>a gate's page</html>").build());
         assertThrows(IOException.class, session::access);
@@ -209,5 +214,40 @@ public class SessionTest {
         assertEquals("access-1", mine);
         assertEquals("access-1", other.get());
         assertEquals(1, server.getRequestCount());
+    }
+
+    @Test
+    public void aSignInAtAnotherServerIsNotThisOnesToSee() throws Exception {
+        session.begin(address(), "first");
+        server.enqueue(tokens("access-1", "second", 600));
+        assertEquals("access-1", session.access(address()));
+
+        assertThrows(Session.SignedOut.class, () -> session.access("https://other.example.com"));
+        // Forgotten, also for the server it was at.
+        assertNull(session.server());
+        assertThrows(Session.SignedOut.class, () -> session.access(address()));
+        assertEquals(1, server.getRequestCount());
+    }
+
+    @Test
+    public void withoutASignInNoServerHasAToken() throws Exception {
+        assertThrows(Session.SignedOut.class, () -> session.access(address()));
+        assertEquals(0, server.getRequestCount());
+    }
+
+    @Test
+    public void aPhoneThatDoesNotKeepTheSignInSaysSo() throws Exception {
+        store.fails = true;
+        assertThrows(SessionStore.NotKept.class, () -> session.begin(address(), "first"));
+        store.fails = false;
+        session.begin(address(), "first");
+
+        // The server gave a new token, which is the only one it takes next, and it was not written.
+        server.enqueue(tokens("access-1", "second", 600));
+        store.fails = true;
+        assertThrows(SessionStore.NotKept.class, session::access);
+        assertThrows(SessionStore.NotKept.class, session::end);
+        store.fails = false;
+        assertEquals("first", store.get("refresh"));
     }
 }

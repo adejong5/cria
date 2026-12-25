@@ -23,7 +23,7 @@ final class PrefsStore implements SessionStore {
     }
 
     @Override
-    public void set(Map<String, String> values) {
+    public void set(Map<String, String> values) throws NotKept {
         SharedPreferences.Editor editor = prefs.edit();
         for (Map.Entry<String, String> value : values.entrySet()) {
             if (value.getValue() == null) {
@@ -33,7 +33,10 @@ final class PrefsStore implements SessionStore {
             }
         }
         // Written before the call returns: the token the server just gave
-        // is the only one it will take next.
-        editor.commit();
+        // is the only one it will take next. A write that failed is said,
+        // or the sign-in would end at the next swap with no trace of why.
+        if (!editor.commit()) {
+            throw new NotKept();
+        }
     }
 }
