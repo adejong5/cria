@@ -17,6 +17,10 @@ On its first start the app asks for your Cria server's address. Signing in then 
 
 Your server needs to be reachable from wherever your phone is, and over `https`: the app does not talk plain `http`. See [Remote access](/self-hosting/remote-access).
 
+## The microphone
+
+The first time you press the mic button, Android asks whether Cria may record audio. What you say goes to your own Cria server, which has the speech-to-text server it is set up with write it down ([Voice and AI](voice-and-ai.md)). The app sends it nowhere else. If you said no and changed your mind, allow the microphone in your phone's settings, under the app's permissions.
+
 ## Building it yourself
 
 See [Building the Android app](/development/android).

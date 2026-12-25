@@ -44,4 +44,16 @@
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
+
+    <!--
+      The microphone, to say a task or a question (web-next/src/tasks/recorder.ts).
+      Android asks the person the first time the mic button is pressed:
+      Capacitor passes the page's request on, for these two. The clip goes to
+      the person's own server, which passes it to the speech-to-text
+      server it is set up with; the app sends it nowhere else.
+    -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!-- A device without a microphone can still have the app. -->
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
 </manifest>
