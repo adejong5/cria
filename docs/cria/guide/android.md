@@ -6,10 +6,22 @@ The Android app is the same Cria you use in the browser, wrapped as a real app w
 
 - **Push notifications**, with Done and Snooze on each reminder
 - **The mic**, to say a task from anywhere in the app
-- **Share to Cria**, to turn a link or some text from another app into a task
 - **Bottom navigation** for Inbox, Today, Calendar and your lists
 
-A home screen widget may come later.
+Sharing a link or text from another app into Cria, and a home screen widget, may come later.
+
+## Installing it
+
+The app is not in an app store. Each Cria release on GitHub has it as a file, `cria-<version>.apk`:
+
+1. On your phone, open the releases page of the Cria repository on GitHub (`github.com/<owner>/cria/releases`, where `<owner>` is the account that hosts the repo, as for the server's image) and download the APK of the release your server runs, or a newer one.
+2. Open the downloaded file. Android asks whether your browser (or file manager) may install apps: allow it for this once, and install.
+
+The file next to it, `cria-<version>.apk.sha256`, is its checksum, for whoever wants to check the download.
+
+**Updating** is the same: download the newer APK and open it. Android installs it over the one you have, and you stay signed in. It only does so for an APK signed with the same key, so an app from the releases page can't be replaced by one someone else built, and the other way round: to switch between the two, uninstall first.
+
+The app and the server don't have to be the same version, but an app much newer than its server may ask for things the server doesn't have yet. Update the server first.
 
 ## Signing in
 

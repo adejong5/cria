@@ -6,6 +6,8 @@
 #   ci.sh upstream-sync   upstream may only arrive through a proper sync PR
 #   ci.sh release-tag     a pushed tag must be cria-vX.Y.Z or cria-vX.Y.Z-beta.N,
 #                         on a commit on main
+#   ci.sh apk-version-code   print the Android app's version code for the
+#                         release tag in TAG
 #   ci.sh release-rank    is the tag the highest release / highest of its X.Y?
 #   ci.sh image-version   print the version built into the image (TAG: the tag
 #                         it is built from, if any)
@@ -186,12 +188,55 @@ upstream_sync() {
 	echo "Not an upstream sync; no upstream commits included."
 }
 
+# Env: TAG (the tag name).
+# The Android app's version code for the release tag in TAG: the number
+# Android compares to decide whether an APK is an update. Each release has a
+# higher one than every release and beta before it:
+#   X.Y.Z-beta.N -> X*1000000 + Y*10000 + Z*100 + N   (N up to 98)
+#   X.Y.Z        -> X*1000000 + Y*10000 + Z*100 + 99
+apk_version_code() {
+	local v=${TAG#cria-v} beta=99 is_beta=0
+	if [[ "$TAG" =~ $BETA_TAG_RE ]]; then
+		is_beta=1
+		beta=${v##*-beta.}
+		v=${v%-beta.*}
+	elif ! [[ "$TAG" =~ $RELEASE_TAG_RE ]]; then
+		echo "::error::Not a release tag: '$TAG'." >&2
+		exit 1
+	fi
+	local major minor patch
+	IFS=. read -r major minor patch <<<"$v"
+	# Told by their length first: a number too long for the shell's
+	# arithmetic would wrap around, and pass for a small one.
+	if ((${#major} > 4 || ${#minor} > 4 || ${#patch} > 4 || ${#beta} > 4)); then
+		echo "::error::'$TAG' has no version code: a number in it is too long." >&2
+		exit 1
+	fi
+	# 0.08.9 and 0.8.9 would be one number, and the second of them no update.
+	local n
+	for n in "$major" "$minor" "$patch" "$beta"; do
+		if [[ "$n" == 0?* ]]; then
+			echo "::error::'$TAG' has no version code: a number in it begins with a zero." >&2
+			exit 1
+		fi
+	done
+	major=$((major)) minor=$((minor)) patch=$((patch)) beta=$((beta))
+	if ((minor > 99 || patch > 99 || major > 2000)) || ((is_beta && (beta < 1 || beta > 98))); then
+		echo "::error::'$TAG' has no version code: the major goes up to 2000, minor and patch up to 99, a beta from 1 to 98." >&2
+		exit 1
+	fi
+	echo $((major * 1000000 + minor * 10000 + patch * 100 + beta))
+}
+
 # Env: TAG (the tag name). Needs a full clone with origin/main.
 release_tag() {
 	if ! [[ "$TAG" =~ $RELEASE_TAG_RE || "$TAG" =~ $BETA_TAG_RE ]]; then
 		echo "::error::Release tags must be cria-vX.Y.Z or cria-vX.Y.Z-beta.N; got '$TAG'. Nothing is published."
 		exit 1
 	fi
+	# A release has an Android app, and that needs a version code: a tag
+	# without one is refused here, before anything of it is published.
+	apk_version_code >/dev/null
 	git show-ref --quiet refs/remotes/origin/main || {
 		echo "::error::origin/main is missing; check out with fetch-depth: 0."
 		exit 1
@@ -291,13 +336,14 @@ site-data) site_data ;;
 secrets) secrets ;;
 upstream-sync) upstream_sync ;;
 release-tag) release_tag ;;
+apk-version-code) apk_version_code ;;
 release-rank) release_rank ;;
 image-version) image_version ;;
 upstream-version) shift; upstream_version "$@" ;;
 fetch-upstream-tags) fetch_upstream_tags ;;
 cria-version) shift; cria_version "$@" ;;
 *)
-	echo "usage: $0 site-data|secrets|upstream-sync|release-tag|release-rank|image-version|upstream-version|fetch-upstream-tags|cria-version" >&2
+	echo "usage: $0 site-data|secrets|upstream-sync|release-tag|apk-version-code|release-rank|image-version|upstream-version|fetch-upstream-tags|cria-version" >&2
 	exit 2
 	;;
 esac

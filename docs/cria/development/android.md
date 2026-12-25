@@ -6,8 +6,6 @@ The Android app wraps the new web app (`web-next/`) with [Capacitor](https://cap
 
 What the first version has: push notifications through Firebase Cloud Messaging, with *Done* and *Snooze* on them, and Android's own microphone permission for voice input. A share target, the phone's own speech recognizer as a fallback, and a home-screen widget are left for later.
 
-Signing a release and the Firebase config are added here as they are built.
-
 ## Building the app
 
 You need Node 24 or later, a JDK 21 and the Android SDK (`ANDROID_HOME` set). Gradle fetches the SDK parts it needs.
@@ -31,7 +29,7 @@ The APK is `web-next/android/app/build/outputs/apk/debug/app-debug.apk`. Install
 - **The link back from signing in**: the main activity opens for `vikunja-cria://signed-in` (`AndroidManifest.xml`).
 - **The microphone.** The manifest asks for `RECORD_AUDIO` and `MODIFY_AUDIO_SETTINGS`. The web app records as it does in a browser (`getUserMedia`, `src/tasks/recorder.ts`); Capacitor turns the page's request into Android's own permission question, the first time the mic button is pressed. A refusal is remembered by Android, and the app then says where to allow it again.
 - **Nothing is backed up.** The app keeps the server's address and a sign-in, and neither is copied to a cloud backup or to a new phone (`allowBackup`, `res/xml/data_extraction_rules.xml`).
-- **The version** comes from the build: `./gradlew assembleDebug -PcriaVersionName=1.2.3 -PcriaVersionCode=10203`.
+- **The version** comes from the build: `./gradlew assembleDebug -PcriaVersionName=1.2.3 -PcriaVersionCode=1020399`. The code is the number Android compares to tell an update; [a release](#a-release) makes it from its tag, and a build of your own that is to install over a release needs one at least as high.
 - The template's example tests, its splash pictures and its file provider (which shared the whole of external storage, for plugins the app doesn't have) are gone.
 - **Gradle itself** is checked: the wrapper names the SHA-256 of the distribution it downloads (`gradle-wrapper.properties`), and CI checks the wrapper jar against the ones Gradle published.
 
@@ -40,6 +38,41 @@ The JavaScript that talks to the native side is `web-next/src/app/shell.ts`, loa
 - `openOutside()` opens the server's site in a browser tab on top of the app (Capacitor's Browser plugin, a Custom Tab), with the person's own browser behind it.
 - The link a sign-in comes back with is turned into the app's page `/signed-in`, once, also when the link started the app.
 - The back button goes back a page, and from the first page puts the app in the background.
+
+## A release
+
+A tag of a Cria release builds the app too (`.github/workflows/cria-image.yml`), from the tagged commit, with the tag's version, and attaches it to the GitHub release as `cria-<version>.apk` with its SHA-256 beside it. Two jobs do it:
+
+- **`apk-build`** runs the project's build and makes an unsigned APK. It can change nothing in the repository and never sees the key: a build runs every plugin and library it takes, and none of that should be near the key.
+- **`apk-sign`** runs no code of the project. It takes that APK, signs it, checks that the signature is the release key's, and attaches it.
+
+What they go by:
+
+- **The version code**, the number Android compares to tell an update, comes from the tag (`ci.sh apk-version-code`): `X.Y.Z` is `X·1000000 + Y·10000 + Z·100 + 99`, and its beta `N` ends in `N` instead of `99`, so every release is above its betas and below the next version's.
+- **The key** is held by a GitHub *environment* named `android-release`, not by the repository, so only the signing job gets it. In the repository's settings, under **Environments**, make `android-release` and give it:
+
+  | Environment secret | What it is |
+  | --- | --- |
+  | `CRIA_ANDROID_KEYSTORE` | The keystore file, base64-encoded (`base64 -w0 release.jks`) |
+  | `CRIA_ANDROID_KEYSTORE_PASSWORD` | The keystore's password |
+  | `CRIA_ANDROID_KEY_ALIAS` | The key's name in the keystore |
+  | `CRIA_ANDROID_KEY_PASSWORD` | The key's password |
+
+  **Before the key goes in**, narrow who can reach it, in this order:
+
+  1. Under the environment's **Deployment branches and tags**, allow only tags named `cria-v*`.
+  2. Add yourself as a **required reviewer**, so each release's signing waits for a yes.
+  3. Make a tag ruleset that lets only maintainers create `cria-v*` tags.
+  4. Only then add the four secrets.
+
+  The workflow can't set or check these: they are settings of the repository. Without them, anyone who can push a branch can write a workflow that names the environment and reads the key.
+
+  Without the keystore secret (a fork, say) the release is made without an APK, and the job says so.
+- **Whose signature it is** is checked before anything is attached: the repository *variable* `CRIA_ANDROID_CERT_SHA256` holds the SHA-256 of the key's certificate (`keytool -list -v -keystore release.jks`, or what the job prints as "Signed by the certificate"). It is no secret. A release signed by any other key fails instead of being published.
+- **Firebase**: the repository secret `CRIA_ANDROID_GOOGLE_SERVICES`, optional, is the content of the project's `google-services.json`, for the build job. Without it the APK has no push notifications.
+- **What the signature says**: which key signed the APK, not what went into it. The build's libraries and plugins are fetched by version and not yet checked against recorded hashes (Gradle's dependency verification, a tracked follow-up). Until that is in, a release's APK is as trustworthy as what the build downloaded.
+- **Keep the key.** Android installs an update only over an app signed with the same key. A lost key means every phone has to uninstall and install anew. Make one with `keytool -genkeypair -keystore release.jks -alias cria -keyalg RSA -keysize 4096 -validity 10000`, and keep the file and its passwords somewhere safe outside the repository. Git ignores `*.jks` and `*.keystore` in `web-next/android`.
+- **Signing a build of your own**: Gradle signs a release when the environment names a keystore, `CRIA_KEYSTORE_FILE` (its path), `CRIA_KEYSTORE_PASSWORD`, `CRIA_KEY_ALIAS` and `CRIA_KEY_PASSWORD`, then `./gradlew assembleRelease -PcriaVersionName=1.2.3 -PcriaVersionCode=1020399`. Without them `assembleRelease` leaves an unsigned APK, which no phone installs.
 
 ## A server on your computer
 

@@ -19,6 +19,7 @@ package cria
 import (
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -87,4 +88,77 @@ func TestVersion(t *testing.T) {
 			t.Errorf("Version(%q) = %q, %q; want %q, %q", tt.build, c, v, tt.cria, tt.vikunja)
 		}
 	}
+}
+
+// The Android app's version code decides whether a phone takes an APK as an
+// update: each release has to be above every release and beta before it, and
+// a code that was once too high can't be taken back.
+func TestAPKVersionCode(t *testing.T) {
+	code := func(t *testing.T, tag string) (int, error) {
+		t.Helper()
+		cmd := exec.CommandContext(t.Context(), "../../.github/cria/ci.sh", "apk-version-code")
+		cmd.Env = append(os.Environ(), "TAG="+tag)
+		out, err := cmd.Output()
+		if err != nil {
+			return 0, err
+		}
+		return strconv.Atoi(strings.TrimSpace(string(out)))
+	}
+
+	t.Run("the numbers", func(t *testing.T) {
+		for tag, want := range map[string]int{
+			"cria-v0.5.0-beta.1":  50001,
+			"cria-v0.5.0-beta.98": 50098,
+			"cria-v0.5.0":         50099,
+			"cria-v0.5.1":         50199,
+			"cria-v0.10.0":        100099,
+			"cria-v1.0.0":         1000099,
+			"cria-v12.34.56":      12345699,
+		} {
+			got, err := code(t, tag)
+			if err != nil {
+				t.Errorf("%s: %v", tag, err)
+			} else if got != want {
+				t.Errorf("%s: got %d, want %d", tag, got, want)
+			}
+		}
+	})
+
+	t.Run("each is above the one before", func(t *testing.T) {
+		inOrder := []string{
+			"cria-v0.4.9", "cria-v0.5.0-beta.1", "cria-v0.5.0-beta.2", "cria-v0.5.0",
+			"cria-v0.5.1-beta.1", "cria-v0.5.1", "cria-v0.6.0-beta.1", "cria-v0.99.99",
+			"cria-v1.0.0-beta.1", "cria-v1.0.0",
+		}
+		last := 0
+		for _, tag := range inOrder {
+			got, err := code(t, tag)
+			if err != nil {
+				t.Fatalf("%s: %v", tag, err)
+			}
+			if got <= last {
+				t.Errorf("%s has %d, not above %d before it", tag, got, last)
+			}
+			last = got
+		}
+		// What Android takes at most.
+		if last > 2100000000 {
+			t.Errorf("%d is more than Android takes", last)
+		}
+	})
+
+	t.Run("a tag without a number is refused", func(t *testing.T) {
+		for _, tag := range []string{
+			"cria-v0.5.0-beta.0", "cria-v0.5.0-beta.99", "cria-v0.100.0", "cria-v0.5.100",
+			"cria-v2001.0.0",
+			// Two tags may not come to one number.
+			"cria-v0.08.09", "cria-v0.5.0-beta.01", "cria-v00.5.0", "cria-v0.5.00",
+			"cria-v99999999999999999999.0.0", "cria-v0.18446744073709551616.0",
+			"cria-v0.5.0-beta.18446744073709551617", "v0.5.0", "cria-v0.5", "cria-v0.5.0-rc.1", "",
+		} {
+			if got, err := code(t, tag); err == nil {
+				t.Errorf("%q got the code %d", tag, got)
+			}
+		}
+	})
 }
