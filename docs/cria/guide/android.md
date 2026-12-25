@@ -13,7 +13,9 @@ A home screen widget may come later.
 
 ## Signing in
 
-Point the app at your Cria server's address and sign in as you would on the web. Your server needs to be reachable from wherever your phone is. See [Remote access](/self-hosting/remote-access).
+On its first start the app asks for your Cria server's address. Signing in then happens on your server's own page, which opens in your phone's browser: sign in there as you would on the web, agree that the app may use your account, and you are back in the app, signed in. The app stays signed in until it has gone unused for about a month.
+
+Your server needs to be reachable from wherever your phone is, and over `https`: the app does not talk plain `http`. See [Remote access](/self-hosting/remote-access).
 
 ## Building it yourself
 

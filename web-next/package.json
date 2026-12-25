@@ -14,6 +14,8 @@
     "build": "vite build",
     "build:app": "VITE_CRIA_APP=1 vite build",
     "preview:app": "VITE_CRIA_APP=1 vite preview --host 127.0.0.1 --port 3479",
+    "app:sync": "pnpm run build:app && cap sync android",
+    "app:apk": "pnpm run app:sync && cd android && ./gradlew assembleDebug",
     "preview": "vite preview",
     "lint": "eslint 'src/**/*.{ts,vue}' 'e2e/**/*.ts' '*.{ts,js}'",
     "lint:fix": "pnpm run lint --fix",
@@ -24,6 +26,9 @@
     "e2e": "playwright test"
   },
   "dependencies": {
+    "@capacitor/app": "9.0.3",
+    "@capacitor/browser": "9.0.3",
+    "@capacitor/core": "9.2.1",
     "@fontsource-variable/plus-jakarta-sans": "5.3.1",
     "@tanstack/vue-query": "5.108.7",
     "@tiptap/core": "3.35.2",
@@ -37,6 +42,8 @@
     "vue-router": "5.7.1"
   },
   "devDependencies": {
+    "@capacitor/android": "9.2.1",
+    "@capacitor/cli": "9.2.1",
     "@eslint/js": "10.0.1",
     "@hey-api/openapi-ts": "0.99.0",
     "@playwright/test": "1.66.0",

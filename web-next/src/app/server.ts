@@ -52,6 +52,17 @@ export function readAddress(typed: string): string | null {
 	return (address.origin + address.pathname).replace(/\/+$/, '')
 }
 
+/**
+ * Whether a page can ask a server at an address at all. A page that came
+ * over https, as the app's own do, is kept away from plain http by the
+ * browser inside it; only the device itself is an exception, which is how
+ * a debug build reaches a server on the developer's computer.
+ */
+export function withinReach(address: string, page: URL = new URL(window.location.href)): boolean {
+	const at = new URL(address)
+	return page.protocol !== 'https:' || at.protocol === 'https:' || at.hostname === 'localhost' || at.hostname === '127.0.0.1'
+}
+
 /** What asking a server who it is came to. */
 export type ServerCheck =
 	| 'cria'

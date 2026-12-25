@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest'
-import {checkServer, readAddress} from '@/app/server'
+import {checkServer, readAddress, withinReach} from '@/app/server'
 
 describe('an address as someone types it', () => {
 	it('is https unless it says otherwise', () => {
@@ -19,6 +19,28 @@ describe('an address as someone types it', () => {
 		for (const typed of ['', '   ', 'two words', 'ftp://example.com', 'vikunja-cria://x', 'javascript:alert(1)', 'https://', 'https://someone:secret@example.com']) {
 			expect(readAddress(typed), typed).toBeNull()
 		}
+	})
+})
+
+describe('what a page can reach', () => {
+	const app = new URL('https://localhost/server')
+	const browser = new URL('http://127.0.0.1:3479/server')
+
+	it('is https only, from the app\'s own pages', () => {
+		expect(withinReach('https://cria.example.com', app)).toBe(true)
+		expect(withinReach('http://cria.example.com', app)).toBe(false)
+		expect(withinReach('http://192.168.1.5:3456', app)).toBe(false)
+		expect(withinReach('http://localhost.example.com', app)).toBe(false)
+	})
+
+	it('includes the device itself over plain http', () => {
+		expect(withinReach('http://localhost:3456', app)).toBe(true)
+		expect(withinReach('http://127.0.0.1:3456', app)).toBe(true)
+	})
+
+	it('is anything, from a page that came over plain http itself', () => {
+		expect(withinReach('http://192.168.1.5:3456', browser)).toBe(true)
+		expect(withinReach('https://cria.example.com', browser)).toBe(true)
 	})
 })
 

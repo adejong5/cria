@@ -23,3 +23,9 @@ createApp(App)
 	.use(router)
 	.use(VueQueryPlugin, {queryClient})
 	.mount('#app')
+
+if (IN_APP) {
+	// After the router has a first page to show: a link the app was started
+	// with leads on from there.
+	void (await import('@/app/shell')).setupShell(router)
+}

@@ -29,7 +29,7 @@
 <script setup lang="ts">
 import {ref} from 'vue'
 import {useRouter} from 'vue-router'
-import {checkServer, readAddress, serverAddress, setServerAddress} from '@/app/server'
+import {checkServer, readAddress, serverAddress, setServerAddress, withinReach} from '@/app/server'
 import {forgetSignIn} from '@/app/signIn'
 import {setupClient} from '@/client/http'
 import CButton from '@/components/ui/CButton.vue'
@@ -48,6 +48,10 @@ async function submit() {
 	const address = readAddress(typed.value)
 	if (address === null) {
 		problem.value = 'This is not an address. It looks like cria.example.com.'
+		return
+	}
+	if (!withinReach(address)) {
+		problem.value = 'The app reaches a server only over https, and this address is plain http. Give the https address of your server.'
 		return
 	}
 	busy.value = true

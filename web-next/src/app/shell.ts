@@ -1,0 +1,79 @@
+import {App} from '@capacitor/app'
+import {Browser} from '@capacitor/browser'
+import {Capacitor} from '@capacitor/core'
+import type {Router} from 'vue-router'
+import {openOutsideWith} from '@/app/outside'
+import {APP_LINK} from '@/app/signIn'
+
+/**
+ * What the Android app does that a page in a browser can't: open the
+ * server's site in a browser on top of the app, be opened by the link that
+ * a sign-in comes back with, and answer the device's back button. Loaded
+ * by the app build alone, and at work only inside the app: the same build
+ * run in a browser (development, the end-to-end tests) has none of it.
+ */
+
+/**
+ * The page of the app that a link into the app leads to, with what the
+ * link carries. Null for a link that is not the app's own.
+ */
+export function pageOf(link: string): string | null {
+	let read: URL
+	let own: URL
+	try {
+		read = new URL(link)
+		own = new URL(APP_LINK)
+	} catch {
+		return null
+	}
+	// `vikunja-cria://signed-in?code=…`: what a browser calls the host is the page.
+	if (read.protocol !== own.protocol || read.host !== own.host || (read.pathname !== '' && read.pathname !== '/')) {
+		return null
+	}
+	return `/${own.host}${read.search}`
+}
+
+/**
+ * What the device's back button does: back a page, and from the first page
+ * out of the app, which stays as it is. Capacitor leaves the button to
+ * whoever listens for it.
+ */
+export function goBack(canGoBack: boolean, history: Pick<History, 'back'>, minimize: () => unknown): void {
+	if (canGoBack) {
+		history.back()
+	} else {
+		minimize()
+	}
+}
+
+/** Sets the app's shell up. Once, when the app starts. */
+export async function setupShell(router: Pick<Router, 'replace'>): Promise<void> {
+	if (!Capacitor.isNativePlatform()) {
+		return
+	}
+
+	// The server's site opens in a browser tab on top of the app, with the
+	// person's own browser behind it: its sign-ins and its password manager.
+	openOutsideWith(address => {
+		void Browser.open({url: address})
+	})
+
+	// One link is followed once: Android may hand over the link the app
+	// was started with a second time.
+	let followed = ''
+	const follow = (link: string | undefined) => {
+		const page = link === undefined ? null : pageOf(link)
+		if (page === null || link === followed) {
+			return
+		}
+		followed = link ?? ''
+		// The browser the sign-in happened in has done its part.
+		void Browser.close().catch(() => undefined)
+		void router.replace(page)
+	}
+
+	await App.addListener('appUrlOpen', ({url}) => follow(url))
+	await App.addListener('backButton', ({canGoBack}) => goBack(canGoBack, window.history, () => void App.minimizeApp()))
+	// Closed while the browser was open, the app is started by the link.
+	follow((await App.getLaunchUrl())?.url)
+}
