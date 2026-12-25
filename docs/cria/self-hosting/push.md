@@ -76,7 +76,7 @@ An app is built for one Firebase project and can be reached by that project's se
 
 ### How the app subscribes
 
-The app tells the server its registration token, the name Firebase knows that copy of the app by. Saying a token proves nothing, so the server sends a code to it through Firebase, and saves the subscription when the app sends the code back: only the phone with that token gets the code. So nobody who has learnt someone's token can have their own notifications shown on that phone, or keep its owner from subscribing. When another person signs in on the phone, the subscription moves to them the same way.
+The app tells the server its registration token, the name Firebase knows that copy of the app by. Saying a token proves nothing, so the server sends a code to it through Firebase, and saves the subscription when the app sends the code back: only the phone with that token gets the code. So nobody who has learnt someone's token can have their own notifications shown on that phone. Codes are limited: one person gets one every ten seconds and three for one phone in ten minutes, and one phone is sent twenty in ten minutes whoever asks, so that asking for a phone that isn't yours neither floods it nor, short of many accounts doing it together, keeps its owner from subscribing. When another person signs in on the phone, the subscription moves to them the same way.
 
 ### What is sent through Firebase
 

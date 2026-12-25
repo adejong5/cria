@@ -93,11 +93,13 @@ func TestSubscribeDevice(t *testing.T) {
 			assert.Len(t, f.Codes(t, token), 1)
 		})
 
-		t.Run("nor by someone else for the same phone", func(t *testing.T) {
-			_, _, err := push.SubscribeDevice(context.Background(), stranger, sessionOf(stranger), &push.NewDevice{Token: token})
-			var tooSoon *push.ErrConfirmTooSoon
-			require.ErrorAs(t, err, &tooSoon)
-			assert.Len(t, f.Codes(t, token), 1)
+		t.Run("someone else asking for the same phone takes nothing from its owner", func(t *testing.T) {
+			_, pending, err := push.SubscribeDevice(context.Background(), stranger, sessionOf(stranger), &push.NewDevice{Token: token})
+			require.NoError(t, err)
+			assert.True(t, pending)
+			// The stranger's code went to the phone, where it subscribes nothing
+			// (below); the owner's own is as good as before.
+			assert.Len(t, f.Codes(t, token), 2)
 		})
 
 		t.Run("anything but the code subscribes nothing", func(t *testing.T) {
@@ -141,7 +143,7 @@ func TestSubscribeDevice(t *testing.T) {
 			require.NotNil(t, again)
 			assert.Equal(t, subscriptions(t, owner)[0].ID, again.ID)
 			assert.Equal(t, "The same phone", again.Label)
-			assert.Len(t, f.Codes(t, token), 1)
+			assert.Len(t, f.Codes(t, token), 2, "the owner's, and the stranger's from before: no new one")
 		})
 	})
 
@@ -169,6 +171,41 @@ func TestSubscribeDevice(t *testing.T) {
 		require.NoError(t, err)
 		_, err = push.ConfirmDevice(owner, second, &push.DeviceCode{Token: "token-second-phone", Code: other})
 		require.NoError(t, err)
+	})
+
+	t.Run("one person has a few codes sent to one phone, and no more", func(t *testing.T) {
+		push.AllowConfirm()
+		var tooSoon *push.ErrConfirmTooSoon
+		for range 3 {
+			_, _, err := push.SubscribeDevice(context.Background(), stranger, sessionOf(stranger), &push.NewDevice{Token: "token-pestered"})
+			require.NoError(t, err)
+			push.TenSecondsLater(stranger)
+		}
+		_, _, err := push.SubscribeDevice(context.Background(), stranger, sessionOf(stranger), &push.NewDevice{Token: "token-pestered"})
+		require.ErrorAs(t, err, &tooSoon)
+		assert.Len(t, f.Codes(t, "token-pestered"), 3)
+
+		// Refused, it counted against nothing: another phone is to be had at once.
+		_, _, err = push.SubscribeDevice(context.Background(), stranger, sessionOf(stranger), &push.NewDevice{Token: "token-their-own"})
+		require.NoError(t, err)
+		// And the phone's owner is not kept from it.
+		_, pending, err := push.SubscribeDevice(context.Background(), owner, sessionOf(owner), &push.NewDevice{Token: "token-pestered"})
+		require.NoError(t, err)
+		assert.True(t, pending)
+	})
+
+	t.Run("one phone is sent only so many codes, whoever asks", func(t *testing.T) {
+		push.AllowConfirm()
+		t.Cleanup(push.CodesToOnePhone(2))
+		var tooSoon *push.ErrConfirmTooSoon
+		_, _, err := push.SubscribeDevice(context.Background(), owner, sessionOf(owner), &push.NewDevice{Token: "token-of-many"})
+		require.NoError(t, err)
+		_, _, err = push.SubscribeDevice(context.Background(), stranger, sessionOf(stranger), &push.NewDevice{Token: "token-of-many"})
+		require.NoError(t, err)
+		push.TenSecondsLater(owner)
+		_, _, err = push.SubscribeDevice(context.Background(), owner, sessionOf(owner), &push.NewDevice{Token: "token-of-many"})
+		require.ErrorAs(t, err, &tooSoon)
+		assert.Len(t, f.Codes(t, "token-of-many"), 2)
 	})
 
 	t.Run("asked for many times at once, one code is sent", func(t *testing.T) {

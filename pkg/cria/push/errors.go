@@ -119,12 +119,13 @@ func (err *ErrNeedsSession) HTTPError() web.HTTPError {
 	return web.HTTPError{HTTPCode: http.StatusForbidden, Code: ErrCodeNeedsSession, Message: err.Error()}
 }
 
-// ErrConfirmTooSoon is a code asked for right after another: each one makes
-// the server send a message through Firebase.
+// ErrConfirmTooSoon is a code asked for right after another, or after too
+// many for one phone: each one makes the server send a message through
+// Firebase.
 type ErrConfirmTooSoon struct{}
 
 func (*ErrConfirmTooSoon) Error() string {
-	return "a code was just sent to the app: wait a few seconds"
+	return "a code was just sent to the app, or too many were: wait, and try again"
 }
 
 // HTTPError holds the http error description

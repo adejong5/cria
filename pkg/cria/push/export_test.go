@@ -86,3 +86,17 @@ func OverdueMessage(event *OverdueEvent) (*Message, error) {
 func AllowConfirm() {
 	_ = keyvalue.DelPrefix("cria_push_confirm_asked_")
 }
+
+// TenSecondsLater lets the user ask for a code again, as when ConfirmEvery
+// has passed: what was sent to each phone is still counted.
+func TenSecondsLater(userID int64) {
+	_ = keyvalue.Del(askedKey(userID))
+}
+
+// CodesToOnePhone sets how many codes all users together may have sent to
+// one phone, and returns the way back.
+func CodesToOnePhone(most int64) (restore func()) {
+	old := codesToOnePhone
+	codesToOnePhone = most
+	return func() { codesToOnePhone = old }
+}
