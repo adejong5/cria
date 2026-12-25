@@ -97,12 +97,12 @@ const account = computed(() => {
 	const {username = '', name = ''} = user.value ?? {}
 	return name && name !== username ? `${username} (${name})` : username
 })
-// Read from the address as it is now: an app that asks again in the same
-// tab is answered for what it asks then, not for what it asked first.
 // Inside another page, that page could put the button under a finger. The
 // server tells browsers not to show the app that way; this is for when
 // something in between dropped what it said.
 const framed = window.top !== window.self
+// Read from the address as it is now: an app that asks again in the same
+// tab is answered for what it asks then, not for what it asked first.
 const read = computed(() => framed ? 'This page can\'t be used inside another page. Open it by itself.' : readAppRequest(route.query))
 const request = computed(() => typeof read.value === 'string' ? null : read.value)
 const refused = computed(() => typeof read.value === 'string' ? read.value : '')

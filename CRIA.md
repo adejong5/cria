@@ -71,6 +71,7 @@ removed, and for example `go.mod`, a test and the generated client.
 | `pkg/modules/dump/dump.go` | Six `// cria:` lines: the config file and the environment are in a dump only when `CriaWithSettings` (`cria_dump.go` beside it) is set, by `--with-config`, and the log says which it was |
 | `pkg/modules/dump/restore.go` | One `// cria:` line: a task's `percent_done` is among the float columns a restore reads back, so that a dump restores on PostgreSQL. Upstream bug, carried here (tested in `cria_restore_floats_test.go` beside it) |
 | `pkg/caldavtests/crud_test.go` | One test compares a round trip without the answer's timestamp. Upstream test fix, carried here; no `// cria:` mark |
+| `frontend/src/views/user/OAuthAuthorize.vue` | One `// cria:` line: served under `/classic`, the stock app's page for signing an app in hands the request to Cria's own (`web-next/src/pages/auth/AppSignInPage.vue`), which asks the person first. The stock page gives a code as soon as it is opened |
 | `frontend/src/client/generated/` | Regenerated, so it holds Cria's operations too. At a sync, regenerate it and never merge it by hand |
 | `pkg/migration/migration.go` | `// cria:` lines in `AddPluginMigrations` and `initSchema`, so fresh installs create plugin and Cria tables (`cria_plugins.go`). Upstream bug, carried here because upstream isn't taking PRs. |
 

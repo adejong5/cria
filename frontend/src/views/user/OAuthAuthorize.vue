@@ -44,6 +44,9 @@ const requiredParams = [
 const q = (v: unknown) => typeof v === 'string' ? v : undefined
 
 async function authorize() {
+	// cria: served under /classic, this page gives no code: Cria's own page asks the person first (web-next AppSignInPage.vue).
+	if (import.meta.env.BASE_URL !== '/') return window.location.replace('/oauth/authorize' + window.location.search)
+
 	// Validate required query parameters
 	const missing = requiredParams.filter(p => !route.query[p])
 	if (missing.length > 0) {
