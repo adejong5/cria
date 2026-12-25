@@ -54,16 +54,26 @@ public class ActionReceiver extends BroadcastReceiver {
         });
     }
 
+    /**
+     * Said to have failed, so it may not go through after all: the request
+     * is ended, and none is begun any more.
+     */
+    private static CriaApi.Outcome givenUp(CriaApi api, Future<CriaApi.Outcome> asked) {
+        api.giveUp();
+        asked.cancel(true);
+        return CriaApi.Outcome.FAILED;
+    }
+
     private static void answer(Context app, CriaApi api, Future<CriaApi.Outcome> asked, PushMessage message, String button) {
         CriaApi.Outcome outcome;
         try {
             outcome = asked.get(BUDGET_SECONDS, TimeUnit.SECONDS);
-        } catch (TimeoutException | InterruptedException | ExecutionException e) {
-            // Said to have failed, so it may not go through after all:
-            // the request is ended, and none is begun any more.
-            api.giveUp();
-            asked.cancel(true);
-            outcome = CriaApi.Outcome.FAILED;
+        } catch (InterruptedException e) {
+            // Whoever interrupted still finds the thread interrupted.
+            Thread.currentThread().interrupt();
+            outcome = givenUp(api, asked);
+        } catch (TimeoutException | ExecutionException e) {
+            outcome = givenUp(api, asked);
         }
         if (outcome == CriaApi.Outcome.OK) {
             Notes.dismiss(app, message);

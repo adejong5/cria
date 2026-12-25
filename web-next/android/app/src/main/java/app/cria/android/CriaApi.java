@@ -1,6 +1,8 @@
 package app.cria.android;
 
 import java.io.IOException;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import okhttp3.Call;
 import okhttp3.MediaType;
 import okhttp3.OkHttpClient;
@@ -140,35 +142,36 @@ public final class CriaApi {
         }
     }
 
-    private static RequestBody json(JSONObject object) {
-        return RequestBody.create(object.toString(), JSON);
+    /**
+     * A JSON object of names and their values, in turn, as text. The values
+     * here are text, whole numbers and true: none that JSON has no way to
+     * write, so making it cannot fail.
+     */
+    private static String object(Object... pairs) {
+        Map<String, Object> fields = new LinkedHashMap<>();
+        for (int i = 0; i + 1 < pairs.length; i += 2) {
+            fields.put((String) pairs[i], pairs[i + 1]);
+        }
+        return new JSONObject(fields).toString();
+    }
+
+    private static RequestBody json(Object... pairs) {
+        return RequestBody.create(object(pairs), JSON);
     }
 
     /** Checks a task off, as the person the push was for. */
     public Outcome done(long task, long as) {
-        try {
-            return outcomeOf(as, "PATCH", "/tasks/" + task, RequestBody.create(new JSONObject().put("done", true).toString(), MERGE_PATCH));
-        } catch (JSONException e) {
-            return Outcome.FAILED;
-        }
+        return outcomeOf(as, "PATCH", "/tasks/" + task, RequestBody.create(object("done", true), MERGE_PATCH));
     }
 
     /** Reminds of a task again, in so many minutes. */
     public Outcome snooze(long task, int minutes, long as) {
-        try {
-            return outcomeOf(as, "POST", "/tasks/" + task + "/snooze", json(new JSONObject().put("minutes", minutes)));
-        } catch (JSONException e) {
-            return Outcome.FAILED;
-        }
+        return outcomeOf(as, "POST", "/tasks/" + task + "/snooze", json("minutes", minutes));
     }
 
     /** Marks a notification as read in the app's list. */
     public Outcome read(long notification, long as) {
-        try {
-            return outcomeOf(as, "PUT", "/notifications/" + notification, json(new JSONObject().put("read", true)));
-        } catch (JSONException e) {
-            return Outcome.FAILED;
-        }
+        return outcomeOf(as, "PUT", "/notifications/" + notification, json("read", true));
     }
 
     /** How subscribing to pushes went. */
@@ -186,7 +189,7 @@ public final class CriaApi {
     /** Tells the server the app's registration token: see pkg/cria/push/fcm.go for what follows. */
     public Subscribing subscribe(String token, String label) {
         try {
-            Answer answer = send(ANYONE, "POST", "/push/devices", json(new JSONObject().put("token", token).put("label", label)));
+            Answer answer = send(ANYONE, "POST", "/push/devices", json("token", token, "label", label));
             if (answer.status == 200) {
                 return new JSONObject(answer.body).optBoolean("subscribed", false) ? Subscribing.ON : Subscribing.CODE_SENT;
             }
@@ -204,10 +207,6 @@ public final class CriaApi {
 
     /** Sends back the code the server sent to the token, as whoever is signed in. */
     public Outcome confirm(String token, String code) {
-        try {
-            return outcomeOf(ANYONE, "POST", "/push/devices/confirm", json(new JSONObject().put("token", token).put("code", code)));
-        } catch (JSONException e) {
-            return Outcome.FAILED;
-        }
+        return outcomeOf(ANYONE, "POST", "/push/devices/confirm", json("token", token, "code", code));
     }
 }

@@ -64,13 +64,7 @@ final class PushStore implements PushMemory {
 
     @Override
     public void setToken(String token) {
-        SharedPreferences.Editor editor = prefs.edit();
-        if (token == null) {
-            editor.remove("token");
-        } else {
-            editor.putString("token", token);
-        }
-        editor.apply();
+        keep("token", token);
     }
 
     /** The token the server has as this app's subscription, or null: the server knows of no other. */
@@ -81,11 +75,16 @@ final class PushStore implements PushMemory {
 
     @Override
     public void setSubscribed(String token) {
+        keep("subscribed", token);
+    }
+
+    /** Keeps a value, or nothing under that name for null. */
+    private void keep(String name, String value) {
         SharedPreferences.Editor editor = prefs.edit();
-        if (token == null) {
-            editor.remove("subscribed");
+        if (value == null) {
+            editor.remove(name);
         } else {
-            editor.putString("subscribed", token);
+            editor.putString(name, value);
         }
         editor.apply();
     }

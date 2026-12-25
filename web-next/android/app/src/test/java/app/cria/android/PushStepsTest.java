@@ -7,8 +7,13 @@ import static org.junit.Assert.assertTrue;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import mockwebserver3.Dispatcher;
 import mockwebserver3.MockResponse;
 import mockwebserver3.MockWebServer;
 import mockwebserver3.RecordedRequest;
@@ -141,22 +146,41 @@ public class PushStepsTest {
         assertEquals("token-1", store.token());
     }
 
+    /**
+     * Has the server hold its answer to the next request until told, runs
+     * the step that asks it, and leaves once the request has arrived: in
+     * that order whatever the machine's speed. Fails when leaving waits for
+     * the request, which it must not.
+     */
+    private void leavesWhileTheServerIsAsked(Runnable step, MockResponse answer) throws Exception {
+        CountDownLatch arrived = new CountDownLatch(1);
+        CountDownLatch answered = new CountDownLatch(1);
+        server.setDispatcher(new Dispatcher() {
+            @Override
+            public MockResponse dispatch(RecordedRequest request) throws InterruptedException {
+                arrived.countDown();
+                answered.await();
+                return answer;
+            }
+        });
+        ExecutorService threads = Executors.newFixedThreadPool(2);
+        try {
+            Future<?> asking = threads.submit(step);
+            assertTrue("the request never arrived", arrived.await(10, TimeUnit.SECONDS));
+            // The server has not answered: leaving goes through all the same.
+            assertTrue(threads.submit(steps::leave).get(10, TimeUnit.SECONDS));
+            answered.countDown();
+            asking.get(10, TimeUnit.SECONDS);
+        } finally {
+            answered.countDown();
+            threads.shutdownNow();
+        }
+    }
+
     @Test
     public void keepsNothingOfAnAnswerThatComesAfterThePhoneLeft() throws Exception {
         steps.want();
-        // The server takes its time; the phone leaves meanwhile.
-        server.enqueue(new MockResponse.Builder().code(200).headersDelay(400, TimeUnit.MILLISECONDS).body("{\"subscribed\":true}").build());
-        Thread asking = new Thread(() -> steps.subscribe("token-1"));
-        asking.start();
-        long deadline = System.currentTimeMillis() + 5000;
-        while (server.getRequestCount() < 2 && System.currentTimeMillis() < deadline) {
-            Thread.sleep(5);
-        }
-        // Leaving doesn't wait for the request.
-        long before = System.currentTimeMillis();
-        assertTrue(steps.leave());
-        assertTrue(System.currentTimeMillis() - before < 300);
-        asking.join();
+        leavesWhileTheServerIsAsked(() -> steps.subscribe("token-1"), answer(200, "{\"subscribed\":true}"));
 
         assertFalse(store.wanted());
         assertNull(store.token());
@@ -168,15 +192,7 @@ public class PushStepsTest {
     public void keepsNothingOfACodeSentBackAfterThePhoneLeft() throws Exception {
         steps.want();
         store.setToken("token-1");
-        server.enqueue(new MockResponse.Builder().code(200).headersDelay(400, TimeUnit.MILLISECONDS).body("{}").build());
-        Thread confirming = new Thread(() -> steps.confirm("c0de"));
-        confirming.start();
-        long deadline = System.currentTimeMillis() + 5000;
-        while (server.getRequestCount() < 2 && System.currentTimeMillis() < deadline) {
-            Thread.sleep(5);
-        }
-        steps.leave();
-        confirming.join();
+        leavesWhileTheServerIsAsked(() -> steps.confirm("c0de"), answer(200, "{}"));
 
         assertNull(store.subscribed());
         assertEquals(0, said.get());
