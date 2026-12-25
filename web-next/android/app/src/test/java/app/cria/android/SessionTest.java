@@ -23,7 +23,6 @@ import org.junit.Test;
 
 public class SessionTest {
 
-    /** What a phone keeps, in memory. */
     /**
      * A store that fails as the phone's does (PrefsStore, on Android's
      * SharedPreferences): a write changes what the running app sees first,
