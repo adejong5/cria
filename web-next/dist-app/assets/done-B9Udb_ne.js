@@ -1,0 +1,1 @@
+import{ni as e,nt as t}from"./index-CWBXk73Q.js";async function n(n,r,i){e().signedIn.value?(await n.replace(`/`),t().show(i)):await n.replace({name:`login`,query:{notice:r}})}export{n as t};

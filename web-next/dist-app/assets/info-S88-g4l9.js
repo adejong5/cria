@@ -1,0 +1,1 @@
+import{Ki as e,vi as t}from"./index-CWBXk73Q.js";var n={queryKey:[`info`],queryFn:async()=>(await t()).data,staleTime:3e5};function r(){return e(n)}function i(e){return e.getQueryData(n.queryKey)}function a(e){return e.fetchQuery(n)}export{i as n,r,a as t};

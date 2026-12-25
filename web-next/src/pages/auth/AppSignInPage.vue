@@ -54,7 +54,7 @@
 </template>
 
 <script setup lang="ts">
-import {computed, ref} from 'vue'
+import {ref} from 'vue'
 import {useRoute} from 'vue-router'
 import {oauthAuthorize} from '@/client/generated/sdk.gen'
 import {sayProblem} from '@/client/problem'
@@ -71,7 +71,7 @@ const {name} = useSession()
 const read = readAppRequest(useRoute().query)
 const request = typeof read === 'string' ? null : read
 const refused = typeof read === 'string' ? read : ''
-const heading = computed(() => request?.asker === 'app' ? 'Sign in to the app?' : 'Sign in to a program?')
+const heading = request?.asker === 'app' ? 'Sign in to the app?' : 'Sign in to a program?'
 
 const busy = ref(false)
 const problem = ref('')

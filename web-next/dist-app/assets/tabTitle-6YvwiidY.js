@@ -1,0 +1,1 @@
+import{Ea as e,Ui as t}from"./index-CWBXk73Q.js";function n(n){let r=t();e(()=>{let e=n();r.currentRoute.value.name!==`task`&&e&&(document.title=`${e} · Cria`)})}export{n as t};

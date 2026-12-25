@@ -1,0 +1,1 @@
+import{ft as e,ht as t,na as n,ni as r}from"./index-CWBXk73Q.js";function i(){let{user:i}=r(),a=t(),o=n(()=>new Map((a.data.value??[]).map(e=>[e.id,e])));return{names:n(()=>new Map((a.data.value??[]).filter(e=>e.id!==i.value?.settings?.default_project_id).map(e=>[e.id,e.title??``]))),mayCheck:t=>e(o.value.get(t.task.project_id??0))}}export{i as t};
