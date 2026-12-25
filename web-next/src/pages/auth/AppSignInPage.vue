@@ -25,26 +25,15 @@
 				{{ words.back }}
 			</a>
 		</template>
-		<template v-else-if="request">
-			<!-- Which account it is has to be seen before it is given: nothing is offered until it is known. -->
-			<p v-if="user">
+		<!-- Which account it is has to be seen before it is given: nothing is offered until it is known. -->
+		<PersonGate
+			v-else-if="request"
+			:needed="true"
+		>
+			<p>
 				{{ words.who }} asks to use Cria as
 				<strong class="font-semibold break-all">{{ account }}</strong>.
 				It will be able to see and change everything you can.
-			</p>
-			<p
-				v-else-if="userFailed"
-				class="text-sm text-danger"
-				role="alert"
-			>
-				Who is signed in here couldn't be loaded, so nothing can be signed in. Load the page again.
-			</p>
-			<p
-				v-else
-				class="text-muted"
-				role="status"
-			>
-				One moment…
 			</p>
 			<p class="text-sm text-muted">
 				Only go on if you started this from {{ words.it }} yourself, just now.
@@ -60,7 +49,6 @@
 				<CButton
 					look="primary"
 					:busy="busy"
-					:disabled="!user"
 					@click="allow"
 				>
 					{{ words.yes }}
@@ -72,7 +60,7 @@
 					Don't sign in
 				</CButton>
 			</div>
-		</template>
+		</PersonGate>
 	</div>
 </template>
 
@@ -83,6 +71,7 @@ import {oauthAuthorize} from '@/client/generated/sdk.gen'
 import {sayProblem} from '@/client/problem'
 import {backToApp, readAppRequest} from '@/auth/appSignIn'
 import {useSession} from '@/auth/session'
+import PersonGate from '@/components/PersonGate.vue'
 import CButton from '@/components/ui/CButton.vue'
 
 // An app sent the browser here to be signed in (auth/appSignIn.ts). The
@@ -90,7 +79,7 @@ import CButton from '@/components/ui/CButton.vue'
 // is given to the app until they say so here: a link to this page could be
 // made by anyone, and opened by a tap on it.
 
-const {user, userFailed} = useSession()
+const {user} = useSession()
 const route = useRoute()
 /** The account by its username, which is its own alone, with the name beside it when it has another. */
 const account = computed(() => {
