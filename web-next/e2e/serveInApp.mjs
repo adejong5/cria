@@ -19,16 +19,16 @@ const kept = path.join(path.dirname(fileURLToPath(import.meta.url)), '.run', 'in
 const key = path.join(kept, 'key.pem')
 const cert = path.join(kept, 'cert.pem')
 
+// A new one each time: one left by an earlier run may have run out.
+fs.rmSync(kept, {recursive: true, force: true})
 fs.mkdirSync(kept, {recursive: true})
-if (!fs.existsSync(key) || !fs.existsSync(cert)) {
-	try {
-		execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=localhost', '-addext', 'subjectAltName=DNS:localhost', '-keyout', key, '-out', cert], {stdio: 'ignore'})
-	} catch (error) {
-		// Playwright starts this for every run, whichever tests are run, and
-		// waits for it. Said in words, since the wait says nothing.
-		console.error('The end-to-end tests need the `openssl` program, to make a certificate for https://localhost.', error)
-		process.exit(1)
-	}
+try {
+	execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=localhost', '-addext', 'subjectAltName=DNS:localhost', '-keyout', key, '-out', cert], {stdio: 'ignore'})
+} catch (error) {
+	// Playwright starts this for every run, whichever tests are run, and
+	// waits for it. Said in words, since the wait says nothing.
+	console.error('The end-to-end tests need the `openssl` program, to make a certificate for https://localhost.', error)
+	process.exit(1)
 }
 
 const types = {

@@ -4,5 +4,5 @@
     <background android:drawable="@color/brand" />
     <foreground android:drawable="@drawable/ic_launcher_foreground" />
     <!-- For themed icons, which take the shape and leave the colours. -->
-    <monochrome android:drawable="@drawable/ic_launcher_foreground" />
+    <monochrome android:drawable="@drawable/ic_launcher_monochrome" />
 </adaptive-icon>

@@ -14,12 +14,16 @@ test('from the app\'s own origin, the app signs in and the server lets its reque
 
 	// What the server answered the app's requests with.
 	const answers: {path: string, allowOrigin: string | undefined, allowCredentials: string | undefined}[] = []
-	page.on('response', async response => {
-		if (!response.url().startsWith(`${ADDRESS}/api/`) || (await response.request().allHeaders()).origin !== IN_APP) {
-			return
-		}
-		const headers = await response.allHeaders()
-		answers.push({path: new URL(response.url()).pathname, allowOrigin: headers['access-control-allow-origin'], allowCredentials: headers['access-control-allow-credentials']})
+	// Reading an answer's headers takes a moment: each reading is waited for before the answers are looked at.
+	const reading: Promise<void>[] = []
+	page.on('response', response => {
+		reading.push((async () => {
+			if (!response.url().startsWith(`${ADDRESS}/api/`) || (await response.request().allHeaders()).origin !== IN_APP) {
+				return
+			}
+			const headers = await response.allHeaders()
+			answers.push({path: new URL(response.url()).pathname, allowOrigin: headers['access-control-allow-origin'], allowCredentials: headers['access-control-allow-credentials']})
+		})())
 	})
 	// A request the browser kept from the app shows here: one the server didn't let in.
 	const failed: string[] = []
@@ -59,6 +63,7 @@ test('from the app\'s own origin, the app signs in and the server lets its reque
 	await expect(page.getByRole('button', {name: 'Sign out'})).toBeVisible()
 
 	// Every request of the app was let in, by its origin, and none with the word that credentials may come along.
+	await Promise.all(reading)
 	expect(failed.filter(request => request.includes(`${ADDRESS}/api/`))).toEqual([])
 	expect(answers.map(answer => answer.path)).toEqual(expect.arrayContaining(['/api/v2/cria/info', '/api/v2/oauth/token', '/api/v2/user']))
 	for (const answer of answers) {
