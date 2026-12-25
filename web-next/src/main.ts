@@ -5,6 +5,8 @@ import {IN_APP} from '@/app/mode'
 import {router} from '@/router'
 import {setupClient} from '@/client/http'
 import {onPersonChanged} from '@/auth/session'
+import {readOutside} from '@/client/queries/notifications'
+import {setAppDevice} from '@/notifications/device'
 import {startTheme} from '@/theme/useTheme'
 import '@/styles/main.css'
 
@@ -13,6 +15,8 @@ setupClient()
 if (IN_APP) {
 	// Asked for only here: the build a server serves never loads it.
 	(await import('@/app/signIn')).setupAppSignIn((await import('@/app/native')).keeperHere())
+	// Before anything shows: the settings ask how notifications stand on the phone.
+	setAppDevice(await (await import('@/app/push')).appPushHere())
 }
 
 const queryClient = new QueryClient()
@@ -27,7 +31,11 @@ createApp(App)
 if (IN_APP) {
 	// After the router has a first page to show: a link the app was started
 	// with leads on from there.
-	import('@/app/shell').then(shell => shell.setupShell(router)).catch((error: unknown) => {
+	import('@/app/shell').then(shell => shell.setupShell(router, undefined, opened => {
+		if (opened.notification !== undefined) {
+			void readOutside(queryClient, opened.notification)
+		}
+	})).catch((error: unknown) => {
 		// Without it the back button and the way back from a sign-in don't work.
 		console.error('The app\'s shell could not be set up', error)
 	})

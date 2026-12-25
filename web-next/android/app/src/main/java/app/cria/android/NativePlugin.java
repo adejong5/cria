@@ -1,14 +1,26 @@
 package app.cria.android;
 
+import android.Manifest;
+import android.app.NotificationManager;
+import android.content.Context;
+import android.os.Build;
 import android.util.Log;
 import com.getcapacitor.JSObject;
+import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
+import com.google.android.gms.tasks.Tasks;
+import com.google.firebase.messaging.FirebaseMessaging;
 import java.io.IOException;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import org.json.JSONObject;
 
 /**
@@ -17,8 +29,13 @@ import org.json.JSONObject;
  *
  * Capacitor runs these off the main thread, one at a time.
  */
-@CapacitorPlugin(name = "CriaNative")
+@CapacitorPlugin(
+    name = "CriaNative",
+    permissions = { @Permission(alias = NativePlugin.NOTIFICATIONS, strings = { Manifest.permission.POST_NOTIFICATIONS }) }
+)
 public class NativePlugin extends Plugin {
+
+    static final String NOTIFICATIONS = "notifications";
 
     // Why a call is rejected, for the pages to tell apart (web-next/src/app/native.ts).
     private static final String BAD_CALL = "bad-call";
@@ -58,8 +75,16 @@ public class NativePlugin extends Plugin {
     @PluginMethod
     public void end(PluginCall call) {
         Session session = session();
+        Context context = getContext();
         answered(call, "The sign-in could not be removed from this phone.", () -> {
-            session.end();
+            try {
+                session.end();
+            } finally {
+                // The next person to sign in is asked for themselves, and
+                // sees nothing of this one's, whether or not the phone
+                // forgot the sign-in.
+                Pushes.leave(context);
+            }
             return null;
         });
     }
@@ -122,5 +147,165 @@ public class NativePlugin extends Plugin {
                 call.resolve(answer);
             }
         });
+    }
+
+    // Notifications. See Pushes and MessagingService.
+
+    /** Whether Android lets the app show notifications: "granted", "denied", or "prompt" when the person is yet to be asked. */
+    private String permission() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            // Before Android 13 an app may, until the person turns it off in the settings.
+            return getContext().getSystemService(NotificationManager.class).areNotificationsEnabled() ? "granted" : "denied";
+        }
+        switch (getPermissionState(NOTIFICATIONS)) {
+            case GRANTED:
+                return "granted";
+            case DENIED:
+                return "denied";
+            default:
+                return "prompt";
+        }
+    }
+
+    private JSObject pushState() {
+        PushStore store = new PushStore(getContext());
+        String token = store.token();
+        JSObject state = new JSObject();
+        state.put("available", Pushes.available(getContext()));
+        String project = Pushes.project(getContext());
+        state.put("project", project == null ? JSONObject.NULL : project);
+        state.put("permission", permission());
+        state.put("wanted", store.wanted());
+        boolean on = store.wanted() && token != null && token.equals(store.subscribed());
+        state.put("on", on);
+        // What the server lists this app's subscription by.
+        state.put("endpoint", on ? Pushes.shownAs(token) : JSONObject.NULL);
+        return state;
+    }
+
+    /** How notifications stand on this phone. */
+    @PluginMethod
+    public void pushState(PluginCall call) {
+        call.resolve(pushState());
+    }
+
+    /**
+     * Turns notifications on, on this phone: asks the person for Android's
+     * permission where it takes one, gets the app's registration token
+     * from Firebase, and tells the server. Resolves with the state, and
+     * with `asked`: what the server said ("on", "code-sent", "not-set-up",
+     * "signed-out", "failed"), or nothing when it wasn't asked.
+     */
+    @PluginMethod
+    public void pushOn(PluginCall call) {
+        if (!Pushes.available(getContext())) {
+            call.resolve(pushState());
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && getPermissionState(NOTIFICATIONS) != PermissionState.GRANTED) {
+            requestPermissionForAlias(NOTIFICATIONS, call, "pushAllowed");
+            return;
+        }
+        turnOn(call);
+    }
+
+    @PermissionCallback
+    private void pushAllowed(PluginCall call) {
+        if (getPermissionState(NOTIFICATIONS) == PermissionState.GRANTED) {
+            turnOn(call);
+        } else {
+            call.resolve(pushState());
+        }
+    }
+
+    private void turnOn(PluginCall call) {
+        Context context = getContext();
+        // Off the main thread: it waits for Firebase and for the server.
+        getBridge().execute(() -> {
+            new PushStore(context).setWanted(true);
+            Notes.channels(context);
+            String asked;
+            try {
+                FirebaseMessaging messaging = FirebaseMessaging.getInstance();
+                messaging.setAutoInitEnabled(true);
+                String token = Tasks.await(messaging.getToken(), 15, TimeUnit.SECONDS);
+                asked = saidBy(Pushes.subscribe(context, token));
+            } catch (ExecutionException | TimeoutException | InterruptedException e) {
+                // Firebase gave no token: no Google services on the phone, or no connection.
+                asked = "failed";
+            }
+            JSObject state = pushState();
+            state.put("asked", asked);
+            call.resolve(state);
+        });
+    }
+
+    private static String saidBy(CriaApi.Subscribing how) {
+        switch (how) {
+            case ON:
+                return "on";
+            case CODE_SENT:
+                return "code-sent";
+            case NOT_SET_UP:
+                return "not-set-up";
+            case SIGNED_OUT:
+                return "signed-out";
+            default:
+                return "failed";
+        }
+    }
+
+    /**
+     * Turns notifications off, on this phone: a new token is not sent to
+     * the server any more, and what is showing is taken down. The
+     * subscription at the server is the page's to remove.
+     */
+    @PluginMethod
+    public void pushOff(PluginCall call) {
+        Context context = getContext();
+        Pushes.leave(context);
+        call.resolve(pushState());
+    }
+
+    /** Takes down the notifications that are showing: they were for whoever was signed in before. */
+    @PluginMethod
+    public void pushClear(PluginCall call) {
+        Notes.clear(getContext());
+        call.resolve();
+    }
+
+    // What happens outside the pages is told to them while they are open,
+    // as the web app's service worker tells its pages: listeners of "news".
+
+    private static volatile NativePlugin open;
+
+    @Override
+    public void load() {
+        open = this;
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        if (open == this) {
+            open = null;
+        }
+    }
+
+    /**
+     * Tells the pages, when the app is open, that something changed
+     * outside them: a push came in (task 0), or a task was checked off or
+     * snoozed from a notification.
+     */
+    static void changed(long task) {
+        NativePlugin plugin = open;
+        if (plugin == null) {
+            return;
+        }
+        JSObject news = new JSObject();
+        news.put("type", "cria.changed");
+        if (task != 0) {
+            news.put("task", task);
+        }
+        plugin.notifyListeners("news", news);
     }
 }

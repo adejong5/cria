@@ -40,6 +40,26 @@ The JavaScript that talks to the native side is `web-next/src/app/shell.ts`, loa
 - The link a sign-in comes back with is turned into the app's page `/signed-in`, once, also when the link started the app.
 - The back button goes back a page, and from the first page puts the app in the background.
 
+## With push notifications
+
+The app gets its notifications through Firebase Cloud Messaging, from a server that signs in to the same Firebase project ([Push notifications](/self-hosting/push#android)). A build is for one project:
+
+1. In the Firebase console, in the project the server uses, add an Android app with the package name `app.cria.android` (or your own ID, if you changed it).
+2. Download its `google-services.json` and put it in `web-next/android/app/`. Git ignores it there. It holds no secret a server would need, but it names your project, so it stays out of the repository.
+3. Build as before. Gradle applies Google's plugin when the file is there, and says so in its log when it isn't.
+
+Without the file the app builds and works, and its settings say that it was made without push notifications.
+
+How it works, in `app/src/main/java/app/cria/android/`:
+
+- **Subscribing** (`Pushes`, `CriaApi`). When the person turns notifications on, the app asks Android for the permission (Android 13 and later), gets its registration token from Firebase, and tells the server. The server sends a code to that token through Firebase; the app sends it back, and is subscribed. The app registers with Firebase only then: until notifications are turned on it has no token.
+- **Receiving** (`MessagingService`). The server sends data messages, so Android hands every one to the app, running or not, and the app draws the notification itself (`Notes`): that is what lets a reminder have buttons. A message for someone other than whoever is signed in is dropped. `PushMessage` reads the server's message as the web app's service worker does (`src/worker/message.ts`); keep the two alike.
+- **Done and Snooze** (`ActionReceiver`) are requests to the server's API, made with the sign-in the native part keeps (`Session`), inside the ten seconds Android gives a receiver.
+- **Tapping** opens the app with `vikunja-cria://open?path=…`, sent to the app's own activity by name. The pages read it (`openedBy` in `src/app/push.ts`) and follow only a path of the app.
+- **The pages are told** when something changed outside them (`NativePlugin.changed`), and ask the server again.
+
+What needs no phone is tested on the JVM (`PushMessageTest`, `CriaApiTest`); what a notification looks like, and that Android delivers one, has to be tried on a phone with a Firebase project.
+
 ## A release
 
 A tag of a Cria release builds the app too (`.github/workflows/cria-image.yml`), from the tagged commit, with the tag's version, and attaches it to the GitHub release as `cria-<version>.apk` with its SHA-256 beside it. Two jobs do it:
@@ -102,7 +122,7 @@ pnpm run build:app   # into dist-app/, with VITE_CRIA_APP=1
 - **Signing in.** The server's refresh cookie is `SameSite=Lax`, so it never reaches the app. The app signs in the way native apps do, with the OAuth 2.0 authorization code flow with PKCE that upstream's server has (`src/app/signIn.ts`). It opens the server's own site in a browser at `/oauth/authorize`; the person signs in there, by password, codes or OpenID, and agrees (`src/pages/auth/AppSignInPage.vue`, a page of the normal build); the browser comes back to the app's link, `vikunja-cria://signed-in`, with a code; the app swaps the code for a token and a refresh token at `/api/v2/oauth/token`. The refresh token is kept on the device with the server it belongs to, swapped for a new one each time it is used, and forgotten when the app is turned to another server.
 - **Who keeps the sign-in.** On a phone, the app's native part does (`android/app/src/main/java/app/cria/android/Session.java`, reached from the pages through the plugin `CriaNative`, `src/app/native.ts`). The server takes each token that continues a sign-in once, and a notification's buttons have to work while no page is open, so one place holds it and both ask there. It is kept in the app's own preferences, which only the app reads and which are in no backup. In a browser (development and the tests) the page keeps it itself.
 - **Pages the app doesn't have.** Addresses that belong to the classic app open on the server's site, in a browser.
-- **Push.** Web push is off in the app build. The app gets its pushes through Firebase.
+- **Push.** Web push is off in the app build: the app gets its pushes through Firebase, in its native part (below). To the pages that part is what a browser's push is (`src/app/push.ts`, made known to `src/notifications/device.ts` when the app starts), so the settings page and the rest ask one thing in both.
 
 On the server, two things are there for the app:
 

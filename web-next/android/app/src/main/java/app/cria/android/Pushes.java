@@ -1,0 +1,109 @@
+package app.cria.android;
+
+import android.content.Context;
+import android.os.Build;
+import com.google.firebase.FirebaseApp;
+import com.google.firebase.messaging.FirebaseMessaging;
+
+/**
+ * Subscribing the app to pushes, for its pages (NativePlugin) and for
+ * Firebase's news (MessagingService). The server shows that a token is the
+ * app's own by sending a code to it, which the app sends back: see
+ * pkg/cria/push/fcm.go.
+ */
+final class Pushes {
+
+    private Pushes() {}
+
+    /**
+     * Whether this build can get pushes at all: it was built with a
+     * Firebase project's file (google-services.json). Without one the app
+     * works, without notifications.
+     */
+    static boolean available(Context context) {
+        return !FirebaseApp.getApps(context).isEmpty();
+    }
+
+    /** The id of the Firebase project the app was built for, or null. Only that project's server can reach it. */
+    static String project(Context context) {
+        return available(context) ? FirebaseApp.getInstance().getOptions().getProjectId() : null;
+    }
+
+    /** A name for the phone, for the list of subscriptions. */
+    static String label() {
+        String maker = Build.MANUFACTURER == null ? "" : Build.MANUFACTURER;
+        String model = Build.MODEL == null ? "" : Build.MODEL;
+        String name = model.toLowerCase(java.util.Locale.ROOT).startsWith(maker.toLowerCase(java.util.Locale.ROOT)) ? model : (maker + " " + model).trim();
+        return name.isEmpty() ? "Android" : name;
+    }
+
+    /** What the server lists a token's subscription by: its SHA-256, in hex. */
+    static String shownAs(String token) {
+        try {
+            byte[] sum = java.security.MessageDigest.getInstance("SHA-256").digest(token.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            StringBuilder hex = new StringBuilder();
+            for (byte b : sum) {
+                hex.append(String.format("%02x", b));
+            }
+            return hex.toString();
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /**
+     * Tells the server the app's token, if the person wants notifications
+     * on this phone. One at a time: the pages and Firebase may both ask.
+     */
+    static synchronized CriaApi.Subscribing subscribe(Context context, String token) {
+        PushStore store = new PushStore(context);
+        store.setToken(token);
+        CriaApi api = new CriaApi(Sessions.of(context), Sessions.http());
+        CriaApi.Subscribing how = api.subscribe(token, label());
+        if (how == CriaApi.Subscribing.ON) {
+            store.setSubscribed(token);
+        } else if (!token.equals(store.subscribed())) {
+            // The server has no subscription for this token yet.
+            store.setSubscribed(null);
+        }
+        return how;
+    }
+
+    /**
+     * Notifications are off on this phone from now on: nothing is shown or
+     * sent to the server any more, and the app gives its token back to
+     * Firebase, which then has nothing to deliver to. The subscription at
+     * the server is the pages' to remove; a server that still has it is
+     * told by Firebase that the token is gone, and drops it.
+     */
+    static void leave(Context context) {
+        PushStore store = new PushStore(context);
+        store.setWanted(false);
+        store.setSubscribed(null);
+        store.setToken(null);
+        Notes.clear(context);
+        if (available(context)) {
+            FirebaseMessaging messaging = FirebaseMessaging.getInstance();
+            messaging.setAutoInitEnabled(false);
+            // Not waited for: when it fails, the token stays, and gets nothing shown.
+            messaging.deleteToken();
+        }
+    }
+
+    /**
+     * The server's code came: it is sent back, as whoever is signed in. The
+     * server takes it only from the person and the sign-in that asked for
+     * it, so a code someone else had sent to this phone subscribes nothing.
+     */
+    static synchronized void confirm(Context context, PushMessage message) {
+        PushStore store = new PushStore(context);
+        String token = store.token();
+        if (!store.wanted() || token == null || message.code.isEmpty()) {
+            return;
+        }
+        CriaApi api = new CriaApi(Sessions.of(context), Sessions.http());
+        if (api.confirm(token, message.code) == CriaApi.Outcome.OK) {
+            store.setSubscribed(token);
+        }
+    }
+}

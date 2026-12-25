@@ -1,0 +1,186 @@
+import {Capacitor, registerPlugin} from '@capacitor/core'
+import {NotTurnedOn} from '@/notifications/device'
+
+/**
+ * Push notifications in the Android app. A browser gets its pushes
+ * through a service worker (notifications/device.ts, worker/); the app
+ * gets them through Firebase Cloud Messaging, in its native part
+ * (android/app/src/main/java/app/cria/android/: Pushes, MessagingService,
+ * Notes), which shows them itself, with their buttons, also while no page
+ * of the app is open.
+ */
+
+/** How notifications stand on the phone, as the native part says. */
+export interface PushState {
+	/** Whether this build of the app can get pushes at all: it was built for a Firebase project. */
+	available: boolean
+	/** That project's id. Only a server set up for the same project reaches the app. */
+	project: string | null
+	/** Android's word on showing the app's notifications. "prompt": the person is yet to be asked. */
+	permission: 'granted' | 'denied' | 'prompt'
+	/** Whether the server has the app's subscription. */
+	on: boolean
+	/** What the server lists that subscription by. */
+	endpoint: string | null
+}
+
+/** What the server said when it was told the app's token. */
+export type Asked = 'on' | 'code-sent' | 'not-set-up' | 'signed-out' | 'failed'
+
+/** The part of the app's native plugin that is about pushes (NativePlugin.java). */
+export interface NativePush {
+	pushState(): Promise<PushState>
+	/** Asks the person where Android has them asked, and tells the server the app's token. `asked` is missing when it didn't get that far. */
+	pushOn(): Promise<PushState & {asked?: Asked}>
+	pushOff(): Promise<PushState>
+	/** Takes down the notifications that are showing. */
+	pushClear(): Promise<void>
+	addListener(name: 'news', hear: (news: unknown) => void): Promise<{remove: () => Promise<void>}>
+}
+
+/** How long the server's code may take to come back through Firebase, and how often it is looked for. */
+export const CODE_WAIT = 20_000
+const CODE_LOOK_EVERY = 500
+
+/** How turning notifications on in the app ended. */
+export type AppTurnedOn = 'on' | 'denied' | 'unanswered'
+
+/** The app's pushes, for the pages: what a browser's push is to them (notifications/device.ts). */
+export interface AppPush {
+	/** How things stood when last asked. */
+	state(): PushState
+	/** Asks again. */
+	look(): Promise<PushState>
+	/**
+	 * Turns notifications on. Throws NotTurnedOn when the server can't
+	 * push to this app, or couldn't be told.
+	 */
+	turnOn(serverProject: string): Promise<AppTurnedOn>
+	/** As turnOn, for a person who turned them on before: asks them nothing, and says nothing. */
+	keepOn(serverProject: string): Promise<void>
+	turnOff(): Promise<void>
+	clear(): Promise<void>
+	/** Hears what the native part tells the pages. Gives what stops it. */
+	listen(hear: (news: unknown) => void): () => void
+}
+
+function pause(ms: number): Promise<void> {
+	return new Promise(resolve => setTimeout(resolve, ms))
+}
+
+export function appPush(native: NativePush, first: PushState, wait: (ms: number) => Promise<void> = pause): AppPush {
+	let state = first
+	const keep = (next: PushState): PushState => {
+		const {available, project, permission, on, endpoint} = next
+		state = {available, project, permission, on, endpoint}
+		return state
+	}
+	const look = async () => keep(await native.pushState())
+
+	/** Whether the server pushes through the project this app was built for. */
+	const reaches = (serverProject: string) => state.available && state.project !== null && serverProject === state.project
+
+	/** The server sent a code to the app, which the native part sends back: until that is done. */
+	async function confirmed(): Promise<boolean> {
+		for (let waited = 0; waited < CODE_WAIT; waited += CODE_LOOK_EVERY) {
+			await wait(CODE_LOOK_EVERY)
+			if ((await look()).on) {
+				return true
+			}
+		}
+		return false
+	}
+
+	return {
+		state: () => state,
+		look,
+		async turnOn(serverProject) {
+			if (!reaches(serverProject)) {
+				throw new NotTurnedOn('This server isn\'t set up to send notifications to this app.')
+			}
+			const answer = await native.pushOn()
+			keep(answer)
+			if (answer.permission !== 'granted') {
+				// Android asks twice at most: after that only its settings change it.
+				return answer.permission === 'denied' ? 'denied' : 'unanswered'
+			}
+			switch (answer.asked) {
+				case 'on':
+					return 'on'
+				case 'code-sent':
+					if (await confirmed()) {
+						return 'on'
+					}
+					throw new NotTurnedOn('The server\'s check didn\'t reach this phone. Check its connection, and try again in a moment.')
+				case 'not-set-up':
+					throw new NotTurnedOn('This server isn\'t set up to send notifications to this app.')
+				case 'signed-out':
+					throw new NotTurnedOn('You are signed out. Sign in, and try again.')
+				default:
+					throw new NotTurnedOn('Notifications couldn\'t be turned on. Check the phone\'s connection, and try again.')
+			}
+		},
+		async keepOn(serverProject) {
+			if (!reaches(serverProject) || state.permission !== 'granted') {
+				return
+			}
+			// Granted already: nothing is asked. The server sends a code only for a token it doesn't have.
+			const answer = await native.pushOn()
+			keep(answer)
+			if (answer.asked === 'code-sent') {
+				await confirmed()
+			}
+		},
+		async turnOff() {
+			keep(await native.pushOff())
+		},
+		clear: () => native.pushClear(),
+		listen(hear) {
+			const listening = native.addListener('news', hear)
+			return () => void listening.then(handle => handle.remove()).catch(() => undefined)
+		},
+	}
+}
+
+/** The app's pushes where the app runs: on a phone, its native part; in a browser, none. */
+export async function appPushHere(): Promise<AppPush | undefined> {
+	if (!Capacitor.isNativePlatform()) {
+		return undefined
+	}
+	const native = registerPlugin<NativePush>('CriaNative')
+	try {
+		return appPush(native, await native.pushState())
+	} catch (error) {
+		console.error('The app\'s notifications could not be asked about', error)
+		return undefined
+	}
+}
+
+/** What a tapped notification opens. */
+export interface Opened {
+	/** A path of the app. */
+	path: string
+	/** The notification it was about, to mark as read. */
+	notification?: number
+}
+
+const OPEN_LINK = 'vikunja-cria://open?'
+
+/**
+ * Reads the link a tapped notification opens the app with (Notes.java).
+ * Null for any other link, and for one that leads out of the app: Android
+ * lets another app send the app a link too.
+ */
+export function openedBy(link: string): Opened | null {
+	if (!link.startsWith(OPEN_LINK)) {
+		return null
+	}
+	const carried = new URLSearchParams(link.slice(OPEN_LINK.length).split('#')[0])
+	const path = carried.get('path') ?? ''
+	// A path of this app: never an address somewhere else.
+	if (!/^\/(?![/\\])/.test(path)) {
+		return null
+	}
+	const notification = Number(carried.get('notification'))
+	return Number.isInteger(notification) && notification > 0 ? {path, notification} : {path}
+}

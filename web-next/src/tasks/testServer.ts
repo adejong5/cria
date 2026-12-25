@@ -158,6 +158,8 @@ export interface StoredPush {
 	types?: Record<string, boolean>
 	/** What a test is answered with: the counts, or the status it is refused with. */
 	test?: {sent: number, failed: number, removed: number} | number
+	/** The Firebase project the server pushes to the Android app through. Left out: none, and browsers get the key. */
+	project?: string
 }
 
 /** The key the stand-in server gives browsers to subscribe with. */
@@ -595,7 +597,7 @@ export function server(world: World) {
 			}
 			const push = world.push
 			if (get && path === '/push/key') {
-				return json({enabled: push !== undefined, public_key: push ? STAND_IN_VAPID_KEY : ''})
+				return json({enabled: push !== undefined, public_key: push && !push.project ? STAND_IN_VAPID_KEY : '', fcm_project: push?.project ?? ''})
 			}
 			const subscriptions = push ? (push.subscriptions ??= []) : []
 			if (get && path === '/push/subscriptions') {

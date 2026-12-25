@@ -42,7 +42,7 @@ import TokensSection from '@/components/settings/TokensSection.vue'
 // first: they are linked from here.
 
 const MORE = [
-	{name: 'notification-settings', label: 'Notifications', about: 'Push in this browser, and what to be notified about.'},
+	{name: 'notification-settings', label: 'Notifications', about: 'Push on this device, and what to be notified about.'},
 	{name: 'calendar-settings', label: 'Google Calendar', about: 'Which of your calendars show, and timed tasks as events.'},
 ] as const
 </script>

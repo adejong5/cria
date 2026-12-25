@@ -38,10 +38,19 @@ import {goBack, pageOf, setupShell} from '@/app/shell'
 
 function aRouter() {
 	const went: string[] = []
-	return {went, replace: (to: unknown) => {
-		went.push(String(to))
-		return Promise.resolve(undefined)
-	}}
+	const pushed: string[] = []
+	return {
+		went,
+		pushed,
+		replace: (to: unknown) => {
+			went.push(String(to))
+			return Promise.resolve(undefined)
+		},
+		push: (to: unknown) => {
+			pushed.push(String(to))
+			return Promise.resolve(undefined)
+		},
+	}
 }
 
 const opens = (link: string) => (native.listeners.appUrlOpen as (event: {url: string}) => void)({url: link})
@@ -192,4 +201,39 @@ describe('the app\'s shell', () => {
 		expect(native.minimized).toBe(1)
 		back.mockRestore()
 	})
+
+	it('shows what a tapped notification is about, on top of the page that was open', async () => {
+		const router = aRouter()
+		const opened: unknown[] = []
+		await setupShell(router, undefined, each => opened.push(each))
+
+		opens('vikunja-cria://open?path=%2Ftasks%2F7&notification=31&at=1')
+		expect(router.pushed).toEqual(['/tasks/7'])
+		expect(router.went).toEqual([])
+		expect(opened).toEqual([{path: '/tasks/7', notification: 31}])
+		// The browser tab of a sign-in is not what it came from.
+		expect(native.closed).toBe(0)
+
+		// Handed over again, it is not followed twice; another tap is another link.
+		opens('vikunja-cria://open?path=%2Ftasks%2F7&notification=31&at=1')
+		expect(router.pushed).toHaveLength(1)
+		opens('vikunja-cria://open?path=%2Ftasks%2F7&notification=31&at=2')
+		expect(router.pushed).toHaveLength(2)
+	})
+
+	it('follows no link of a notification that leads out of the app', async () => {
+		const router = aRouter()
+		await setupShell(router)
+		opens('vikunja-cria://open?path=%2F%2Fexample.com&at=1')
+		expect(router.pushed).toEqual([])
+		expect(router.went).toEqual([])
+	})
+
+	it('is started by a tapped notification', async () => {
+		native.launchUrl = 'vikunja-cria://open?path=%2Fnotifications&at=3'
+		const router = aRouter()
+		await setupShell(router)
+		expect(router.pushed).toEqual(['/notifications'])
+	})
+
 })

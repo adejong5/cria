@@ -349,4 +349,47 @@ public class SessionTest {
         assertEquals("access-1", session.access());
     }
 
+
+    @Test
+    public void aTokenTheServerRefusedIsNotHandedOutAgain() throws Exception {
+        session.begin(address(), "first");
+        server.enqueue(tokens("access-1", "second", 600));
+        assertEquals("access-1", session.access());
+
+        session.refused("some other token");
+        assertEquals("access-1", session.access());
+
+        session.refused("access-1");
+        server.enqueue(tokens("access-2", "third", 600));
+        assertEquals("access-2", session.access());
+    }
+
+    @Test
+    public void readsWhoseTokenItIs() {
+        String payload = Base64.getUrlEncoder().withoutPadding().encodeToString("{\"id\":42,\"type\":1}".getBytes(StandardCharsets.UTF_8));
+        assertEquals(42, Session.personOf("head." + payload + ".signature"));
+        assertEquals(0, Session.personOf("not a token"));
+        assertEquals(0, Session.personOf("a.!!!.c"));
+        assertEquals(0, Session.personOf("a." + Base64.getUrlEncoder().encodeToString("[]".getBytes(StandardCharsets.UTF_8)) + ".c"));
+    }
+
+    @Test
+    public void saysWhoIsSignedIn() throws Exception {
+        assertEquals(0, session.person());
+        session.begin(address(), "first");
+        String payload = Base64.getUrlEncoder().withoutPadding().encodeToString("{\"id\":42}".getBytes(StandardCharsets.UTF_8));
+        server.enqueue(tokens("head." + payload + ".signature", "second", 600));
+        assertEquals(42, session.person());
+        // Kept from then on: nothing more is asked, also when the token has run out.
+        now += 3_600_000;
+        assertEquals(42, session.person());
+        assertEquals(1, server.getRequestCount());
+        // A new sign-in is someone not yet known, and a server that is away doesn't say.
+        session.begin(address(), "again");
+        server.close();
+        assertEquals(0, session.person());
+        session.end();
+        assertEquals(0, session.person());
+    }
+
 }

@@ -12,6 +12,7 @@ ext {
     androidxWindowVersion = '1.5.1'
     junitVersion = '4.13.2'
     okhttpVersion = '5.5.1'
+    firebaseBomVersion = '35.3.0'
     orgJsonVersion = '20250517'
     androidxJunitVersion = '1.3.0'
     androidxEspressoCoreVersion = '3.7.0'
