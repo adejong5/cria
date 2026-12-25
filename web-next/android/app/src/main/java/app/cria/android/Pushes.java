@@ -37,15 +37,19 @@ final class Pushes {
         return name.isEmpty() ? "Android" : name;
     }
 
+    /** Bytes as hex, in lower case. */
+    static String hex(byte[] bytes) {
+        StringBuilder hex = new StringBuilder();
+        for (byte b : bytes) {
+            hex.append(String.format("%02x", b));
+        }
+        return hex.toString();
+    }
+
     /** What the server lists a token's subscription by: its SHA-256, in hex. */
     static String shownAs(String token) {
         try {
-            byte[] sum = java.security.MessageDigest.getInstance("SHA-256").digest(token.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            StringBuilder hex = new StringBuilder();
-            for (byte b : sum) {
-                hex.append(String.format("%02x", b));
-            }
-            return hex.toString();
+            return hex(java.security.MessageDigest.getInstance("SHA-256").digest(token.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
         } catch (java.security.NoSuchAlgorithmException e) {
             throw new IllegalStateException(e);
         }

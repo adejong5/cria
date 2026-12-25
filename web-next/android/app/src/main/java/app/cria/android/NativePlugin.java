@@ -206,6 +206,13 @@ public class NativePlugin extends Plugin {
             requestPermissionForAlias(NOTIFICATIONS, call, "pushAllowed");
             return;
         }
+        // Before Android 13 nobody is asked: the person turned the app's
+        // notifications off in Android's settings, and nothing is turned
+        // on here that Android would not show.
+        if (!"granted".equals(permission())) {
+            call.resolve(pushState());
+            return;
+        }
         turnOn(call);
     }
 

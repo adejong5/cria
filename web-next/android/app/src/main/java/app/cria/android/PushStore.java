@@ -31,11 +31,7 @@ final class PushStore {
         if (key == null) {
             byte[] random = new byte[16];
             new java.security.SecureRandom().nextBytes(random);
-            StringBuilder hex = new StringBuilder();
-            for (byte b : random) {
-                hex.append(String.format("%02x", b));
-            }
-            key = hex.toString();
+            key = Pushes.hex(random);
             prefs.edit().putString("tap-key", key).apply();
         }
         return key;
