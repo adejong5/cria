@@ -78,11 +78,14 @@ final class Pushes {
      */
     static void leave(Context context) {
         PushStore store = new PushStore(context);
+        boolean had = store.wanted() || store.token() != null;
         store.setWanted(false);
         store.setSubscribed(null);
         store.setToken(null);
         Notes.clear(context);
-        if (available(context)) {
+        // An app that never had notifications on has no token to give back,
+        // and Firebase is not asked for anything.
+        if (had && available(context)) {
             FirebaseMessaging messaging = FirebaseMessaging.getInstance();
             messaging.setAutoInitEnabled(false);
             // Not waited for: when it fails, the token stays, and gets nothing shown.

@@ -21,6 +21,34 @@ final class PushStore {
         prefs.edit().putBoolean("wanted", wanted).apply();
     }
 
+    /**
+     * What the links of the app's own notifications carry, and nothing
+     * else on the phone knows: made once, at random. Another app can send
+     * the app a link too, and this tells its links from the app's own.
+     */
+    String tapKey() {
+        String key = prefs.getString("tap-key", null);
+        if (key == null) {
+            byte[] random = new byte[16];
+            new java.security.SecureRandom().nextBytes(random);
+            StringBuilder hex = new StringBuilder();
+            for (byte b : random) {
+                hex.append(String.format("%02x", b));
+            }
+            key = hex.toString();
+            prefs.edit().putString("tap-key", key).apply();
+        }
+        return key;
+    }
+
+    /** Whether a link carries what the app's own notifications carry. */
+    boolean isTapKey(String key) {
+        return key != null && java.security.MessageDigest.isEqual(
+            key.getBytes(java.nio.charset.StandardCharsets.UTF_8),
+            tapKey().getBytes(java.nio.charset.StandardCharsets.UTF_8)
+        );
+    }
+
     /** The registration token Firebase last gave the app, or null. */
     String token() {
         return prefs.getString("token", null);

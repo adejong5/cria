@@ -60,9 +60,13 @@ public final class CriaApi {
     /** Thrown inside send for a push that is for someone else than whoever is signed in. */
     private static final class NotTheirs extends Exception {}
 
+    /** For `as`: whoever is signed in. Only the app's own requests are made so, never one a push asked for. */
+    private static final long ANYONE = -1;
+
     /**
-     * Sends a request as whoever is signed in, who has to be `as` (0 for
-     * anyone). A token the server no longer takes is swapped once.
+     * Sends a request as whoever is signed in, who has to be `as`
+     * (ANYONE for whoever it is). A push that names nobody (0) is for
+     * nobody. A token the server no longer takes is swapped once.
      */
     private Answer send(long as, String method, String path, RequestBody body) throws Session.SignedOut, NotTheirs, IOException {
         Answer answer = null;
@@ -72,7 +76,7 @@ public final class CriaApi {
             if (server == null) {
                 throw new Session.SignedOut();
             }
-            if (as != 0 && Session.personOf(access) != as) {
+            if (as != ANYONE && (as == 0 || Session.personOf(access) != as)) {
                 throw new NotTheirs();
             }
             Request request = new Request.Builder()
@@ -160,7 +164,7 @@ public final class CriaApi {
     /** Tells the server the app's registration token: see pkg/cria/push/fcm.go for what follows. */
     public Subscribing subscribe(String token, String label) {
         try {
-            Answer answer = send(0, "POST", "/push/devices", json(new JSONObject().put("token", token).put("label", label)));
+            Answer answer = send(ANYONE, "POST", "/push/devices", json(new JSONObject().put("token", token).put("label", label)));
             if (answer.status == 200) {
                 return new JSONObject(answer.body).optBoolean("subscribed", false) ? Subscribing.ON : Subscribing.CODE_SENT;
             }
@@ -179,7 +183,7 @@ public final class CriaApi {
     /** Sends back the code the server sent to the token, as whoever is signed in. */
     public Outcome confirm(String token, String code) {
         try {
-            return outcomeOf(0, "POST", "/push/devices/confirm", json(new JSONObject().put("token", token).put("code", code)));
+            return outcomeOf(ANYONE, "POST", "/push/devices/confirm", json(new JSONObject().put("token", token).put("code", code)));
         } catch (JSONException e) {
             return Outcome.FAILED;
         }

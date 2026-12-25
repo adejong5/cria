@@ -38,8 +38,13 @@ final class Notes {
      * the pages read (web-next/src/app/push.ts, `openedBy`). It is sent to
      * the app's own activity by name; no other app is offered it.
      */
-    static Uri linkTo(String path, long notification) {
-        Uri.Builder link = new Uri.Builder().scheme("vikunja-cria").authority("open").appendQueryParameter("path", path);
+    static Uri linkTo(String path, long notification, String key) {
+        Uri.Builder link = new Uri.Builder()
+            .scheme("vikunja-cria")
+            .authority("open")
+            .appendQueryParameter("path", path)
+            // Says that the link is a notification's of this app (PushStore.tapKey).
+            .appendQueryParameter("key", key);
         if (notification != 0) {
             link.appendQueryParameter("notification", Long.toString(notification));
         }
@@ -48,7 +53,7 @@ final class Notes {
     }
 
     private static PendingIntent opens(Context context, String tag, String path, long notification) {
-        Intent open = new Intent(Intent.ACTION_VIEW, linkTo(path, notification), context, MainActivity.class)
+        Intent open = new Intent(Intent.ACTION_VIEW, linkTo(path, notification, new PushStore(context).tapKey()), context, MainActivity.class)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         return PendingIntent.getActivity(context, tag.hashCode(), open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }

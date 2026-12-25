@@ -221,6 +221,19 @@ describe('the app\'s shell', () => {
 		expect(router.pushed).toHaveLength(2)
 	})
 
+	it('does not take a sign-in\'s link for a new one after a notification was tapped', async () => {
+		const router = aRouter()
+		await setupShell(router)
+		const signedIn = 'vikunja-cria://signed-in?code=c0de&state=s'
+		opens(signedIn)
+		const went = router.went.length
+		opens('vikunja-cria://open?path=%2Ftasks%2F7&at=1')
+		// Android hands the link the app was started with over again.
+		opens(signedIn)
+		expect(router.went).toHaveLength(went)
+		expect(router.pushed).toEqual(['/tasks/7'])
+	})
+
 	it('follows no link of a notification that leads out of the app', async () => {
 		const router = aRouter()
 		await setupShell(router)

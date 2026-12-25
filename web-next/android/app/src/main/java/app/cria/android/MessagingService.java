@@ -29,9 +29,10 @@ public class MessagingService extends FirebaseMessagingService {
             return;
         }
         // Shown only to the person it is for: someone else may be signed in
-        // on this phone by now, or nobody.
+        // on this phone by now, or nobody. One that names nobody is for
+        // nobody: its buttons would act for whoever is here.
         long person = Sessions.of(this).person();
-        if (person == 0 || (message.userId != 0 && message.userId != person)) {
+        if (person == 0 || message.userId != person) {
             return;
         }
         Notes.show(this, message, json);

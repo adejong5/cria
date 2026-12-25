@@ -13,6 +13,7 @@ function phone(answer: Partial<PushState> & {asked?: Asked}, states: PushState[]
 		pushOn: vi.fn(async () => ({...OFF, permission: 'granted' as const, ...answer})),
 		pushOff: vi.fn(async () => ({...OFF, permission: 'granted' as const})),
 		pushClear: vi.fn(async () => undefined),
+		pushTapped: vi.fn(async ({key}: {key: string}) => ({ours: key === 'the-apps-key'})),
 		addListener: vi.fn(async (_: 'news', listener: (news: unknown) => void) => {
 			hear = listener
 			return {remove}
@@ -115,6 +116,19 @@ describe('the link of a tapped notification', () => {
 		expect(openedBy('vikunja-cria://open?path=%2Ftasks%2F7&notification=31&at=1700000000000')).toEqual({path: '/tasks/7', notification: 31})
 		expect(openedBy('vikunja-cria://open?path=%2Fnotifications&at=1')).toEqual({path: '/notifications'})
 		expect(openedBy('vikunja-cria://open?path=%2Ftasks%2F7&notification=abc')).toEqual({path: '/tasks/7'})
+		expect(openedBy('vikunja-cria://open?path=%2Ftasks%2F7&key=k3y&notification=31&at=1')).toEqual({path: '/tasks/7', notification: 31, key: 'k3y'})
+	})
+
+	it('is the app\'s own only with the key the native part made', async () => {
+		const {native} = phone({})
+		const push = appPush(native, OFF, noWait)
+		expect(await push.own({path: '/tasks/7', notification: 31, key: 'the-apps-key'})).toBe(true)
+		expect(await push.own({path: '/tasks/7', notification: 31, key: 'a-guess'})).toBe(false)
+		// Without a key the native part is not asked at all.
+		expect(await push.own({path: '/tasks/7', notification: 31})).toBe(false)
+		expect(native.pushTapped).toHaveBeenCalledTimes(2)
+		native.pushTapped.mockRejectedValueOnce(new Error('no'))
+		expect(await push.own({path: '/tasks/7', key: 'the-apps-key'})).toBe(false)
 	})
 
 	it('reads no other link, and none that leads out of the app', () => {

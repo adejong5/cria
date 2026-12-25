@@ -27,7 +27,7 @@ public class ActionReceiver extends BroadcastReceiver {
         String button = intent.getStringExtra(Notes.EXTRA_BUTTON);
         String json = intent.getStringExtra(Notes.EXTRA_MESSAGE);
         PushMessage message = PushMessage.read(json);
-        if (message.taskId == 0 || !message.buttons.contains(button)) {
+        if (message.taskId == 0 || message.userId == 0 || !message.buttons.contains(button)) {
             return;
         }
         Context app = context.getApplicationContext();
@@ -44,6 +44,12 @@ public class ActionReceiver extends BroadcastReceiver {
             if (outcome == CriaApi.Outcome.OK) {
                 Notes.dismiss(app, message);
                 NativePlugin.changed(message.taskId);
+                // Dealt with: it isn't unread in the list any more. After
+                // the answer, and not part of it: when this is slow or
+                // fails, the notification only stays marked unread.
+                if (message.notificationId != 0) {
+                    WORK.execute(() -> new CriaApi(Sessions.of(app), Sessions.http()).read(message.notificationId, message.userId));
+                }
             } else {
                 Notes.showFailure(app, message, button, outcome);
             }
@@ -53,13 +59,8 @@ public class ActionReceiver extends BroadcastReceiver {
 
     private static CriaApi.Outcome press(Context app, PushMessage message, String button) {
         CriaApi api = new CriaApi(Sessions.of(app), Sessions.http());
-        CriaApi.Outcome outcome = PushMessage.DONE.equals(button)
+        return PushMessage.DONE.equals(button)
             ? api.done(message.taskId, message.userId)
             : api.snooze(message.taskId, CriaApi.SNOOZE_MINUTES, message.userId);
-        // Dealt with: it isn't unread in the list any more. If that fails, it only stays marked.
-        if (outcome == CriaApi.Outcome.OK && message.notificationId != 0) {
-            api.read(message.notificationId, message.userId);
-        }
-        return outcome;
     }
 }

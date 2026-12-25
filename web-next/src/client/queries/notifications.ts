@@ -193,12 +193,22 @@ export function heardFromWorker(queries: QueryClient, news: Exclude<WorkerNews, 
  */
 async function readKey(): Promise<{enabled: boolean, key: string, project: string}> {
 	const {enabled, public_key: key = '', fcm_project: project = ''} = (await criaPushKey()).data
+	return {enabled: enabled === true && reachesHere(key, project), key, project}
+}
+
+/** Whether a server with this key and this Firebase project can push to where this runs. */
+function reachesHere(key: string, project: string): boolean {
 	const app = appDevice()
-	// A build of the app without pushes says so itself, whatever the server has.
-	const reaches = !app ? Boolean(key)
-		: app.state().available ? project !== '' && project === app.state().project
-			: Boolean(key) || project !== ''
-	return {enabled: enabled === true && reaches, key, project}
+	if (!app) {
+		// A browser subscribes with the server's key.
+		return key !== ''
+	}
+	if (!app.state().available) {
+		// A build of the app without pushes says so itself, whatever the server has.
+		return key !== '' || project !== ''
+	}
+	// The app is reached through the one project it was built for.
+	return project !== '' && project === app.state().project
 }
 
 /** Whether this server pushes here at all, with the key a browser subscribes with, and its Firebase project. */

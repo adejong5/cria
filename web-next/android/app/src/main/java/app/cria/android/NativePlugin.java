@@ -222,7 +222,11 @@ public class NativePlugin extends Plugin {
         Context context = getContext();
         // Off the main thread: it waits for Firebase and for the server.
         getBridge().execute(() -> {
-            new PushStore(context).setWanted(true);
+            // Wanted from here on, for the code the server sends to be
+            // answered; and as it was before, if this comes to nothing.
+            PushStore store = new PushStore(context);
+            boolean before = store.wanted();
+            store.setWanted(true);
             Notes.channels(context);
             String asked;
             try {
@@ -233,6 +237,11 @@ public class NativePlugin extends Plugin {
             } catch (ExecutionException | TimeoutException | InterruptedException e) {
                 // Firebase gave no token: no Google services on the phone, or no connection.
                 asked = "failed";
+            }
+            if (!before && !"on".equals(asked) && !"code-sent".equals(asked)) {
+                // Not turned on after all: nothing is shown, and a new
+                // token is not sent to the server behind the person's back.
+                Pushes.leave(context);
             }
             JSObject state = pushState();
             state.put("asked", asked);
@@ -265,6 +274,19 @@ public class NativePlugin extends Plugin {
         Context context = getContext();
         Pushes.leave(context);
         call.resolve(pushState());
+    }
+
+    /**
+     * Whether a link the app was opened with is one of its own
+     * notifications': it carries the key they carry. Any app on the phone
+     * can open the app with a link; only for its own does the app do more
+     * than show a page.
+     */
+    @PluginMethod
+    public void pushTapped(PluginCall call) {
+        JSObject answer = new JSObject();
+        answer.put("ours", new PushStore(getContext()).isTapKey(call.getString("key")));
+        call.resolve(answer);
     }
 
     /** Takes down the notifications that are showing: they were for whoever was signed in before. */

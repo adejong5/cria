@@ -629,6 +629,7 @@ function phone(start: Partial<PushState> = {}, subscribes: () => AppTurnedOn = (
 			state = {...state, on: false, endpoint: null}
 		},
 		clear: vi.fn(async () => undefined),
+		own: async () => true,
 		listen: listener => {
 			hear = listener
 			return () => {

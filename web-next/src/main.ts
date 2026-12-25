@@ -6,7 +6,7 @@ import {router} from '@/router'
 import {setupClient} from '@/client/http'
 import {onPersonChanged} from '@/auth/session'
 import {readOutside} from '@/client/queries/notifications'
-import {setAppDevice} from '@/notifications/device'
+import {appDevice, setAppDevice} from '@/notifications/device'
 import {startTheme} from '@/theme/useTheme'
 import '@/styles/main.css'
 
@@ -32,8 +32,12 @@ if (IN_APP) {
 	// After the router has a first page to show: a link the app was started
 	// with leads on from there.
 	import('@/app/shell').then(shell => shell.setupShell(router, undefined, opened => {
-		if (opened.notification !== undefined) {
-			void readOutside(queryClient, opened.notification)
+		// Marked as read only for a notification of the app's own: another
+		// app can open this one with a link too, and gets a page shown,
+		// nothing more.
+		const {notification} = opened
+		if (notification !== undefined) {
+			void appDevice()?.own(opened).then(own => own ? readOutside(queryClient, notification) : undefined)
 		}
 	})).catch((error: unknown) => {
 		// Without it the back button and the way back from a sign-in don't work.

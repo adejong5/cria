@@ -55,6 +55,8 @@ export function goBack(canGoBack: boolean, history: Pick<History, 'back'>, minim
 }
 
 const FOLLOWED_KEY = 'cria.followed'
+/** The same for the link of the last notification that was tapped. */
+const OPENED_KEY = 'cria.opened'
 
 /** Sets the app's shell up. Once, when the app starts. */
 export async function setupShell(
@@ -83,16 +85,21 @@ export async function setupShell(
 	// the last one followed is kept on the device. Its code was spent when
 	// it was followed, and is of no use to anyone.
 	const follow = (link: string) => {
-		// A notification of the app's own was tapped, or a sign-in comes back.
-		if (link === kept(FOLLOWED_KEY)) {
-			return
-		}
+		// A notification was tapped, or a sign-in comes back. Each kind
+		// remembers its own last link: a tapped notification in between
+		// doesn't make the link of a sign-in look new.
 		const opened = openedBy(link)
 		if (opened !== null) {
-			keep(FOLLOWED_KEY, link)
+			if (link === kept(OPENED_KEY)) {
+				return
+			}
+			keep(OPENED_KEY, link)
 			// On top of where the person was: back leads there again.
 			void router.push(opened.path)
 			onOpened(opened)
+			return
+		}
+		if (link === kept(FOLLOWED_KEY)) {
 			return
 		}
 		const page = pageOf(link)

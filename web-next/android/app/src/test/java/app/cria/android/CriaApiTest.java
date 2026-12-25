@@ -100,6 +100,16 @@ public class CriaApiTest {
     }
 
     @Test
+    public void doesNothingForAPushThatNamesNobody() {
+        server.enqueue(tokens(tokenOf(2), "second"));
+        assertEquals(CriaApi.Outcome.SIGNED_OUT, api.done(7, 0));
+        assertEquals(CriaApi.Outcome.SIGNED_OUT, api.snooze(7, 60, 0));
+        assertEquals(CriaApi.Outcome.SIGNED_OUT, api.read(31, 0));
+        // The swap, and no request about the task.
+        assertEquals(1, server.getRequestCount());
+    }
+
+    @Test
     public void doesNothingWhenNobodyIsSignedIn() throws Exception {
         session.end();
         assertEquals(CriaApi.Outcome.SIGNED_OUT, api.done(7, 2));

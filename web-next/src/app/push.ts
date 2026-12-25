@@ -35,6 +35,8 @@ export interface NativePush {
 	pushOff(): Promise<PushState>
 	/** Takes down the notifications that are showing. */
 	pushClear(): Promise<void>
+	/** Whether a link carries the key the app's own notifications carry. */
+	pushTapped(options: {key: string}): Promise<{ours: boolean}>
 	addListener(name: 'news', hear: (news: unknown) => void): Promise<{remove: () => Promise<void>}>
 }
 
@@ -60,6 +62,12 @@ export interface AppPush {
 	keepOn(serverProject: string): Promise<void>
 	turnOff(): Promise<void>
 	clear(): Promise<void>
+	/**
+	 * Whether what opened the app was a notification of its own. Any app
+	 * on the phone can open this one with a link; only the app's own
+	 * notifications carry the key the native part made.
+	 */
+	own(opened: Opened): Promise<boolean>
 	/** Hears what the native part tells the pages. Gives what stops it. */
 	listen(hear: (news: unknown) => void): () => void
 }
@@ -135,6 +143,16 @@ export function appPush(native: NativePush, first: PushState, wait: (ms: number)
 			keep(await native.pushOff())
 		},
 		clear: () => native.pushClear(),
+		async own(opened) {
+			if (opened.key === undefined) {
+				return false
+			}
+			try {
+				return (await native.pushTapped({key: opened.key})).ours
+			} catch {
+				return false
+			}
+		},
 		listen(hear) {
 			const listening = native.addListener('news', hear)
 			return () => void listening.then(handle => handle.remove()).catch(() => undefined)
@@ -162,6 +180,8 @@ export interface Opened {
 	path: string
 	/** The notification it was about, to mark as read. */
 	notification?: number
+	/** What says the link is a notification's of this app: for the native part to check (AppPush.own). */
+	key?: string
 }
 
 const OPEN_LINK = 'vikunja-cria://open?'
@@ -181,6 +201,14 @@ export function openedBy(link: string): Opened | null {
 	if (!/^\/(?![/\\])/.test(path)) {
 		return null
 	}
+	const opened: Opened = {path}
 	const notification = Number(carried.get('notification'))
-	return Number.isInteger(notification) && notification > 0 ? {path, notification} : {path}
+	if (Number.isInteger(notification) && notification > 0) {
+		opened.notification = notification
+	}
+	const key = carried.get('key')
+	if (key) {
+		opened.key = key
+	}
+	return opened
 }
