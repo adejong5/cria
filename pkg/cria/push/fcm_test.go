@@ -20,20 +20,15 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
-	"io"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strconv"
 	"sync"
 	"testing"
 	"time"
 
 	"code.vikunja.io/api/pkg/config"
-	"code.vikunja.io/api/pkg/cria/criatest"
 	"code.vikunja.io/api/pkg/cria/push"
+	"code.vikunja.io/api/pkg/cria/push/pushtest"
 	"code.vikunja.io/api/pkg/db"
 	"code.vikunja.io/api/pkg/models"
 
@@ -41,151 +36,17 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// firebase stands in for Firebase: where the server signs in, and where it
-// sends messages.
-type firebase struct {
-	*httptest.Server
-	mu      sync.Mutex
-	signIns int
-	sent    []firebaseMessage
-	// How a token is refused, by the token: see refuses.
-	refused map[string]string
-}
-
-// A message as the server sent it.
-type firebaseMessage struct {
-	Path    string
-	Auth    string
-	Message struct {
-		Token   string            `json:"token"`
-		Data    map[string]string `json:"data"`
-		Android struct {
-			Priority string `json:"priority"`
-			TTL      string `json:"ttl"`
-		} `json:"android"`
-		Notification json.RawMessage `json:"notification"`
-	} `json:"message"`
-}
-
-// cria is Cria's own message inside the one Firebase carries.
-func (m firebaseMessage) cria(t *testing.T) push.Message {
-	t.Helper()
-	var inner push.Message
-	require.NoError(t, json.Unmarshal([]byte(m.Message.Data["cria"]), &inner))
-	return inner
-}
-
-func newFirebase(t *testing.T) *firebase {
-	t.Helper()
-	f := &firebase{refused: map[string]string{}}
-	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		f.mu.Lock()
-		defer f.mu.Unlock()
-		if r.URL.Path == "/token" {
-			f.signIns++
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = io.WriteString(w, `{"access_token":"test-access","token_type":"Bearer","expires_in":3600}`)
-			return
-		}
-		sent := firebaseMessage{Path: r.URL.Path, Auth: r.Header.Get("Authorization")}
-		if err := json.NewDecoder(r.Body).Decode(&sent); err != nil {
-			w.WriteHeader(http.StatusBadRequest)
-			return
-		}
-		f.sent = append(f.sent, sent)
-		refuse := func(status int, name, detail string) {
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(status)
-			_, _ = io.WriteString(w, `{"error":{"code":`+strconv.Itoa(status)+`,"message":"refused","status":"`+name+`","details":[`+detail+`]}}`)
-		}
-		fcmError := func(code string) string {
-			return `{"@type":"type.googleapis.com/google.firebase.fcm.v1.FcmError","errorCode":"` + code + `"}`
-		}
-		badField := func(field string) string {
-			return `{"@type":"type.googleapis.com/google.rpc.BadRequest","fieldViolations":[{"field":"` + field + `","description":"invalid"}]}`
-		}
-		switch f.refused[sent.Message.Token] {
-		case "gone":
-			refuse(http.StatusNotFound, "NOT_FOUND", fcmError("UNREGISTERED"))
-		case "other project":
-			refuse(http.StatusForbidden, "PERMISSION_DENIED", fcmError("SENDER_ID_MISMATCH"))
-		case "no token":
-			refuse(http.StatusBadRequest, "INVALID_ARGUMENT", fcmError("INVALID_ARGUMENT")+","+badField("message.token"))
-		case "bad message":
-			refuse(http.StatusBadRequest, "INVALID_ARGUMENT", fcmError("INVALID_ARGUMENT")+","+badField("message.data"))
-		case "busy":
-			refuse(http.StatusTooManyRequests, "RESOURCE_EXHAUSTED", fcmError("QUOTA_EXCEEDED"))
-		case "no such project":
-			// Not about the token: the project in the address is not there.
-			refuse(http.StatusNotFound, "NOT_FOUND", "")
-		case "something in between":
-			w.WriteHeader(http.StatusNotFound)
-			_, _ = io.WriteString(w, "<html>Not Found</html>")
-		default:
-			_, _ = io.WriteString(w, `{"name":"projects/x/messages/1"}`)
-		}
-	}))
-	t.Cleanup(f.Close)
-	push.UseFirebaseAt(t, f.URL)
-	return f
-}
-
-// refuses has the stand-in refuse a token from now on, in Firebase's words:
-// "gone" (it no longer knows the token), "other project", "no token", "bad
-// message" (the message's fault, not the token's), "busy", "no such
-// project", or "something in between" (a 404 that is not Firebase's).
-func (f *firebase) refuses(token, how string) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.refused[token] = how
-}
-
-// pushes are the messages sent, without the codes.
-func (f *firebase) pushes(t *testing.T) []firebaseMessage {
-	t.Helper()
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	var pushes []firebaseMessage
-	for _, sent := range f.sent {
-		if sent.cria(t).Type != push.TypeConfirm {
-			pushes = append(pushes, sent)
-		}
-	}
-	return pushes
-}
-
-// codes are the messages that carried a code to the token.
-func (f *firebase) codes(t *testing.T, token string) []firebaseMessage {
-	t.Helper()
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	var codes []firebaseMessage
-	for _, sent := range f.sent {
-		if sent.Message.Token == token && sent.cria(t).Type == push.TypeConfirm {
-			codes = append(codes, sent)
-		}
-	}
-	return codes
-}
-
-// useProject has the server send through the project, at the stand-in.
-func useProject(t *testing.T, f *firebase, project string) {
-	t.Helper()
-	config.Key("cria.push.fcm.credentialsfile").Set(criatest.FirebaseCredentials(t, project, f.URL+"/token"))
-	t.Cleanup(func() { config.Key("cria.push.fcm.credentialsfile").Set("") })
-}
-
 // device subscribes the app as it does: it says its token, gets a code
 // through Firebase, and sends the code back.
-func device(t *testing.T, f *firebase, userID int64, token string) *push.Subscription {
+func device(t *testing.T, f *pushtest.Fake, userID int64, token string) *push.Subscription {
 	t.Helper()
 	push.AllowConfirm(userID)
 	sub, _, err := push.SubscribeDevice(context.Background(), userID, sessionOf(userID), &push.NewDevice{Token: token, Label: "A phone"})
 	require.NoError(t, err)
 	require.Nil(t, sub, "a code first")
-	codes := f.codes(t, token)
+	codes := f.Codes(t, token)
 	require.NotEmpty(t, codes)
-	sub, err = push.ConfirmDevice(userID, sessionOf(userID), &push.DeviceCode{Token: token, Code: codes[len(codes)-1].cria(t).Code})
+	sub, err = push.ConfirmDevice(userID, sessionOf(userID), &push.DeviceCode{Token: token, Code: codes[len(codes)-1].Cria(t).Code})
 	require.NoError(t, err)
 	return sub
 }
@@ -200,8 +61,8 @@ func TestSubscribeDevice(t *testing.T) {
 	require.ErrorAs(t, err, &notConfigured)
 	assert.Empty(t, push.FCMProject())
 
-	f := newFirebase(t)
-	useProject(t, f, "cria-test")
+	f := pushtest.New(t)
+	f.UseProject(t, "cria-test")
 	assert.Equal(t, "cria-test", push.FCMProject())
 	assert.True(t, push.Enabled())
 	var invalid *push.ErrInvalidSubscription
@@ -213,9 +74,9 @@ func TestSubscribeDevice(t *testing.T) {
 		assert.Nil(t, sub)
 		assert.Empty(t, subscriptions(t, owner))
 
-		codes := f.codes(t, token)
+		codes := f.Codes(t, token)
 		require.Len(t, codes, 1)
-		m := codes[0].cria(t)
+		m := codes[0].Cria(t)
 		assert.Len(t, m.Code, 64)
 		assert.Equal(t, owner, m.UserID)
 		assert.Empty(t, m.Title)
@@ -228,7 +89,7 @@ func TestSubscribeDevice(t *testing.T) {
 			_, _, err := push.SubscribeDevice(context.Background(), owner, sessionOf(owner), &push.NewDevice{Token: token})
 			var tooSoon *push.ErrConfirmTooSoon
 			require.ErrorAs(t, err, &tooSoon)
-			assert.Len(t, f.codes(t, token), 1)
+			assert.Len(t, f.Codes(t, token), 1)
 		})
 
 		t.Run("anything but the code subscribes nothing", func(t *testing.T) {
@@ -272,7 +133,7 @@ func TestSubscribeDevice(t *testing.T) {
 			require.NotNil(t, again)
 			assert.Equal(t, subscriptions(t, owner)[0].ID, again.ID)
 			assert.Equal(t, "The same phone", again.Label)
-			assert.Len(t, f.codes(t, token), 1)
+			assert.Len(t, f.Codes(t, token), 1)
 		})
 	})
 
@@ -291,8 +152,8 @@ func TestSubscribeDevice(t *testing.T) {
 		_, _, err = push.SubscribeDevice(context.Background(), owner, second, &push.NewDevice{Token: "token-second-phone"})
 		require.NoError(t, err)
 
-		first := f.codes(t, "token-first-phone")[0].cria(t).Code
-		other := f.codes(t, "token-second-phone")[0].cria(t).Code
+		first := f.Codes(t, "token-first-phone")[0].Cria(t).Code
+		other := f.Codes(t, "token-second-phone")[0].Cria(t).Code
 		// Each phone's code is for its own login session and its own token.
 		_, err = push.ConfirmDevice(owner, second, &push.DeviceCode{Token: "token-first-phone", Code: first})
 		require.ErrorAs(t, err, &invalid)
@@ -324,7 +185,7 @@ func TestSubscribeDevice(t *testing.T) {
 			require.ErrorAs(t, err, &tooSoon)
 		}
 		assert.Equal(t, 1, sent)
-		assert.Len(t, f.codes(t, "token-2"), 1)
+		assert.Len(t, f.Codes(t, "token-2"), 1)
 	})
 
 	t.Run("is not to be had by someone who knows the token", func(t *testing.T) {
@@ -389,7 +250,7 @@ func TestSubscribeDevice(t *testing.T) {
 
 	t.Run("a token Firebase does not know is refused", func(t *testing.T) {
 		for _, how := range []string{"gone", "other project", "no token"} {
-			f.refuses("token-8", how)
+			f.Refuses("token-8", how)
 			push.AllowConfirm(owner)
 			_, _, err := push.SubscribeDevice(context.Background(), owner, sessionOf(owner), &push.NewDevice{Token: "token-8"})
 			require.ErrorAs(t, err, &invalid, how)
@@ -399,7 +260,7 @@ func TestSubscribeDevice(t *testing.T) {
 	t.Run("a code that could not be sent says so, and can be asked for again", func(t *testing.T) {
 		var away *push.ErrFirebaseAway
 		for _, how := range []string{"busy", "no such project", "something in between", "bad message"} {
-			f.refuses("token-9", how)
+			f.Refuses("token-9", how)
 			push.AllowConfirm(owner)
 			_, _, err := push.SubscribeDevice(context.Background(), owner, sessionOf(owner), &push.NewDevice{Token: "token-9"})
 			require.ErrorAs(t, err, &away, how)
@@ -416,14 +277,14 @@ func TestSubscribeDevice(t *testing.T) {
 
 func TestNotificationIsPushedToTheApp(t *testing.T) {
 	db.LoadAndAssertFixtures(t)
-	f := newFirebase(t)
-	useProject(t, f, "cria-test")
+	f := pushtest.New(t)
+	f.UseProject(t, "cria-test")
 	device(t, f, owner, "token-of-the-phone")
 
 	notifyAbout(t, 1)
 	notifyAbout(t, 1)
 
-	sent := f.pushes(t)
+	sent := f.Pushes(t)
 	require.Len(t, sent, 2)
 	first := sent[0]
 	assert.Equal(t, "/v1/projects/cria-test/messages:send", first.Path)
@@ -435,7 +296,7 @@ func TestNotificationIsPushedToTheApp(t *testing.T) {
 	// Data alone: the app draws the notification, with its buttons.
 	assert.Empty(t, first.Message.Notification)
 	require.Len(t, first.Message.Data, 1)
-	m := first.cria(t)
+	m := first.Cria(t)
 	assert.Equal(t, "task.reminder", m.Type)
 	assert.EqualValues(t, 1, m.TaskID)
 	assert.Equal(t, owner, m.UserID)
@@ -444,17 +305,15 @@ func TestNotificationIsPushedToTheApp(t *testing.T) {
 	assert.Empty(t, m.Code)
 
 	// The server signed in once, and kept the sign-in.
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	assert.Equal(t, 1, f.signIns)
+	assert.Equal(t, 1, f.SignIns())
 }
 
 func TestBrowsersAndTheAppBothGetAPush(t *testing.T) {
 	db.LoadAndAssertFixtures(t)
 	configure(t)
 	service := newPushService(t)
-	f := newFirebase(t)
-	useProject(t, f, "cria-test")
+	f := pushtest.New(t)
+	f.UseProject(t, "cria-test")
 	subscribe(t, owner, browser(t, service.URL+"/201/alive"))
 	// Each was the app's when it subscribed, and is refused from now on.
 	refusals := map[string]string{
@@ -469,7 +328,7 @@ func TestBrowsersAndTheAppBothGetAPush(t *testing.T) {
 	}
 	for token, how := range refusals {
 		device(t, f, owner, token)
-		f.refuses(token, how)
+		f.Refuses(token, how)
 	}
 
 	push.AllowTest()
@@ -477,7 +336,7 @@ func TestBrowsersAndTheAppBothGetAPush(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, &push.Result{Sent: 2, Failed: 4, Removed: 3}, result)
 	assert.Len(t, service.received(), 1)
-	sent := f.pushes(t)
+	sent := f.Pushes(t)
 	require.Len(t, sent, 8)
 	for _, message := range sent {
 		assert.Equal(t, "NORMAL", message.Message.Android.Priority)
@@ -501,12 +360,12 @@ func TestDeviceEndsWithTheServersProject(t *testing.T) {
 	db.LoadAndAssertFixtures(t)
 	configure(t)
 	service := newPushService(t)
-	f := newFirebase(t)
-	useProject(t, f, "cria-old")
+	f := pushtest.New(t)
+	f.UseProject(t, "cria-old")
 	subscribe(t, owner, browser(t, service.URL+"/201/browser"))
 	device(t, f, owner, "token-old-project")
 
-	useProject(t, f, "cria-new")
+	f.UseProject(t, "cria-new")
 	listed := subscriptions(t, owner)
 	require.Len(t, listed, 1)
 	assert.Equal(t, push.KindWeb, listed[0].Kind)
@@ -514,7 +373,7 @@ func TestDeviceEndsWithTheServersProject(t *testing.T) {
 
 	push.SweepIsDue()
 	notifyAbout(t, 1)
-	sent := f.pushes(t)
+	sent := f.Pushes(t)
 	require.Len(t, sent, 1)
 	assert.Equal(t, "token-new-project", sent[0].Message.Token)
 	assert.Equal(t, "/v1/projects/cria-new/messages:send", sent[0].Path)

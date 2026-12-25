@@ -21,17 +21,13 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
-	"io"
 	"net/http"
-	"net/http/httptest"
 	"strconv"
-	"sync"
 	"testing"
 	"time"
 
 	"code.vikunja.io/api/pkg/config"
-	"code.vikunja.io/api/pkg/cria/criatest"
-	"code.vikunja.io/api/pkg/cria/push"
+	"code.vikunja.io/api/pkg/cria/push/pushtest"
 	"code.vikunja.io/api/pkg/db"
 	"code.vikunja.io/api/pkg/models"
 
@@ -251,49 +247,6 @@ func TestCriaTaskSnooze(t *testing.T) {
 	assert.Equal(t, before+1, reminders())
 }
 
-// criaPushFirebase has the server send through a Firebase project, with a
-// stand-in for Firebase that takes every message. It returns the code the
-// server last sent to a token.
-func criaPushFirebase(t *testing.T, project string) (codeFor func(token string) string) {
-	t.Helper()
-	var mu sync.Mutex
-	codes := map[string]string{}
-	firebase := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		if r.URL.Path == "/token" {
-			_, _ = io.WriteString(w, `{"access_token":"test-access","token_type":"Bearer","expires_in":3600}`)
-			return
-		}
-		var sent struct {
-			Message struct {
-				Token string `json:"token"`
-				Data  struct {
-					Cria string `json:"cria"`
-				} `json:"data"`
-			} `json:"message"`
-		}
-		var inner struct {
-			Type string `json:"type"`
-			Code string `json:"code"`
-		}
-		if json.NewDecoder(r.Body).Decode(&sent) == nil && json.Unmarshal([]byte(sent.Message.Data.Cria), &inner) == nil && inner.Type == "cria.confirm" {
-			mu.Lock()
-			codes[sent.Message.Token] = inner.Code
-			mu.Unlock()
-		}
-		_, _ = io.WriteString(w, `{"name":"projects/x/messages/1"}`)
-	}))
-	t.Cleanup(firebase.Close)
-	push.UseFirebaseAt(t, firebase.URL)
-	config.Key("cria.push.fcm.credentialsfile").Set(criatest.FirebaseCredentials(t, project, firebase.URL+"/token"))
-	t.Cleanup(func() { config.Key("cria.push.fcm.credentialsfile").Set("") })
-	return func(token string) string {
-		mu.Lock()
-		defer mu.Unlock()
-		return codes[token]
-	}
-}
-
 func TestCriaPushDevices(t *testing.T) {
 	e, err := setupTestEnv()
 	require.NoError(t, err)
@@ -310,7 +263,16 @@ func TestCriaPushDevices(t *testing.T) {
 		assert.Equal(t, http.StatusServiceUnavailable, rec.Code, rec.Body.String())
 	})
 
-	codeFor := criaPushFirebase(t, "cria-test")
+	firebase := pushtest.New(t)
+	firebase.UseProject(t, "cria-test")
+	// The code the server last sent to a token.
+	codeFor := func(token string) string {
+		codes := firebase.Codes(t, token)
+		if len(codes) == 0 {
+			return ""
+		}
+		return codes[len(codes)-1].Cria(t).Code
+	}
 
 	t.Run("the project is told, the file is not", func(t *testing.T) {
 		rec := humaRequest(t, e, http.MethodGet, "/api/v2/push/key", "", me, "")

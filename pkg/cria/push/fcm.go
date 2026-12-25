@@ -233,9 +233,23 @@ func (sender *fcmSender) subscription(userID int64, sessionID, token, label stri
 		VAPIDKey:     fcmKeyID(sender.project),
 		Kind:         KindFCM,
 		Endpoint:     token,
-		EndpointHash: sha256Hex("fcm:" + token),
+		EndpointHash: fcmTokenHash(token),
 		Label:        label,
 	}
+}
+
+// StandIn sends the Android app's messages to a stand-in for Firebase at
+// base. For tests only, see package pushtest. It returns the way back.
+func StandIn(base string) (restore func()) {
+	old := fcmSendURL
+	fcmSendURL = base + "/v1/projects/%s/messages:send"
+	return func() { fcmSendURL = old }
+}
+
+// fcmTokenHash is what a registration token's subscription is looked up
+// by: in the same column as a browser's endpoint, and never the same as one.
+func fcmTokenHash(token string) string {
+	return sha256Hex("fcm:" + token)
 }
 
 // SubscribeDevice begins subscribing the Android app: the user says that a
@@ -272,7 +286,12 @@ func SubscribeDevice(ctx context.Context, userID int64, sessionID string, in *Ne
 	if theirs {
 		// It moves from nobody: never, since it is this user's already.
 		sub, err = save(want, func(*xorm.Session, *Subscription) (bool, error) { return false, nil })
-		return sub, false, err
+		var taken *ErrEndpointTaken
+		if !errors.As(err, &taken) {
+			return sub, false, err
+		}
+		// Someone else showed the token to be theirs in between: this
+		// user shows it again, as for a token that is new to them.
 	}
 
 	code, err := awaitCode(userID, sessionID, want.EndpointHash, in.Label)
@@ -346,20 +365,25 @@ func ConfirmDevice(userID int64, sessionID string, in *DeviceCode) (*Subscriptio
 		return nil, err
 	}
 	if !waiting ||
-		subtle.ConstantTimeCompare([]byte(asked.TokenHash), []byte(sha256Hex("fcm:"+in.Token))) != 1 ||
+		subtle.ConstantTimeCompare([]byte(asked.TokenHash), []byte(fcmTokenHash(in.Token))) != 1 ||
 		subtle.ConstantTimeCompare([]byte(asked.CodeHash), []byte(sha256Hex(in.Code))) != 1 {
 		return nil, wrong
-	}
-	// One code, one subscription.
-	if err := keyvalue.Del(awaitedKey(userID, sessionID)); err != nil {
-		return nil, err
 	}
 	shown := func(*xorm.Session, *Subscription) (bool, error) { return true, nil }
 	sub, err := save(sender.subscription(userID, sessionID, in.Token, asked.Label), shown)
 	if db.IsUniqueConstraintError(err, "endpoint_hash") {
 		sub, err = save(sender.subscription(userID, sessionID, in.Token, asked.Label), shown) // as in Subscribe
 	}
-	return sub, err
+	if err != nil {
+		// The code is still good: the app may send it again.
+		return nil, err
+	}
+	// One code, one subscription. Spent after the save: sent twice at the
+	// same moment, it saves the same subscription twice, which is one.
+	if err := keyvalue.Del(awaitedKey(userID, sessionID)); err != nil {
+		return nil, err
+	}
+	return sub, nil
 }
 
 // Shown is the subscription as its owner is shown it. A browser's endpoint
