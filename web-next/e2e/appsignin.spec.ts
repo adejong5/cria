@@ -17,11 +17,11 @@ function proof(): {verifier: string, challenge: string} {
 	return {verifier, challenge: createHash('sha256').update(verifier).digest('base64url')}
 }
 
-function asking(challenge: string, state: string): string {
+function asking(challenge: string, state: string, waitingAt = WAITING_AT): string {
 	return '/oauth/authorize?' + new URLSearchParams({
 		response_type: 'code',
 		client_id: 'e2e',
-		redirect_uri: WAITING_AT,
+		redirect_uri: waitingAt,
 		state,
 		code_challenge: challenge,
 		code_challenge_method: 'S256',
@@ -90,7 +90,7 @@ test('a link that leads back to another site is refused', async ({page}) => {
 	await fillSignIn(page, person)
 	await expect(page.getByRole('heading', {level: 1, name: 'Today'})).toBeVisible()
 
-	await page.goto(asking(proof().challenge, 's').replace(encodeURIComponent(WAITING_AT), encodeURIComponent('https://example.com/take')))
+	await page.goto(asking(proof().challenge, 's', 'https://example.com/take'))
 	await expect(page.getByText('Nothing was signed in')).toBeVisible()
 	await expect(page.getByRole('button', {name: 'Sign in to the app'})).toHaveCount(0)
 })

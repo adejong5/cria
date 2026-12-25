@@ -15,8 +15,15 @@
 				class="text-muted"
 				role="status"
 			>
-				{{ sent === 'yes' ? 'Signed in. You can go back to the app now, and close this page.' : 'Nothing was signed in. You can close this page.' }}
+				{{ sent.said }}
 			</p>
+			<!-- The way back is a link the device has to know: when nothing opened, the person tries it themselves. -->
+			<a
+				:href="sent.back"
+				class="text-sm text-primary-text underline"
+			>
+				{{ request?.asker === 'app' ? 'Open the app' : 'Go back to the program' }}
+			</a>
 		</template>
 		<template v-else-if="request">
 			<p>
@@ -75,7 +82,8 @@ const heading = request?.asker === 'app' ? 'Sign in to the app?' : 'Sign in to a
 
 const busy = ref(false)
 const problem = ref('')
-const sent = ref<'yes' | 'no' | ''>('')
+/** Once answered: what is said, and the way back to the asker, which the browser was sent to. */
+const sent = ref<{said: string, back: string} | null>(null)
 
 async function allow() {
 	if (request === null) {
@@ -95,8 +103,10 @@ async function allow() {
 		if (!data.code) {
 			throw new Error('The server gave no code.')
 		}
-		sent.value = 'yes'
-		window.location.assign(backToApp(request, {code: data.code}))
+		// Not "signed in": whether it is depends on the app taking it from here.
+		const back = backToApp(request, {code: data.code})
+		sent.value = {said: 'Go back to the app to finish. If it didn\'t open by itself, open it from here. You can close this page after.', back}
+		window.location.assign(back)
 	} catch (error) {
 		problem.value = sayProblem(error)
 	} finally {
@@ -108,7 +118,8 @@ function deny() {
 	if (request === null) {
 		return
 	}
-	sent.value = 'no'
-	window.location.assign(backToApp(request, {error: 'access_denied'}))
+	const back = backToApp(request, {error: 'access_denied'})
+	sent.value = {said: 'Nothing was signed in. You can close this page.', back}
+	window.location.assign(back)
 }
 </script>

@@ -1,1 +1,0 @@
-var e=`At least 8 characters.`,t=`The password needs at least 8 characters.`;export{t as n,e as t};
