@@ -20,7 +20,7 @@ public class MessagingService extends FirebaseMessagingService {
         }
         PushMessage message = PushMessage.read(json);
         if (PushMessage.CONFIRM.equals(message.type)) {
-            Pushes.confirm(this, message);
+            Pushes.steps(this).confirm(message.code);
             return;
         }
         // Nothing is shown on a phone where notifications were turned off:
@@ -41,11 +41,6 @@ public class MessagingService extends FirebaseMessagingService {
 
     @Override
     public void onNewToken(@NonNull String token) {
-        PushStore store = new PushStore(this);
-        boolean tell = Pushes.replaces(store.wanted(), store.subscribed(), token);
-        store.setToken(token);
-        if (tell) {
-            Pushes.subscribe(this, token);
-        }
+        Pushes.steps(this).newToken(token);
     }
 }

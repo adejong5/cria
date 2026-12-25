@@ -4,7 +4,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 
 /** What the app remembers about its pushes: in its own preferences, as the sign-in. */
-final class PushStore {
+final class PushStore implements PushMemory {
 
     private final SharedPreferences prefs;
 
@@ -13,11 +13,13 @@ final class PushStore {
     }
 
     /** Whether the person turned notifications on, on this phone. */
-    boolean wanted() {
+    @Override
+    public boolean wanted() {
         return prefs.getBoolean("wanted", false);
     }
 
-    void setWanted(boolean wanted) {
+    @Override
+    public void setWanted(boolean wanted) {
         prefs.edit().putBoolean("wanted", wanted).apply();
     }
 
@@ -55,11 +57,13 @@ final class PushStore {
     }
 
     /** The registration token Firebase last gave the app, or null. */
-    String token() {
+    @Override
+    public String token() {
         return prefs.getString("token", null);
     }
 
-    void setToken(String token) {
+    @Override
+    public void setToken(String token) {
         SharedPreferences.Editor editor = prefs.edit();
         if (token == null) {
             editor.remove("token");
@@ -70,11 +74,13 @@ final class PushStore {
     }
 
     /** The token the server has as this app's subscription, or null: the server knows of no other. */
-    String subscribed() {
+    @Override
+    public String subscribed() {
         return prefs.getString("subscribed", null);
     }
 
-    void setSubscribed(String token) {
+    @Override
+    public void setSubscribed(String token) {
         SharedPreferences.Editor editor = prefs.edit();
         if (token == null) {
             editor.remove("subscribed");

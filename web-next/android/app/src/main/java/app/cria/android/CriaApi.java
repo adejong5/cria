@@ -88,11 +88,9 @@ public final class CriaApi {
     private Answer send(long as, String method, String path, RequestBody body) throws Session.SignedOut, NotTheirs, IOException {
         Answer answer = null;
         for (int attempt = 0; attempt < 2; attempt++) {
-            String server = session.server();
-            String access = session.access();
-            if (server == null) {
-                throw new Session.SignedOut();
-            }
+            Session.Granted granted = session.granted();
+            String server = granted.server;
+            String access = granted.access;
             if (as != ANYONE && (as == 0 || Session.personOf(access) != as)) {
                 throw new NotTheirs();
             }

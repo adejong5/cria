@@ -372,9 +372,18 @@ export async function keepSubscribed(queries: QueryClient, user: number): Promis
 		}
 		const app = appDevice()
 		if (app) {
+			// As for a browser below: nothing is asked of Firebase or sent
+			// to the server while the server has this app's subscription.
+			const {on, endpoint} = await app.look()
+			if (on && endpoint !== null) {
+				const saved = await queries.fetchQuery({queryKey: SUBSCRIPTIONS, queryFn: readSubscriptions})
+				if (saved.some(each => each.endpoint === endpoint)) {
+					return
+				}
+			}
 			// The server is told the app's token again: it answers with the
 			// subscription it has, or has it made anew.
-			const was = app.state().on
+			const was = on
 			await app.keepOn(project)
 			if (!was) {
 				await refreshSubscriptions(queries)

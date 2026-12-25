@@ -103,6 +103,32 @@ public final class Session {
         return server != null && HttpUrl.parse(server) != null;
     }
 
+    /** A token, and the server it is for. */
+    public static final class Granted {
+
+        public final String server;
+        public final String access;
+
+        Granted(String server, String access) {
+            this.server = server;
+            this.access = access;
+        }
+    }
+
+    /**
+     * A token for a request, with the server it is for, read as one: a
+     * sign-in that ends and another that begins in between never has its
+     * token sent to the server of the one before.
+     */
+    public synchronized Granted granted() throws SignedOut, IOException {
+        String access = access();
+        String server = server();
+        if (server == null) {
+            throw new SignedOut();
+        }
+        return new Granted(server, access);
+    }
+
     /** The server the sign-in is at, or null without one. */
     public synchronized String server() {
         return store.get(REFRESH) == null ? null : store.get(SERVER);

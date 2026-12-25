@@ -171,18 +171,15 @@ public class NativePlugin extends Plugin {
     }
 
     private JSObject currentPushState() {
-        PushStore store = new PushStore(getContext());
-        String token = store.token();
+        String token = Pushes.steps(getContext()).on();
         JSObject state = new JSObject();
         state.put("available", Pushes.available(getContext()));
         String project = Pushes.project(getContext());
         state.put("project", project == null ? JSONObject.NULL : project);
         state.put("permission", permission());
-        state.put("wanted", store.wanted());
-        boolean on = store.wanted() && token != null && token.equals(store.subscribed());
-        state.put("on", on);
+        state.put("on", token != null);
         // What the server lists this app's subscription by.
-        state.put("endpoint", on ? Pushes.shownAs(token) : JSONObject.NULL);
+        state.put("endpoint", token != null ? Pushes.shownAs(token) : JSONObject.NULL);
         return state;
     }
 
@@ -237,16 +234,15 @@ public class NativePlugin extends Plugin {
         PUSH_WORK.execute(() -> {
             // Wanted from here on, for the code the server sends to be
             // answered; and as it was before, if this comes to nothing.
-            PushStore store = new PushStore(context);
-            boolean before = store.wanted();
-            store.setWanted(true);
+            PushSteps steps = Pushes.steps(context);
+            boolean before = steps.want();
             Notes.channels(context);
             String asked;
             try {
                 FirebaseMessaging messaging = FirebaseMessaging.getInstance();
                 messaging.setAutoInitEnabled(true);
                 String token = Tasks.await(messaging.getToken(), 15, TimeUnit.SECONDS);
-                asked = saidBy(Pushes.subscribe(context, token));
+                asked = saidBy(steps.subscribe(token));
             } catch (ExecutionException | TimeoutException e) {
                 // Firebase gave no token: no Google services on the phone, or no connection.
                 asked = "failed";

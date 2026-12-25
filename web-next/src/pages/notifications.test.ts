@@ -732,6 +732,21 @@ describe('the Android app, whichever screen shows', () => {
 		expect(native.asked).toEqual(['cria-example'])
 	})
 
+	it('asks nothing of the phone while the server has its subscription', async () => {
+		const native = phone({permission: 'granted', on: true, endpoint: 'hash-of-the-token'})
+		setWantedBy(1)
+		const {sent} = await open(home({push: {project: 'cria-example', subscriptions: [{id: 4, endpoint: 'hash-of-the-token'}]}}), Listener)
+		expect(native.asked).toEqual([])
+		expect(sent.filter(each => each.method !== 'GET')).toEqual([])
+	})
+
+	it('tells the server again when it no longer has the phone\'s subscription', async () => {
+		const native = phone({permission: 'granted', on: true, endpoint: 'hash-of-the-token'})
+		setWantedBy(1)
+		await open(home({push: {project: 'cria-example', subscriptions: []}}), Listener)
+		expect(native.asked).toEqual(['cria-example'])
+	})
+
 	it('asks nothing for someone who never turned them on', async () => {
 		const native = phone({permission: 'granted'})
 		await open(home({push: {project: 'cria-example'}}), Listener)
