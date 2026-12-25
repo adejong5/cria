@@ -19,7 +19,7 @@ Your server needs to be reachable from wherever your phone is, and over `https`:
 
 ## The microphone
 
-The first time you press the mic button, Android asks whether Cria may record audio. What you say goes to your own Cria server to be written down, and nowhere else. If you said no and changed your mind, allow the microphone in your phone's settings, under the app's permissions.
+The first time you press the mic button, Android asks whether Cria may record audio. What you say goes to your own Cria server, which has the speech-to-text server it is set up with write it down ([Voice and AI](voice-and-ai.md)). The app sends it nowhere else. If you said no and changed your mind, allow the microphone in your phone's settings, under the app's permissions.
 
 ## Building it yourself
 
