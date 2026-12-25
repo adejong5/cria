@@ -317,23 +317,9 @@ func SubscribeDevice(ctx context.Context, userID int64, sessionID string, in *Ne
 	}
 	want := sender.subscription(userID, sessionID, in.Token, in.Label)
 
-	s := db.NewSession()
-	// Theirs through this project: one made through a project the server
-	// had before is not known to reach the app, and is shown again.
-	theirs, err := s.Where("endpoint_hash = ? AND user_id = ? AND vapid_key = ?", want.EndpointHash, userID, fcmKeyID(sender.project)).Exist(&Subscription{})
-	s.Close()
-	if err != nil {
-		return nil, false, err
-	}
-	if theirs {
-		// It moves from nobody: never, since it is this user's already.
-		sub, err = save(want, func(*xorm.Session, *Subscription) (bool, error) { return false, nil })
-		var taken *ErrEndpointTaken
-		if !errors.As(err, &taken) {
-			return sub, false, err
-		}
-		// Someone else showed the token to be theirs in between: this
-		// user shows it again, as for a token that is new to them.
+	sub, err = renew(want)
+	if err != nil || sub != nil {
+		return sub, false, err
 	}
 
 	code, err := awaitCode(userID, sessionID, want.EndpointHash, in.Label)
@@ -361,6 +347,39 @@ func SubscribeDevice(ctx context.Context, userID int64, sessionID string, in *Ne
 	}
 	codeNotSent(userID, sessionID, want.EndpointHash)
 	return nil, false, &ErrFirebaseAway{}
+}
+
+// renew updates the subscription of a token that is this user's already,
+// through this project: one made through a project the server had before
+// is not known to reach the app, and is shown again. It gives nil for a
+// token that is not theirs. Looked up and updated in one write session, so
+// that it only ever updates a row that is there: one deleted meanwhile is
+// not put back without a code.
+func renew(want *Subscription) (*Subscription, error) {
+	s, err := db.NewWriteSession()
+	if err != nil {
+		return nil, err
+	}
+	defer s.Close()
+
+	sub := &Subscription{}
+	theirs, err := s.Where("endpoint_hash = ? AND user_id = ? AND vapid_key = ?", want.EndpointHash, want.UserID, want.VAPIDKey).Get(sub)
+	if err != nil || !theirs {
+		_ = s.Rollback()
+		return nil, err
+	}
+	sub.SessionID, sub.Label = want.SessionID, want.Label
+	updated, err := s.ID(sub.ID).Where("user_id = ?", want.UserID).Cols("session_id", "label").Update(sub)
+	if err == nil && updated == 0 {
+		// Nothing changed, or (MySQL counts only rows it changed) the row
+		// went between the two statements: told apart by looking again.
+		theirs, err = s.Where("id = ? AND user_id = ?", sub.ID, want.UserID).Exist(&Subscription{})
+	}
+	if err != nil || !theirs {
+		_ = s.Rollback()
+		return nil, err
+	}
+	return sub, s.Commit()
 }
 
 // codeNotSent undoes awaitCode for a code that never reached the phone:
