@@ -1,13 +1,6 @@
 import type {RouteRecordRaw} from 'vue-router'
 import {IN_APP} from '@/app/mode'
 
-/**
- * The app's screens. Addresses that have none here yet are the classic
- * app's (classic.ts).
- *
- * Every screen needs a sign-in, except those marked `public`, which are
- * also the ones shown without the app's navigation around them (App.vue).
- */
 /** The screens only the Android app has: which server, and the way back from signing in there. */
 const appRoutes: RouteRecordRaw[] = IN_APP
 	? [
@@ -16,6 +9,13 @@ const appRoutes: RouteRecordRaw[] = IN_APP
 	]
 	: []
 
+/**
+ * The app's screens. Addresses that have none here yet are the classic
+ * app's (classic.ts).
+ *
+ * Every screen needs a sign-in, except those marked `public`, which are
+ * also the ones shown without the app's navigation around them (App.vue).
+ */
 export const routes: RouteRecordRaw[] = [
 	// In the Android app, signing in happens on the server's own site (app/signIn.ts).
 	{path: '/login', name: 'login', component: IN_APP ? () => import('@/pages/app/AppLoginPage.vue') : () => import('@/pages/auth/LoginPage.vue'), meta: {public: true, title: 'Sign in'}},
