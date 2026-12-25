@@ -56,8 +56,10 @@ final class Pushes {
     }
 
     /**
-     * Tells the server the app's token, if the person wants notifications
-     * on this phone. One at a time: the pages and Firebase may both ask.
+     * Tells the server the app's token. Whether the person wants
+     * notifications on this phone is for whoever calls to know: the pages
+     * when they turn them on, and Firebase's new token only when they are
+     * wanted (MessagingService). One at a time: both may ask.
      */
     static synchronized CriaApi.Subscribing subscribe(Context context, String token) {
         PushStore store = new PushStore(context);

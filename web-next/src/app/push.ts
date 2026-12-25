@@ -1,4 +1,4 @@
-import {Capacitor, registerPlugin} from '@capacitor/core'
+import {nativeHere} from '@/app/native'
 import {NotTurnedOn} from '@/notifications/device'
 
 /**
@@ -178,10 +178,10 @@ export function appPush(native: NativePush, first: PushState, wait: (ms: number)
 
 /** The app's pushes where the app runs: on a phone, its native part; in a browser, none. */
 export async function appPushHere(): Promise<AppPush | undefined> {
-	if (!Capacitor.isNativePlatform()) {
+	const native = nativeHere()
+	if (!native) {
 		return undefined
 	}
-	const native = registerPlugin<NativePush>('CriaNative')
 	try {
 		return appPush(native, await native.pushState())
 	} catch (error) {
