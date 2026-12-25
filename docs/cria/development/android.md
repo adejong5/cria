@@ -33,6 +33,18 @@ The APK is `web-next/android/app/build/outputs/apk/debug/app-debug.apk`. Install
 - The template's example tests, its splash pictures and its file provider (which shared the whole of external storage, for plugins the app doesn't have) are gone.
 - **Native code** of the app's own is Java, in `app/src/main/java/app/cria/android/`. What needs no phone is tested on the computer: `./gradlew testDebugUnitTest` (`app/src/test/`), which CI runs before it builds the APK.
 - **Gradle itself** is checked: the wrapper names the SHA-256 of the distribution it downloads (`gradle-wrapper.properties`), and CI checks the wrapper jar against the ones Gradle published.
+- **What Gradle downloads** is checked too: `gradle/verification-metadata.xml` records the SHA-256 of every plugin and library the builds take, and Gradle refuses one whose content is another. The pnpm lockfile does the same for the web side.
+
+  After changing a version (in `variables.gradle`, a `build.gradle`, or a Capacitor plugin in `package.json`), record the new ones. Use a Gradle home that is empty, or Gradle leaves out what it already had:
+
+  ```sh
+  GRADLE_USER_HOME="$(mktemp -d)" ./gradlew --write-verification-metadata sha256 \
+      testDebugUnitTest assembleDebug assembleRelease
+  ```
+
+  Then read the diff: it should name the versions you changed, and what they brought along, and nothing else. The file is what a release is checked against, so a line in it is a statement that this content is the right one. Entries of versions no longer used can be deleted.
+
+  Two things are written by hand. `aapt2` comes as one jar for each of Linux, macOS and Windows, and Gradle records only the one for the system it runs on: the other two are in the file with where they were read from, and need the same when the Android Gradle plugin's version changes (a build on that system says which hash it found). And sources and documentation jars, which only an IDE fetches, are trusted without a hash.
 
 The JavaScript that talks to the native side is `web-next/src/app/shell.ts`, loaded only by the app build and at work only inside the app:
 
@@ -91,7 +103,7 @@ What they go by:
   Without the keystore secret (a fork, say) the release is made without an APK, and the job says so.
 - **Whose signature it is** is checked before anything is attached: the repository *variable* `CRIA_ANDROID_CERT_SHA256` holds the SHA-256 of the key's certificate (`keytool -list -v -keystore release.jks`, or what the job prints as "Signed by the certificate"). It is no secret. A release signed by any other key fails instead of being published.
 - **Firebase**: the repository secret `CRIA_ANDROID_GOOGLE_SERVICES`, optional, is the content of the project's `google-services.json`, for the build job. Without it the APK has no push notifications.
-- **What the signature says**: which key signed the APK, not what went into it. The build's libraries and plugins are fetched by version and not yet checked against recorded hashes (Gradle's dependency verification, a tracked follow-up). Until that is in, a release's APK is as trustworthy as what the build downloaded.
+- **What the signature says**: which key signed the APK. What went into it is checked by the build: every library and plugin has to be the one recorded (see above), and the build fails otherwise.
 - **Keep the key.** Android installs an update only over an app signed with the same key. A lost key means every phone has to uninstall and install anew. Make one with `keytool -genkeypair -keystore release.jks -alias cria -keyalg RSA -keysize 4096 -validity 10000`, and keep the file and its passwords somewhere safe outside the repository. Git ignores `*.jks` and `*.keystore` in `web-next/android`.
 - **Signing a build of your own**: Gradle signs a release when the environment names a keystore, `CRIA_KEYSTORE_FILE` (its path), `CRIA_KEYSTORE_PASSWORD`, `CRIA_KEY_ALIAS` and `CRIA_KEY_PASSWORD`, then `./gradlew assembleRelease -PcriaVersionName=1.2.3 -PcriaVersionCode=1020399`. Without them `assembleRelease` leaves an unsigned APK, which no phone installs.
 
