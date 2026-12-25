@@ -13,6 +13,7 @@
     "dev": "vite",
     "build": "vite build",
     "build:app": "VITE_CRIA_APP=1 vite build",
+    "preview:app": "VITE_CRIA_APP=1 vite preview --host 127.0.0.1 --port 3479",
     "preview": "vite preview",
     "lint": "eslint 'src/**/*.{ts,vue}' 'e2e/**/*.ts' '*.{ts,js}'",
     "lint:fix": "pnpm run lint --fix",

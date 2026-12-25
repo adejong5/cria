@@ -2,6 +2,7 @@ import {oauthToken} from '@/client/generated/sdk.gen'
 import {ApiProblem} from '@/client/problem'
 import {enter, onPersonChanged, renewWith, useSession} from '@/auth/session'
 import {serverAddress} from '@/app/server'
+import {keep, kept} from '@/app/storage'
 
 /**
  * Signing in, in the Android app. The app is not a page of the server, so
@@ -32,26 +33,8 @@ interface Begun {
 	verifier: string
 	redirect: string
 	server: string
-}
-
-function read(key: string): string | null {
-	try {
-		return localStorage.getItem(key)
-	} catch {
-		return null
-	}
-}
-
-function write(key: string, value: string | null): void {
-	try {
-		if (value === null) {
-			localStorage.removeItem(key)
-		} else {
-			localStorage.setItem(key, value)
-		}
-	} catch {
-		// Without storage a sign-in lasts until the app is closed.
-	}
+	/** The page the person was on their way to. */
+	next: string
 }
 
 function random(bytes: number): string {
@@ -75,12 +58,13 @@ export function comesBackTo(page: URL = new URL(window.location.href)): string {
 
 /**
  * Begins a sign-in: the address of the server's page to open in a browser.
- * What the way back is checked against is kept until then, on the device:
- * the app may be closed while the browser is open.
+ * What the way back is checked against is kept until then, on the device,
+ * with the page the person was on their way to (`next`): the app may be
+ * closed while the browser is open.
  */
-export async function beginSignIn(server: string = serverAddress(), redirect: string = comesBackTo()): Promise<string> {
-	const begun: Begun = {state: random(16), verifier: random(32), redirect, server}
-	write(BEGUN_KEY, JSON.stringify(begun))
+export async function beginSignIn(next = '/', server: string = serverAddress(), redirect: string = comesBackTo()): Promise<string> {
+	const begun: Begun = {state: random(16), verifier: random(32), redirect, server, next}
+	keep(BEGUN_KEY, JSON.stringify(begun))
 	const challenge = base64Url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(begun.verifier))))
 	return `${server}/oauth/authorize?` + new URLSearchParams({
 		response_type: 'code',
@@ -94,13 +78,13 @@ export async function beginSignIn(server: string = serverAddress(), redirect: st
 
 function begun(): Begun | null {
 	try {
-		const kept: unknown = JSON.parse(read(BEGUN_KEY) ?? 'null')
-		if (typeof kept !== 'object' || kept === null) {
+		const was: unknown = JSON.parse(kept(BEGUN_KEY) ?? 'null')
+		if (typeof was !== 'object' || was === null) {
 			return null
 		}
-		const {state, verifier, redirect, server} = kept as Record<string, unknown>
+		const {state, verifier, redirect, server, next} = was as Record<string, unknown>
 		return typeof state === 'string' && typeof verifier === 'string' && typeof redirect === 'string' && typeof server === 'string'
-			? {state, verifier, redirect, server}
+			? {state, verifier, redirect, server, next: typeof next === 'string' ? next : '/'}
 			: null
 	} catch {
 		return null
@@ -114,17 +98,22 @@ export type NotSignedIn =
 	/** What came back belongs to no sign-in begun here, or to one for another server. */
 	| 'not-ours'
 
+/** A sign-in that worked, and the page the person was on their way to when it began. */
+export interface SignedIn {
+	next: string
+}
+
 /**
  * Finishes a sign-in with what the browser came back with. Throws an
  * ApiProblem when the server doesn't take the code.
  */
-export async function finishSignIn(query: Record<string, unknown>): Promise<'in' | NotSignedIn> {
-	const kept = begun()
+export async function finishSignIn(query: Record<string, unknown>): Promise<SignedIn | NotSignedIn> {
+	const was = begun()
 	const state = typeof query.state === 'string' ? query.state : ''
 	const code = typeof query.code === 'string' ? query.code : ''
 	// One answer for one sign-in: whatever this one is, the next has to begin anew.
-	write(BEGUN_KEY, null)
-	if (kept === null || state === '' || state !== kept.state || kept.server !== serverAddress()) {
+	keep(BEGUN_KEY, null)
+	if (was === null || state === '' || state !== was.state || was.server !== serverAddress()) {
 		return 'not-ours'
 	}
 	if (code === '') {
@@ -134,15 +123,15 @@ export async function finishSignIn(query: Record<string, unknown>): Promise<'in'
 		grant_type: 'authorization_code',
 		code,
 		client_id: CLIENT_ID,
-		redirect_uri: kept.redirect,
-		code_verifier: kept.verifier,
+		redirect_uri: was.redirect,
+		code_verifier: was.verifier,
 	}})
 	if (!data.access_token || !data.refresh_token) {
 		throw new Error('The server sent no token.')
 	}
-	write(REFRESH_KEY, data.refresh_token)
+	keep(REFRESH_KEY, data.refresh_token)
 	await enter(data.access_token)
-	return 'in'
+	return {next: was.next}
 }
 
 /**
@@ -151,22 +140,22 @@ export async function finishSignIn(query: Record<string, unknown>): Promise<'in'
  * Throws an ApiProblem when the server refuses: the sign-in is over then.
  */
 async function continueSignIn(): Promise<string | null> {
-	const kept = read(REFRESH_KEY)
-	if (kept === null) {
+	const refresh = kept(REFRESH_KEY)
+	if (refresh === null) {
 		return null
 	}
 	let data: Awaited<ReturnType<typeof oauthToken>>['data']
 	try {
-		data = (await oauthToken({body: {grant_type: 'refresh_token', refresh_token: kept}})).data
+		data = (await oauthToken({body: {grant_type: 'refresh_token', refresh_token: refresh}})).data
 	} catch (error) {
 		// Refused: it continues nothing any more, and is not kept.
 		if (error instanceof ApiProblem && error.status >= 400 && error.status < 500 && error.status !== 429) {
-			write(REFRESH_KEY, null)
+			keep(REFRESH_KEY, null)
 		}
 		throw error
 	}
 	if (data.refresh_token) {
-		write(REFRESH_KEY, data.refresh_token)
+		keep(REFRESH_KEY, data.refresh_token)
 	}
 	return data.access_token ?? null
 }
@@ -181,7 +170,7 @@ export function setupAppSignIn(): void {
 	// use, and is not left on the device.
 	onPersonChanged(() => {
 		if (!signedIn.value) {
-			write(REFRESH_KEY, null)
+			keep(REFRESH_KEY, null)
 		}
 	})
 }

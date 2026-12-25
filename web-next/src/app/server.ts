@@ -1,4 +1,5 @@
 import {IN_APP} from '@/app/mode'
+import {keep, kept} from '@/app/storage'
 import {criaInfo} from '@/client/generated/sdk.gen'
 import {createClient, createConfig} from '@/client/generated/client'
 
@@ -10,23 +11,11 @@ export const SERVER_KEY = 'cria.server'
 
 /** The server's address, without a slash at its end. Empty when none is set. */
 export function serverAddress(): string {
-	try {
-		return localStorage.getItem(SERVER_KEY) ?? ''
-	} catch {
-		return ''
-	}
+	return kept(SERVER_KEY) ?? ''
 }
 
 export function setServerAddress(address: string): void {
-	try {
-		if (address === '') {
-			localStorage.removeItem(SERVER_KEY)
-		} else {
-			localStorage.setItem(SERVER_KEY, address)
-		}
-	} catch {
-		// Storage that can't be written to: the app asks again next time.
-	}
+	keep(SERVER_KEY, address === '' ? null : address)
 }
 
 /**

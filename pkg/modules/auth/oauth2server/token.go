@@ -142,7 +142,7 @@ func exchangeAuthorizationCode(ctx context.Context, req *TokenRequest, deviceInf
 	defer s.Close()
 
 	// Create a session (reuses existing session infrastructure)
-	session, err := models.CreateSession(s, oauthCode.UserID, deviceInfo, ipAddress, criaLongSession(oauthCode.ClientID), nil) // cria: the Android app stays signed in for longer
+	session, err := models.CreateSession(s, oauthCode.UserID, deviceInfo, ipAddress, criaLongSession(oauthCode.ClientID, oauthCode.RedirectURI), nil) // cria: the Android app stays signed in for longer
 	if err != nil {
 		_ = s.Rollback()
 		return nil, err

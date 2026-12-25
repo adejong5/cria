@@ -30,8 +30,8 @@ function server(answers: Record<string, Answer | (() => Answer)>) {
 }
 
 /** A sign-in begun, and the state and challenge the server's page was opened with. */
-async function begun() {
-	const address = new URL(await beginSignIn(SERVER, APP_LINK))
+async function begun(next = '/') {
+	const address = new URL(await beginSignIn(next, SERVER, APP_LINK))
 	return {address, state: address.searchParams.get('state')!, challenge: address.searchParams.get('code_challenge')!}
 }
 
@@ -91,12 +91,18 @@ describe('finishing a sign-in', () => {
 		const token = makeToken({exp: fromNow(600)})
 		const asked = server({'/oauth/token': {body: {access_token: token, refresh_token: 'first', token_type: 'bearer', expires_in: 600}}, '/user': {body: someone}})
 
-		expect(await finishSignIn({code: 'c0de', state})).toBe('in')
+		expect(await finishSignIn({code: 'c0de', state})).toEqual({next: '/'})
 		expect(asked[0]).toEqual({path: '/oauth/token', form: {grant_type: 'authorization_code', code: 'c0de', client_id: CLIENT_ID, redirect_uri: APP_LINK, code_verifier: kept.verifier}})
 		expect(useSession().signedIn.value).toBe(true)
 		expect(useSession().name.value).toBe('Robin')
 		expect(localStorage.getItem('cria.refresh')).toBe('first')
 		expect(localStorage.getItem('cria.signing-in')).toBeNull()
+	})
+
+	it('says which page the person was on their way to', async () => {
+		const {state} = await begun('/lists/7?done=1')
+		server({'/oauth/token': {body: {access_token: makeToken({exp: fromNow(600)}), refresh_token: 'first', token_type: 'bearer', expires_in: 600}}, '/user': {body: someone}})
+		expect(await finishSignIn({code: 'c0de', state})).toEqual({next: '/lists/7?done=1'})
 	})
 
 	it('takes nothing that doesn\'t belong to the sign-in begun here', async () => {

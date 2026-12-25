@@ -43,6 +43,8 @@ import {RouterLink, useRoute} from 'vue-router'
 import {openOutside} from '@/app/outside'
 import {serverAddress} from '@/app/server'
 import {beginSignIn} from '@/app/signIn'
+import {safeNext} from '@/auth/next'
+import {signInNotice} from '@/auth/notices'
 import CButton from '@/components/ui/CButton.vue'
 
 // The Android app's sign-in screen. There is no form here: the person
@@ -54,16 +56,15 @@ const server = serverAddress()
 const busy = ref(false)
 const problem = ref('')
 
+/** What just happened on the way here: what the app's sign-in says, or what any sign-in page says. */
 const notice = computed(() => {
 	switch (route.query.notice) {
-		case 'signed-out':
-			return 'You are signed out.'
 		case 'refused':
 			return 'Nothing was signed in.'
 		case 'not-ours':
 			return 'That sign-in didn\'t start here, or took too long. Start again.'
 		default:
-			return ''
+			return signInNotice(route.query.notice)
 	}
 })
 
@@ -71,7 +72,8 @@ async function begin() {
 	busy.value = true
 	problem.value = ''
 	try {
-		openOutside(await beginSignIn())
+		// The page the person was on their way to is where they land, once signed in.
+		openOutside(await beginSignIn(safeNext(route.query.next)))
 	} catch {
 		problem.value = 'The sign-in couldn\'t be started. Try again.'
 	} finally {

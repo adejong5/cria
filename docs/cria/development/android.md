@@ -27,7 +27,9 @@ pnpm run build:app   # into dist-app/, with VITE_CRIA_APP=1
 On the server, two things are there for the app:
 
 - Its origin, `https://localhost`, is let in beside `cors.origins` (`pkg/routes/cria_cors.go`).
-- A sign-in by the client `cria-app` lasts as long as one with "stay signed in" ticked (`service.jwtttllong`, 30 days without use by default), where other OAuth clients get three days (`pkg/modules/auth/oauth2server/cria_app.go`).
+- A sign-in by the client `cria-app` with the code sent to the app's link lasts as long as one with "stay signed in" ticked (`service.jwtttllong`, 30 days without use by default), where other OAuth clients get three days (`pkg/modules/auth/oauth2server/cria_app.go`).
+
+`cria.app.disabled` turns both off.
 
 ## Trying the app build in a browser
 
@@ -36,7 +38,7 @@ The app build runs in a browser too, served from another origin than the server,
 ```sh
 cd web-next
 pnpm run build:app
-pnpm exec vite preview --outDir dist-app --host 127.0.0.1 --port 3479
+pnpm run preview:app
 ```
 
 Open `http://127.0.0.1:3479` and give it the address of a Cria server on the same machine. Served from `http://127.0.0.1` or `http://localhost`, the sign-in comes back to a page of the build (`/signed-in`) in place of the app's link, because that is the only web address the server sends a code to. Upstream's default `cors.origins` lets those origins in.

@@ -53,6 +53,15 @@ func TestCriaCORSOrigins(t *testing.T) {
 	config.CorsOrigins.Set([]string{})
 	assert.Equal(t, []string{CriaAppOrigin}, criaCORSOrigins())
 
+	// A server set to do nothing for the app lets in what it is set to, and no more.
+	config.CorsOrigins.Set([]string{"https://cria.example.com"})
+	config.Key("cria.app.disabled").Set(true)
+	t.Cleanup(func() { config.Key("cria.app.disabled").Set(false) })
+	assert.Equal(t, []string{"https://cria.example.com"}, criaCORSOrigins())
+	assert.False(t, corsOriginAllowed("https://localhost"))
+	assert.True(t, corsOriginAllowed("https://cria.example.com"))
+	config.Key("cria.app.disabled").Set(false)
+
 	// Turned off, nothing is let in.
 	config.CorsEnable.Set(false)
 	assert.False(t, corsOriginAllowed("https://localhost"))

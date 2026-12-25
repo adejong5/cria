@@ -31,6 +31,7 @@
 import {onMounted, ref} from 'vue'
 import {RouterLink, useRoute, useRouter} from 'vue-router'
 import {finishSignIn} from '@/app/signIn'
+import {safeNext} from '@/auth/next'
 import {ApiProblem, sayProblem} from '@/client/problem'
 
 // Where the browser comes back to, in the Android app, with the code of a
@@ -44,7 +45,7 @@ onMounted(async () => {
 	await router.replace({name: 'signed-in'})
 	try {
 		const how = await finishSignIn(query)
-		await router.replace(how === 'in' ? '/' : {name: 'login', query: {notice: how}})
+		await router.replace(typeof how === 'string' ? {name: 'login', query: {notice: how}} : safeNext(how.next))
 	} catch (error) {
 		problem.value = error instanceof ApiProblem && error.status < 500 && error.status !== 429
 			? 'The server didn\'t take this sign-in. It may have taken too long. Start again.'

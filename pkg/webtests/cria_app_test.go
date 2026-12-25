@@ -23,6 +23,7 @@ import (
 	"net/url"
 	"testing"
 
+	"code.vikunja.io/api/pkg/config"
 	"code.vikunja.io/api/pkg/db"
 	"code.vikunja.io/api/pkg/models"
 	"code.vikunja.io/api/pkg/modules/auth/oauth2server"
@@ -33,12 +34,12 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// criaAppSignIn signs testuser1 in as a client of a name, the way an app
-// does, and says whether the sign-in is one that lasts.
-func criaAppSignIn(t *testing.T, e *echo.Echo, clientID string) bool {
+// criaAppSignIn signs testuser1 in as a client of a name with the code sent
+// to an address, the way an app does, and says whether the sign-in is one
+// that lasts.
+func criaAppSignIn(t *testing.T, e *echo.Echo, clientID, waitingAt string) bool {
 	t.Helper()
 	const verifier = "cria-app-sign-in-verifier"
-	const waitingAt = "vikunja-cria://signed-in"
 	body := authorizeRequestBody("code", clientID, waitingAt, pkceChallenge(verifier), "S256", "")
 	rec := humaRequest(t, e, http.MethodPost, "/api/v2/oauth/authorize", string(body), humaTokenFor(t, &testuser1), "")
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
@@ -66,13 +67,21 @@ func criaAppSignIn(t *testing.T, e *echo.Echo, clientID string) bool {
 }
 
 // The Android app stays signed in as long as "stay signed in" does. Any
-// other client gets what upstream gives it.
+// other client gets what upstream gives it, and so does one that takes the
+// app's name with the code sent somewhere else.
 func TestCriaAppSessionLasts(t *testing.T) {
 	e, err := setupTestEnv()
 	require.NoError(t, err)
 
-	assert.True(t, criaAppSignIn(t, e, oauth2server.CriaAppClientID))
-	assert.False(t, criaAppSignIn(t, e, "vikunja"))
+	assert.True(t, criaAppSignIn(t, e, oauth2server.CriaAppClientID, oauth2server.CriaAppRedirectURI))
+	assert.False(t, criaAppSignIn(t, e, "vikunja", oauth2server.CriaAppRedirectURI))
+	assert.False(t, criaAppSignIn(t, e, oauth2server.CriaAppClientID, "vikunja-other://signed-in"))
+	assert.False(t, criaAppSignIn(t, e, oauth2server.CriaAppClientID, "http://127.0.0.1:8080/signed-in"))
+
+	// A server set to do nothing for the app gives it what any client gets.
+	config.Key("cria.app.disabled").Set(true)
+	t.Cleanup(func() { config.Key("cria.app.disabled").Set(false) })
+	assert.False(t, criaAppSignIn(t, e, oauth2server.CriaAppClientID, oauth2server.CriaAppRedirectURI))
 }
 
 // The server answers the Android app's origin as one it lets in, as it is
@@ -93,4 +102,12 @@ func TestCriaAppOriginIsLetIn(t *testing.T) {
 	}
 	assert.Equal(t, routes.CriaAppOrigin, asked(routes.CriaAppOrigin))
 	assert.Empty(t, asked("https://example.com"))
+
+	// Not on a server set to do nothing for the app. The setting is read
+	// when the server starts.
+	config.Key("cria.app.disabled").Set(true)
+	t.Cleanup(func() { config.Key("cria.app.disabled").Set(false) })
+	e, err = setupTestEnv()
+	require.NoError(t, err)
+	assert.Empty(t, asked(routes.CriaAppOrigin))
 }

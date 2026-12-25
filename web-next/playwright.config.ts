@@ -64,8 +64,9 @@ export default defineConfig({
 			VIKUNJA_LOG_LEVEL: 'WARNING',
 		},
 	}, {
-		command: `exec pnpm exec vite preview --outDir dist-app --host 127.0.0.1 --port ${APP_PORT} --strictPort`,
+		command: `exec pnpm exec vite preview --host 127.0.0.1 --port ${APP_PORT} --strictPort`,
 		url: APP_ADDRESS,
+		env: {VITE_CRIA_APP: '1'},
 		reuseExistingServer: false,
 		timeout: 60_000,
 		stdout: 'ignore',
