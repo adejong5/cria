@@ -292,9 +292,7 @@ jobs:
           # The web app (the APK carries its build), the classic app's source
           # it takes files from, and this workflow. With no usable base (a new
           # branch), run to be safe.
-          if [ ! -f web-next/android/gradlew ]; then
-            echo "run=false" >> "$GITHUB_OUTPUT"
-          elif [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ]; then
+          if [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           elif git diff --quiet "$BASE"...HEAD -- web-next frontend/src .github/workflows/cria-ci.yml; then
             echo "run=false" >> "$GITHUB_OUTPUT"
@@ -310,7 +308,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         if: steps.changed.outputs.run == 'true'
         with:
-          node-version: lts/* # Capacitor's CLI needs 24 or later
+          node-version: 24 # Capacitor's CLI needs 24 or later
 
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         if: steps.changed.outputs.run == 'true'

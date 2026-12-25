@@ -31,7 +31,8 @@ The APK is `web-next/android/app/build/outputs/apk/debug/app-debug.apk`. Install
 - **The link back from signing in**: the main activity opens for `vikunja-cria://signed-in` (`AndroidManifest.xml`).
 - **Nothing is backed up.** The app keeps the server's address and a sign-in, and neither is copied to a cloud backup or to a new phone (`allowBackup`, `res/xml/data_extraction_rules.xml`).
 - **The version** comes from the build: `./gradlew assembleDebug -PcriaVersionName=1.2.3 -PcriaVersionCode=10203`.
-- The template's example tests and its splash pictures are gone.
+- The template's example tests, its splash pictures and its file provider (which shared the whole of external storage, for plugins the app doesn't have) are gone.
+- **Gradle itself** is checked: the wrapper names the SHA-256 of the distribution it downloads (`gradle-wrapper.properties`), and CI checks the wrapper jar against the ones Gradle published.
 
 The JavaScript that talks to the native side is `web-next/src/app/shell.ts`, loaded only by the app build and at work only inside the app:
 
@@ -49,7 +50,7 @@ A **debug** build makes one exception, for the device itself (`app/src/debug/`).
 adb reverse tcp:3456 tcp:3456    # the phone's localhost:3456 is your computer's
 ```
 
-Then give the app `http://localhost:3456` as its server. The sign-in page opens in the phone's browser at the same address, and comes back to the app.
+Then give the app `http://localhost:3456` as its server. A release build is refused that address by Android itself, and its server screen says so. The sign-in page opens in the phone's browser at the same address, and comes back to the app.
 
 ## The app build of the web app
 

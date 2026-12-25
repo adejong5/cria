@@ -10,6 +10,9 @@ android {
     defaultConfig {
         applicationId "app.cria.android"
         minSdkVersion rootProject.ext.minSdkVersion
+        // Said here, not left to the build tools: Android's rules for an app
+        // (no plain http, for one) go by the version it says it is made for.
+        targetSdkVersion rootProject.ext.targetSdkVersion
         // The release that is built says which it is (-PcriaVersionCode, -PcriaVersionName).
         // Android installs an update only over a lower code.
         versionCode((project.findProperty('criaVersionCode') ?: '1') as Integer)

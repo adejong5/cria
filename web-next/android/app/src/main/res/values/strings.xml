@@ -2,6 +2,4 @@
 <resources>
     <string name="app_name">Cria</string>
     <string name="title_activity_main">Cria</string>
-    <string name="package_name">app.cria.android</string>
-    <string name="custom_url_scheme">app.cria.android</string>
 </resources>

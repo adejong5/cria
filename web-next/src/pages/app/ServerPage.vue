@@ -29,7 +29,7 @@
 <script setup lang="ts">
 import {ref} from 'vue'
 import {useRouter} from 'vue-router'
-import {checkServer, readAddress, serverAddress, setServerAddress, withinReach} from '@/app/server'
+import {checkServer, onThisDevice, readAddress, serverAddress, setServerAddress, withinReach} from '@/app/server'
 import {forgetSignIn} from '@/app/signIn'
 import {setupClient} from '@/client/http'
 import CButton from '@/components/ui/CButton.vue'
@@ -40,6 +40,8 @@ import CTextField from '@/components/ui/CTextField.vue'
 // name another one.
 
 const router = useRouter()
+// The app's own pages come over https; the same build in a browser on a computer does not.
+const IN_APP_PAGE = window.location.protocol === 'https:'
 const typed = ref(serverAddress())
 const problem = ref('')
 const busy = ref(false)
@@ -59,7 +61,9 @@ async function submit() {
 	try {
 		const found = await checkServer(address)
 		if (found === 'unreachable') {
-			problem.value = 'No answer from there. Check the address and your connection. If both are right, the server may not let this app in yet: whoever runs it can find how in Cria\'s docs.'
+			problem.value = IN_APP_PAGE && onThisDevice(address)
+				? 'No answer from there. Plain http on the phone itself is for a debug build of the app with a server on a computer beside it: the app as it is released needs your server\'s https address.'
+				: 'No answer from there. Check the address and your connection. If both are right, the server may not let this app in yet: whoever runs it can find how in Cria\'s docs.'
 			return
 		}
 		if (found === 'other') {
