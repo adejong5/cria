@@ -6,11 +6,55 @@ The Android app wraps the new web app (`web-next/`) with [Capacitor](https://cap
 
 What the first version has: push notifications through Firebase Cloud Messaging, with *Done* and *Snooze* on them, and Android's own microphone permission for voice input. A share target, the phone's own speech recognizer as a fallback, and a home-screen widget are left for later.
 
-The Android project, signing and the Firebase config are added here as they are built. What is there so far is the web app's side of it.
+Signing a release and the Firebase config are added here as they are built.
+
+## Building the app
+
+You need Node 24 or later, a JDK 21 and the Android SDK (`ANDROID_HOME` set). Gradle fetches the SDK parts it needs.
+
+```sh
+cd web-next
+pnpm install
+pnpm run app:apk     # builds the web app, syncs it into android/, builds a debug APK
+```
+
+The APK is `web-next/android/app/build/outputs/apk/debug/app-debug.apk`. Install it with `adb install -r` on a phone with USB debugging on, or copy it over. It is a debug build, signed with a key of the computer that built it: Android won't install it over a build from another computer. Every pull request that touches the app builds one too (the `android` job), kept for a week as the artifact `cria-debug-apk`.
+
+`pnpm run app:sync` alone does the first two steps, for when you build from Android Studio (open `web-next/android`). It also writes the Gradle files that name the Capacitor plugins. Those are not in the repository, so a fresh clone has to be synced once before Gradle can read the project.
+
+## The Android project
+
+`web-next/android/` is the project Capacitor's CLI made (`cap add android`), with these changes:
+
+- **The app's ID** is `app.cria.android`. Android tells apps apart by it: a build with another ID is another app, with its own sign-in.
+- **The icon and the start screen** are drawn from `public/favicon.svg` as a vector (`res/drawable/ic_launcher_foreground.xml`) on the brand green. There are no pictures in fixed sizes: every Android the app runs on (8 and later) draws icons from layers.
+- **The link back from signing in**: the main activity opens for `vikunja-cria://signed-in` (`AndroidManifest.xml`).
+- **Nothing is backed up.** The app keeps the server's address and a sign-in, and neither is copied to a cloud backup or to a new phone (`allowBackup`, `res/xml/data_extraction_rules.xml`).
+- **The version** comes from the build: `./gradlew assembleDebug -PcriaVersionName=1.2.3 -PcriaVersionCode=10203`.
+- The template's example tests, its splash pictures and its file provider (which shared the whole of external storage, for plugins the app doesn't have) are gone.
+- **Gradle itself** is checked: the wrapper names the SHA-256 of the distribution it downloads (`gradle-wrapper.properties`), and CI checks the wrapper jar against the ones Gradle published.
+
+The JavaScript that talks to the native side is `web-next/src/app/shell.ts`, loaded only by the app build and at work only inside the app:
+
+- `openOutside()` opens the server's site in a browser tab on top of the app (Capacitor's Browser plugin, a Custom Tab), with the person's own browser behind it.
+- The link a sign-in comes back with is turned into the app's page `/signed-in`, once, also when the link started the app.
+- The back button goes back a page, and from the first page puts the app in the background.
+
+## A server on your computer
+
+The app's pages come over https (`https://localhost`, inside the app), so the browser inside it won't talk plain http to a server, and Android itself forbids plain http too. The server screen says so when it is given an `http://` address. A release build therefore needs a server with https.
+
+A **debug** build makes one exception, for the device itself (`app/src/debug/`). That is how to try the app against a server on your computer, with a phone on USB or an emulator:
+
+```sh
+adb reverse tcp:3456 tcp:3456    # the phone's localhost:3456 is your computer's
+```
+
+Then give the app `http://localhost:3456` as its server. A release build is refused that address by Android itself, and its server screen says so. The sign-in page opens in the phone's browser at the same address, and comes back to the app.
 
 ## The app build of the web app
 
-The app carries the web app inside it: its pages are not served by a Cria server. `web-next` has a second build for that:
+The app carries the web app inside it: its pages are not served by a Cria server. `web-next` has a second build for that, which `app:sync` runs for you:
 
 ```sh
 cd web-next
@@ -42,3 +86,6 @@ pnpm run preview:app
 ```
 
 Open `http://127.0.0.1:3479` and give it the address of a Cria server on the same machine. Served from `http://127.0.0.1` or `http://localhost`, the sign-in comes back to a page of the build (`/signed-in`) in place of the app's link, because that is the only web address the server sends a code to. Upstream's default `cors.origins` lets those origins in.
+
+
+A second project, `inapp`, runs the build under the origin it has inside the app, `https://localhost` (`e2e/inapp.*.spec.ts`, served by `e2e/serveInApp.mjs` with a certificate made for the run). That is where the server's answer to the app's own origin is tested: let in, without the allowance for credentials. The app's native part is not in either: where it would take the link a sign-in comes back with, the test does.

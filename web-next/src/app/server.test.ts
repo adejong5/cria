@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest'
-import {checkServer, readAddress} from '@/app/server'
+import {cameOverHttps, checkServer, onThisDevice, readAddress, withinReach} from '@/app/server'
 
 describe('an address as someone types it', () => {
 	it('is https unless it says otherwise', () => {
@@ -19,6 +19,41 @@ describe('an address as someone types it', () => {
 		for (const typed of ['', '   ', 'two words', 'ftp://example.com', 'vikunja-cria://x', 'javascript:alert(1)', 'https://', 'https://someone:secret@example.com']) {
 			expect(readAddress(typed), typed).toBeNull()
 		}
+	})
+})
+
+describe('what a page can reach', () => {
+	const app = new URL('https://localhost/server')
+	const browser = new URL('http://127.0.0.1:3479/server')
+
+	it('is https only, from the app\'s own pages', () => {
+		expect(withinReach('https://cria.example.com', app)).toBe(true)
+		expect(withinReach('http://cria.example.com', app)).toBe(false)
+		expect(withinReach('http://192.168.1.5:3456', app)).toBe(false)
+		expect(withinReach('http://localhost.example.com', app)).toBe(false)
+	})
+
+	it('includes the device itself over plain http', () => {
+		expect(withinReach('http://localhost:3456', app)).toBe(true)
+		expect(withinReach('http://127.0.0.1:3456', app)).toBe(true)
+	})
+
+	it('knows a page that came over https, as the app\'s own do', () => {
+		expect(cameOverHttps(new URL('https://localhost/server'))).toBe(true)
+		expect(cameOverHttps(new URL('http://localhost:4173/server'))).toBe(false)
+	})
+
+	it('knows plain http on the device itself, which only a debug build of the app may use', () => {
+		expect(onThisDevice('http://localhost:3456')).toBe(true)
+		expect(onThisDevice('http://127.0.0.1:3456')).toBe(true)
+		expect(onThisDevice('https://localhost')).toBe(false)
+		expect(onThisDevice('http://192.168.1.5:3456')).toBe(false)
+		expect(onThisDevice('https://cria.example.com')).toBe(false)
+	})
+
+	it('is anything, from a page that came over plain http itself', () => {
+		expect(withinReach('http://192.168.1.5:3456', browser)).toBe(true)
+		expect(withinReach('https://cria.example.com', browser)).toBe(true)
 	})
 })
 

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The cria of web-next/public/favicon.svg, as the front layer of the app's
+  icon and as the picture on the start screen. The canvas is 108 wide and
+  high, of which a launcher shows the middle 72 at most, in a shape of its
+  own: the head is inside that, and the neck runs out of it at the bottom.
+  The shapes are the favicon's, a 200 by 200 drawing, made smaller and moved.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:scaleX="0.4"
+        android:scaleY="0.4"
+        android:translateX="6.4"
+        android:translateY="28">
+        <path android:fillColor="#B8640A" android:pathData="M84,72 L80,28 L98,56 Z" />
+        <path android:fillColor="#E28913" android:pathData="M98,56 L108,24 L114,60 Z" />
+        <path android:fillColor="#EDA23E" android:pathData="M84,72 L98,56 L114,60 Z" />
+        <path android:fillColor="#E28913" android:pathData="M84,72 L114,60 L110,84 Z" />
+        <path android:fillColor="#F5BC66" android:pathData="M114,60 L130,64 L110,84 Z" />
+        <path android:fillColor="#EDA23E" android:pathData="M130,64 L158,84 L132,92 Z" />
+        <path android:fillColor="#E28913" android:pathData="M110,84 L130,64 L132,92 Z" />
+        <path android:fillColor="#F8DDB4" android:pathData="M158,84 L164,98 L142,106 Z" />
+        <path android:fillColor="#F5BC66" android:pathData="M132,92 L158,84 L142,106 Z" />
+        <path android:fillColor="#B8640A" android:pathData="M110,84 L132,92 L118,110 Z" />
+        <path android:fillColor="#E28913" android:pathData="M132,92 L142,106 L118,110 Z" />
+        <path android:fillColor="#B8640A" android:pathData="M84,72 L110,84 L80,132 Z" />
+        <path android:fillColor="#E28913" android:pathData="M110,84 L118,110 L80,132 Z" />
+        <path android:fillColor="#EDA23E" android:pathData="M80,132 L118,110 L124,152 Z" />
+        <path android:fillColor="#E28913" android:pathData="M80,132 L124,152 L74,200 Z" />
+        <path android:fillColor="#F3E6D3" android:pathData="M124,152 L132,200 L74,200 Z" />
+        <path android:fillColor="#23272A" android:pathData="M123.6,76 a3.4,3.4 0 1,0 6.8,0 a3.4,3.4 0 1,0 -6.8,0 Z" />
+    </group>
+</vector>

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The cria of ic_launcher_foreground.xml in one colour, for a launcher that
+  tints its icons ("themed icons"): it takes the shape alone and colours it
+  itself. All the shapes are one path, filled where an odd number of them
+  cover a point, so that the eye, which lies on top of the head, is a hole
+  in it. Keep the shapes the same as the foreground's.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:scaleX="0.4"
+        android:scaleY="0.4"
+        android:translateX="6.4"
+        android:translateY="28">
+        <path
+            android:fillColor="#000000"
+            android:fillType="evenOdd"
+            android:pathData="M84,72 L80,28 L98,56 Z M98,56 L108,24 L114,60 Z M84,72 L98,56 L114,60 Z M84,72 L114,60 L110,84 Z M114,60 L130,64 L110,84 Z M130,64 L158,84 L132,92 Z M110,84 L130,64 L132,92 Z M158,84 L164,98 L142,106 Z M132,92 L158,84 L142,106 Z M110,84 L132,92 L118,110 Z M132,92 L142,106 L118,110 Z M84,72 L110,84 L80,132 Z M110,84 L118,110 L80,132 Z M80,132 L118,110 L124,152 Z M80,132 L124,152 L74,200 Z M124,152 L132,200 L74,200 Z M123.6,76 a3.4,3.4 0 1,0 6.8,0 a3.4,3.4 0 1,0 -6.8,0 Z" />
+    </group>
+</vector>

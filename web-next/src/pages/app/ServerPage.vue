@@ -29,7 +29,7 @@
 <script setup lang="ts">
 import {ref} from 'vue'
 import {useRouter} from 'vue-router'
-import {checkServer, readAddress, serverAddress, setServerAddress} from '@/app/server'
+import {cameOverHttps, checkServer, onThisDevice, readAddress, serverAddress, setServerAddress, withinReach} from '@/app/server'
 import {forgetSignIn} from '@/app/signIn'
 import {setupClient} from '@/client/http'
 import CButton from '@/components/ui/CButton.vue'
@@ -50,12 +50,18 @@ async function submit() {
 		problem.value = 'This is not an address. It looks like cria.example.com.'
 		return
 	}
+	if (!withinReach(address)) {
+		problem.value = 'The app reaches a server only over https, and this address is plain http. Give the https address of your server.'
+		return
+	}
 	busy.value = true
 	problem.value = ''
 	try {
 		const found = await checkServer(address)
 		if (found === 'unreachable') {
-			problem.value = 'No answer from there. Check the address and your connection. If both are right, the server may not let this app in yet: whoever runs it can find how in Cria\'s docs.'
+			problem.value = cameOverHttps() && onThisDevice(address)
+				? 'No answer from there. Plain http on the phone itself is for a debug build of the app with a server on a computer beside it: the app as it is released needs your server\'s https address.'
+				: 'No answer from there. Check the address and your connection. If both are right, the server may not let this app in yet: whoever runs it can find how in Cria\'s docs.'
 			return
 		}
 		if (found === 'other') {

@@ -1,0 +1,195 @@
+import {beforeEach, describe, expect, it, vi} from 'vitest'
+
+const native = vi.hoisted(() => ({
+	inApp: true,
+	listeners: {} as Record<string, (event: never) => void>,
+	launchUrl: undefined as string | undefined,
+	opened: [] as string[],
+	closed: 0,
+	minimized: 0,
+	noBrowser: false,
+}))
+
+vi.mock('@capacitor/core', () => ({Capacitor: {isNativePlatform: () => native.inApp}}))
+vi.mock('@capacitor/app', () => ({App: {
+	addListener: (name: string, listener: (event: never) => void) => {
+		native.listeners[name] = listener
+		return Promise.resolve({remove: () => Promise.resolve()})
+	},
+	getLaunchUrl: () => Promise.resolve(native.launchUrl === undefined ? undefined : {url: native.launchUrl}),
+	minimizeApp: () => {
+		native.minimized++
+		return Promise.resolve()
+	},
+}}))
+vi.mock('@capacitor/browser', () => ({Browser: {
+	open: ({url}: {url: string}) => {
+		native.opened.push(url)
+		return native.noBrowser ? Promise.reject(new Error('no browser')) : Promise.resolve()
+	},
+	close: () => {
+		native.closed++
+		return Promise.resolve()
+	},
+}}))
+
+import {openOutside, openOutsideWith} from '@/app/outside'
+import {goBack, pageOf, setupShell} from '@/app/shell'
+
+function aRouter() {
+	const went: string[] = []
+	return {went, replace: (to: unknown) => {
+		went.push(String(to))
+		return Promise.resolve(undefined)
+	}}
+}
+
+const opens = (link: string) => (native.listeners.appUrlOpen as (event: {url: string}) => void)({url: link})
+
+beforeEach(() => {
+	localStorage.clear()
+	native.inApp = true
+	native.listeners = {}
+	native.launchUrl = undefined
+	native.opened = []
+	native.closed = 0
+	native.minimized = 0
+	native.noBrowser = false
+	openOutsideWith(() => undefined)
+})
+
+describe('a link into the app', () => {
+	it('leads to the page that finishes a sign-in, with what it carries', () => {
+		expect(pageOf('vikunja-cria://signed-in?code=c0de&state=s')).toBe('/signed-in?code=c0de&state=s')
+		expect(pageOf('vikunja-cria://signed-in?error=access_denied&state=s')).toBe('/signed-in?error=access_denied&state=s')
+		expect(pageOf('vikunja-cria://signed-in')).toBe('/signed-in')
+		expect(pageOf('vikunja-cria://signed-in/?code=c0de')).toBe('/signed-in?code=c0de')
+		expect(pageOf('vikunja-cria://signed-in?')).toBe('/signed-in')
+		expect(pageOf('vikunja-cria://signed-in?code=c0de#part')).toBe('/signed-in?code=c0de')
+	})
+
+	it('leads nowhere when it is not the app\'s own', () => {
+		for (const link of [
+			'vikunja-cria://elsewhere?code=c0de',
+			'vikunja-cria://signed-in/today?code=c0de',
+			'vikunja-cria://signed-in-elsewhere?code=c0de',
+			'vikunja-cria://signed-in.example.com?code=c0de',
+			'vikunja-cria://signed-in:8080?code=c0de',
+			'vikunja-other://signed-in?code=c0de',
+			'https://signed-in/?code=c0de',
+			'https://example.com/signed-in?code=c0de',
+			'vikunja-cria:signed-in',
+			'not a link',
+			'',
+		]) {
+			expect(pageOf(link), link).toBeNull()
+		}
+	})
+})
+
+describe('the back button', () => {
+	it('goes back a page, and from the first page out of the app', () => {
+		const history = {back: vi.fn()}
+		const minimize = vi.fn()
+		goBack(true, history, minimize)
+		expect(history.back).toHaveBeenCalledTimes(1)
+		expect(minimize).not.toHaveBeenCalled()
+		goBack(false, history, minimize)
+		expect(history.back).toHaveBeenCalledTimes(1)
+		expect(minimize).toHaveBeenCalledTimes(1)
+	})
+})
+
+describe('the app\'s shell', () => {
+	it('does nothing where the build runs in a browser', async () => {
+		native.inApp = false
+		const router = aRouter()
+		const kept = vi.fn()
+		openOutsideWith(kept)
+		await setupShell(router)
+		expect(native.listeners).toEqual({})
+		openOutside('https://cria.example.com/login')
+		expect(kept).toHaveBeenCalledWith('https://cria.example.com/login')
+		expect(native.opened).toEqual([])
+	})
+
+	it('opens the server\'s site in a browser on top of the app', async () => {
+		await setupShell(aRouter())
+		openOutside('https://cria.example.com/oauth/authorize?state=s')
+		expect(native.opened).toEqual(['https://cria.example.com/oauth/authorize?state=s'])
+	})
+
+	it('does not follow the link it was started with again, after Android closed the app and rebuilt it', async () => {
+		native.launchUrl = 'vikunja-cria://signed-in?code=c&state=s'
+		const first = aRouter()
+		await setupShell(first)
+		expect(first.went).toEqual(['/signed-in?code=c&state=s'])
+
+		// A new start: nothing in memory, the same link handed over.
+		const rebuilt = aRouter()
+		await setupShell(rebuilt)
+		expect(rebuilt.went).toEqual([])
+
+		// The next sign-in comes back with another link.
+		native.launchUrl = 'vikunja-cria://signed-in?code=d&state=t'
+		const next = aRouter()
+		await setupShell(next)
+		expect(next.went).toEqual(['/signed-in?code=d&state=t'])
+	})
+
+	it('leaves for the address when no browser tab can be opened', async () => {
+		native.noBrowser = true
+		const left: string[] = []
+		const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+		await setupShell(aRouter(), address => left.push(address))
+		openOutside('https://cria.example.com/oauth/authorize?state=s')
+		await vi.waitFor(() => expect(left).toEqual(['https://cria.example.com/oauth/authorize?state=s']))
+		expect(logged).toHaveBeenCalled()
+		logged.mockRestore()
+	})
+
+	it('follows the link a sign-in comes back with, once, and closes the browser', async () => {
+		const router = aRouter()
+		await setupShell(router)
+		opens('vikunja-cria://signed-in?code=c0de&state=s')
+		expect(router.went).toEqual(['/signed-in?code=c0de&state=s'])
+		expect(native.closed).toBe(1)
+		// The same link handed over again is the same answer: not taken twice.
+		opens('vikunja-cria://signed-in?code=c0de&state=s')
+		expect(router.went).toHaveLength(1)
+		// The next sign-in comes back with another.
+		opens('vikunja-cria://signed-in?code=next&state=t')
+		expect(router.went).toEqual(['/signed-in?code=c0de&state=s', '/signed-in?code=next&state=t'])
+	})
+
+	it('follows no link that is not the app\'s own', async () => {
+		const router = aRouter()
+		await setupShell(router)
+		opens('vikunja-cria://elsewhere?code=c0de')
+		opens('https://example.com/signed-in?code=c0de')
+		expect(router.went).toEqual([])
+		expect(native.closed).toBe(0)
+	})
+
+	it('follows the link the app was started with', async () => {
+		native.launchUrl = 'vikunja-cria://signed-in?code=c0de&state=s'
+		const router = aRouter()
+		await setupShell(router)
+		expect(router.went).toEqual(['/signed-in?code=c0de&state=s'])
+		// Android hands the same link over as an event too.
+		opens('vikunja-cria://signed-in?code=c0de&state=s')
+		expect(router.went).toHaveLength(1)
+	})
+
+	it('answers the back button', async () => {
+		await setupShell(aRouter())
+		const back = vi.spyOn(window.history, 'back').mockImplementation(() => undefined)
+		const pressed = native.listeners.backButton as (event: {canGoBack: boolean}) => void
+		pressed({canGoBack: true})
+		expect(back).toHaveBeenCalledTimes(1)
+		expect(native.minimized).toBe(0)
+		pressed({canGoBack: false})
+		expect(native.minimized).toBe(1)
+		back.mockRestore()
+	})
+})

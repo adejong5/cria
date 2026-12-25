@@ -52,6 +52,31 @@ export function readAddress(typed: string): string | null {
 	return (address.origin + address.pathname).replace(/\/+$/, '')
 }
 
+/**
+ * Whether a page can ask a server at an address at all. A page that came
+ * over https, as the app's own do, is kept away from plain http by the
+ * browser inside it. The device itself is the browser's one exception.
+ *
+ * That exception is of use in a debug build of the app alone, which
+ * reaches a server on the developer's computer that way. Android forbids
+ * plain http to a release build whatever the address: there the request
+ * fails, and the server screen says why (`onThisDevice`).
+ */
+export function withinReach(address: string, page: URL = new URL(window.location.href)): boolean {
+	return !cameOverHttps(page) || new URL(address).protocol === 'https:' || onThisDevice(address)
+}
+
+/** Whether a page came over https, as the app's own pages do inside the app. */
+export function cameOverHttps(page: URL = new URL(window.location.href)): boolean {
+	return page.protocol === 'https:'
+}
+
+/** Whether an address is plain http on the device itself: see `withinReach`. */
+export function onThisDevice(address: string | URL): boolean {
+	const at = new URL(address)
+	return at.protocol === 'http:' && (at.hostname === 'localhost' || at.hostname === '127.0.0.1')
+}
+
 /** What asking a server who it is came to. */
 export type ServerCheck =
 	| 'cria'

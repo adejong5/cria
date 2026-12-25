@@ -1,0 +1,8 @@
+{
+  "appId": "app.cria.android",
+  "appName": "Cria",
+  "webDir": "dist-app",
+  "android": {
+    "path": "android"
+  }
+}

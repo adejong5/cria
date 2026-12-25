@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The green behind the cria, as in web-next/public/favicon.svg. -->
+    <color name="brand">#2F6B4F</color>
+    <!-- Behind the app's pages, and so behind the system's bars: the app's own background (web-next/src/theme/themes.ts). -->
+    <color name="window_background">#F7F5F0</color>
+</resources>
