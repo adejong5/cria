@@ -19,9 +19,14 @@ package webtests
 import (
 	"crypto/ecdh"
 	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
+	"encoding/pem"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strconv"
 	"testing"
 	"time"
@@ -244,4 +249,93 @@ func TestCriaTaskSnooze(t *testing.T) {
 	rec = humaRequest(t, e, http.MethodPost, "/api/v2/tasks/999999/snooze", `{"minutes":30}`, owner, "")
 	assert.Equal(t, http.StatusNotFound, rec.Code, rec.Body.String())
 	assert.Equal(t, before+1, reminders())
+}
+
+// criaPushFirebase has the server send through a Firebase project, with a
+// service-account file made for the test. Nothing is sent in these tests.
+func criaPushFirebase(t *testing.T, project string) {
+	t.Helper()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	der, err := x509.MarshalPKCS8PrivateKey(key)
+	require.NoError(t, err)
+	file, err := json.Marshal(map[string]string{
+		"type":         "service_account",
+		"project_id":   project,
+		"client_email": "push@" + project + ".iam.gserviceaccount.com",
+		"private_key":  string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})),
+	})
+	require.NoError(t, err)
+	path := filepath.Join(t.TempDir(), "service-account.json")
+	require.NoError(t, os.WriteFile(path, file, 0o600))
+	config.Key("cria.push.fcm.credentialsfile").Set(path)
+	t.Cleanup(func() { config.Key("cria.push.fcm.credentialsfile").Set("") })
+}
+
+func TestCriaPushDevices(t *testing.T) {
+	e, err := setupTestEnv()
+	require.NoError(t, err)
+	me := humaTokenFor(t, &testuser1)
+	other := humaTokenFor(t, &testuser2)
+
+	t.Run("while the server has no Firebase project", func(t *testing.T) {
+		rec := humaRequest(t, e, http.MethodGet, "/api/v2/push/key", "", me, "")
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		assert.Contains(t, rec.Body.String(), `"fcm_project":""`)
+		rec = humaRequest(t, e, http.MethodPost, "/api/v2/push/devices", `{"token":"token-1"}`, me, "")
+		assert.Equal(t, http.StatusServiceUnavailable, rec.Code, rec.Body.String())
+	})
+
+	criaPushFirebase(t, "cria-test")
+
+	t.Run("the project is told, the file is not", func(t *testing.T) {
+		rec := humaRequest(t, e, http.MethodGet, "/api/v2/push/key", "", me, "")
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		// Browsers still can't subscribe: that takes the VAPID keys.
+		assert.Contains(t, rec.Body.String(), `"enabled":false,"public_key":"","fcm_project":"cria-test"`)
+		assert.NotContains(t, rec.Body.String(), "PRIVATE KEY")
+		assert.NotContains(t, rec.Body.String(), "gserviceaccount")
+	})
+
+	var id int64
+	t.Run("subscribe and list", func(t *testing.T) {
+		rec := humaRequest(t, e, http.MethodPost, "/api/v2/push/devices", `{"token":"token-1","label":"A phone"}`, me, "")
+		require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+		var sub struct {
+			ID    int64  `json:"id"`
+			Kind  string `json:"kind"`
+			Label string `json:"label"`
+		}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &sub))
+		id = sub.ID
+		assert.Equal(t, "fcm", sub.Kind)
+		assert.Equal(t, "A phone", sub.Label)
+
+		rec = humaRequest(t, e, http.MethodGet, "/api/v2/push/subscriptions", "", me, "")
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		assert.Contains(t, rec.Body.String(), `"kind":"fcm"`)
+		rec = humaRequest(t, e, http.MethodGet, "/api/v2/push/subscriptions", "", other, "")
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		assert.JSONEq(t, `[]`, rec.Body.String(), "one's own only")
+	})
+
+	t.Run("what is not a token is refused", func(t *testing.T) {
+		for _, body := range []string{`{}`, `{"token":""}`, `{"token":"two words"}`} {
+			rec := humaRequest(t, e, http.MethodPost, "/api/v2/push/devices", body, me, "")
+			assert.Equal(t, http.StatusUnprocessableEntity, rec.Code, body)
+		}
+	})
+
+	t.Run("unsubscribe, as a browser's", func(t *testing.T) {
+		path := "/api/v2/push/subscriptions/" + strconv.FormatInt(id, 10)
+		rec := humaRequest(t, e, http.MethodDelete, path, "", other, "")
+		assert.Equal(t, http.StatusNotFound, rec.Code, "someone else's looks like none")
+		rec = humaRequest(t, e, http.MethodDelete, path, "", me, "")
+		assert.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
+	})
+
+	t.Run("needs authentication", func(t *testing.T) {
+		rec := humaRequest(t, e, http.MethodPost, "/api/v2/push/devices", `{"token":"token-1"}`, "", "")
+		assert.Equal(t, http.StatusUnauthorized, rec.Code)
+	})
 }

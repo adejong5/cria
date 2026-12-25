@@ -34,8 +34,9 @@ import (
 
 type criaPushKeyBody struct {
 	Body struct {
-		Enabled   bool   `json:"enabled" doc:"Whether this server can send push notifications. False until its VAPID keys are configured."`
-		PublicKey string `json:"public_key" doc:"The VAPID public key (base64url), for PushManager.subscribe's applicationServerKey. Empty while push is off."`
+		Enabled    bool   `json:"enabled" doc:"Whether this server can send push notifications to browsers. False until its VAPID keys are configured."`
+		PublicKey  string `json:"public_key" doc:"The VAPID public key (base64url), for PushManager.subscribe's applicationServerKey. Empty while push to browsers is off."`
+		FCMProject string `json:"fcm_project" doc:"The id of the Firebase project this server pushes to the Android app through. Empty while it has none. An app built for another project can't be reached by this server."`
 	}
 }
 
@@ -48,6 +49,14 @@ type criaPushSubscription struct {
 
 type criaPushNewSubscription struct {
 	push.NewSubscription
+}
+
+type criaPushNewDevice struct {
+	push.NewDevice
+}
+
+type criaPushSubscribeDeviceInput struct {
+	Body criaPushNewDevice
 }
 
 type criaPushTestResult struct {
@@ -96,7 +105,7 @@ func RegisterCriaPushRoutes(api huma.API) {
 	Register(api, huma.Operation{
 		OperationID: "cria-push-key",
 		Summary:     "Get the push key",
-		Description: "Whether this server sends push notifications, and the VAPID public key a browser subscribes with.",
+		Description: "Whether this server sends push notifications to browsers, with the VAPID public key a browser subscribes with, and which Firebase project it reaches the Android app through, if any.",
 		Method:      http.MethodGet,
 		Path:        "/push/key",
 		Tags:        tags,
@@ -104,7 +113,7 @@ func RegisterCriaPushRoutes(api huma.API) {
 	Register(api, huma.Operation{
 		OperationID: "cria-push-subscriptions-list",
 		Summary:     "List your push subscriptions",
-		Description: "The browsers that get your push notifications, the most recently used first. Never anyone else's, and not one whose login session has ended. The subscriptions' keys are not returned.",
+		Description: "The browsers and Android apps that get your push notifications, the most recently used first. Never anyone else's, and not one whose login session has ended. The subscriptions' keys are not returned.",
 		Method:      http.MethodGet,
 		Path:        "/push/subscriptions",
 		Tags:        tags,
@@ -118,8 +127,16 @@ func RegisterCriaPushRoutes(api huma.API) {
 		Tags:        tags,
 	}, criaPushSubscribe)
 	Register(api, huma.Operation{
+		OperationID: "cria-push-devices-create",
+		Summary:     "Subscribe the Android app",
+		Description: "Saves the registration token the Android app got from Firebase Cloud Messaging, so that this installation of the app gets your notifications. As with a browser, the subscription belongs to the login session of this request and ends with it, so an API token answers 403. A token the server already has, yours or someone else's, moves to you and this session: a token is one installation of the app. Send it again whenever Firebase gives the app a new one. It shows in the list of subscriptions with kind \"fcm\" and is removed like any other. Answers 503 while the server has no Firebase project (see fcm_project of the push key).",
+		Method:      http.MethodPost,
+		Path:        "/push/devices",
+		Tags:        tags,
+	}, criaPushSubscribeDevice)
+	Register(api, huma.Operation{
 		OperationID: "cria-push-subscriptions-delete",
-		Summary:     "Unsubscribe a browser",
+		Summary:     "Unsubscribe a browser or an app",
 		Description: "Removes one of your push subscriptions, for example on logout. Someone else's answers 404, like one that doesn't exist.",
 		Method:      http.MethodDelete,
 		Path:        "/push/subscriptions/{id}",
@@ -167,7 +184,7 @@ func criaPushKey(ctx context.Context, _ *struct{}) (*criaPushKeyBody, error) {
 		return nil, err
 	}
 	out := &criaPushKeyBody{}
-	out.Body.Enabled, out.Body.PublicKey = push.Enabled(), push.PublicKey()
+	out.Body.Enabled, out.Body.PublicKey, out.Body.FCMProject = push.WebEnabled(), push.PublicKey(), push.FCMProject()
 	return out, nil
 }
 
@@ -200,6 +217,23 @@ func criaPushSubscribe(ctx context.Context, in *criaPushSubscribeInput) (*single
 		session = auth.SessionIDFromContext(ec)
 	}
 	sub, err := push.Subscribe(u.ID, session, &in.Body.NewSubscription)
+	if err != nil {
+		return nil, translateDomainError(err)
+	}
+	return &singleBody[criaPushSubscription]{Body: &criaPushSubscription{Subscription: *sub}}, nil
+}
+
+func criaPushSubscribeDevice(ctx context.Context, in *criaPushSubscribeDeviceInput) (*singleBody[criaPushSubscription], error) {
+	u, err := criaUser(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// The login session of the request: empty for an API token.
+	var session string
+	if ec := humabridge.EchoContextFrom(ctx); ec != nil {
+		session = auth.SessionIDFromContext(ec)
+	}
+	sub, err := push.SubscribeDevice(u.ID, session, &in.Body.NewDevice)
 	if err != nil {
 		return nil, translateDomainError(err)
 	}

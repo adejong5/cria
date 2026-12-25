@@ -1048,13 +1048,32 @@ export type CriaPushKeyBodyBody = {
      */
     readonly $schema?: string;
     /**
-     * Whether this server can send push notifications. False until its VAPID keys are configured.
+     * Whether this server can send push notifications to browsers. False until its VAPID keys are configured.
      */
     enabled?: boolean;
     /**
-     * The VAPID public key (base64url), for PushManager.subscribe's applicationServerKey. Empty while push is off.
+     * The id of the Firebase project this server pushes to the Android app through. Empty while it has none. An app built for another project can't be reached by this server.
+     */
+    fcm_project?: string;
+    /**
+     * The VAPID public key (base64url), for PushManager.subscribe's applicationServerKey. Empty while push to browsers is off.
      */
     public_key?: string;
+};
+
+export type CriaPushNewDevice = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    /**
+     * A name for the device, like "Pixel 9".
+     */
+    label?: string;
+    /**
+     * The app's registration token, from Firebase Cloud Messaging.
+     */
+    token: string;
 };
 
 export type CriaPushNewSubscription = {
@@ -1110,7 +1129,7 @@ export type CriaPushSubscription = {
      */
     readonly created?: string;
     /**
-     * The push service URL of the browser, as in its PushSubscription. A browser finds its own subscription in the list by this.
+     * The push service URL of the browser, as in its PushSubscription, or the Android app's registration token. A browser or an app finds its own subscription in the list by this.
      */
     readonly endpoint?: string;
     /**
@@ -1118,9 +1137,9 @@ export type CriaPushSubscription = {
      */
     readonly id?: number;
     /**
-     * How pushes are delivered. "web" is a browser (Web Push).
+     * How pushes are delivered. "web" is a browser (Web Push), "fcm" the Android app (Firebase Cloud Messaging).
      */
-    readonly kind?: 'web';
+    readonly kind?: 'web' | 'fcm';
     /**
      * A name for the device, chosen by the client, like "Firefox on Linux".
      */
@@ -5475,13 +5494,28 @@ export type CriaInfoBodyBodyWritable = {
 
 export type CriaPushKeyBodyBodyWritable = {
     /**
-     * Whether this server can send push notifications. False until its VAPID keys are configured.
+     * Whether this server can send push notifications to browsers. False until its VAPID keys are configured.
      */
     enabled?: boolean;
     /**
-     * The VAPID public key (base64url), for PushManager.subscribe's applicationServerKey. Empty while push is off.
+     * The id of the Firebase project this server pushes to the Android app through. Empty while it has none. An app built for another project can't be reached by this server.
+     */
+    fcm_project?: string;
+    /**
+     * The VAPID public key (base64url), for PushManager.subscribe's applicationServerKey. Empty while push to browsers is off.
      */
     public_key?: string;
+};
+
+export type CriaPushNewDeviceWritable = {
+    /**
+     * A name for the device, like "Pixel 9".
+     */
+    label?: string;
+    /**
+     * The app's registration token, from Firebase Cloud Messaging.
+     */
+    token: string;
 };
 
 export type CriaPushNewSubscriptionWritable = {
@@ -11700,6 +11734,31 @@ export type WebhooksUpdateResponses = {
 };
 
 export type WebhooksUpdateResponse = WebhooksUpdateResponses[keyof WebhooksUpdateResponses];
+
+export type CriaPushDevicesCreateData = {
+    body: CriaPushNewDeviceWritable;
+    path?: never;
+    query?: never;
+    url: '/push/devices';
+};
+
+export type CriaPushDevicesCreateErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type CriaPushDevicesCreateError = CriaPushDevicesCreateErrors[keyof CriaPushDevicesCreateErrors];
+
+export type CriaPushDevicesCreateResponses = {
+    /**
+     * Created
+     */
+    201: CriaPushSubscription;
+};
+
+export type CriaPushDevicesCreateResponse = CriaPushDevicesCreateResponses[keyof CriaPushDevicesCreateResponses];
 
 export type CriaPushKeyData = {
     body?: never;

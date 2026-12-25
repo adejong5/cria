@@ -43,10 +43,41 @@ While the server has no keys, that page says that push isn't set up, and the lis
 
 <Status milestone="android" />
 
-The Android app gets notifications through Firebase Cloud Messaging. Firebase is used only to deliver them, and its free tier is plenty.
+The Android app gets notifications through Firebase Cloud Messaging (FCM): Android wakes an app that isn't running only for a message that comes through it. Firebase is used only to deliver them, and its free tier is plenty. It needs a Firebase project of your own, in two places: the server signs in to it to send, and the app is built for it to receive.
 
-1. Create a Firebase project and add an Android app to it.
-2. Download the service account key for the server, and `google-services.json` for the app build.
-3. Point Cria's settings at the service account key.
+This is apart from web push: a server can have either, or both.
 
-The exact settings are added here when this feature lands.
+### What the server needs
+
+1. In the [Firebase console](https://console.firebase.google.com/), create a project. Analytics is not needed.
+2. In the project's settings, under **Service accounts**, generate a new private key. The console downloads a JSON file: the service account's key.
+3. Put the file where the server can read it and nothing else can, and give Cria its path:
+
+   ```yaml
+   # docker-compose.yml
+   services:
+     cria:
+       environment:
+         VIKUNJA_CRIA_PUSH_FCM_CREDENTIALSFILE: /run/secrets/firebase
+       secrets:
+         - firebase
+   secrets:
+     firebase:
+       file: ./secrets/firebase-service-account.json
+   ```
+
+4. Start the server again. The file is read at the start. If something is wrong with it, a line in the log says what, and pushes to the app stay off.
+
+The file is a secret: whoever has it can send messages to every copy of your app. Cria never shows its content, in the API or in the log. The project's id is not a secret; the server tells it to anyone signed in, so that an app can tell whether this server can reach it.
+
+### What the app needs
+
+An app is built for one Firebase project and can be reached by that project's server alone. The build takes the project's `google-services.json`; how is described with the app's build, in [Android app](/development/android), when that part lands.
+
+### What is sent through Firebase
+
+The same message a browser gets: the notification's title and text, the task's number, and which buttons to show. Web push encrypts that for the browser; a message through Firebase is encrypted on its way, but Google's servers can read it. That is the price of notifications on an Android phone without the app running.
+
+### Check it
+
+`GET /api/v2/push/key` names the project in `fcm_project` once the file was read. With the app subscribed, **Send a test** reaches it as it reaches a browser.

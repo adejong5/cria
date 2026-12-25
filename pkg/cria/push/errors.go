@@ -33,7 +33,8 @@ const (
 	ErrCodeNeedsSession         = 90016
 )
 
-// ErrNotConfigured means the server has no VAPID keys, so it can't push.
+// ErrNotConfigured means the server lacks what this kind of push takes:
+// VAPID keys for a browser, a Firebase project for the Android app.
 type ErrNotConfigured struct{}
 
 func (*ErrNotConfigured) Error() string {

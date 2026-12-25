@@ -49,11 +49,12 @@ import (
 	"xorm.io/xorm"
 )
 
-// KindWeb is a browser subscription (Web Push). Other kinds come with the
-// mobile app.
+// KindWeb is a browser subscription (Web Push). The Android app's is
+// KindFCM, see fcm.go.
 const KindWeb = "web"
 
-// Subscription is one place a user gets pushes: a browser on a device.
+// Subscription is one place a user gets pushes: a browser on a device, or
+// the Android app on one.
 type Subscription struct {
 	ID     int64 `xorm:"bigint autoincr not null unique pk" json:"id" readOnly:"true" doc:"The unique, numeric id of this subscription."`
 	UserID int64 `xorm:"bigint not null index" json:"-"`
@@ -63,12 +64,13 @@ type Subscription struct {
 	SessionID string `xorm:"varchar(36) not null index" json:"-"`
 	// Which of the server's VAPID keys the browser subscribed with, see
 	// keyID. A push service only takes messages signed with that key, so a
-	// subscription made with another key than the server's is dead.
+	// subscription made with another key than the server's is dead. For the
+	// Android app it names the Firebase project in the same way (fcmKeyID).
 	VAPIDKey string `xorm:"varchar(64) not null 'vapid_key'" json:"-"`
-	Kind     string `xorm:"varchar(20) not null default 'web'" json:"kind" readOnly:"true" enum:"web" doc:"How pushes are delivered. \"web\" is a browser (Web Push)."`
-	// The push service's URL for this browser. Long, so the unique index is
-	// on its hash.
-	Endpoint     string `xorm:"text not null" json:"endpoint" readOnly:"true" doc:"The push service URL of the browser, as in its PushSubscription. A browser finds its own subscription in the list by this."`
+	Kind     string `xorm:"varchar(20) not null default 'web'" json:"kind" readOnly:"true" enum:"web,fcm" doc:"How pushes are delivered. \"web\" is a browser (Web Push), \"fcm\" the Android app (Firebase Cloud Messaging)."`
+	// The push service's URL for this browser, or the app's registration
+	// token. Long, so the unique index is on its hash.
+	Endpoint     string `xorm:"text not null" json:"endpoint" readOnly:"true" doc:"The push service URL of the browser, as in its PushSubscription, or the Android app's registration token. A browser or an app finds its own subscription in the list by this."`
 	EndpointHash string `xorm:"varchar(64) not null unique" json:"-"`
 	P256dh       string `xorm:"varchar(255) not null 'p256dh'" json:"-"`
 	Auth         string `xorm:"varchar(255) not null 'auth'" json:"-"`
@@ -122,17 +124,23 @@ const (
 )
 
 // PublicKey is the VAPID public key browsers subscribe with, or empty when
-// push is not set up.
+// push to browsers is not set up.
 func PublicKey() string {
-	if !Enabled() {
+	if !WebEnabled() {
 		return ""
 	}
 	return strings.TrimSpace(keyVAPIDPublic.GetString())
 }
 
-// Enabled is true when the server has both VAPID keys and a subject to send
-// with them.
+// Enabled is true when the server can push at all: to browsers, to the
+// Android app, or both.
 func Enabled() bool {
+	return WebEnabled() || fcm() != nil
+}
+
+// WebEnabled is true when the server can push to browsers: it has both
+// VAPID keys and a subject to send with them.
+func WebEnabled() bool {
 	if strings.TrimSpace(keyVAPIDPublic.GetString()) == "" || strings.TrimSpace(keyVAPIDPrivate.GetString()) == "" {
 		return false
 	}
@@ -231,7 +239,7 @@ func (in *NewSubscription) check() error {
 // session it was made in. Subscribing again with the same endpoint updates
 // the stored one. It runs in its own transaction.
 func Subscribe(userID int64, sessionID string, in *NewSubscription) (*Subscription, error) {
-	if !Enabled() {
+	if !WebEnabled() {
 		return nil, &ErrNotConfigured{}
 	}
 	if sessionID == "" {
@@ -240,41 +248,8 @@ func Subscribe(userID int64, sessionID string, in *NewSubscription) (*Subscripti
 	if err := in.check(); err != nil {
 		return nil, err
 	}
-	sub, err := subscribe(userID, sessionID, in)
-	if db.IsUniqueConstraintError(err, "endpoint_hash") {
-		// Two requests with one new endpoint: both saw none, and the second
-		// to insert met the unique index. By now the first is stored, so
-		// this try updates it.
-		sub, err = subscribe(userID, sessionID, in)
-	}
-	return sub, err
-}
-
-func subscribe(userID int64, sessionID string, in *NewSubscription) (*Subscription, error) {
-	// A write session: on SQLite it waits for its turn to write before it
-	// reads, so two subscribes run one after the other.
-	s, err := db.NewWriteSession()
-	if err != nil {
-		return nil, err
-	}
-	defer s.Close()
-
-	sub := &Subscription{}
-	exists, err := s.Where("endpoint_hash = ?", endpointHash(in.Endpoint)).Get(sub)
-	if err != nil {
-		return nil, err
-	}
-	if exists {
-		// Someone who only knows another user's endpoint can't take it over
-		// or cut it off: moving it takes the keys it was subscribed with.
-		if sub.UserID != userID && (sub.P256dh != in.Keys.P256dh || sub.Auth != in.Keys.Auth) {
-			return nil, &ErrEndpointTaken{}
-		}
-		sub.UserID, sub.SessionID, sub.VAPIDKey = userID, sessionID, keyID()
-		sub.P256dh, sub.Auth, sub.Label = in.Keys.P256dh, in.Keys.Auth, in.Label
-		_, err = s.ID(sub.ID).Cols("user_id", "session_id", "vapid_key", "p256dh", "auth", "label").Update(sub)
-	} else {
-		sub = &Subscription{
+	want := func() *Subscription {
+		return &Subscription{
 			UserID:       userID,
 			SessionID:    sessionID,
 			VAPIDKey:     keyID(),
@@ -285,10 +260,52 @@ func subscribe(userID int64, sessionID string, in *NewSubscription) (*Subscripti
 			Auth:         in.Keys.Auth,
 			Label:        in.Label,
 		}
+	}
+	// Someone who only knows another user's endpoint can't take it over or
+	// cut it off: moving it takes the keys it was subscribed with.
+	sameKeys := func(stored *Subscription) bool {
+		return stored.P256dh == in.Keys.P256dh && stored.Auth == in.Keys.Auth
+	}
+	sub, err := save(want(), sameKeys)
+	if db.IsUniqueConstraintError(err, "endpoint_hash") {
+		// Two requests with one new endpoint: both saw none, and the second
+		// to insert met the unique index. By now the first is stored, so
+		// this try updates it.
+		sub, err = save(want(), sameKeys)
+	}
+	return sub, err
+}
+
+// save stores a subscription, or updates the stored one with the same
+// endpoint. One that is another user's moves to this user only if mayMove
+// says so of the stored one.
+func save(want *Subscription, mayMove func(stored *Subscription) bool) (*Subscription, error) {
+	// A write session: on SQLite it waits for its turn to write before it
+	// reads, so two subscribes run one after the other.
+	s, err := db.NewWriteSession()
+	if err != nil {
+		return nil, err
+	}
+	defer s.Close()
+
+	sub := &Subscription{}
+	exists, err := s.Where("endpoint_hash = ?", want.EndpointHash).Get(sub)
+	if err != nil {
+		return nil, err
+	}
+	if exists {
+		if sub.UserID != want.UserID && !mayMove(sub) {
+			return nil, &ErrEndpointTaken{}
+		}
+		sub.UserID, sub.SessionID, sub.VAPIDKey = want.UserID, want.SessionID, want.VAPIDKey
+		sub.P256dh, sub.Auth, sub.Label = want.P256dh, want.Auth, want.Label
+		_, err = s.ID(sub.ID).Cols("user_id", "session_id", "vapid_key", "p256dh", "auth", "label").Update(sub)
+	} else {
+		sub = want
 		_, err = s.Insert(sub)
 	}
 	if err == nil {
-		err = dropOldest(s, userID, sub.ID) // a moved one counts too
+		err = dropOldest(s, want.UserID, sub.ID) // a moved one counts too
 	}
 	if err != nil {
 		_ = s.Rollback()
@@ -332,14 +349,29 @@ func (sub *Subscription) usedAt() time.Time {
 var inLiveSession = builder.In("session_id", builder.Select("id").From("sessions"))
 
 // usable limits a query to the subscriptions a push goes to: made with the
-// server's VAPID key, in a login session that still exists.
+// server's VAPID key or for its Firebase project, in a login session that
+// still exists.
 func usable() builder.Cond {
-	return builder.And(builder.Eq{"vapid_key": keyID()}, inLiveSession)
+	return builder.And(builder.In("vapid_key", keyIDs()), inLiveSession)
+}
+
+// keyIDs are what the subscriptions the server can push to are marked with:
+// its VAPID key, its Firebase project, both, or nothing.
+func keyIDs() []string {
+	ids := []string{}
+	if WebEnabled() {
+		ids = append(ids, keyID())
+	}
+	if sender := fcm(); sender != nil {
+		ids = append(ids, fcmKeyID(sender.project))
+	}
+	return ids
 }
 
 // List returns the user's subscriptions, the most recently used first. One
-// whose login session has ended, or that was made with another VAPID key
-// than the server now has, is not among them: Sweep deletes those.
+// whose login session has ended, or that was made with another VAPID key or
+// for another Firebase project than the server now has, is not among them:
+// Sweep deletes those.
 func List(s *xorm.Session, userID int64) ([]*Subscription, error) {
 	subs := []*Subscription{}
 	if err := s.Where("user_id = ?", userID).And(usable()).Find(&subs); err != nil {
