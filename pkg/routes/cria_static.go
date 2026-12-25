@@ -116,10 +116,23 @@ func criaStaticFrom(app fs.FS, classic echo.MiddlewareFunc) echo.MiddlewareFunc 
 				// The server was built without Cria's app.
 				return err
 			}
+			criaNotInAFrame(c)
 			criaServeFile(c, strings.NewReader(page), info, "", false)
 			return nil
 		}
 	}
+}
+
+// criaNotInAFrame tells the browser that the app's page is never shown
+// inside another page. Some of its pages give something away at one press
+// of a button (the one where an app is signed in, for a start), and a site
+// that framed the app could put that button under a person's finger.
+// Nothing frames Cria's app: the stock app under /classic is not touched.
+func criaNotInAFrame(c *echo.Context) {
+	header := c.Response().Header()
+	header.Set("Content-Security-Policy", "frame-ancestors 'none'")
+	// For browsers from before frame-ancestors.
+	header.Set("X-Frame-Options", "DENY")
 }
 
 // criaServeFile answers with a file of the app. The build names everything

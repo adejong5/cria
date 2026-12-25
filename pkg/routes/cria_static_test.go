@@ -90,6 +90,15 @@ func TestCriaStatic(t *testing.T) {
 		assert.Equal(t, cacheControlNone, rec.Header().Get("Cache-Control"))
 	})
 
+	t.Run("the app is never shown inside another page", func(t *testing.T) {
+		for _, target := range []string{"/", "/index.html", "/today", "/oauth/authorize?client_id=x"} {
+			rec := criaStaticGet(e, target)
+			require.Equal(t, http.StatusOK, rec.Code, target)
+			assert.Equal(t, "frame-ancestors 'none'", rec.Header().Get("Content-Security-Policy"), target)
+			assert.Equal(t, "DENY", rec.Header().Get("X-Frame-Options"), target)
+		}
+	})
+
 	t.Run("the page asked for by its file name has the public URL too", func(t *testing.T) {
 		rec := criaStaticGet(e, "/index.html")
 		require.Equal(t, http.StatusOK, rec.Code)

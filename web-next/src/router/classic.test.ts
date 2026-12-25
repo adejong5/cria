@@ -27,6 +27,8 @@ describe('classicAddress', () => {
 	it('keeps signing in, and the email links for it, here', () => {
 		expect(classicAddress('/login', '/login')).toBeNull()
 		expect(classicAddress('/auth/openid/example', '/auth/openid/example?code=abc&state=def')).toBeNull()
+		// Where an app is signed in.
+		expect(classicAddress('/oauth/authorize', '/oauth/authorize?client_id=x')).toBeNull()
 		expect(classicAddress('/', '/?userPasswordReset=tok')).toBeNull()
 		expect(classicAddress('/', '/#userEmailConfirm=tok')).toBeNull()
 	})
