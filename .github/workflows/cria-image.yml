@@ -4,7 +4,8 @@
 #                        app (a signed APK), when there is a key to sign with;
 #                        X.Y and latest only when it is the highest of each
 #                        (decided after the push, from the live tag list)
-#   tag cria-vX.Y.Z-beta.N -> tag X.Y.Z-beta.N, plus a GitHub pre-release;
+#   tag cria-vX.Y.Z-beta.N -> tag X.Y.Z-beta.N, plus a GitHub pre-release,
+#                        with the Android app as a release has it;
 #                        never X.Y or latest
 # A tag must be one of the two on a commit that is on main, or nothing is published.
 # See "Releases" in docs/cria/contributing.md.
@@ -176,8 +177,8 @@ jobs:
   # The Android app of the release, in two jobs. The first builds it from
   # the tag, unsigned, and can change nothing: it runs the project's build,
   # with every plugin and library that takes. The second runs no code of the
-  # project: it takes the APK the first made, signs it with the repository's
-  # key, and attaches it to the GitHub release. So nothing the build
+  # project: it takes the APK the first made, signs it with the key of
+  # the environment android-release, and attaches it to the GitHub release. So nothing the build
   # downloads is ever near the key.
   apk-build:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/cria-v')
@@ -275,7 +276,15 @@ jobs:
             exit 0
           fi
           apk="cria-${TAG#cria-v}.apk"
+          # The newest build tools the runner has, and not older than 35:
+          # aligning to 16 KB pages (zipalign -P) came with those.
           tools=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)
+          tools=${tools%/}
+          if ! [[ "${tools##*/}" =~ ^([0-9]+)\. ]] || ((BASH_REMATCH[1] < 35)); then
+            echo "::error::The runner's Android build tools are '${tools##*/}'; 35 or later are needed."
+            exit 1
+          fi
+          echo "Signing with the build tools ${tools##*/}"
 
           # The key is a file for this step alone, readable by this user only.
           umask 077

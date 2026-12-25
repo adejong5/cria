@@ -195,8 +195,9 @@ upstream_sync() {
 #   X.Y.Z-beta.N -> X*1000000 + Y*10000 + Z*100 + N   (N up to 98)
 #   X.Y.Z        -> X*1000000 + Y*10000 + Z*100 + 99
 apk_version_code() {
-	local v=${TAG#cria-v} beta=99
+	local v=${TAG#cria-v} beta=99 is_beta=0
 	if [[ "$TAG" =~ $BETA_TAG_RE ]]; then
+		is_beta=1
 		beta=${v##*-beta.}
 		v=${v%-beta.*}
 	elif ! [[ "$TAG" =~ $RELEASE_TAG_RE ]]; then
@@ -207,7 +208,7 @@ apk_version_code() {
 	IFS=. read -r major minor patch <<<"$v"
 	# 10# keeps a leading zero from being read as octal.
 	major=$((10#$major)) minor=$((10#$minor)) patch=$((10#$patch)) beta=$((10#$beta))
-	if ((minor > 99 || patch > 99 || major > 2000)) || { [[ "$TAG" =~ $BETA_TAG_RE ]] && ((beta < 1 || beta > 98)); }; then
+	if ((minor > 99 || patch > 99 || major > 2000)) || ((is_beta && (beta < 1 || beta > 98))); then
 		echo "::error::'$TAG' has no version code: minor and patch go up to 99, a beta from 1 to 98." >&2
 		exit 1
 	fi
