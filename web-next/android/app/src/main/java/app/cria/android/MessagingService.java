@@ -42,9 +42,9 @@ public class MessagingService extends FirebaseMessagingService {
     @Override
     public void onNewToken(@NonNull String token) {
         PushStore store = new PushStore(this);
+        boolean tell = Pushes.replaces(store.wanted(), store.subscribed(), token);
         store.setToken(token);
-        // The old token gets nothing any more: the server hears of the new one.
-        if (store.wanted()) {
+        if (tell) {
             Pushes.subscribe(this, token);
         }
     }

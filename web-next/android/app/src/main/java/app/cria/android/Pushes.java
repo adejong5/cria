@@ -56,6 +56,19 @@ final class Pushes {
     }
 
     /**
+     * Whether a token Firebase just made is told to the server from here:
+     * when it takes the place of one the server has as this phone's
+     * subscription, which gets nothing any more. Not the first token of a
+     * phone that is turning notifications on: the one who turned them on
+     * asked Firebase for it and tells the server itself, and a second
+     * telling would be refused as too soon after the first, and be taken
+     * for a failure.
+     */
+    static boolean replaces(boolean wanted, String subscribed, String token) {
+        return wanted && subscribed != null && !subscribed.equals(token);
+    }
+
+    /**
      * Tells the server the app's token. Whether the person wants
      * notifications on this phone is for whoever calls to know: the pages
      * when they turn them on, and Firebase's new token only when they are
