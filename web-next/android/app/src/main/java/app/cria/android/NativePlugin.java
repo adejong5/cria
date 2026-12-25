@@ -48,14 +48,9 @@ public class NativePlugin extends Plugin {
             return;
         }
         Session session = session();
-        WORK.execute(() -> {
-            try {
-                session.begin(server, refresh);
-            } catch (SessionStore.NotKept e) {
-                call.reject("The sign-in could not be kept on this phone.", NOT_KEPT);
-                return;
-            }
-            call.resolve();
+        answered(call, "The sign-in could not be kept on this phone.", () -> {
+            session.begin(server, refresh);
+            return null;
         });
     }
 
@@ -63,14 +58,9 @@ public class NativePlugin extends Plugin {
     @PluginMethod
     public void end(PluginCall call) {
         Session session = session();
-        WORK.execute(() -> {
-            try {
-                session.end();
-            } catch (SessionStore.NotKept e) {
-                call.reject("The sign-in could not be removed from this phone.", NOT_KEPT);
-                return;
-            }
-            call.resolve();
+        answered(call, "The sign-in could not be removed from this phone.", () -> {
+            session.end();
+            return null;
         });
     }
 
@@ -87,30 +77,50 @@ public class NativePlugin extends Plugin {
             return;
         }
         Session session = session();
-        WORK.execute(() -> answer(call, session, server));
+        answered(call, "The sign-in could not be kept on this phone.", () -> {
+            JSObject answer = new JSObject();
+            try {
+                answer.put("token", session.access(server));
+            } catch (Session.SignedOut e) {
+                // None is kept for this server, or the server ended it.
+                answer.put("token", JSONObject.NULL);
+            }
+            return answer;
+        });
     }
 
-    private static void answer(PluginCall call, Session session, String server) {
-        JSObject answer = new JSObject();
-        try {
-            answer.put("token", session.access(server));
-        } catch (Session.SignedOut e) {
-            // None is kept for this server, or the server ended it.
-            answer.put("token", JSONObject.NULL);
-        } catch (SessionStore.NotKept e) {
-            call.reject("The sign-in could not be kept on this phone.", NOT_KEPT);
-            return;
-        } catch (IOException e) {
-            // Without the reason: an error's words can hold an address.
-            call.reject("The server can't be reached.", UNREACHABLE);
-            return;
-        } catch (RuntimeException e) {
-            // Nothing a call may be left unanswered for. Its kind is logged
-            // and its words are not: they can hold an address.
-            Log.e("Cria", "Asking for a token failed: " + e.getClass().getName());
-            call.reject("The sign-in could not be asked about.", FAILED);
-            return;
-        }
-        call.resolve(answer);
+    /** What a call does, on WORK: it gives the answer, or null for none. */
+    private interface Doing {
+        JSObject run() throws IOException;
+    }
+
+    /**
+     * Does it on WORK and answers the call, whatever happens: a call left
+     * unanswered has the page wait for good.
+     */
+    private static void answered(PluginCall call, String notKept, Doing doing) {
+        WORK.execute(() -> {
+            JSObject answer;
+            try {
+                answer = doing.run();
+            } catch (SessionStore.NotKept e) {
+                call.reject(notKept, NOT_KEPT);
+                return;
+            } catch (IOException e) {
+                // Without the reason: an error's words can hold an address.
+                call.reject("The server can't be reached.", UNREACHABLE);
+                return;
+            } catch (RuntimeException e) {
+                // Its kind is logged and its words are not: they can hold an address.
+                Log.e("Cria", "A call about the sign-in failed: " + e.getClass().getName());
+                call.reject("The sign-in could not be asked about.", FAILED);
+                return;
+            }
+            if (answer == null) {
+                call.resolve();
+            } else {
+                call.resolve(answer);
+            }
+        });
     }
 }
