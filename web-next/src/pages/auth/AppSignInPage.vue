@@ -22,17 +22,17 @@
 				:href="sent.back"
 				class="text-sm text-primary-text underline"
 			>
-				{{ request?.asker === 'app' ? 'Open the app' : 'Go back to the program' }}
+				{{ words.back }}
 			</a>
 		</template>
 		<template v-else-if="request">
 			<p>
-				{{ request.asker === 'app' ? 'An app on this device' : 'A program on this device' }} asks to use Cria as
+				{{ words.who }} asks to use Cria as
 				<strong class="font-semibold">{{ name || 'you' }}</strong>.
 				It will be able to see and change everything you can.
 			</p>
 			<p class="text-sm text-muted">
-				Only go on if you started this from the app yourself, just now.
+				Only go on if you started this from {{ words.it }} yourself, just now.
 			</p>
 			<p
 				v-if="problem"
@@ -47,7 +47,7 @@
 					:busy="busy"
 					@click="allow"
 				>
-					Sign in to the app
+					{{ words.yes }}
 				</CButton>
 				<CButton
 					:disabled="busy"
@@ -61,7 +61,7 @@
 </template>
 
 <script setup lang="ts">
-import {ref} from 'vue'
+import {computed, ref, watch} from 'vue'
 import {useRoute} from 'vue-router'
 import {oauthAuthorize} from '@/client/generated/sdk.gen'
 import {sayProblem} from '@/client/problem'
@@ -75,18 +75,47 @@ import CButton from '@/components/ui/CButton.vue'
 // made by anyone, and opened by a tap on it.
 
 const {name} = useSession()
-const read = readAppRequest(useRoute().query)
-const request = typeof read === 'string' ? null : read
-const refused = typeof read === 'string' ? read : ''
-const heading = request?.asker === 'app' ? 'Sign in to the app?' : 'Sign in to a program?'
+const route = useRoute()
+// Read from the address as it is now: an app that asks again in the same
+// tab is answered for what it asks then, not for what it asked first.
+const read = computed(() => readAppRequest(route.query))
+const request = computed(() => typeof read.value === 'string' ? null : read.value)
+const refused = computed(() => typeof read.value === 'string' ? read.value : '')
+
+/** What the asker is called, in each place it is named. */
+const words = computed(() => request.value?.asker === 'program'
+	? {
+		heading: 'Sign in to a program?',
+		who: 'A program on this device',
+		it: 'the program',
+		yes: 'Sign in to the program',
+		back: 'Go back to the program',
+		finish: 'Go back to the program to finish. If nothing happened there, go back from here. You can close this page after.',
+	}
+	: {
+		heading: 'Sign in to the app?',
+		who: 'An app on this device',
+		it: 'the app',
+		yes: 'Sign in to the app',
+		back: 'Open the app',
+		finish: 'Go back to the app to finish. If it didn\'t open by itself, open it from here. You can close this page after.',
+	})
+const heading = computed(() => words.value.heading)
 
 const busy = ref(false)
 const problem = ref('')
 /** Once answered: what is said, and the way back to the asker, which the browser was sent to. */
 const sent = ref<{said: string, back: string} | null>(null)
 
+// Another request: the answer to the one before is not its answer.
+watch(read, () => {
+	sent.value = null
+	problem.value = ''
+})
+
 async function allow() {
-	if (request === null) {
+	const asked = request.value
+	if (asked === null) {
 		return
 	}
 	busy.value = true
@@ -94,18 +123,22 @@ async function allow() {
 	try {
 		const {data} = await oauthAuthorize({body: {
 			response_type: 'code',
-			client_id: request.clientId,
-			redirect_uri: request.redirectUri,
-			state: request.state,
-			code_challenge: request.codeChallenge,
+			client_id: asked.clientId,
+			redirect_uri: asked.redirectUri,
+			state: asked.state,
+			code_challenge: asked.codeChallenge,
 			code_challenge_method: 'S256',
 		}})
 		if (!data.code) {
 			throw new Error('The server gave no code.')
 		}
-		// Not "signed in": whether it is depends on the app taking it from here.
-		const back = backToApp(request, {code: data.code})
-		sent.value = {said: 'Go back to the app to finish. If it didn\'t open by itself, open it from here. You can close this page after.', back}
+		// Asked anew while this was on its way: the code is for a request that is no longer the one shown.
+		if (request.value !== asked) {
+			return
+		}
+		// Not "signed in": whether it is depends on the asker taking it from here.
+		const back = backToApp(asked, {code: data.code})
+		sent.value = {said: words.value.finish, back}
 		window.location.assign(back)
 	} catch (error) {
 		problem.value = sayProblem(error)
@@ -115,10 +148,11 @@ async function allow() {
 }
 
 function deny() {
-	if (request === null) {
+	const asked = request.value
+	if (asked === null) {
 		return
 	}
-	const back = backToApp(request, {error: 'access_denied'})
+	const back = backToApp(asked, {error: 'access_denied'})
 	sent.value = {said: 'Nothing was signed in. You can close this page.', back}
 	window.location.assign(back)
 }

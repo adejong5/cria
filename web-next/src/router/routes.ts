@@ -18,7 +18,7 @@ export const routes: RouteRecordRaw[] = [
 
 	// An app sends the browser here to be signed in (auth/appSignIn.ts). The
 	// address is the one upstream's apps open too.
-	{path: '/oauth/authorize', name: 'app-sign-in', component: () => import('@/pages/auth/AppSignInPage.vue'), meta: {bare: true, title: 'Sign in to the app'}},
+	{path: '/oauth/authorize', name: 'app-sign-in', component: () => import('@/pages/auth/AppSignInPage.vue'), meta: {bare: true, title: 'Sign in from elsewhere'}},
 
 	// Linking a Google account ends here, with how it went: that is said where the link is.
 	{path: '/', redirect: to => typeof to.query.google === 'string' ? {name: 'calendar-settings', query: {google: to.query.google}} : {name: 'today'}},

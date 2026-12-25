@@ -50,7 +50,7 @@ test('an app is signed in once the person has signed in here and agreed', async 
 
 	await expect(page.getByRole('heading', {level: 1, name: 'Sign in to a program?'})).toBeVisible()
 	await expect(page.getByText(person.username)).toBeVisible()
-	await page.getByRole('button', {name: 'Sign in to the app'}).click()
+	await page.getByRole('button', {name: 'Sign in to the program'}).click()
 	await expect(page.getByRole('heading', {name: 'Back in the app'})).toBeVisible()
 
 	const answer = back()
@@ -92,5 +92,5 @@ test('a link that leads back to another site is refused', async ({page}) => {
 
 	await page.goto(asking(proof().challenge, 's', 'https://example.com/take'))
 	await expect(page.getByText('Nothing was signed in')).toBeVisible()
-	await expect(page.getByRole('button', {name: 'Sign in to the app'})).toHaveCount(0)
+	await expect(page.getByRole('button', {name: /^Sign in to the/})).toHaveCount(0)
 })
