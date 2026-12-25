@@ -1,7 +1,7 @@
 <template>
 	<!-- Nothing until the first address is settled: not a flash of the wrong frame. -->
 	<component
-		:is="route.meta.public === true ? AuthLayout : AppLayout"
+		:is="route.meta.public === true || route.meta.bare === true ? AuthLayout : AppLayout"
 		v-if="route.matched.length > 0"
 	/>
 </template>

@@ -11,7 +11,6 @@
 export const CLASSIC_PREFIX = '/classic'
 
 const handedOver = [
-	'/oauth',
 	'/share',
 	'/user',
 	'/tasks',
