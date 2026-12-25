@@ -3,7 +3,7 @@ import {type InfiniteData, type QueryClient, useInfiniteQuery, useMutation, useQ
 import {criaPushKey, criaPushSettingsRead, criaPushSubscriptionsCreate, criaPushSubscriptionsDelete, criaPushSubscriptionsList, criaPushTest, notificationsList, notificationsMarkAllRead, notificationsMarkRead, patchCriaPushSettingsRead} from '@/client/generated/sdk.gen'
 import type {CriaPushSubscription, DatabaseNotification, PaginatedDatabaseNotification} from '@/client/generated/types.gen'
 import {NOTIFICATIONS, oneKey, PUSH_HERE, PUSH_KEY, PUSH_KINDS, SUBSCRIPTIONS, TASKS} from '@/client/queries/keys'
-import {askPermission, browserLabel, closeNotesHere, endpointHere, permission, pushSupport, setWantedBy, type Subscribed, subscribeHere, unsubscribeHere, wantedBy} from '@/notifications/device'
+import {appDevice, askPermission, browserLabel, closeNotesHere, endpointHere, permission, pushSupport, setWantedBy, type Subscribed, subscribeHere, unsubscribeHere, wantedBy} from '@/notifications/device'
 import {isUnread} from '@/notifications/text'
 import type {WorkerNews} from '@/worker/message'
 
@@ -161,6 +161,19 @@ export function useNotificationChanges() {
 }
 
 /**
+ * A notification was tapped outside the pages (the Android app's own): it
+ * is read. Never fails: when it can't be marked, it only stays unread.
+ */
+export async function readOutside(queries: QueryClient, notification: number): Promise<void> {
+	try {
+		await notificationsMarkRead({path: {notificationid: notification}, body: {read: true}})
+	} catch {
+		return
+	}
+	await again(queries)
+}
+
+/**
  * What the service worker says is taken up: a push means a new
  * notification, and what was done from a notification's buttons changed
  * a task.
@@ -173,12 +186,35 @@ export function heardFromWorker(queries: QueryClient, news: Exclude<WorkerNews, 
 	}
 }
 
-async function readKey(): Promise<{enabled: boolean, key: string}> {
-	const {enabled, public_key: key} = (await criaPushKey()).data
-	return {enabled: enabled === true && Boolean(key), key: key ?? ''}
+/**
+ * `enabled` is whether the server pushes to where this runs: to browsers
+ * with its key, to the Android app through the Firebase project the app
+ * was built for.
+ */
+async function readKey(): Promise<{enabled: boolean, key: string, project: string}> {
+	// The server's own `enabled` is about browsers alone: one that pushes
+	// only through Firebase says false, and reaches the app all the same.
+	const {enabled, public_key = '', fcm_project: project = ''} = (await criaPushKey()).data
+	const key = enabled === true ? public_key : ''
+	return {enabled: reachesHere(key, project), key, project}
 }
 
-/** Whether this server pushes at all, and the key a browser subscribes with. */
+/** Whether a server with this key and this Firebase project can push to where this runs. */
+function reachesHere(key: string, project: string): boolean {
+	const app = appDevice()
+	if (!app) {
+		// A browser subscribes with the server's key.
+		return key !== ''
+	}
+	if (!app.state().available) {
+		// A build of the app without pushes says so itself, whatever the server has.
+		return key !== '' || project !== ''
+	}
+	// The app is reached through the one project it was built for.
+	return project !== '' && project === app.state().project
+}
+
+/** Whether this server pushes here at all, with the key a browser subscribes with, and its Firebase project. */
 export function usePushKey() {
 	return useQuery({
 		queryKey: PUSH_KEY,
@@ -248,9 +284,18 @@ export function usePushChanges() {
 	/** Turns notifications on in this browser, for the person with this id. The browser asks them first when it hasn't. */
 	const turnOn = useMutation({
 		mutationFn: async (user: number): Promise<TurnedOn> => {
-			const {enabled, key} = await queries.fetchQuery({queryKey: PUSH_KEY, queryFn: readKey, staleTime: Infinity})
+			const {enabled, key, project} = await queries.fetchQuery({queryKey: PUSH_KEY, queryFn: readKey, staleTime: Infinity})
 			if (!enabled) {
 				throw new Error('This server doesn\'t send push notifications.')
+			}
+			const app = appDevice()
+			if (app) {
+				// The native part asks the person, and tells the server itself.
+				const how = await app.turnOn(project)
+				if (how === 'on') {
+					setWantedBy(user)
+				}
+				return how
 			}
 			const answer = await askPermission()
 			if (answer !== 'granted') {
@@ -324,8 +369,26 @@ export async function keepSubscribed(queries: QueryClient, user: number): Promis
 		return
 	}
 	try {
-		const {enabled, key} = await queries.fetchQuery({queryKey: PUSH_KEY, queryFn: readKey, staleTime: Infinity})
+		const {enabled, key, project} = await queries.fetchQuery({queryKey: PUSH_KEY, queryFn: readKey, staleTime: Infinity})
 		if (!enabled) {
+			return
+		}
+		const app = appDevice()
+		if (app) {
+			// As for a browser below: nothing is asked of Firebase or sent
+			// to the server while the server has this app's subscription.
+			const {on, endpoint} = await app.look()
+			if (on && endpoint !== null) {
+				const saved = await queries.fetchQuery({queryKey: SUBSCRIPTIONS, queryFn: readSubscriptions})
+				if (saved.some(each => each.endpoint === endpoint)) {
+					return
+				}
+			}
+			// The server is told the app's token again: it answers with the
+			// subscription it has, or has it made anew.
+			await app.keepOn(project)
+			// Whatever the server has now is what the settings show.
+			await refreshSubscriptions(queries)
 			return
 		}
 		const before = await endpointHere()

@@ -1,6 +1,7 @@
 import {Capacitor, registerPlugin} from '@capacitor/core'
 import {Unreachable} from '@/client/problem'
 import type {Keeper} from '@/app/signIn'
+import type {NativePush} from '@/app/push'
 
 /**
  * The app's own native part (android/app/src/main/java/app/cria/android/NativePlugin.java).
@@ -54,5 +55,20 @@ export function nativeKeeper(native: CriaNative): Keeper {
 
 /** Who keeps the sign-in where the app runs: its native part on a phone, and nobody else in a browser. */
 export function keeperHere(): Keeper | undefined {
-	return Capacitor.isNativePlatform() ? nativeKeeper(registerPlugin<CriaNative>('CriaNative')) : undefined
+	const native = nativeHere()
+	return native ? nativeKeeper(native) : undefined
+}
+
+let registered: (CriaNative & NativePush) | undefined
+
+/**
+ * The app's native part where the app runs on a phone: one plugin, with
+ * the sign-in (above) and the pushes (push.ts), registered once.
+ */
+export function nativeHere(): (CriaNative & NativePush) | undefined {
+	if (!Capacitor.isNativePlatform()) {
+		return undefined
+	}
+	registered ??= registerPlugin<CriaNative & NativePush>('CriaNative')
+	return registered
 }

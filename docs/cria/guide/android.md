@@ -33,6 +33,17 @@ Your server needs to be reachable from wherever your phone is, and over `https`:
 
 The first time you press the mic button, Android asks whether Cria may record audio. What you say goes to your own Cria server, which has the speech-to-text server it is set up with write it down ([Voice and AI](voice-and-ai.md)). The app sends it nowhere else. If you said no and changed your mind, allow the microphone in your phone's settings, under the app's permissions.
 
+## Notifications
+
+Turn them on in the app under **Settings**, then **Notifications**. Android asks whether Cria may show notifications; after that, reminders, assignments, comments and mentions arrive also while the app is closed. Which kinds arrive is set on the same page, for all your devices at once.
+
+- A reminder has **Done** and **Snooze**. Both work without opening the app: Done checks the task off, Snooze reminds you again in an hour. Neither works on a locked phone: Android 12 and later ask you to unlock it first, and on older versions the buttons do nothing until you have. If that can't be done (no connection, or the task is gone) the notification says so. If the server takes too long to answer, it says that the task *may* not have been changed: open the task to see.
+- Tapping a notification opens what it is about.
+- Reminders and everything else are two kinds in Android's own settings for the app, so you can give them different sounds, or silence one.
+- Notifications are shown only to whoever is signed in. Signing out takes down what is showing.
+
+Notifications reach an Android phone through Google's Firebase Cloud Messaging, which means Google's servers carry their title and text. They need your server to be set up for it, and an app built for your server's Firebase project: see [Push notifications](/self-hosting/push#android). An app that wasn't says so on the settings page, and works without them.
+
 ## Building it yourself
 
 See [Building the Android app](/development/android).

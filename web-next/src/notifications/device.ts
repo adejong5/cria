@@ -1,5 +1,6 @@
 import {apiOrigin} from '@/client/apiUrl'
 import {IN_APP} from '@/app/mode'
+import type {AppPush} from '@/app/push'
 import {knownOrigin} from '@/app/server'
 
 // Push in this browser: whether it can, the service worker, and the
@@ -14,8 +15,34 @@ export type Support =
 	/** The browser has no push, or not for a site that isn't installed. */
 	| 'unsupported'
 
+/** Why notifications couldn't be turned on, in words for the person. */
+export class NotTurnedOn extends Error {
+	constructor(words: string) {
+		super(words)
+		this.name = 'NotTurnedOn'
+	}
+}
+
+// The Android app gets its pushes another way than a browser's: through
+// its native part (app/push.ts), which is made known here when the app
+// starts. Where there is one, it answers in the browser's place.
+let app: AppPush | undefined
+
+export function setAppDevice(push: AppPush | undefined): void {
+	app = push
+}
+
+/** The app's own pushes, when this is the app on a phone. */
+export function appDevice(): AppPush | undefined {
+	return app
+}
+
 export function pushSupport(): Support {
-	// The Android app gets its pushes another way than a browser's.
+	if (app) {
+		// A build made without a Firebase project has no pushes.
+		return app.state().available ? 'ok' : 'unsupported'
+	}
+	// The app's build, run in a browser: no service worker is served with it.
 	if (IN_APP) {
 		return 'unsupported'
 	}
@@ -27,6 +54,10 @@ export function pushSupport(): Support {
 
 /** What the browser says about showing this site's notifications. "default" is not asked yet. */
 export function permission(): NotificationPermission {
+	if (app) {
+		const answer = app.state().permission
+		return answer === 'prompt' ? 'default' : answer
+	}
 	return pushSupport() === 'ok' ? Notification.permission : 'denied'
 }
 
@@ -75,7 +106,7 @@ async function worker(): Promise<ServiceWorkerRegistration> {
 
 /** This browser's subscription, if it has one. Asks for nothing. */
 export async function subscriptionHere(): Promise<PushSubscription | null> {
-	if (pushSupport() !== 'ok') {
+	if (app || pushSupport() !== 'ok') {
 		return null
 	}
 	return await (await navigator.serviceWorker.getRegistration('/'))?.pushManager.getSubscription() ?? null
@@ -83,6 +114,10 @@ export async function subscriptionHere(): Promise<PushSubscription | null> {
 
 /** The address of this browser's subscription: what the server lists it by. */
 export async function endpointHere(): Promise<string | null> {
+	if (app) {
+		// Asked again: Android's settings, and the native part, change it behind the pages.
+		return (await app.look()).endpoint
+	}
 	return (await subscriptionHere())?.endpoint ?? null
 }
 
@@ -107,11 +142,19 @@ export async function subscribeHere(key: string): Promise<Subscribed> {
 
 /** Ends this browser's subscription at its push service. Fine when there is none. */
 export async function unsubscribeHere(): Promise<void> {
+	if (app) {
+		await app.turnOff()
+		return
+	}
 	await (await subscriptionHere())?.unsubscribe()
 }
 
 /** Takes down the notifications of this site that are showing. Fine when there are none. */
 export async function closeNotesHere(): Promise<void> {
+	if (app) {
+		await app.clear()
+		return
+	}
 	if (pushSupport() !== 'ok') {
 		return
 	}

@@ -39,6 +39,27 @@
             </intent-filter>
 
         </activity>
+
+        <!--
+          Pushes, through Firebase Cloud Messaging: what the server sends
+          arrives here, also while the app isn't running (MessagingService),
+          and a notification's buttons are done here (ActionReceiver).
+          Neither is for other apps.
+        -->
+        <service
+            android:name=".MessagingService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+        <receiver
+            android:name=".ActionReceiver"
+            android:exported="false" />
+        <!-- The app registers with Firebase when the person turns notifications on, not before. -->
+        <meta-data
+            android:name="firebase_messaging_auto_init_enabled"
+            android:value="false" />
     </application>
 
     <!-- Permissions -->
@@ -56,4 +77,6 @@
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <!-- A device without a microphone can still have the app. -->
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <!-- Notifications: Android 13 and later ask the person, when they turn them on in the app. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 </manifest>

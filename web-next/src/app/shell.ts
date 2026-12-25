@@ -3,13 +3,15 @@ import {Browser} from '@capacitor/browser'
 import {Capacitor} from '@capacitor/core'
 import type {Router} from 'vue-router'
 import {openOutsideWith} from '@/app/outside'
+import {type Opened, openedBy} from '@/app/push'
 import {APP_LINK} from '@/app/signIn'
 import {keep, kept} from '@/app/storage'
 
 /**
  * What the Android app does that a page in a browser can't: open the
  * server's site in a browser on top of the app, be opened by the link that
- * a sign-in comes back with, and answer the device's back button. Loaded
+ * a sign-in comes back with or that a tapped notification carries, and
+ * answer the device's back button. Loaded
  * by the app build alone, and at work only inside the app: the same build
  * run in a browser (development, the end-to-end tests) has none of it.
  */
@@ -53,9 +55,20 @@ export function goBack(canGoBack: boolean, history: Pick<History, 'back'>, minim
 }
 
 const FOLLOWED_KEY = 'cria.followed'
+/** The same for the link of the last notification that was tapped. */
+const OPENED_KEY = 'cria.opened'
 
 /** Sets the app's shell up. Once, when the app starts. */
-export async function setupShell(router: Pick<Router, 'replace'>, leave: (address: string) => void = address => window.location.assign(address)): Promise<void> {
+export async function setupShell(
+	router: Pick<Router, 'replace' | 'push'>,
+	leave: (address: string) => void = address => window.location.assign(address),
+	notes: {
+		/** Whether what opened the app is a notification of its own (AppPush.own). */
+		own: (opened: Opened) => Promise<boolean>,
+		/** A notification of the app's own was followed. */
+		followed: (opened: Opened) => void,
+	} = {own: () => Promise.resolve(false), followed: () => undefined},
+): Promise<void> {
 	if (!Capacitor.isNativePlatform()) {
 		return
 	}
@@ -77,8 +90,32 @@ export async function setupShell(router: Pick<Router, 'replace'>, leave: (addres
 	// the last one followed is kept on the device. Its code was spent when
 	// it was followed, and is of no use to anyone.
 	const follow = (link: string) => {
+		// A notification was tapped, or a sign-in comes back. Each kind
+		// remembers its own last link: a tapped notification in between
+		// doesn't make the link of a sign-in look new.
+		const opened = openedBy(link)
+		if (opened !== null) {
+			if (link === kept(OPENED_KEY)) {
+				return
+			}
+			keep(OPENED_KEY, link)
+			// Followed only when it is a notification of the app's own:
+			// any app on the phone can open this one with such a link.
+			void notes.own(opened).then(own => {
+				if (!own) {
+					return
+				}
+				// On top of where the person was: back leads there again.
+				void router.push(opened.path)
+				notes.followed(opened)
+			}).catch(() => undefined)
+			return
+		}
+		if (link === kept(FOLLOWED_KEY)) {
+			return
+		}
 		const page = pageOf(link)
-		if (page === null || link === kept(FOLLOWED_KEY)) {
+		if (page === null) {
 			return
 		}
 		keep(FOLLOWED_KEY, link)

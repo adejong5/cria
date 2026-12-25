@@ -36,7 +36,7 @@
 			v-else-if="!key.data.value?.enabled"
 			data-unconfigured
 		>
-			This server isn't set up to send push notifications. Whoever runs it can set that up; the Cria documentation says how. Your notifications are still listed in the app.
+			{{ words.notSetUp }}
 		</p>
 		<template v-else>
 			<!-- This browser. -->
@@ -48,7 +48,7 @@
 					:id="id + '-here'"
 					class="text-base font-semibold"
 				>
-					This browser
+					{{ words.here }}
 				</h2>
 				<p
 					v-if="support === 'insecure'"
@@ -60,7 +60,7 @@
 					v-else-if="support === 'unsupported'"
 					data-unsupported
 				>
-					This browser can't get push notifications from a website. On an iPhone or iPad, add Cria to the Home Screen first, and open it from there.
+					{{ words.unsupported }}
 				</p>
 				<template v-else>
 					<p
@@ -68,20 +68,20 @@
 						role="status"
 						data-on
 					>
-						Notifications are on in this browser.
+						{{ words.on }}
 					</p>
 					<p
 						v-else-if="allowed === 'denied'"
 						class="rounded-card border border-border px-4 py-3"
 						data-denied
 					>
-						Notifications from this site are blocked in this browser, so Cria can't show any here. Everything else works as before. To allow them later, open the site's settings from the address bar (the lock or sliders icon beside the address), set Notifications to Allow, and press the button again.
+						{{ words.denied }}
 					</p>
 					<p
 						v-else
 						class="text-muted"
 					>
-						Reminders, assignments, comments and mentions can show as notifications from this browser, also while Cria isn't open. Your browser asks you first.
+						{{ words.offer }}
 					</p>
 					<p
 						v-if="notTurned"
@@ -108,7 +108,7 @@
 							data-turn-off
 							@click="off"
 						>
-							Turn off in this browser
+							{{ words.turnOff }}
 						</CButton>
 					</div>
 				</template>
@@ -163,7 +163,7 @@
 								<span
 									v-if="browser.here"
 									class="text-sm text-muted"
-								>(this browser)</span>
+								>({{ words.thisOne }})</span>
 							</span>
 							<span class="text-sm text-muted">{{ browser.since }}</span>
 						</div>
@@ -282,7 +282,7 @@ import {useSession} from '@/auth/session'
 import {ApiProblem, sayProblem} from '@/client/problem'
 import {type Subscription, usePushChanges, usePushHere, usePushKey, usePushKinds, useSubscriptions} from '@/client/queries/notifications'
 import CButton from '@/components/ui/CButton.vue'
-import {permission, pushSupport} from '@/notifications/device'
+import {appDevice, NotTurnedOn, permission, pushSupport} from '@/notifications/device'
 import {kindsOf} from '@/notifications/text'
 import {dayIn, dayLabel} from '@/tasks/days'
 import {useNow} from '@/tasks/now'
@@ -302,11 +302,39 @@ const pushKinds = usePushKinds()
 const {turnOn, remove, test, setKind} = usePushChanges()
 
 const support = pushSupport()
+// The Android app says the same things about a phone that a browser's page says about the browser.
+const words = appDevice() ? {
+	here: 'This phone',
+	thisOne: 'this phone',
+	notSetUp: 'This server isn\'t set up to send notifications to this app. Whoever runs it can set that up; the Cria documentation says how. Your notifications are still listed in the app.',
+	unsupported: 'This build of the app was made without push notifications. Your notifications are still listed in the app.',
+	on: 'Notifications are on for this phone.',
+	denied: 'Notifications are turned off for Cria in Android\'s settings, so Cria can\'t show any here. Everything else works as before. To allow them later, open Android\'s Settings, then Apps, Cria and Notifications, turn them on, and press the button again.',
+	offer: 'Reminders, assignments, comments and mentions can show as notifications on this phone, also while Cria isn\'t open. Android asks you first.',
+	turnOff: 'Turn off on this phone',
+	unanswered: 'Android\'s question wasn\'t answered, so nothing was turned on. Press the button again to be asked once more.',
+	notTurned: 'Notifications couldn\'t be turned on for this phone. Try again.',
+} : {
+	here: 'This browser',
+	thisOne: 'this browser',
+	notSetUp: 'This server isn\'t set up to send push notifications. Whoever runs it can set that up; the Cria documentation says how. Your notifications are still listed in the app.',
+	unsupported: 'This browser can\'t get push notifications from a website. On an iPhone or iPad, add Cria to the Home Screen first, and open it from there.',
+	on: 'Notifications are on in this browser.',
+	denied: 'Notifications from this site are blocked in this browser, so Cria can\'t show any here. Everything else works as before. To allow them later, open the site\'s settings from the address bar (the lock or sliders icon beside the address), set Notifications to Allow, and press the button again.',
+	offer: 'Reminders, assignments, comments and mentions can show as notifications from this browser, also while Cria isn\'t open. Your browser asks you first.',
+	turnOff: 'Turn off in this browser',
+	unanswered: 'Your browser\'s question wasn\'t answered, so nothing was turned on. Press the button again to be asked once more.',
+	notTurned: 'Notifications couldn\'t be turned on in this browser. Try again.',
+}
 // The browser's own word, read again when the page is come back to: it is changed in the browser's settings.
 const allowed = ref(permission())
 function look(): void {
 	allowed.value = permission()
-	void here.refetch()
+	// In the app the answer is the native part's, and is asked for by the
+	// refetch: read again once that has it.
+	void here.refetch().finally(() => {
+		allowed.value = permission()
+	})
 }
 onMounted(() => window.addEventListener('focus', look))
 onBeforeUnmount(() => window.removeEventListener('focus', look))
@@ -331,10 +359,11 @@ async function on(): Promise<void> {
 	try {
 		const how = await turnOn.mutateAsync(user.value.id)
 		if (how === 'unanswered') {
-			notTurned.value = 'Your browser\'s question wasn\'t answered, so nothing was turned on. Press the button again to be asked once more.'
+			notTurned.value = words.unanswered
 		}
 	} catch (error) {
-		notTurned.value = sayProblem(error, 'Notifications couldn\'t be turned on in this browser. Try again.')
+		// The app's native part says in its own words what went wrong.
+		notTurned.value = error instanceof NotTurnedOn ? error.message : sayProblem(error, words.notTurned)
 	} finally {
 		allowed.value = permission()
 	}

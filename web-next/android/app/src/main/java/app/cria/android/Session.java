@@ -50,6 +50,8 @@ public final class Session {
     private static final String REFRESH = "refresh";
     private static final String ACCESS = "access";
     private static final String EXPIRES = "expires";
+    /** Whose sign-in it is, once a token said so. */
+    private static final String PERSON = "person";
 
     private final SessionStore store;
     private final OkHttpClient http;
@@ -71,6 +73,7 @@ public final class Session {
         values.put(REFRESH, refresh);
         values.put(ACCESS, null);
         values.put(EXPIRES, null);
+        values.put(PERSON, null);
         store.set(values);
     }
 
@@ -85,6 +88,7 @@ public final class Session {
         values.put(REFRESH, null);
         values.put(ACCESS, null);
         values.put(EXPIRES, null);
+        values.put(PERSON, null);
         try {
             store.set(values);
         } catch (SessionStore.NotKept e) {
@@ -97,6 +101,32 @@ public final class Session {
     /** Whether a server's address is one a request can go to: http or https, as the pages keep it. */
     public static boolean isAddress(String server) {
         return server != null && HttpUrl.parse(server) != null;
+    }
+
+    /** A token, and the server it is for. */
+    public static final class Granted {
+
+        public final String server;
+        public final String access;
+
+        Granted(String server, String access) {
+            this.server = server;
+            this.access = access;
+        }
+    }
+
+    /**
+     * A token for a request, with the server it is for, read as one: a
+     * sign-in that ends and another that begins in between never has its
+     * token sent to the server of the one before.
+     */
+    public synchronized Granted granted() throws SignedOut, IOException {
+        String access = access();
+        String server = server();
+        if (server == null) {
+            throw new SignedOut();
+        }
+        return new Granted(server, access);
     }
 
     /** The server the sign-in is at, or null without one. */
@@ -116,6 +146,52 @@ public final class Session {
             throw new SignedOut();
         }
         return access();
+    }
+
+    /**
+     * Who is signed in: the person's number, or 0 when nobody is, or when
+     * that can't be found out now. Known from the first token on, and kept:
+     * a notification is shown to its person also while the server can't be
+     * reached. Before that the server is asked for a token: not for the
+     * main thread.
+     */
+    public long person() {
+        synchronized (this) {
+            if (store.get(REFRESH) == null) {
+                return 0;
+            }
+            String kept = store.get(PERSON);
+            if (kept != null) {
+                try {
+                    return Long.parseLong(kept);
+                } catch (NumberFormatException e) {
+                    // Asked for below.
+                }
+            }
+        }
+        try {
+            return personOf(access());
+        } catch (SignedOut | IOException e) {
+            return 0;
+        }
+    }
+
+    /**
+     * The server refused a request made with this token: it is not handed
+     * out again. The next call asks the server, which says whether the
+     * sign-in is over.
+     */
+    public synchronized void refused(String access) {
+        if (access != null && access.equals(store.get(ACCESS))) {
+            Map<String, String> values = new HashMap<>();
+            values.put(ACCESS, null);
+            values.put(EXPIRES, null);
+            try {
+                store.set(values);
+            } catch (SessionStore.NotKept e) {
+                // The running app has it no more, which is what counts here.
+            }
+        }
     }
 
     /**
@@ -199,6 +275,10 @@ public final class Session {
         }
         Map<String, String> values = new HashMap<>();
         values.put(ACCESS, next);
+        long person = personOf(next);
+        if (person != 0) {
+            values.put(PERSON, Long.toString(person));
+        }
         values.put(EXPIRES, Long.toString(lasts > 0 ? clock.now() + lasts * 1000 : expiryOf(next)));
         if (!nextRefresh.isEmpty()) {
             // The only one the server takes next.
@@ -223,15 +303,29 @@ public final class Session {
      * next call asks for another.
      */
     private static long expiryOf(String access) {
+        JSONObject claims = claims(access);
+        return claims == null ? 0 : claims.optLong("exp", 0) * 1000;
+    }
+
+    /** What the server wrote into a token, or null when it can't be read. The server is the one that checks a token. */
+    private static JSONObject claims(String access) {
         try {
             String[] parts = access.split("\\.");
             if (parts.length != 3) {
-                return 0;
+                return null;
             }
-            String payload = new String(Base64.getUrlDecoder().decode(parts[1]), StandardCharsets.UTF_8);
-            return new JSONObject(payload).optLong("exp", 0) * 1000;
+            return new JSONObject(new String(Base64.getUrlDecoder().decode(parts[1]), StandardCharsets.UTF_8));
         } catch (IllegalArgumentException | JSONException e) {
-            return 0;
+            return null;
         }
+    }
+
+    /**
+     * Whose token it is: the person's number, or 0 when it can't be read.
+     * Read to tell whether a notification is for whoever is signed in.
+     */
+    public static long personOf(String access) {
+        JSONObject claims = claims(access);
+        return claims == null ? 0 : claims.optLong("id", 0);
     }
 }

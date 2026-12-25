@@ -72,7 +72,7 @@ The file is a secret: whoever has it can send messages to every copy of your app
 
 ### What the app needs
 
-An app is built for one Firebase project and can be reached by that project's server alone. The build takes the project's `google-services.json`; how is described with the app's build, in [Android app](/development/android), when that part lands.
+An app is built for one Firebase project and can be reached by that project's server alone. The build takes the project's `google-services.json`: see [Building the Android app](/development/android#with-push-notifications). An app built without one works, without notifications.
 
 ### How the app subscribes
 

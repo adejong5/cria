@@ -38,10 +38,19 @@ import {goBack, pageOf, setupShell} from '@/app/shell'
 
 function aRouter() {
 	const went: string[] = []
-	return {went, replace: (to: unknown) => {
-		went.push(String(to))
-		return Promise.resolve(undefined)
-	}}
+	const pushed: string[] = []
+	return {
+		went,
+		pushed,
+		replace: (to: unknown) => {
+			went.push(String(to))
+			return Promise.resolve(undefined)
+		},
+		push: (to: unknown) => {
+			pushed.push(String(to))
+			return Promise.resolve(undefined)
+		},
+	}
 }
 
 const opens = (link: string) => (native.listeners.appUrlOpen as (event: {url: string}) => void)({url: link})
@@ -192,4 +201,88 @@ describe('the app\'s shell', () => {
 		expect(native.minimized).toBe(1)
 		back.mockRestore()
 	})
+
+	/** A phone whose notifications' links carry the key `ours`. */
+	const notes = (followed: (opened: unknown) => void = () => undefined) => ({
+		own: (opened: {key?: string}) => Promise.resolve(opened.key === 'ours'),
+		followed,
+	})
+	/** Lets what was asked of the native part come back. */
+	const settled = () => new Promise(resolve => setTimeout(resolve))
+
+	it('shows what a tapped notification is about, on top of the page that was open', async () => {
+		const router = aRouter()
+		const opened: unknown[] = []
+		await setupShell(router, undefined, notes(each => opened.push(each)))
+
+		opens('vikunja-cria://open?path=%2Ftasks%2F7&key=ours&notification=31&at=1')
+		await settled()
+		expect(router.pushed).toEqual(['/tasks/7'])
+		expect(router.went).toEqual([])
+		expect(opened).toEqual([{path: '/tasks/7', notification: 31, key: 'ours'}])
+		// The browser tab of a sign-in is not what it came from.
+		expect(native.closed).toBe(0)
+
+		// Handed over again, it is not followed twice; another tap is another link.
+		opens('vikunja-cria://open?path=%2Ftasks%2F7&key=ours&notification=31&at=1')
+		await settled()
+		expect(router.pushed).toHaveLength(1)
+		opens('vikunja-cria://open?path=%2Ftasks%2F7&key=ours&notification=31&at=2')
+		await settled()
+		expect(router.pushed).toHaveLength(2)
+	})
+
+	it('follows no such link that is not a notification\'s of the app: any app can send one', async () => {
+		const router = aRouter()
+		const opened: unknown[] = []
+		await setupShell(router, undefined, notes(each => opened.push(each)))
+		opens('vikunja-cria://open?path=%2Ftasks%2F7&notification=31&at=1')
+		opens('vikunja-cria://open?path=%2Ftasks%2F7&key=a-guess&notification=31&at=2')
+		await settled()
+		expect(router.pushed).toEqual([])
+		expect(opened).toEqual([])
+
+		// Nor without anyone to ask whose it is.
+		const alone = aRouter()
+		await setupShell(alone)
+		opens('vikunja-cria://open?path=%2Ftasks%2F7&key=ours&at=3')
+		await settled()
+		expect(alone.pushed).toEqual([])
+	})
+
+	it('does not take a sign-in\'s link for a new one after a notification was tapped', async () => {
+		const router = aRouter()
+		await setupShell(router, undefined, notes())
+		const signedIn = 'vikunja-cria://signed-in?code=c0de&state=s'
+		opens(signedIn)
+		const went = router.went.length
+		opens('vikunja-cria://open?path=%2Ftasks%2F7&key=ours&at=1')
+		// Android hands the link the app was started with over again.
+		opens(signedIn)
+		await settled()
+		expect(router.went).toHaveLength(went)
+		expect(router.pushed).toEqual(['/tasks/7'])
+	})
+
+	it('follows no link of a notification that leads anywhere but where a notification can', async () => {
+		const router = aRouter()
+		await setupShell(router, undefined, notes())
+		opens('vikunja-cria://open?path=%2F%2Fexample.com&key=ours&at=1')
+		// A page that acts on what its address carries: signing an app in.
+		opens('vikunja-cria://open?path=%2Foauth%2Fauthorize%3Fclient_id%3Dx%26redirect_uri%3Dvikunja-evil%3A%2F%2Fcb&key=ours&at=2')
+		opens('vikunja-cria://open?path=%2Fconfirm-email%3Ftoken%3Dt&key=ours&at=3')
+		await settled()
+		expect(router.pushed).toEqual([])
+		expect(router.went).toEqual([])
+	})
+
+	it('is started by a tapped notification', async () => {
+		native.launchUrl = 'vikunja-cria://open?path=%2Fnotifications&key=ours&at=3'
+		const router = aRouter()
+		await setupShell(router, undefined, notes())
+		await settled()
+		expect(router.pushed).toEqual(['/notifications'])
+	})
+
+
 })

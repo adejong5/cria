@@ -8,10 +8,12 @@ import {setupClient} from '@/client/http'
 import {resetSession, startSession} from '@/auth/session'
 import {fromNow, makeToken} from '@/auth/testToken'
 import {TOKEN_KEY} from '@/auth/token'
+import {SUBSCRIPTIONS} from '@/client/queries/keys'
 import {keepSubscribed, leavePush} from '@/client/queries/notifications'
 import SignOutButton from '@/components/SignOutButton.vue'
 import UnreadCount from '@/components/UnreadCount.vue'
-import {setWantedBy, wantedBy} from '@/notifications/device'
+import type {AppPush, AppTurnedOn, PushState} from '@/app/push'
+import {NotTurnedOn, setAppDevice, setWantedBy, wantedBy} from '@/notifications/device'
 import {useWorkerNews} from '@/notifications/news'
 import {type Device, removeDevice, standInDevice} from '@/notifications/testDevice'
 import NotificationSettingsPage from '@/pages/NotificationSettingsPage.vue'
@@ -76,6 +78,7 @@ beforeEach(() => {
 afterEach(() => {
 	vi.unstubAllGlobals()
 	removeDevice()
+	setAppDevice(undefined)
 	document.body.innerHTML = ''
 })
 
@@ -529,14 +532,15 @@ describe('a browser that was subscribed', () => {
 	})
 })
 
-describe('what the worker says', () => {
-	const Listener = defineComponent({
-		setup() {
-			useWorkerNews()
-			return () => h(UnreadCount)
-		},
-	})
+/** Any screen of the app: it takes up the news, and shows the count of what is unread. */
+const Listener = defineComponent({
+	setup() {
+		useWorkerNews()
+		return () => h(UnreadCount)
+	},
+})
 
+describe('what the worker says', () => {
 	it('shows the path of a tapped notification, and nothing from elsewhere', async () => {
 		device = standInDevice()
 		const {router} = await open(home(), Listener)
@@ -597,5 +601,204 @@ describe('what the worker says', () => {
 		device = standInDevice({permission: 'granted', hasWorker: true, subscription: {endpoint: 'https://push.example.com/here', key: STAND_IN_VAPID_KEY}})
 		const {sent} = await open(home({push: {}}), Listener)
 		expect(sent.map(each => `${each.method} ${each.path}`)).toEqual(['POST /push/subscriptions'])
+	})
+})
+
+/**
+ * The Android app's own pushes, as far as the pages ask: a phone built
+ * for the project "cria-example". `subscribes` is what turning on does at
+ * the server, as the native part would.
+ */
+function phone(start: Partial<PushState> = {}, subscribes: () => AppTurnedOn = () => 'on') {
+	let state: PushState = {available: true, project: 'cria-example', permission: 'prompt', on: false, endpoint: null, ...start}
+	let hear: ((news: unknown) => void) | undefined
+	const asked: string[] = []
+	const on = (project: string): AppTurnedOn => {
+		asked.push(project)
+		const how = subscribes()
+		state = how === 'on'
+			? {...state, permission: 'granted', on: true, endpoint: 'hash-of-the-token'}
+			: {...state, permission: how === 'denied' ? 'denied' : 'prompt'}
+		return how
+	}
+	const push: AppPush = {
+		state: () => state,
+		look: async () => state,
+		turnOn: async project => on(project),
+		keepOn: async project => void on(project),
+		turnOff: async () => {
+			state = {...state, on: false, endpoint: null}
+		},
+		clear: vi.fn(async () => undefined),
+		own: async () => true,
+		listen: listener => {
+			hear = listener
+			return () => {
+				hear = undefined
+			}
+		},
+	}
+	setAppDevice(push)
+	return {push, asked, state: () => state, say: (news: unknown) => hear?.(news), listening: () => hear !== undefined}
+}
+
+describe('a browser, with a server that pushes only to the Android app', () => {
+	it('is told that the server isn\'t set up for it', async () => {
+		device = standInDevice({permission: 'default', hasWorker: true})
+		const {wrapper} = await settings({project: 'cria-example'})
+		expect(wrapper.find('[data-unconfigured]').exists()).toBe(true)
+		expect(wrapper.find('[data-turn-on]').exists()).toBe(false)
+	})
+})
+
+describe('the notification settings in the Android app', () => {
+	const subscribed = (): StoredPush => ({project: 'cria-example', subscriptions: [{id: 4, endpoint: 'hash-of-the-token', label: 'A phone', kind: 'fcm'}]})
+
+	it('can be turned on with a server that pushes to browsers as well', async () => {
+		const native = phone()
+		const {wrapper} = await settings({project: 'cria-example', browsersToo: true})
+		await wrapper.find('[data-turn-on]').trigger('click')
+		await flushPromises()
+		expect(native.asked).toEqual(['cria-example'])
+	})
+
+	it('turn notifications on through the app\'s native part, which tells the server itself', async () => {
+		const world: StoredPush = {project: 'cria-example'}
+		const native = phone({}, () => {
+			world.subscriptions = subscribed().subscriptions
+			return 'on'
+		})
+		const {wrapper, sent} = await settings(world)
+		expect(wrapper.text()).toContain('This phone')
+		expect(wrapper.text()).toContain('Android asks you first.')
+		await wrapper.find('[data-turn-on]').trigger('click')
+		await flushPromises()
+		expect(native.asked).toEqual(['cria-example'])
+		// The page itself sends the server nothing: no browser's subscription is made.
+		expect(sent).toEqual([])
+		expect(wantedBy()).toBe(1)
+		expect(wrapper.find('[data-on]').text()).toBe('Notifications are on for this phone.')
+		expect(wrapper.find('[data-browser]').text()).toContain('A phone (this phone)')
+	})
+
+	it('say how to allow them in Android\'s settings when the person said no', async () => {
+		const native = phone({}, () => 'denied')
+		const {wrapper} = await settings({project: 'cria-example'})
+		await wrapper.find('[data-turn-on]').trigger('click')
+		await flushPromises()
+		expect(native.state().on).toBe(false)
+		expect(wantedBy()).toBeNull()
+		expect(wrapper.find('[data-denied]').text()).toContain('Android\'s Settings')
+	})
+
+	it('say so when Android\'s question wasn\'t answered', async () => {
+		phone({}, () => 'unanswered')
+		const {wrapper} = await settings({project: 'cria-example'})
+		await wrapper.find('[data-turn-on]').trigger('click')
+		await flushPromises()
+		expect(wrapper.find('[data-not-turned]').text()).toContain('Android\'s question wasn\'t answered')
+	})
+
+	it('say what the native part says went wrong', async () => {
+		const native = phone()
+		native.push.turnOn = async () => {
+			throw new NotTurnedOn('The server\'s check didn\'t reach this phone. Check its connection, and try again in a moment.')
+		}
+		const {wrapper} = await settings({project: 'cria-example'})
+		await wrapper.find('[data-turn-on]').trigger('click')
+		await flushPromises()
+		expect(wrapper.find('[data-not-turned]').text()).toContain('didn\'t reach this phone')
+	})
+
+	it('say so when the server pushes through another project, or only to browsers', async () => {
+		phone()
+		let {wrapper} = await settings({project: 'another-project'})
+		expect(wrapper.find('[data-unconfigured]').text()).toContain('to send notifications to this app')
+		expect(wrapper.find('[data-turn-on]').exists()).toBe(false)
+		wrapper.unmount();
+		({wrapper} = await settings({}))
+		expect(wrapper.find('[data-unconfigured]').text()).toContain('to send notifications to this app')
+	})
+
+	it('say so in a build of the app that was made without pushes', async () => {
+		phone({available: false, project: null})
+		const {wrapper} = await settings({project: 'cria-example'})
+		expect(wrapper.find('[data-unsupported]').text()).toContain('made without push notifications')
+		expect(wrapper.find('[data-turn-on]').exists()).toBe(false)
+	})
+
+	it('turn them off: the server\'s subscription is removed, and the native part told', async () => {
+		const native = phone({permission: 'granted', on: true, endpoint: 'hash-of-the-token'})
+		setWantedBy(1)
+		const world = subscribed()
+		const {wrapper, sent} = await settings(world)
+		expect(wrapper.find('[data-on]').exists()).toBe(true)
+		await wrapper.find('[data-turn-off]').trigger('click')
+		await flushPromises()
+		expect(sent).toEqual([{method: 'DELETE', path: '/push/subscriptions/4'}])
+		expect(native.state().on).toBe(false)
+		expect(wantedBy()).toBeNull()
+		expect(wrapper.find('[data-turn-on]').exists()).toBe(true)
+	})
+})
+
+describe('the Android app, whichever screen shows', () => {
+	it('tells the server its token again for the person who turned notifications on', async () => {
+		const native = phone({permission: 'granted'})
+		setWantedBy(1)
+		await open(home({push: {project: 'cria-example'}}), Listener)
+		expect(native.asked).toEqual(['cria-example'])
+	})
+
+	it('asks nothing of the phone while the server has its subscription', async () => {
+		const native = phone({permission: 'granted', on: true, endpoint: 'hash-of-the-token'})
+		setWantedBy(1)
+		const {sent} = await open(home({push: {project: 'cria-example', subscriptions: [{id: 4, endpoint: 'hash-of-the-token'}]}}), Listener)
+		expect(native.asked).toEqual([])
+		expect(sent.filter(each => each.method !== 'GET')).toEqual([])
+	})
+
+	it('tells the server again when it no longer has the phone\'s subscription', async () => {
+		const native = phone({permission: 'granted', on: true, endpoint: 'hash-of-the-token'})
+		setWantedBy(1)
+		server(home({push: {project: 'cria-example', subscriptions: []}}))
+		await startSession()
+		await flushPromises()
+		const queries = new QueryClient({defaultOptions: {queries: {retry: false}}})
+		await keepSubscribed(queries, 1)
+		expect(native.asked).toEqual(['cria-example'])
+		// The list read to see whether it was there is not what the settings show next.
+		expect(queries.getQueryState(SUBSCRIPTIONS)?.isInvalidated).toBe(true)
+	})
+
+	it('asks nothing for someone who never turned them on', async () => {
+		const native = phone({permission: 'granted'})
+		await open(home({push: {project: 'cria-example'}}), Listener)
+		expect(native.asked).toEqual([])
+	})
+
+	it('ends the notifications of someone else who turned them on here', async () => {
+		const native = phone({permission: 'granted', on: true, endpoint: 'hash-of-the-token'})
+		setWantedBy(2)
+		await open(home({push: {project: 'cria-example'}}), Listener)
+		expect(native.push.clear).toHaveBeenCalled()
+		expect(native.state().on).toBe(false)
+		expect(wantedBy()).toBeNull()
+		expect(native.asked).toEqual([])
+	})
+
+	it('asks for the notifications and the task again when the native part says something changed', async () => {
+		const native = phone()
+		const world = home({notifications: []})
+		const {wrapper, sent} = await open(world, Listener)
+		expect(native.listening()).toBe(true)
+		world.notifications?.unshift(three()[0] as StoredNotification)
+		native.say({type: 'cria.changed', task: 12})
+		await flushPromises()
+		expect(wrapper.find('[data-unread-count]').text()).toBe('11 unread')
+		expect(sent.asked.filter(path => path.startsWith('/notifications'))).toHaveLength(2)
+		native.say({type: 'something else'})
+		wrapper.unmount()
+		expect(native.listening()).toBe(false)
 	})
 })

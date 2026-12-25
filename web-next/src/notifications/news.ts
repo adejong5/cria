@@ -3,7 +3,7 @@ import {useQueryClient} from '@tanstack/vue-query'
 import {useRouter} from 'vue-router'
 import {onPersonChanged, useSession} from '@/auth/session'
 import {heardFromWorker, keepSubscribed, leavePush} from '@/client/queries/notifications'
-import {closeNotesHere, pushSupport, wantedBy} from '@/notifications/device'
+import {appDevice, closeNotesHere, pushSupport, wantedBy} from '@/notifications/device'
 import {isNews} from '@/worker/message'
 
 /**
@@ -45,18 +45,24 @@ export function useWorkerNews(): void {
 	onScopeDispose(onPersonChanged(() => {
 		void closeNotesHere().catch(() => undefined)
 	}))
-	const hear = (event: MessageEvent): void => {
-		if (!isNews(event.data)) {
+	const hear = (news: unknown): void => {
+		if (!isNews(news)) {
 			return
 		}
-		const news = event.data
 		if (news.type === 'cria.open') {
 			void router.push(news.path)
 		} else {
 			heardFromWorker(queries, news)
 		}
 	}
+	// In the Android app the native part is what a browser's worker is.
+	const app = appDevice()
+	if (app) {
+		onScopeDispose(app.listen(hear))
+		return
+	}
 	const worker = navigator.serviceWorker
-	worker.addEventListener('message', hear)
-	onScopeDispose(() => worker.removeEventListener('message', hear))
+	const fromWorker = (event: MessageEvent): void => hear(event.data)
+	worker.addEventListener('message', fromWorker)
+	onScopeDispose(() => worker.removeEventListener('message', fromWorker))
 }
