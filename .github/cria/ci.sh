@@ -6,6 +6,8 @@
 #   ci.sh upstream-sync   upstream may only arrive through a proper sync PR
 #   ci.sh release-tag     a pushed tag must be cria-vX.Y.Z or cria-vX.Y.Z-beta.N,
 #                         on a commit on main
+#   ci.sh apk-version-code   print the Android app's version code for the
+#                         release tag in TAG
 #   ci.sh release-rank    is the tag the highest release / highest of its X.Y?
 #   ci.sh image-version   print the version built into the image (TAG: the tag
 #                         it is built from, if any)
@@ -186,7 +188,7 @@ upstream_sync() {
 	echo "Not an upstream sync; no upstream commits included."
 }
 
-# Env: TAG (the tag name). Needs a full clone with origin/main.
+# Env: TAG (the tag name).
 # The Android app's version code for the release tag in TAG: the number
 # Android compares to decide whether an APK is an update. Each release has a
 # higher one than every release and beta before it:
@@ -212,6 +214,7 @@ apk_version_code() {
 	echo $((major * 1000000 + minor * 10000 + patch * 100 + beta))
 }
 
+# Env: TAG (the tag name). Needs a full clone with origin/main.
 release_tag() {
 	if ! [[ "$TAG" =~ $RELEASE_TAG_RE || "$TAG" =~ $BETA_TAG_RE ]]; then
 		echo "::error::Release tags must be cria-vX.Y.Z or cria-vX.Y.Z-beta.N; got '$TAG'. Nothing is published."
@@ -323,7 +326,7 @@ upstream-version) shift; upstream_version "$@" ;;
 fetch-upstream-tags) fetch_upstream_tags ;;
 cria-version) shift; cria_version "$@" ;;
 *)
-	echo "usage: $0 site-data|secrets|upstream-sync|release-tag|release-rank|image-version|upstream-version|fetch-upstream-tags|cria-version" >&2
+	echo "usage: $0 site-data|secrets|upstream-sync|release-tag|apk-version-code|release-rank|image-version|upstream-version|fetch-upstream-tags|cria-version" >&2
 	exit 2
 	;;
 esac
