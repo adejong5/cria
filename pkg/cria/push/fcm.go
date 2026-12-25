@@ -306,6 +306,16 @@ func SubscribeDevice(ctx context.Context, userID int64, sessionID string, in *Ne
 // that it only ever updates a row that is there: one deleted meanwhile is
 // not put back without a code.
 func renew(want *Subscription) (*Subscription, error) {
+	// Looked for without writing first: most tokens asked about are new,
+	// and a write session for each would have them wait for one another
+	// (on SQLite, for the one writer there is) for nothing.
+	r := db.NewSession()
+	known, err := r.Where("endpoint_hash = ? AND user_id = ? AND vapid_key = ?", want.EndpointHash, want.UserID, want.VAPIDKey).Exist(&Subscription{})
+	r.Close()
+	if err != nil || !known {
+		return nil, err
+	}
+
 	s, err := db.NewWriteSession()
 	if err != nil {
 		return nil, err
