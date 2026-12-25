@@ -1,6 +1,6 @@
 import {oauthToken} from '@/client/generated/sdk.gen'
 import {ApiProblem} from '@/client/problem'
-import {enter, onPersonChanged, renewWith, useSession} from '@/auth/session'
+import {enter, forgetSession, onPersonChanged, renewWith, useSession} from '@/auth/session'
 import {serverAddress} from '@/app/server'
 import {keep, kept} from '@/app/storage'
 
@@ -129,24 +129,51 @@ export async function finishSignIn(query: Record<string, unknown>): Promise<Sign
 	if (!data.access_token || !data.refresh_token) {
 		throw new Error('The server sent no token.')
 	}
-	keep(REFRESH_KEY, data.refresh_token)
+	keepRefresh(data.refresh_token, was.server)
 	await enter(data.access_token)
 	return {next: was.next}
 }
 
+/** What continues a sign-in, and the server it is a sign-in at: it is sent nowhere else. */
+interface Kept {
+	server: string
+	token: string
+}
+
+function refreshKept(): Kept | null {
+	try {
+		const was: unknown = JSON.parse(kept(REFRESH_KEY) ?? 'null')
+		if (typeof was !== 'object' || was === null) {
+			return null
+		}
+		const {server, token} = was as Record<string, unknown>
+		return typeof server === 'string' && typeof token === 'string' ? {server, token} : null
+	} catch {
+		return null
+	}
+}
+
+function keepRefresh(token: string, server: string): void {
+	keep(REFRESH_KEY, JSON.stringify({server, token} satisfies Kept))
+}
+
 /**
  * Continues the sign-in: swaps what the device keeps for a new token, and
- * for what continues it the next time. Null when the device keeps nothing.
- * Throws an ApiProblem when the server refuses: the sign-in is over then.
+ * for what continues it the next time. Null when the device keeps nothing
+ * for the server the app has now. Throws an ApiProblem when the server
+ * refuses: the sign-in is over then.
  */
 async function continueSignIn(): Promise<string | null> {
-	const refresh = kept(REFRESH_KEY)
-	if (refresh === null) {
+	const refresh = refreshKept()
+	const server = serverAddress()
+	if (refresh === null || refresh.server !== server) {
+		// Nothing, or a sign-in at another server: that one's is not this one's to see.
+		keep(REFRESH_KEY, null)
 		return null
 	}
 	let data: Awaited<ReturnType<typeof oauthToken>>['data']
 	try {
-		data = (await oauthToken({body: {grant_type: 'refresh_token', refresh_token: refresh}})).data
+		data = (await oauthToken({body: {grant_type: 'refresh_token', refresh_token: refresh.token}})).data
 	} catch (error) {
 		// Refused: it continues nothing any more, and is not kept.
 		if (error instanceof ApiProblem && error.status >= 400 && error.status < 500 && error.status !== 429) {
@@ -154,10 +181,25 @@ async function continueSignIn(): Promise<string | null> {
 		}
 		throw error
 	}
+	// The app turned to another server while this was on its way.
+	if (serverAddress() !== server) {
+		return null
+	}
 	if (data.refresh_token) {
-		keep(REFRESH_KEY, data.refresh_token)
+		keepRefresh(data.refresh_token, server)
 	}
 	return data.access_token ?? null
+}
+
+/**
+ * Forgets the sign-in on this device, without a word to the server: for
+ * when the app turns to another server. Nothing of a sign-in at the one
+ * before is kept, so that none of it is sent to the new one.
+ */
+export function forgetSignIn(): void {
+	keep(REFRESH_KEY, null)
+	keep(BEGUN_KEY, null)
+	forgetSession()
 }
 
 /**

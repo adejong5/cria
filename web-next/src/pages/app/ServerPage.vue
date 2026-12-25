@@ -30,6 +30,7 @@
 import {ref} from 'vue'
 import {useRouter} from 'vue-router'
 import {checkServer, readAddress, serverAddress, setServerAddress} from '@/app/server'
+import {forgetSignIn} from '@/app/signIn'
 import {setupClient} from '@/client/http'
 import CButton from '@/components/ui/CButton.vue'
 import CTextField from '@/components/ui/CTextField.vue'
@@ -60,6 +61,10 @@ async function submit() {
 		if (found === 'other') {
 			problem.value = 'Something answers there, but it is not a Cria server.'
 			return
+		}
+		if (address !== serverAddress()) {
+			// Another server: a sign-in at the one before stays on neither.
+			forgetSignIn()
 		}
 		setServerAddress(address)
 		// Every request from here on goes there.

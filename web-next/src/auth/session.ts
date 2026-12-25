@@ -251,6 +251,16 @@ export function sessionEnded(how: 'password-set' | 'codes-on'): void {
 }
 
 /**
+ * Ends the session here without telling the server, and takes the stored
+ * token away whoever's it is. For the Android app when it turns to another
+ * server: a token of the one before is not sent to the new one.
+ */
+export function forgetSession(): void {
+	drop(true)
+	storeToken(null)
+}
+
+/**
  * Asks who is signed in once more, after that couldn't be loaded. The
  * screens that need the person's settings offer it (PersonGate.vue).
  */

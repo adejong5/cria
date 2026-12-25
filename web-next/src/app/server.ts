@@ -30,9 +30,9 @@ export function knownOrigin(): string | undefined {
 /**
  * Reads an address as someone types it: `cria.example.com`,
  * `https://cria.example.com/`, `http://192.168.1.5:3456`. Without a scheme
- * it is https, except for an address on the local network given with a
- * port, which is where a server without a certificate is. Null when it is
- * no address. What comes back has no slash at its end.
+ * it is https: a server without a certificate has to be given with
+ * `http://` in so many letters. Null when it is no address. What comes
+ * back has no slash at its end.
  */
 export function readAddress(typed: string): string | null {
 	const text = typed.trim()

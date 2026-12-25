@@ -17,34 +17,55 @@
 package routes
 
 import (
+	"strings"
+
 	"code.vikunja.io/api/pkg/config"
-	"code.vikunja.io/api/pkg/modules/auth/oauth2server"
+	criaapp "code.vikunja.io/api/pkg/cria/app"
+
+	"github.com/labstack/echo/v5"
+	"github.com/labstack/echo/v5/middleware"
 )
 
-// CriaAppOrigin is the origin of the pages inside Cria's Android app: the
-// app serves them to itself from there (Capacitor's default on Android).
-// Requests from it are cross-origin to every server.
-const CriaAppOrigin = "https://localhost"
-
-// criaCORSOrigins is the origins the server lets in: those of cors.origins,
-// and the Android app's, so that the app works with a server as it is
-// installed. Upstream's own defaults let in http://localhost and
-// http://127.0.0.1 on any port for the same reason. Nothing is let in when
-// cors.enable is off, and the app's origin is not when cria.app.disabled is
-// set: it is the origin of every app built this way, not of Cria's alone.
+// criaAppCORS lets the Android app's origin in, so that the app works with
+// a server as it is installed: the app's requests are cross-origin to every
+// server. Upstream's own defaults let in http://localhost and
+// http://127.0.0.1 on any port for the same reason.
 //
-// What an origin is let in for is to read answers. A request from there
-// carries no sign-in of its own accord: the refresh cookie is SameSite=Lax,
-// and the app signs in with a token it asks for (OAuth 2.0 with PKCE).
-func criaCORSOrigins() []string {
-	origins := config.CorsOrigins.GetStringSlice()
-	if oauth2server.CriaAppDisabled() {
-		return origins
+// It stands in front of upstream's CORS middleware and answers for that one
+// origin alone. Unlike upstream's, it does not say that credentials are
+// allowed: the app sends none (it signs in with a token it asks for), and
+// its origin is that of every app built the same way, so nothing a browser
+// would send by itself is made readable from there.
+//
+// It steps aside, and leaves the origin to upstream's middleware and what
+// the server is set to, when cors.enable is off, when cria.app.disabled is
+// set, and when cors.origins names the origin itself.
+func criaAppCORS() echo.MiddlewareFunc {
+	return middleware.CORSWithConfig(middleware.CORSConfig{
+		AllowOrigins:     []string{criaapp.Origin},
+		AllowCredentials: false,
+		ExposeHeaders:    []string{echo.HeaderRetryAfter},
+		MaxAge:           config.CorsMaxAge.GetInt(),
+		Skipper: func(c *echo.Context) bool {
+			if c.Request().Header.Get(echo.HeaderOrigin) != criaapp.Origin || !criaAppOriginLetIn() {
+				return true
+			}
+			// As upstream's: CalDAV answers OPTIONS its own way, and feed
+			// readers are no browsers.
+			p := c.Path()
+			return strings.HasPrefix(p, "/dav") || strings.HasPrefix(p, "/feeds")
+		},
+	})
+}
+
+// criaAppOriginLetIn says whether it is Cria that lets the app's origin in.
+// Read at each request: the settings can change under a running server in
+// tests.
+func criaAppOriginLetIn() bool {
+	if !config.CorsEnable.GetBool() || criaapp.Disabled() {
+		return false
 	}
-	for _, origin := range origins {
-		if origin == CriaAppOrigin || origin == "*" {
-			return origins
-		}
-	}
-	return append(append(make([]string, 0, len(origins)+1), origins...), CriaAppOrigin)
+	// Named in cors.origins, it is the server's own choice, credentials and all.
+	_, named, err := matchCORSOrigin(criaapp.Origin, config.CorsOrigins.GetStringSlice())
+	return err == nil && !named
 }

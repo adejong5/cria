@@ -24,10 +24,10 @@ import (
 	"testing"
 
 	"code.vikunja.io/api/pkg/config"
+	criaapp "code.vikunja.io/api/pkg/cria/app"
 	"code.vikunja.io/api/pkg/db"
 	"code.vikunja.io/api/pkg/models"
 	"code.vikunja.io/api/pkg/modules/auth/oauth2server"
-	"code.vikunja.io/api/pkg/routes"
 
 	"github.com/labstack/echo/v5"
 	"github.com/stretchr/testify/assert"
@@ -73,24 +73,25 @@ func TestCriaAppSessionLasts(t *testing.T) {
 	e, err := setupTestEnv()
 	require.NoError(t, err)
 
-	assert.True(t, criaAppSignIn(t, e, oauth2server.CriaAppClientID, oauth2server.CriaAppRedirectURI))
-	assert.False(t, criaAppSignIn(t, e, "vikunja", oauth2server.CriaAppRedirectURI))
-	assert.False(t, criaAppSignIn(t, e, oauth2server.CriaAppClientID, "vikunja-other://signed-in"))
-	assert.False(t, criaAppSignIn(t, e, oauth2server.CriaAppClientID, "http://127.0.0.1:8080/signed-in"))
+	assert.True(t, criaAppSignIn(t, e, criaapp.ClientID, criaapp.RedirectURI))
+	assert.False(t, criaAppSignIn(t, e, "vikunja", criaapp.RedirectURI))
+	assert.False(t, criaAppSignIn(t, e, criaapp.ClientID, "vikunja-other://signed-in"))
+	assert.False(t, criaAppSignIn(t, e, criaapp.ClientID, "http://127.0.0.1:8080/signed-in"))
 
 	// A server set to do nothing for the app gives it what any client gets.
 	config.Key("cria.app.disabled").Set(true)
 	t.Cleanup(func() { config.Key("cria.app.disabled").Set(false) })
-	assert.False(t, criaAppSignIn(t, e, oauth2server.CriaAppClientID, oauth2server.CriaAppRedirectURI))
+	assert.False(t, criaAppSignIn(t, e, criaapp.ClientID, criaapp.RedirectURI))
 }
 
 // The server answers the Android app's origin as one it lets in, as it is
-// installed: the app's requests are cross-origin to every server.
+// installed: the app's requests are cross-origin to every server. It does
+// not say that credentials may come with them.
 func TestCriaAppOriginIsLetIn(t *testing.T) {
 	e, err := setupTestEnv()
 	require.NoError(t, err)
 
-	asked := func(origin string) string {
+	asked := func(origin string) http.Header {
 		req, err := http.NewRequestWithContext(t.Context(), http.MethodOptions, "/api/v2/info", nil)
 		require.NoError(t, err)
 		req.Header.Set("Origin", origin)
@@ -98,16 +99,15 @@ func TestCriaAppOriginIsLetIn(t *testing.T) {
 		req.Header.Set("Access-Control-Request-Headers", "authorization")
 		rec := httptest.NewRecorder()
 		e.ServeHTTP(rec, req)
-		return rec.Header().Get("Access-Control-Allow-Origin")
+		return rec.Header()
 	}
-	assert.Equal(t, routes.CriaAppOrigin, asked(routes.CriaAppOrigin))
-	assert.Empty(t, asked("https://example.com"))
+	got := asked(criaapp.Origin)
+	assert.Equal(t, criaapp.Origin, got.Get("Access-Control-Allow-Origin"))
+	assert.Empty(t, got.Get("Access-Control-Allow-Credentials"))
+	assert.Empty(t, asked("https://example.com").Get("Access-Control-Allow-Origin"))
 
-	// Not on a server set to do nothing for the app. The setting is read
-	// when the server starts.
+	// Not on a server set to do nothing for the app.
 	config.Key("cria.app.disabled").Set(true)
 	t.Cleanup(func() { config.Key("cria.app.disabled").Set(false) })
-	e, err = setupTestEnv()
-	require.NoError(t, err)
-	assert.Empty(t, asked(routes.CriaAppOrigin))
+	assert.Empty(t, asked(criaapp.Origin).Get("Access-Control-Allow-Origin"))
 }

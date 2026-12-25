@@ -20,14 +20,14 @@ pnpm run build:app   # into dist-app/, with VITE_CRIA_APP=1
 `IN_APP` (`src/app/mode.ts`) is true in that build and false in the one the server serves. The server's build has the app's screens and sign-in as files of their own, which it never asks for. What differs:
 
 - **Which server.** The first screen asks for the server's address (`src/pages/app/ServerPage.vue`) and keeps it on the device. The address is checked by asking it for `/api/v2/cria/info`, which a Cria server answers with "sign in first" and nothing else answers that way. Every API call then goes there (`knownOrigin()` in `src/app/server.ts`).
-- **Signing in.** The server's refresh cookie is `SameSite=Lax`, so it never reaches the app. The app signs in the way native apps do, with the OAuth 2.0 authorization code flow with PKCE that upstream's server has (`src/app/signIn.ts`). It opens the server's own site in a browser at `/oauth/authorize`; the person signs in there, by password, codes or OpenID, and agrees (`src/pages/auth/AppSignInPage.vue`, a page of the normal build); the browser comes back to the app's link, `vikunja-cria://signed-in`, with a code; the app swaps the code for a token and a refresh token at `/api/v2/oauth/token`. The refresh token is kept on the device and swapped for a new one each time it is used.
+- **Signing in.** The server's refresh cookie is `SameSite=Lax`, so it never reaches the app. The app signs in the way native apps do, with the OAuth 2.0 authorization code flow with PKCE that upstream's server has (`src/app/signIn.ts`). It opens the server's own site in a browser at `/oauth/authorize`; the person signs in there, by password, codes or OpenID, and agrees (`src/pages/auth/AppSignInPage.vue`, a page of the normal build); the browser comes back to the app's link, `vikunja-cria://signed-in`, with a code; the app swaps the code for a token and a refresh token at `/api/v2/oauth/token`. The refresh token is kept on the device with the server it belongs to, swapped for a new one each time it is used, and forgotten when the app is turned to another server.
 - **Pages the app doesn't have.** Addresses that belong to the classic app open on the server's site, in a browser.
 - **Push.** Web push is off in the app build. The app gets its pushes through Firebase.
 
 On the server, two things are there for the app:
 
-- Its origin, `https://localhost`, is let in beside `cors.origins` (`pkg/routes/cria_cors.go`).
-- A sign-in by the client `cria-app` with the code sent to the app's link lasts as long as one with "stay signed in" ticked (`service.jwtttllong`, 30 days without use by default), where other OAuth clients get three days (`pkg/modules/auth/oauth2server/cria_app.go`).
+- Its origin, `https://localhost`, is let in beside `cors.origins`, without the allowance for credentials that the origins named there get: the app sends none (`pkg/routes/cria_cors.go`).
+- A sign-in by the client `cria-app` with the code sent to the app's link lasts as long as one with "stay signed in" ticked (`service.jwtttllong`, 30 days without use by default), where other OAuth clients get three days (`pkg/cria/app`).
 
 `cria.app.disabled` turns both off.
 

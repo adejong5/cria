@@ -5,7 +5,7 @@ import {resetSession, startSession, tokenForRequest, signOut, useSession} from '
 import {TOKEN_KEY} from '@/auth/token'
 import {fromNow, makeToken} from '@/auth/testToken'
 import {SERVER_KEY} from '@/app/server'
-import {APP_LINK, beginSignIn, CLIENT_ID, comesBackTo, finishSignIn, setupAppSignIn} from '@/app/signIn'
+import {APP_LINK, beginSignIn, CLIENT_ID, comesBackTo, finishSignIn, forgetSignIn, setupAppSignIn} from '@/app/signIn'
 
 const SERVER = 'https://cria.example.com'
 const someone = {id: 1, username: 'robin', name: 'Robin'}
@@ -27,6 +27,15 @@ function server(answers: Record<string, Answer | (() => Answer)>) {
 		return new Response(JSON.stringify(answer.body ?? {}), {status: answer.status ?? 200, headers: {'Content-Type': refused ? 'application/problem+json' : 'application/json'}})
 	}))
 	return asked
+}
+
+/** What the device keeps to continue a sign-in. */
+function keptRefresh(): unknown {
+	return JSON.parse(localStorage.getItem('cria.refresh') ?? 'null')
+}
+
+function keepRefresh(token: string, at = SERVER): void {
+	localStorage.setItem('cria.refresh', JSON.stringify({server: at, token}))
 }
 
 /** A sign-in begun, and the state and challenge the server's page was opened with. */
@@ -95,7 +104,7 @@ describe('finishing a sign-in', () => {
 		expect(asked[0]).toEqual({path: '/oauth/token', form: {grant_type: 'authorization_code', code: 'c0de', client_id: CLIENT_ID, redirect_uri: APP_LINK, code_verifier: kept.verifier}})
 		expect(useSession().signedIn.value).toBe(true)
 		expect(useSession().name.value).toBe('Robin')
-		expect(localStorage.getItem('cria.refresh')).toBe('first')
+		expect(keptRefresh()).toEqual({server: SERVER, token: 'first'})
 		expect(localStorage.getItem('cria.signing-in')).toBeNull()
 	})
 
@@ -140,14 +149,14 @@ describe('finishing a sign-in', () => {
 
 describe('a sign-in in the app', () => {
 	it('is continued with what the device keeps, which is swapped each time', async () => {
-		localStorage.setItem('cria.refresh', 'first')
+		keepRefresh('first')
 		const next = makeToken({exp: fromNow(600)})
 		const asked = server({'/oauth/token': {body: {access_token: next, refresh_token: 'second'}}, '/user': {body: someone}})
 
 		await startSession()
 		expect(useSession().signedIn.value).toBe(true)
 		expect(asked[0]).toEqual({path: '/oauth/token', form: {grant_type: 'refresh_token', refresh_token: 'first'}})
-		expect(localStorage.getItem('cria.refresh')).toBe('second')
+		expect(keptRefresh()).toEqual({server: SERVER, token: 'second'})
 		expect(await tokenForRequest()).toBe(next)
 	})
 
@@ -159,7 +168,7 @@ describe('a sign-in in the app', () => {
 	})
 
 	it('ends when the server no longer continues it, and nothing is kept', async () => {
-		localStorage.setItem('cria.refresh', 'old')
+		keepRefresh('old')
 		localStorage.setItem(TOKEN_KEY, makeToken({exp: fromNow(-60)}))
 		server({'/oauth/token': {status: 401, body: {status: 401, detail: 'Expired'}}})
 		await startSession()
@@ -167,8 +176,44 @@ describe('a sign-in in the app', () => {
 		expect(localStorage.getItem('cria.refresh')).toBeNull()
 	})
 
+	it('sends nothing kept for one server to another', async () => {
+		keepRefresh('first', 'https://other.example.com')
+		const asked = server({'/oauth/token': {body: {access_token: makeToken({exp: fromNow(600)}), refresh_token: 'second'}}, '/user': {body: someone}})
+		await startSession()
+		expect(useSession().status.value).toBe('out')
+		expect(asked).toEqual([])
+		expect(localStorage.getItem('cria.refresh')).toBeNull()
+	})
+
+	it('is forgotten when the app turns to another server', async () => {
+		keepRefresh('first')
+		const token = makeToken({exp: fromNow(600)})
+		server({'/oauth/token': {body: {access_token: token, refresh_token: 'second'}}, '/user': {body: someone}})
+		await startSession()
+		await beginSignIn('/', SERVER, APP_LINK)
+		expect(localStorage.getItem(TOKEN_KEY)).toBe(token)
+
+		const asked = server({})
+		forgetSignIn()
+		expect(useSession().signedIn.value).toBe(false)
+		expect(localStorage.getItem(TOKEN_KEY)).toBeNull()
+		expect(localStorage.getItem('cria.refresh')).toBeNull()
+		expect(localStorage.getItem('cria.signing-in')).toBeNull()
+		// The server before is told nothing: the app may be turning away because it is gone.
+		expect(asked).toEqual([])
+	})
+
+	it('forgets a token on the device that no session here held', () => {
+		// A start that couldn't reach the server: signed out here, with the token still kept.
+		localStorage.setItem(TOKEN_KEY, makeToken({exp: fromNow(600)}))
+		keepRefresh('first')
+		forgetSignIn()
+		expect(localStorage.getItem(TOKEN_KEY)).toBeNull()
+		expect(localStorage.getItem('cria.refresh')).toBeNull()
+	})
+
 	it('keeps nothing after a sign-out', async () => {
-		localStorage.setItem('cria.refresh', 'first')
+		keepRefresh('first')
 		server({'/oauth/token': {body: {access_token: makeToken({exp: fromNow(600)}), refresh_token: 'second'}}, '/user': {body: someone}, '/user/logout': {body: {}}})
 		await startSession()
 		await signOut()
