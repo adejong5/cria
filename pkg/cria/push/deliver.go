@@ -440,7 +440,7 @@ func deliver(subs []*Subscription, m *Message) ([]outcome, error) {
 			var status int
 			var err error
 			if sub.Kind == KindFCM {
-				status, err = sendFCM(firebase, payload, sub, urgent, timeToLive)
+				status, err = sendFCM(context.Background(), firebase, payload, sub, urgent, timeToLive)
 			} else {
 				// Its own copy: the library pads the message in place.
 				status, err = sendOne(bytes.Clone(payload), sub, options)

@@ -20,7 +20,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"crypto/subtle"
 	"crypto/x509"
 	"encoding/hex"
@@ -180,8 +179,7 @@ func FCMProject() string {
 // fcmKeyID names the Firebase project in a subscription's row, as keyID
 // names the VAPID keys: a token is of use with its project alone.
 func fcmKeyID(project string) string {
-	sum := sha256.Sum256([]byte("fcm:" + project))
-	return hex.EncodeToString(sum[:])
+	return endpointHash("fcm:" + project)
 }
 
 // NewDevice is what the Android app sends to subscribe.
@@ -223,11 +221,6 @@ func awaitedKey(userID int64) string {
 	return "cria_push_confirm_" + strconv.FormatInt(userID, 10)
 }
 
-func hashOf(text string) string {
-	sum := sha256.Sum256([]byte(text))
-	return hex.EncodeToString(sum[:])
-}
-
 func (sender *fcmSender) subscription(userID int64, sessionID, token, label string) *Subscription {
 	return &Subscription{
 		UserID:       userID,
@@ -252,7 +245,7 @@ func (sender *fcmSender) subscription(userID int64, sessionID, token, label stri
 // A token that is this user's subscription already needs no code: it is
 // updated (the login session, the label) and returned. Otherwise nil is
 // returned, and a code is on its way.
-func SubscribeDevice(userID int64, sessionID string, in *NewDevice) (*Subscription, error) {
+func SubscribeDevice(ctx context.Context, userID int64, sessionID string, in *NewDevice) (*Subscription, error) {
 	sender := fcm()
 	if sender == nil {
 		return nil, &ErrNotConfigured{}
@@ -276,35 +269,15 @@ func SubscribeDevice(userID int64, sessionID string, in *NewDevice) (*Subscripti
 		return save(want, func(*xorm.Session, *Subscription) (bool, error) { return false, nil })
 	}
 
-	var before awaited
-	waiting, err := keyvalue.GetWithValue(awaitedKey(userID), &before)
+	code, err := awaitCode(userID, sessionID, want.EndpointHash, in.Label)
 	if err != nil {
 		return nil, err
 	}
-	if waiting && time.Since(before.Asked) < ConfirmEvery {
-		return nil, &ErrConfirmTooSoon{}
-	}
-	random := make([]byte, 32)
-	if _, err := rand.Read(random); err != nil {
-		return nil, err
-	}
-	code := hex.EncodeToString(random)
 	payload, err := encode(&Message{Type: TypeConfirm, Code: code, UserID: userID})
 	if err != nil {
 		return nil, err
 	}
-	// Kept before it is sent: the app may answer at once.
-	err = keyvalue.PutWithTTL(awaitedKey(userID), awaited{
-		TokenHash: want.EndpointHash,
-		SessionID: sessionID,
-		CodeHash:  hashOf(code),
-		Label:     in.Label,
-		Asked:     time.Now(),
-	}, confirmFor)
-	if err != nil {
-		return nil, err
-	}
-	status, err := sendFCM(sender, payload, want, true, confirmFor)
+	status, err := sendFCM(ctx, sender, payload, want, true, confirmFor)
 	switch {
 	case err == nil && status >= 200 && status <= 299:
 		return nil, nil
@@ -317,6 +290,39 @@ func SubscribeDevice(userID int64, sessionID string, in *NewDevice) (*Subscripti
 		log.Warningf("[Cria push] A code for user %d could not be sent: Firebase answered %d", userID, status)
 	}
 	return nil, &ErrFirebaseAway{}
+}
+
+// One at a time: two requests of one user at the same moment would both
+// find no code waiting, and both have one sent.
+var awaitMu sync.Mutex
+
+// awaitCode makes the code the user's app is to send back for the token,
+// and keeps what it is checked against. Refused when the user was sent one
+// a moment ago. Kept before the code is sent: the app may answer at once.
+func awaitCode(userID int64, sessionID, tokenHash, label string) (code string, err error) {
+	awaitMu.Lock()
+	defer awaitMu.Unlock()
+
+	var before awaited
+	waiting, err := keyvalue.GetWithValue(awaitedKey(userID), &before)
+	if err != nil {
+		return "", err
+	}
+	if waiting && time.Since(before.Asked) < ConfirmEvery {
+		return "", &ErrConfirmTooSoon{}
+	}
+	random := make([]byte, 32)
+	if _, err := rand.Read(random); err != nil {
+		return "", err
+	}
+	code = hex.EncodeToString(random)
+	return code, keyvalue.PutWithTTL(awaitedKey(userID), awaited{
+		TokenHash: tokenHash,
+		SessionID: sessionID,
+		CodeHash:  endpointHash(code),
+		Label:     label,
+		Asked:     time.Now(),
+	}, confirmFor)
 }
 
 // ConfirmDevice saves the subscription SubscribeDevice began, when the code
@@ -336,7 +342,7 @@ func ConfirmDevice(userID int64, sessionID string, in *DeviceCode) (*Subscriptio
 	}
 	if !waiting || sessionID == "" || asked.SessionID != sessionID ||
 		subtle.ConstantTimeCompare([]byte(asked.TokenHash), []byte(endpointHash("fcm:"+in.Token))) != 1 ||
-		subtle.ConstantTimeCompare([]byte(asked.CodeHash), []byte(hashOf(in.Code))) != 1 {
+		subtle.ConstantTimeCompare([]byte(asked.CodeHash), []byte(endpointHash(in.Code))) != 1 {
 		return nil, wrong
 	}
 	// One code, one subscription.
@@ -359,7 +365,7 @@ func ConfirmDevice(userID int64, sessionID string, in *DeviceCode) (*Subscriptio
 func (sub *Subscription) Shown() Subscription {
 	shown := *sub
 	if shown.Kind == KindFCM {
-		shown.Endpoint = hashOf(shown.Endpoint)
+		shown.Endpoint = endpointHash(shown.Endpoint)
 	}
 	return shown
 }
@@ -392,13 +398,15 @@ type fcmAndroid struct {
 // goes as data alone: the app draws the notification itself, with its
 // buttons, also when it isn't running. keptFor is how long Firebase keeps
 // it for a phone that is off.
+// ctx ends the send with the request it is made in; a push from the queue
+// has none to end it.
 //
 // The status is Firebase's, but for a token that will never work with this
 // server, which is 410 whatever Firebase answered: record deletes the
 // subscription then, as a browser's whose push service says it is gone. No
 // other answer says that, so a 404 or 410 of another kind (a project that
 // is not there, something in between) comes back as 502.
-func sendFCM(sender *fcmSender, payload []byte, sub *Subscription, urgent bool, keptFor time.Duration) (status int, err error) {
+func sendFCM(ctx context.Context, sender *fcmSender, payload []byte, sub *Subscription, urgent bool, keptFor time.Duration) (status int, err error) {
 	if sender == nil {
 		return 0, errors.New("no Firebase project is configured")
 	}
@@ -420,7 +428,7 @@ func sendFCM(sender *fcmSender, payload []byte, sub *Subscription, urgent bool, 
 		return 0, err
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), sendTimeout)
+	ctx, cancel := context.WithTimeout(ctx, sendTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, fmt.Sprintf(fcmSendURL, sender.project), bytes.NewReader(body))
 	if err != nil {

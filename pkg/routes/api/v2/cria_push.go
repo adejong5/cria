@@ -255,7 +255,7 @@ func criaPushSubscribeDevice(ctx context.Context, in *criaPushSubscribeDeviceInp
 	if err != nil {
 		return nil, err
 	}
-	sub, err := push.SubscribeDevice(u.ID, criaPushSession(ctx), &in.Body.NewDevice)
+	sub, err := push.SubscribeDevice(ctx, u.ID, criaPushSession(ctx), &in.Body.NewDevice)
 	if err != nil {
 		return nil, translateDomainError(err)
 	}
