@@ -389,12 +389,18 @@ func awaitCode(userID int64, sessionID, tokenHash, label string) (code string, e
 	// Then counted and checked in one step each, in the store itself: it
 	// may be one that several instances of the server share, and two
 	// requests at the same moment both got past the look above.
-	for _, limit := range limits {
+	for i, limit := range limits {
 		count, err := keyvalue.IncrByWithTTL(limit.key, 1, limit.within)
 		if err != nil {
 			return "", err
 		}
 		if count > limit.most {
+			// Refused after all: what this request counted is taken back.
+			for _, counted := range limits[:i+1] {
+				if _, err := keyvalue.IncrByWithTTL(counted.key, -1, counted.within); err != nil {
+					log.Warningf("[Cria push] A count of codes could not be taken back: %s", err)
+				}
+			}
 			return "", &ErrConfirmTooSoon{}
 		}
 	}
