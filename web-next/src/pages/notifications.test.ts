@@ -8,6 +8,7 @@ import {setupClient} from '@/client/http'
 import {resetSession, startSession} from '@/auth/session'
 import {fromNow, makeToken} from '@/auth/testToken'
 import {TOKEN_KEY} from '@/auth/token'
+import {SUBSCRIPTIONS} from '@/client/queries/keys'
 import {keepSubscribed, leavePush} from '@/client/queries/notifications'
 import SignOutButton from '@/components/SignOutButton.vue'
 import UnreadCount from '@/components/UnreadCount.vue'
@@ -743,8 +744,14 @@ describe('the Android app, whichever screen shows', () => {
 	it('tells the server again when it no longer has the phone\'s subscription', async () => {
 		const native = phone({permission: 'granted', on: true, endpoint: 'hash-of-the-token'})
 		setWantedBy(1)
-		await open(home({push: {project: 'cria-example', subscriptions: []}}), Listener)
+		server(home({push: {project: 'cria-example', subscriptions: []}}))
+		await startSession()
+		await flushPromises()
+		const queries = new QueryClient({defaultOptions: {queries: {retry: false}}})
+		await keepSubscribed(queries, 1)
 		expect(native.asked).toEqual(['cria-example'])
+		// The list read to see whether it was there is not what the settings show next.
+		expect(queries.getQueryState(SUBSCRIPTIONS)?.isInvalidated).toBe(true)
 	})
 
 	it('asks nothing for someone who never turned them on', async () => {

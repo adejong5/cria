@@ -383,11 +383,9 @@ export async function keepSubscribed(queries: QueryClient, user: number): Promis
 			}
 			// The server is told the app's token again: it answers with the
 			// subscription it has, or has it made anew.
-			const was = on
 			await app.keepOn(project)
-			if (!was) {
-				await refreshSubscriptions(queries)
-			}
+			// Whatever the server has now is what the settings show.
+			await refreshSubscriptions(queries)
 			return
 		}
 		const before = await endpointHere()
