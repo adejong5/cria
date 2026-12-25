@@ -59,7 +59,7 @@ async function submit() {
 			return
 		}
 		if (found === 'other') {
-			problem.value = 'Something answers there, but it is not a Cria server.'
+			problem.value = 'Something answers there, but it is not a Cria server. If a login page or a password stands in front of your server, it has to let the API through: whoever runs it can find how in Cria\'s docs.'
 			return
 		}
 		if (address !== serverAddress()) {

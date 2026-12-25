@@ -34,11 +34,14 @@ const (
 	Origin = "https://localhost"
 )
 
-// Disabled says whether the server is set to do nothing for the app
-// (cria.app.disabled): its origin is not let in then, and its sign-in lasts
-// as any other client's.
+// KeyDisabled is the option that has the server do nothing for the app, see
+// docs/cria/config.md.
+const KeyDisabled = config.Key("cria.app.disabled")
+
+// Disabled says whether the server is set to do nothing for the app: its
+// origin is not let in then, and its sign-in lasts as any other client's.
 func Disabled() bool {
-	return config.Key("cria.app.disabled").GetBool()
+	return KeyDisabled.GetBool()
 }
 
 // LongSession says whether a sign-in through the OAuth server lasts as long

@@ -65,7 +65,7 @@ func TestCriaAppCORS(t *testing.T) {
 	t.Cleanup(func() {
 		config.CorsOrigins.Set(before)
 		config.CorsEnable.Set(enabled)
-		config.Key("cria.app.disabled").Set(false)
+		criaapp.KeyDisabled.Set(false)
 	})
 	config.CorsEnable.Set(true)
 	set := []string{"http://127.0.0.1:*", "https://cria.example.com"}
@@ -112,8 +112,8 @@ func TestCriaAppCORS(t *testing.T) {
 	})
 
 	t.Run("a server set to do nothing for the app lets in what it is set to, and no more", func(t *testing.T) {
-		config.Key("cria.app.disabled").Set(true)
-		defer config.Key("cria.app.disabled").Set(false)
+		criaapp.KeyDisabled.Set(true)
+		defer criaapp.KeyDisabled.Set(false)
 		for _, method := range []string{http.MethodGet, http.MethodOptions} {
 			assert.Empty(t, criaCORSAsk(e, method, "/api/v2/info", criaapp.Origin).Get("Access-Control-Allow-Origin"), method)
 		}

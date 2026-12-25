@@ -23,19 +23,26 @@ describe('an address as someone types it', () => {
 })
 
 describe('asking a server who it is', () => {
-	const answering = (status: number | null, version = false) => () => Promise.resolve(status === null ? null : {status, version})
+	const answering = (status: number | null, about: {version?: boolean, refusal?: boolean} = {}) =>
+		() => Promise.resolve(status === null ? null : {status, version: about.version ?? false, refusal: about.refusal ?? false})
 
-	it('is Cria when its own route asks for a sign-in, or tells its version', async () => {
-		expect(await checkServer('https://cria.example.com', answering(401))).toBe('cria')
-		expect(await checkServer('https://cria.example.com', answering(200, true))).toBe('cria')
+	it('is Cria when its own route refuses in the server\'s words, or tells its version', async () => {
+		expect(await checkServer('https://cria.example.com', answering(401, {refusal: true}))).toBe('cria')
+		expect(await checkServer('https://cria.example.com', answering(200, {version: true}))).toBe('cria')
 	})
 
 	it('is something else when there is no such route', async () => {
 		expect(await checkServer('https://example.com', answering(404))).toBe('other')
+		expect(await checkServer('https://example.com', answering(404, {refusal: true}))).toBe('other')
 		expect(await checkServer('https://example.com', answering(403))).toBe('other')
 		expect(await checkServer('https://example.com', answering(502))).toBe('other')
 		// A site that answers every address with a page of its own.
 		expect(await checkServer('https://example.com', answering(200))).toBe('other')
+	})
+
+	it('is something else when a gate in front of the site refuses, not the server', async () => {
+		// Basic auth, or a login page in front of everything: a 401 at every address.
+		expect(await checkServer('https://gated.example.com', answering(401))).toBe('other')
 	})
 
 	it('is unreachable when nothing answers', async () => {
@@ -46,7 +53,7 @@ describe('asking a server who it is', () => {
 		const asked: string[] = []
 		await checkServer('https://cria.example.com/under', address => {
 			asked.push(address)
-			return Promise.resolve({status: 401, version: false})
+			return Promise.resolve({status: 401, version: false, refusal: true})
 		})
 		expect(asked).toEqual(['https://cria.example.com/under'])
 	})

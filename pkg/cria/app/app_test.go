@@ -19,13 +19,11 @@ package app
 import (
 	"testing"
 
-	"code.vikunja.io/api/pkg/config"
-
 	"github.com/stretchr/testify/assert"
 )
 
 func TestLongSession(t *testing.T) {
-	t.Cleanup(func() { config.Key("cria.app.disabled").Set(false) })
+	t.Cleanup(func() { KeyDisabled.Set(false) })
 
 	assert.True(t, LongSession(ClientID, RedirectURI))
 	// Another client, or the app's name with the code sent elsewhere.
@@ -35,6 +33,6 @@ func TestLongSession(t *testing.T) {
 	assert.False(t, LongSession("", ""))
 
 	// A server set to do nothing for the app.
-	config.Key("cria.app.disabled").Set(true)
+	KeyDisabled.Set(true)
 	assert.False(t, LongSession(ClientID, RedirectURI))
 }

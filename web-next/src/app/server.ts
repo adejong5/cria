@@ -60,35 +60,43 @@ export type ServerCheck =
 	/** Nothing answers, or not to this app (the server doesn't let it in). */
 	| 'unreachable'
 
-/** What a server answered Cria's own route with: its status, and whether the answer names a version. */
+/** What a server answered Cria's own route with. */
 export interface InfoAnswer {
 	status: number
+	/** The answer names a version: the route's own answer to someone signed in. */
 	version: boolean
+	/** The answer is the server's own refusal, a numbered error in JSON, not some gate's in front of it. */
+	refusal: boolean
 }
 
 /**
  * Asks the server at an address who it is. A Cria server has a route that
- * tells its version to whoever is signed in: asked by nobody, it says that
- * a sign-in is needed, where any other server says that there is no such
- * page, or answers every address with a page of its own. `ask` is how the
- * route is asked, for tests.
+ * tells its version to whoever is signed in. Asked by nobody, it refuses
+ * in the server's own words, a numbered error; any other server says that
+ * there is no such page, or answers every address with a page of its own,
+ * and a gate in front of a site (a login page, basic auth) refuses in
+ * words of its own. `ask` is how the route is asked, for tests.
  */
 export async function checkServer(address: string, ask: (address: string) => Promise<InfoAnswer | null> = askCriaInfo): Promise<ServerCheck> {
 	const answer = await ask(address)
 	if (answer === null) {
 		return 'unreachable'
 	}
-	return answer.status === 401 || (answer.status === 200 && answer.version) ? 'cria' : 'other'
+	return (answer.status === 401 && answer.refusal) || (answer.status === 200 && answer.version) ? 'cria' : 'other'
 }
 
 async function askCriaInfo(address: string): Promise<InfoAnswer | null> {
 	const there = createClient(createConfig({baseUrl: `${address}/api/v2`, credentials: 'omit'}))
 	try {
-		const {response, data} = await criaInfo({client: there, throwOnError: false, signal: AbortSignal.timeout(10_000)})
+		const {response, data, error} = await criaInfo({client: there, throwOnError: false, signal: AbortSignal.timeout(10_000)})
 		if (!response) {
 			return null
 		}
-		return {status: response.status, version: typeof (data as {version?: unknown} | undefined)?.version === 'string'}
+		return {
+			status: response.status,
+			version: typeof (data as {version?: unknown} | undefined)?.version === 'string',
+			refusal: typeof (error as {code?: unknown} | null | undefined)?.code === 'number',
+		}
 	} catch {
 		return null
 	}

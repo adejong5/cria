@@ -80,8 +80,8 @@ func TestCriaAppSessionLasts(t *testing.T) {
 	assert.False(t, criaAppSignIn(t, e, criaapp.ClientID, "http://127.0.0.1:8080/signed-in"))
 
 	// A server set to do nothing for the app gives it what any client gets.
-	config.Key("cria.app.disabled").Set(true)
-	t.Cleanup(func() { config.Key("cria.app.disabled").Set(false) })
+	criaapp.KeyDisabled.Set(true)
+	t.Cleanup(func() { criaapp.KeyDisabled.Set(false) })
 	assert.False(t, criaAppSignIn(t, e, criaapp.ClientID, criaapp.RedirectURI))
 }
 
@@ -102,21 +102,22 @@ func TestCriaAppOriginIsLetIn(t *testing.T) {
 		e.ServeHTTP(rec, req)
 		return rec.Header()
 	}
-	got := asked(criaapp.Origin)
-	assert.Equal(t, criaapp.Origin, got.Get("Access-Control-Allow-Origin"))
-	assert.Empty(t, asked("https://example.com").Get("Access-Control-Allow-Origin"))
+	t.Run("the origin is let in, and no other", func(t *testing.T) {
+		assert.Equal(t, criaapp.Origin, asked(criaapp.Origin).Get("Access-Control-Allow-Origin"))
+		assert.Empty(t, asked("https://example.com").Get("Access-Control-Allow-Origin"))
+	})
 
-	// The test server's own public URL happens to be the app's origin, and
-	// where the tests read the config (VIKUNJA_TESTS_USE_CONFIG) a server
-	// lets its own address in, credentials and all. Cria's part shows only
-	// where it doesn't; pkg/routes/cria_cors_test.go has it either way.
-	if slices.Contains(config.CorsOrigins.GetStringSlice(), criaapp.Origin) {
-		return
-	}
-	assert.Empty(t, got.Get("Access-Control-Allow-Credentials"))
+	t.Run("by Cria, without credentials, unless the server is set not to", func(t *testing.T) {
+		// The test server's own public URL happens to be the app's origin,
+		// and where the tests read the config (VIKUNJA_TESTS_USE_CONFIG) a
+		// server lets its own address in, credentials and all.
+		if slices.Contains(config.CorsOrigins.GetStringSlice(), criaapp.Origin) {
+			t.Skip("cors.origins names the app's origin here: upstream answers for it. pkg/routes/cria_cors_test.go tests Cria's part either way.")
+		}
+		assert.Empty(t, asked(criaapp.Origin).Get("Access-Control-Allow-Credentials"))
 
-	// Not on a server set to do nothing for the app.
-	config.Key("cria.app.disabled").Set(true)
-	t.Cleanup(func() { config.Key("cria.app.disabled").Set(false) })
-	assert.Empty(t, asked(criaapp.Origin).Get("Access-Control-Allow-Origin"))
+		criaapp.KeyDisabled.Set(true)
+		t.Cleanup(func() { criaapp.KeyDisabled.Set(false) })
+		assert.Empty(t, asked(criaapp.Origin).Get("Access-Control-Allow-Origin"))
+	})
 }
