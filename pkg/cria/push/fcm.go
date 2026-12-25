@@ -257,8 +257,6 @@ func (sender *fcmSender) subscription(userID int64, sessionID, token, label stri
 	}
 }
 
-// StandIn sends the Android app's messages to a stand-in for Firebase at
-// base. For tests only, see package pushtest. It returns the way back.
 // StandInProject has the server take the service-account file at path for
 // its Firebase project, and gives what puts the setting back. For tests,
 // as StandIn is.
@@ -268,6 +266,8 @@ func StandInProject(path string) (restore func()) {
 	return func() { keyFCMCredentials.Set(old) }
 }
 
+// StandIn sends the Android app's messages to a stand-in for Firebase at
+// base. For tests only, see package pushtest. It returns the way back.
 func StandIn(base string) (restore func()) {
 	set := func(to string) (was string) {
 		fcmMu.Lock()
@@ -414,6 +414,7 @@ func awaitCode(userID int64, sessionID, tokenHash, label string) (code string, e
 	for i, limit := range limits {
 		count, err := keyvalue.IncrByWithTTL(limit.key, 1, limit.within)
 		if err != nil {
+			takeBack(limits[:i])
 			return "", err
 		}
 		if count > limit.most {
