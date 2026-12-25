@@ -114,8 +114,6 @@ func TestAPKVersionCode(t *testing.T) {
 			"cria-v0.10.0":        100099,
 			"cria-v1.0.0":         1000099,
 			"cria-v12.34.56":      12345699,
-			// A leading zero is not read as octal.
-			"cria-v0.08.09": 80999,
 		} {
 			got, err := code(t, tag)
 			if err != nil {
@@ -152,7 +150,10 @@ func TestAPKVersionCode(t *testing.T) {
 	t.Run("a tag without a number is refused", func(t *testing.T) {
 		for _, tag := range []string{
 			"cria-v0.5.0-beta.0", "cria-v0.5.0-beta.99", "cria-v0.100.0", "cria-v0.5.100",
-			"cria-v2001.0.0", "cria-v99999999999999999999.0.0", "cria-v0.18446744073709551616.0",
+			"cria-v2001.0.0",
+			// Two tags may not come to one number.
+			"cria-v0.08.09", "cria-v0.5.0-beta.01", "cria-v00.5.0", "cria-v0.5.00",
+			"cria-v99999999999999999999.0.0", "cria-v0.18446744073709551616.0",
 			"cria-v0.5.0-beta.18446744073709551617", "v0.5.0", "cria-v0.5", "cria-v0.5.0-rc.1", "",
 		} {
 			if got, err := code(t, tag); err == nil {

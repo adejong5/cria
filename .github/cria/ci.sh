@@ -212,8 +212,15 @@ apk_version_code() {
 		echo "::error::'$TAG' has no version code: a number in it is too long." >&2
 		exit 1
 	fi
-	# 10# keeps a leading zero from being read as octal.
-	major=$((10#$major)) minor=$((10#$minor)) patch=$((10#$patch)) beta=$((10#$beta))
+	# 0.08.9 and 0.8.9 would be one number, and the second of them no update.
+	local n
+	for n in "$major" "$minor" "$patch" "$beta"; do
+		if [[ "$n" == 0?* ]]; then
+			echo "::error::'$TAG' has no version code: a number in it begins with a zero." >&2
+			exit 1
+		fi
+	done
+	major=$((major)) minor=$((minor)) patch=$((patch)) beta=$((beta))
 	if ((minor > 99 || patch > 99 || major > 2000)) || ((is_beta && (beta < 1 || beta > 98))); then
 		echo "::error::'$TAG' has no version code: the major goes up to 2000, minor and patch up to 99, a beta from 1 to 98." >&2
 		exit 1
@@ -227,6 +234,9 @@ release_tag() {
 		echo "::error::Release tags must be cria-vX.Y.Z or cria-vX.Y.Z-beta.N; got '$TAG'. Nothing is published."
 		exit 1
 	fi
+	# A release has an Android app, and that needs a version code: a tag
+	# without one is refused here, before anything of it is published.
+	apk_version_code >/dev/null
 	git show-ref --quiet refs/remotes/origin/main || {
 		echo "::error::origin/main is missing; check out with fetch-depth: 0."
 		exit 1

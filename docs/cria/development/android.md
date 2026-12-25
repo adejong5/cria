@@ -29,7 +29,7 @@ The APK is `web-next/android/app/build/outputs/apk/debug/app-debug.apk`. Install
 - **The link back from signing in**: the main activity opens for `vikunja-cria://signed-in` (`AndroidManifest.xml`).
 - **The microphone.** The manifest asks for `RECORD_AUDIO` and `MODIFY_AUDIO_SETTINGS`. The web app records as it does in a browser (`getUserMedia`, `src/tasks/recorder.ts`); Capacitor turns the page's request into Android's own permission question, the first time the mic button is pressed. A refusal is remembered by Android, and the app then says where to allow it again.
 - **Nothing is backed up.** The app keeps the server's address and a sign-in, and neither is copied to a cloud backup or to a new phone (`allowBackup`, `res/xml/data_extraction_rules.xml`).
-- **The version** comes from the build: `./gradlew assembleDebug -PcriaVersionName=1.2.3 -PcriaVersionCode=10203`.
+- **The version** comes from the build: `./gradlew assembleDebug -PcriaVersionName=1.2.3 -PcriaVersionCode=1020399`. The code is the number Android compares to tell an update; [a release](#a-release) makes it from its tag, and a build of your own that is to install over a release needs one at least as high.
 - The template's example tests, its splash pictures and its file provider (which shared the whole of external storage, for plugins the app doesn't have) are gone.
 - **Gradle itself** is checked: the wrapper names the SHA-256 of the distribution it downloads (`gradle-wrapper.properties`), and CI checks the wrapper jar against the ones Gradle published.
 

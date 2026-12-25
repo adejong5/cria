@@ -331,6 +331,13 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+      # What a release tag builds (cria-image.yml), unsigned: shrinking the
+      # code is a release's alone, and fails here and not after a release is out.
+      - name: Build the APK as a release does
+        if: steps.changed.outputs.run == 'true'
+        working-directory: web-next/android
+        run: ./gradlew --no-daemon assembleRelease
+
   docs:
     runs-on: ubuntu-latest
     steps:
