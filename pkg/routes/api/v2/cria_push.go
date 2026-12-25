@@ -129,7 +129,7 @@ func RegisterCriaPushRoutes(api huma.API) {
 	Register(api, huma.Operation{
 		OperationID: "cria-push-devices-create",
 		Summary:     "Subscribe the Android app",
-		Description: "Saves the registration token the Android app got from Firebase Cloud Messaging, so that this installation of the app gets your notifications. As with a browser, the subscription belongs to the login session of this request and ends with it, so an API token answers 403. A token the server already has, yours or someone else's, moves to you and this session: a token is one installation of the app. Send it again whenever Firebase gives the app a new one. It shows in the list of subscriptions with kind \"fcm\" and is removed like any other. Answers 503 while the server has no Firebase project (see fcm_project of the push key).",
+		Description: "Saves the registration token the Android app got from Firebase Cloud Messaging, so that this installation of the app gets your notifications. As with a browser, the subscription belongs to the login session of this request and ends with it, so an API token answers 403. A token is one installation of the app. One the server already has under another user moves to you only once the login session it was stored in has ended, as signing out of the app does; until then this answers 409. Send the token again whenever Firebase gives the app a new one. It shows in the list of subscriptions with kind \"fcm\", its endpoint the SHA-256 (hex) of the token, and is removed like any other. Answers 503 while the server has no Firebase project (see fcm_project of the push key).",
 		Method:      http.MethodPost,
 		Path:        "/push/devices",
 		Tags:        tags,
@@ -201,7 +201,7 @@ func criaPushSubscriptionsList(ctx context.Context, _ *struct{}) (*criaPushSubsc
 	}
 	out := &criaPushSubscriptionsBody{Body: make([]criaPushSubscription, 0, len(subs))}
 	for _, sub := range subs {
-		out.Body = append(out.Body, criaPushSubscription{Subscription: *sub})
+		out.Body = append(out.Body, criaPushSubscription{Subscription: sub.Shown()})
 	}
 	return out, nil
 }
@@ -220,7 +220,7 @@ func criaPushSubscribe(ctx context.Context, in *criaPushSubscribeInput) (*single
 	if err != nil {
 		return nil, translateDomainError(err)
 	}
-	return &singleBody[criaPushSubscription]{Body: &criaPushSubscription{Subscription: *sub}}, nil
+	return &singleBody[criaPushSubscription]{Body: &criaPushSubscription{Subscription: sub.Shown()}}, nil
 }
 
 func criaPushSubscribeDevice(ctx context.Context, in *criaPushSubscribeDeviceInput) (*singleBody[criaPushSubscription], error) {
@@ -237,7 +237,7 @@ func criaPushSubscribeDevice(ctx context.Context, in *criaPushSubscribeDeviceInp
 	if err != nil {
 		return nil, translateDomainError(err)
 	}
-	return &singleBody[criaPushSubscription]{Body: &criaPushSubscription{Subscription: *sub}}, nil
+	return &singleBody[criaPushSubscription]{Body: &criaPushSubscription{Subscription: sub.Shown()}}, nil
 }
 
 func criaPushUnsubscribe(ctx context.Context, in *criaPushSubscriptionInput) (*emptyBody, error) {

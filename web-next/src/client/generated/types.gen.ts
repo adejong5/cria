@@ -1129,7 +1129,7 @@ export type CriaPushSubscription = {
      */
     readonly created?: string;
     /**
-     * The push service URL of the browser, as in its PushSubscription, or the Android app's registration token. A browser or an app finds its own subscription in the list by this.
+     * For a browser, its push service URL, as in its PushSubscription. For the Android app, the SHA-256 (hex) of its registration token: the token itself is never sent back. A browser or an app finds its own subscription in the list by this.
      */
     readonly endpoint?: string;
     /**

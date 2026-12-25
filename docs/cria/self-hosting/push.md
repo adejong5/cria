@@ -66,9 +66,9 @@ This is apart from web push: a server can have either, or both.
        file: ./secrets/firebase-service-account.json
    ```
 
-4. Start the server again. The file is read at the start. If something is wrong with it, a line in the log says what, and pushes to the app stay off.
+4. Start the server again. The file is read once, within a minute of the start. If something is wrong with it, a line in the log says what, and pushes to the app stay off until the server is started again with a file that is right.
 
-The file is a secret: whoever has it can send messages to every copy of your app. Cria never shows its content, in the API or in the log. The project's id is not a secret; the server tells it to anyone signed in, so that an app can tell whether this server can reach it.
+The file is a secret: whoever has it can send messages to every copy of your app. Cria never shows its content, in the API or in the log. An app's registration token is not shown either, only its hash. The project's id is not a secret; the server tells it to anyone signed in, so that an app can tell whether this server can reach it.
 
 ### What the app needs
 

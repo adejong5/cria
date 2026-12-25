@@ -70,7 +70,7 @@ type Subscription struct {
 	Kind     string `xorm:"varchar(20) not null default 'web'" json:"kind" readOnly:"true" enum:"web,fcm" doc:"How pushes are delivered. \"web\" is a browser (Web Push), \"fcm\" the Android app (Firebase Cloud Messaging)."`
 	// The push service's URL for this browser, or the app's registration
 	// token. Long, so the unique index is on its hash.
-	Endpoint     string `xorm:"text not null" json:"endpoint" readOnly:"true" doc:"The push service URL of the browser, as in its PushSubscription, or the Android app's registration token. A browser or an app finds its own subscription in the list by this."`
+	Endpoint     string `xorm:"text not null" json:"endpoint" readOnly:"true" doc:"For a browser, its push service URL, as in its PushSubscription. For the Android app, the SHA-256 (hex) of its registration token: the token itself is never sent back. A browser or an app finds its own subscription in the list by this."`
 	EndpointHash string `xorm:"varchar(64) not null unique" json:"-"`
 	P256dh       string `xorm:"varchar(255) not null 'p256dh'" json:"-"`
 	Auth         string `xorm:"varchar(255) not null 'auth'" json:"-"`
@@ -263,8 +263,8 @@ func Subscribe(userID int64, sessionID string, in *NewSubscription) (*Subscripti
 	}
 	// Someone who only knows another user's endpoint can't take it over or
 	// cut it off: moving it takes the keys it was subscribed with.
-	sameKeys := func(stored *Subscription) bool {
-		return stored.P256dh == in.Keys.P256dh && stored.Auth == in.Keys.Auth
+	sameKeys := func(_ *xorm.Session, stored *Subscription) (bool, error) {
+		return stored.P256dh == in.Keys.P256dh && stored.Auth == in.Keys.Auth, nil
 	}
 	sub, err := save(want(), sameKeys)
 	if db.IsUniqueConstraintError(err, "endpoint_hash") {
@@ -279,7 +279,7 @@ func Subscribe(userID int64, sessionID string, in *NewSubscription) (*Subscripti
 // save stores a subscription, or updates the stored one with the same
 // endpoint. One that is another user's moves to this user only if mayMove
 // says so of the stored one.
-func save(want *Subscription, mayMove func(stored *Subscription) bool) (*Subscription, error) {
+func save(want *Subscription, mayMove func(s *xorm.Session, stored *Subscription) (bool, error)) (*Subscription, error) {
 	// A write session: on SQLite it waits for its turn to write before it
 	// reads, so two subscribes run one after the other.
 	s, err := db.NewWriteSession()
@@ -294,8 +294,14 @@ func save(want *Subscription, mayMove func(stored *Subscription) bool) (*Subscri
 		return nil, err
 	}
 	if exists {
-		if sub.UserID != want.UserID && !mayMove(sub) {
-			return nil, &ErrEndpointTaken{}
+		if sub.UserID != want.UserID {
+			may, err := mayMove(s, sub)
+			if err != nil {
+				return nil, err
+			}
+			if !may {
+				return nil, &ErrEndpointTaken{}
+			}
 		}
 		sub.UserID, sub.SessionID, sub.VAPIDKey = want.UserID, want.SessionID, want.VAPIDKey
 		sub.P256dh, sub.Auth, sub.Label = want.P256dh, want.Auth, want.Label

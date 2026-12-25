@@ -19,7 +19,9 @@ package push_test
 import (
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/sha256"
 	"crypto/x509"
+	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
 	"io"
@@ -27,6 +29,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -63,8 +66,10 @@ type firebaseMessage struct {
 	} `json:"message"`
 }
 
-// It takes every message, but answers a token that starts with "gone" as
-// one it no longer knows, and one that starts with "busy" with 429.
+// It takes every message, but refuses a token by how it starts, in
+// Firebase's words: "gone" is one it no longer knows, "other" one of
+// another project, "junk" no token at all, "busy" too many at once, and
+// "toolong" a message it can't take (the message's fault, not the token's).
 func newFirebase(t *testing.T) *firebase {
 	t.Helper()
 	f := &firebase{}
@@ -83,11 +88,28 @@ func newFirebase(t *testing.T) *firebase {
 			return
 		}
 		f.sent = append(f.sent, sent)
+		refuse := func(status int, name, detail string) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(status)
+			_, _ = io.WriteString(w, `{"error":{"code":`+strconv.Itoa(status)+`,"message":"refused","status":"`+name+`","details":[`+detail+`]}}`)
+		}
+		fcmError := func(code string) string {
+			return `{"@type":"type.googleapis.com/google.firebase.fcm.v1.FcmError","errorCode":"` + code + `"}`
+		}
+		badField := func(field string) string {
+			return `{"@type":"type.googleapis.com/google.rpc.BadRequest","fieldViolations":[{"field":"` + field + `","description":"invalid"}]}`
+		}
 		switch {
 		case strings.HasPrefix(sent.Message.Token, "gone"):
-			w.WriteHeader(http.StatusNotFound)
+			refuse(http.StatusNotFound, "NOT_FOUND", fcmError("UNREGISTERED"))
+		case strings.HasPrefix(sent.Message.Token, "other"):
+			refuse(http.StatusForbidden, "PERMISSION_DENIED", fcmError("SENDER_ID_MISMATCH"))
+		case strings.HasPrefix(sent.Message.Token, "junk"):
+			refuse(http.StatusBadRequest, "INVALID_ARGUMENT", fcmError("INVALID_ARGUMENT")+","+badField("message.token"))
+		case strings.HasPrefix(sent.Message.Token, "toolong"):
+			refuse(http.StatusBadRequest, "INVALID_ARGUMENT", fcmError("INVALID_ARGUMENT")+","+badField("message.data"))
 		case strings.HasPrefix(sent.Message.Token, "busy"):
-			w.WriteHeader(http.StatusTooManyRequests)
+			refuse(http.StatusTooManyRequests, "RESOURCE_EXHAUSTED", fcmError("QUOTA_EXCEEDED"))
 		default:
 			_, _ = io.WriteString(w, `{"name":"projects/x/messages/1"}`)
 		}
@@ -138,6 +160,16 @@ func device(t *testing.T, userID int64, token string) *push.Subscription {
 	return sub
 }
 
+// endSession ends a login session, as signing out does.
+func endSession(t *testing.T, id string) {
+	t.Helper()
+	s := db.NewSession()
+	defer s.Close()
+	_, err := s.Table("sessions").Where("id = ?", id).Delete()
+	require.NoError(t, err)
+	require.NoError(t, s.Commit())
+}
+
 func TestSubscribeDevice(t *testing.T) {
 	db.LoadAndAssertFixtures(t)
 
@@ -165,14 +197,35 @@ func TestSubscribeDevice(t *testing.T) {
 		assert.Equal(t, first.ID, again.ID)
 	})
 
-	t.Run("moves with the phone to whoever signs in on it", func(t *testing.T) {
+	t.Run("is not to be had by someone who knows the token", func(t *testing.T) {
 		first := device(t, owner, "token-3")
-		moved := device(t, stranger, "token-3")
-		assert.Equal(t, first.ID, moved.ID)
+		_, err := push.SubscribeDevice(stranger, sessionOf(stranger), &push.NewDevice{Token: "token-3"})
+		var taken *push.ErrEndpointTaken
+		require.ErrorAs(t, err, &taken)
+		assert.Empty(t, subscriptions(t, stranger))
+		kept := false
 		for _, sub := range subscriptions(t, owner) {
-			assert.NotEqual(t, first.ID, sub.ID)
+			kept = kept || sub.ID == first.ID
 		}
+		assert.True(t, kept, "it stays with whoever is signed in on the phone")
+	})
+
+	t.Run("moves to the next one to sign in on the phone, once the first signed out", func(t *testing.T) {
+		first := device(t, owner, "token-5")
+		endSession(t, sessionOf(owner))
+		moved := device(t, stranger, "token-5")
+		assert.Equal(t, first.ID, moved.ID)
 		require.Len(t, subscriptions(t, stranger), 1)
+	})
+
+	t.Run("is shown as its hash, never as itself", func(t *testing.T) {
+		sub := device(t, stranger, "token-6")
+		shown := sub.Shown()
+		sum := sha256.Sum256([]byte("token-6"))
+		assert.Equal(t, hex.EncodeToString(sum[:]), shown.Endpoint)
+		assert.Equal(t, "token-6", sub.Endpoint, "the stored one is as it was")
+		web := (&push.Subscription{Kind: push.KindWeb, Endpoint: "https://push.example.com/a"}).Shown()
+		assert.Equal(t, "https://push.example.com/a", web.Endpoint)
 	})
 
 	t.Run("needs a login session", func(t *testing.T) {
@@ -241,25 +294,32 @@ func TestBrowsersAndTheAppBothGetAPush(t *testing.T) {
 	subscribe(t, owner, browser(t, service.URL+"/201/alive"))
 	device(t, owner, "token-of-the-phone")
 	device(t, owner, "gone-token")
+	device(t, owner, "other-projects-token")
+	device(t, owner, "junk-token")
+	device(t, owner, "toolong-message-token")
 	device(t, owner, "busy-token")
 
 	push.AllowTest()
 	result, err := push.Test(owner)
 	require.NoError(t, err)
-	assert.Equal(t, &push.Result{Sent: 2, Failed: 1, Removed: 1}, result)
+	assert.Equal(t, &push.Result{Sent: 2, Failed: 2, Removed: 3}, result)
 	assert.Len(t, service.received(), 1)
 	sent := f.messages()
-	require.Len(t, sent, 3)
+	require.Len(t, sent, 6)
 	for _, message := range sent {
 		assert.Equal(t, "NORMAL", message.Message.Android.Priority)
 	}
 
-	// The token Firebase no longer knows is forgotten.
-	left := subscriptions(t, owner)
-	require.Len(t, left, 3)
-	for _, sub := range left {
-		assert.NotEqual(t, "gone-token", sub.Endpoint)
+	// A token that will never work with this server is forgotten: one
+	// Firebase no longer knows, one of another project, one that is none.
+	// A refusal that is not about the token leaves it.
+	var left []string
+	for _, sub := range subscriptions(t, owner) {
+		if sub.Kind == push.KindFCM {
+			left = append(left, sub.Endpoint)
+		}
 	}
+	assert.ElementsMatch(t, []string{"token-of-the-phone", "toolong-message-token", "busy-token"}, left)
 }
 
 func TestDeviceEndsWithTheServersProject(t *testing.T) {

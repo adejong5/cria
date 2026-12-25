@@ -424,6 +424,9 @@ func deliver(subs []*Subscription, m *Message) ([]outcome, error) {
 		options.Urgency = webpush.UrgencyHigh
 	}
 
+	// The project the app's subscriptions were listed under, for all of them.
+	firebase := fcm()
+
 	// A user has at most MaxSubscriptions, so this many requests at once.
 	outcomes := make([]outcome, len(subs))
 	var wg sync.WaitGroup
@@ -434,7 +437,7 @@ func deliver(subs []*Subscription, m *Message) ([]outcome, error) {
 			var status int
 			var err error
 			if sub.Kind == KindFCM {
-				status, err = sendFCM(payload, sub, urgent)
+				status, err = sendFCM(firebase, payload, sub, urgent)
 			} else {
 				// Its own copy: the library pads the message in place.
 				status, err = sendOne(bytes.Clone(payload), sub, options)

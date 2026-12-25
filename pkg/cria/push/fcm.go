@@ -40,6 +40,7 @@ import (
 
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/jwt"
+	"xorm.io/xorm"
 )
 
 // KindFCM is the Android app's subscription: pushes go through Firebase
@@ -87,9 +88,10 @@ var (
 )
 
 // fcm is the Firebase project of the configured credentials file, or nil
-// without one. The file is read once for a path: a file that was wrong is
-// read again when the server starts again. What is wrong with it is logged,
-// never its content.
+// without one. The file is read once for a path, the first time something
+// asks: within a minute of the server's start, when the job for overdue
+// reminders first runs. A file that was wrong is read again when the server
+// starts again. What is wrong with it is logged, never its content.
 func fcm() *fcmSender {
 	path := strings.TrimSpace(keyFCMCredentials.GetString())
 	fcmMu.Lock()
@@ -186,9 +188,13 @@ type NewDevice struct {
 
 // SubscribeDevice saves the Android app's registration token for the user,
 // tied to the login session it was sent in, as Subscribe does for a browser.
-// A token the server has already moves to this user and session: a token
-// is one installation of the app, and whoever has the token has that
-// phone. It runs in its own transaction.
+//
+// A token is one installation of the app, and the next person to sign in
+// on that phone sends the same one. It moves to them once the login session
+// it was stored in has ended, which signing out of the app does. While that
+// session lives the token stays with its user: someone who merely knows
+// another's token can neither cut their pushes off nor send their own to
+// that phone. It runs in its own transaction.
 func SubscribeDevice(userID int64, sessionID string, in *NewDevice) (*Subscription, error) {
 	sender := fcm()
 	if sender == nil {
@@ -211,19 +217,38 @@ func SubscribeDevice(userID int64, sessionID string, in *NewDevice) (*Subscripti
 			Label:        in.Label,
 		}
 	}
-	always := func(*Subscription) bool { return true }
-	sub, err := save(want(), always)
+	sub, err := save(want(), sessionEnded)
 	if db.IsUniqueConstraintError(err, "endpoint_hash") {
-		sub, err = save(want(), always) // as in Subscribe
+		sub, err = save(want(), sessionEnded) // as in Subscribe
 	}
 	return sub, err
+}
+
+// sessionEnded says whether the login session a stored subscription was
+// made in is gone. Asked inside save's transaction.
+func sessionEnded(s *xorm.Session, stored *Subscription) (bool, error) {
+	live, err := s.Table("sessions").Where("id = ?", stored.SessionID).Exist()
+	return !live, err
+}
+
+// Shown is the subscription as its owner is shown it. A browser's endpoint
+// is shown as it is: the browser knows it, and it is of no use without the
+// keys. The app's registration token is all it takes to subscribe that
+// phone, so it is shown as its SHA-256 (hex), which the app can match its
+// own against.
+func (sub *Subscription) Shown() Subscription {
+	shown := *sub
+	if shown.Kind == KindFCM {
+		sum := sha256.Sum256([]byte(shown.Endpoint))
+		shown.Endpoint = hex.EncodeToString(sum[:])
+	}
+	return shown
 }
 
 // sendFCM sends the message, as JSON, to one installation of the app. It
 // goes as data alone: the app draws the notification itself, with its
 // buttons, also when it isn't running.
-func sendFCM(payload []byte, sub *Subscription, urgent bool) (status int, err error) {
-	sender := fcm()
+func sendFCM(sender *fcmSender, payload []byte, sub *Subscription, urgent bool) (status int, err error) {
 	if sender == nil {
 		return 0, errors.New("no Firebase project is configured")
 	}
@@ -258,8 +283,55 @@ func sendFCM(payload []byte, sub *Subscription, urgent bool) (status int, err er
 		return 0, fmt.Errorf("could not reach Firebase: %w", stripURL(err))
 	}
 	defer resp.Body.Close()
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096)) // so the connection can be reused
-	// 404 is a token Firebase no longer knows: the app was removed, or has
-	// a new token. record deletes the subscription then, as for a browser.
+	said, _ := io.ReadAll(io.LimitReader(resp.Body, 16*1024))
+	if resp.StatusCode >= 400 && fcmTokenIsDead(said) {
+		// record deletes the subscription then, as a browser's whose push
+		// service says it is gone.
+		return http.StatusGone, nil
+	}
 	return resp.StatusCode, nil
+}
+
+// fcmTokenIsDead reads Firebase's refusal of a message: whether it says
+// that the token will never work with this server. That is a token Firebase
+// no longer knows (the app was removed, or has a new one), one of another
+// Firebase project, or something that is no token at all. Any other
+// refusal (the server's own sign-in, the message, too many at once) says
+// nothing about the token.
+func fcmTokenIsDead(said []byte) bool {
+	var refusal struct {
+		Error struct {
+			Status  string `json:"status"`
+			Details []struct {
+				ErrorCode       string `json:"errorCode"`
+				FieldViolations []struct {
+					Field string `json:"field"`
+				} `json:"fieldViolations"`
+			} `json:"details"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(said, &refusal); err != nil {
+		return false
+	}
+	code := ""
+	tokenAtFault := false
+	for _, detail := range refusal.Error.Details {
+		if detail.ErrorCode != "" {
+			code = detail.ErrorCode
+		}
+		for _, violation := range detail.FieldViolations {
+			tokenAtFault = tokenAtFault || violation.Field == "message.token"
+		}
+	}
+	switch {
+	case code == "UNREGISTERED" || code == "SENDER_ID_MISMATCH":
+		return true
+	case code == "" && refusal.Error.Status == "NOT_FOUND":
+		return true
+	case code == "INVALID_ARGUMENT" || (code == "" && refusal.Error.Status == "INVALID_ARGUMENT"):
+		// Also what a message Firebase can't take gets: only the token's
+		// own fault ends the subscription.
+		return tokenAtFault
+	}
+	return false
 }

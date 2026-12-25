@@ -310,10 +310,15 @@ func TestCriaPushDevices(t *testing.T) {
 		id = sub.ID
 		assert.Equal(t, "fcm", sub.Kind)
 		assert.Equal(t, "A phone", sub.Label)
+		assert.NotContains(t, rec.Body.String(), `"token-1"`, "the token is never sent back")
 
 		rec = humaRequest(t, e, http.MethodGet, "/api/v2/push/subscriptions", "", me, "")
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 		assert.Contains(t, rec.Body.String(), `"kind":"fcm"`)
+		assert.NotContains(t, rec.Body.String(), `"token-1"`, "the token is never sent back")
+
+		rec = humaRequest(t, e, http.MethodPost, "/api/v2/push/devices", `{"token":"token-1"}`, other, "")
+		assert.Equal(t, http.StatusConflict, rec.Code, "someone else's token is not to be had: "+rec.Body.String())
 		rec = humaRequest(t, e, http.MethodGet, "/api/v2/push/subscriptions", "", other, "")
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 		assert.JSONEq(t, `[]`, rec.Body.String(), "one's own only")
