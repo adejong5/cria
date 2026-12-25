@@ -35,10 +35,17 @@ const types = {
 }
 
 https.createServer({key: fs.readFileSync(key), cert: fs.readFileSync(cert)}, (request, response) => {
-	let file = path.join(root, path.normalize(decodeURIComponent(new URL(request.url ?? '/', 'https://localhost').pathname)))
-	if (!file.startsWith(root + path.sep) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
-		file = path.join(root, 'index.html')
+	// Whatever is no file of the build is the app's page, as in the app: so
+	// is an address that can't be read.
+	let file = path.join(root, 'index.html')
+	try {
+		const asked = path.join(root, path.normalize(decodeURIComponent(new URL(request.url ?? '/', 'https://localhost').pathname)))
+		if (asked.startsWith(root + path.sep) && fs.existsSync(asked) && !fs.statSync(asked).isDirectory()) {
+			file = asked
+		}
+	} catch {
+		// The page, then.
 	}
 	response.writeHead(200, {'Content-Type': types[path.extname(file)] ?? 'application/octet-stream'})
-	fs.createReadStream(file).pipe(response)
+	fs.createReadStream(file).on('error', () => response.destroy()).pipe(response)
 }).listen(port, '127.0.0.1')

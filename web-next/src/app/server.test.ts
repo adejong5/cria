@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest'
-import {checkServer, onThisDevice, readAddress, withinReach} from '@/app/server'
+import {cameOverHttps, checkServer, onThisDevice, readAddress, withinReach} from '@/app/server'
 
 describe('an address as someone types it', () => {
 	it('is https unless it says otherwise', () => {
@@ -36,6 +36,11 @@ describe('what a page can reach', () => {
 	it('includes the device itself over plain http', () => {
 		expect(withinReach('http://localhost:3456', app)).toBe(true)
 		expect(withinReach('http://127.0.0.1:3456', app)).toBe(true)
+	})
+
+	it('knows a page that came over https, as the app\'s own do', () => {
+		expect(cameOverHttps(new URL('https://localhost/server'))).toBe(true)
+		expect(cameOverHttps(new URL('http://localhost:4173/server'))).toBe(false)
 	})
 
 	it('knows plain http on the device itself, which only a debug build of the app may use', () => {

@@ -47,7 +47,7 @@ export function goBack(canGoBack: boolean, history: Pick<History, 'back'>, minim
 }
 
 /** Sets the app's shell up. Once, when the app starts. */
-export async function setupShell(router: Pick<Router, 'replace'>): Promise<void> {
+export async function setupShell(router: Pick<Router, 'replace'>, leave: (address: string) => void = address => window.location.assign(address)): Promise<void> {
 	if (!Capacitor.isNativePlatform()) {
 		return
 	}
@@ -55,7 +55,12 @@ export async function setupShell(router: Pick<Router, 'replace'>): Promise<void>
 	// The server's site opens in a browser tab on top of the app, with the
 	// person's own browser behind it: its sign-ins and its password manager.
 	openOutsideWith(address => {
-		void Browser.open({url: address})
+		Browser.open({url: address}).catch((error: unknown) => {
+			// No browser tab to be had. Android then opens an address that is
+			// not the app's own in the person's browser, which does as well.
+			console.error('The browser tab could not be opened', error)
+			leave(address)
+		})
 	})
 
 	// One link is followed once: Android may hand over the link the app

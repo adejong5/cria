@@ -63,8 +63,12 @@ export function readAddress(typed: string): string | null {
  * fails, and the server screen says why (`onThisDevice`).
  */
 export function withinReach(address: string, page: URL = new URL(window.location.href)): boolean {
-	const at = new URL(address)
-	return page.protocol !== 'https:' || at.protocol === 'https:' || at.hostname === 'localhost' || at.hostname === '127.0.0.1'
+	return !cameOverHttps(page) || new URL(address).protocol === 'https:' || onThisDevice(address)
+}
+
+/** Whether a page came over https, as the app's own pages do inside the app. */
+export function cameOverHttps(page: URL = new URL(window.location.href)): boolean {
+	return page.protocol === 'https:'
 }
 
 /** Whether an address is plain http on the device itself: see `withinReach`. */

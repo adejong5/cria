@@ -7,6 +7,7 @@ const native = vi.hoisted(() => ({
 	opened: [] as string[],
 	closed: 0,
 	minimized: 0,
+	noBrowser: false,
 }))
 
 vi.mock('@capacitor/core', () => ({Capacitor: {isNativePlatform: () => native.inApp}}))
@@ -24,7 +25,7 @@ vi.mock('@capacitor/app', () => ({App: {
 vi.mock('@capacitor/browser', () => ({Browser: {
 	open: ({url}: {url: string}) => {
 		native.opened.push(url)
-		return Promise.resolve()
+		return native.noBrowser ? Promise.reject(new Error('no browser')) : Promise.resolve()
 	},
 	close: () => {
 		native.closed++
@@ -52,6 +53,7 @@ beforeEach(() => {
 	native.opened = []
 	native.closed = 0
 	native.minimized = 0
+	native.noBrowser = false
 	openOutsideWith(() => undefined)
 })
 
@@ -109,6 +111,17 @@ describe('the app\'s shell', () => {
 		await setupShell(aRouter())
 		openOutside('https://cria.example.com/oauth/authorize?state=s')
 		expect(native.opened).toEqual(['https://cria.example.com/oauth/authorize?state=s'])
+	})
+
+	it('leaves for the address when no browser tab can be opened', async () => {
+		native.noBrowser = true
+		const left: string[] = []
+		const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+		await setupShell(aRouter(), address => left.push(address))
+		openOutside('https://cria.example.com/oauth/authorize?state=s')
+		await vi.waitFor(() => expect(left).toEqual(['https://cria.example.com/oauth/authorize?state=s']))
+		expect(logged).toHaveBeenCalled()
+		logged.mockRestore()
 	})
 
 	it('follows the link a sign-in comes back with, once, and closes the browser', async () => {

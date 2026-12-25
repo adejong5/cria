@@ -52,17 +52,17 @@ captures/
 # Comment next line if keeping position of elements in Navigation Editor is relevant for you
 .idea/navEditor.xml
 
-# Keystore files
-# Uncomment the following lines if you do not want to check your keystore files in.
-#*.jks
-#*.keystore
+# Keystore files: a signing key never belongs in the repository.
+*.jks
+*.keystore
 
 # External native build folder generated in Android Studio 2.2 and later
 .externalNativeBuild
 .cxx/
 
-# Google Services (e.g. APIs or Firebase)
-# google-services.json
+# Google Services (e.g. APIs or Firebase): whoever builds the app brings
+# their own project's file.
+google-services.json
 
 # Freeline
 freeline.py
@@ -104,4 +104,3 @@ app/src/main/res/xml/config.xml
 # in them hold the versions of the plugins.
 capacitor.settings.gradle
 app/capacitor.build.gradle
-app/src/main/assets/capacitor.plugins.json
