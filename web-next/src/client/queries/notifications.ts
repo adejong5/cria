@@ -192,8 +192,11 @@ export function heardFromWorker(queries: QueryClient, news: Exclude<WorkerNews, 
  * was built for.
  */
 async function readKey(): Promise<{enabled: boolean, key: string, project: string}> {
-	const {enabled, public_key: key = '', fcm_project: project = ''} = (await criaPushKey()).data
-	return {enabled: enabled === true && reachesHere(key, project), key, project}
+	// The server's own `enabled` is about browsers alone: one that pushes
+	// only through Firebase says false, and reaches the app all the same.
+	const {enabled, public_key = '', fcm_project: project = ''} = (await criaPushKey()).data
+	const key = enabled === true ? public_key : ''
+	return {enabled: reachesHere(key, project), key, project}
 }
 
 /** Whether a server with this key and this Firebase project can push to where this runs. */

@@ -642,8 +642,25 @@ function phone(start: Partial<PushState> = {}, subscribes: () => AppTurnedOn = (
 	return {push, asked, state: () => state, say: (news: unknown) => hear?.(news), listening: () => hear !== undefined}
 }
 
+describe('a browser, with a server that pushes only to the Android app', () => {
+	it('is told that the server isn\'t set up for it', async () => {
+		device = standInDevice({permission: 'default', hasWorker: true})
+		const {wrapper} = await settings({project: 'cria-example'})
+		expect(wrapper.find('[data-unconfigured]').exists()).toBe(true)
+		expect(wrapper.find('[data-turn-on]').exists()).toBe(false)
+	})
+})
+
 describe('the notification settings in the Android app', () => {
 	const subscribed = (): StoredPush => ({project: 'cria-example', subscriptions: [{id: 4, endpoint: 'hash-of-the-token', label: 'A phone', kind: 'fcm'}]})
+
+	it('can be turned on with a server that pushes to browsers as well', async () => {
+		const native = phone()
+		const {wrapper} = await settings({project: 'cria-example', browsersToo: true})
+		await wrapper.find('[data-turn-on]').trigger('click')
+		await flushPromises()
+		expect(native.asked).toEqual(['cria-example'])
+	})
 
 	it('turn notifications on through the app\'s native part, which tells the server itself', async () => {
 		const world: StoredPush = {project: 'cria-example'}
