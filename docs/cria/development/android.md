@@ -85,3 +85,6 @@ pnpm run preview:app
 ```
 
 Open `http://127.0.0.1:3479` and give it the address of a Cria server on the same machine. Served from `http://127.0.0.1` or `http://localhost`, the sign-in comes back to a page of the build (`/signed-in`) in place of the app's link, because that is the only web address the server sends a code to. Upstream's default `cors.origins` lets those origins in.
+
+
+A second project, `inapp`, runs the build under the origin it has inside the app, `https://localhost` (`e2e/inapp.*.spec.ts`, served by `e2e/serveInApp.mjs` with a certificate made for the run). That is where the server's answer to the app's own origin is tested: let in, without the allowance for credentials. The app's native part is not in either: where it would take the link a sign-in comes back with, the test does.

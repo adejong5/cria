@@ -1,0 +1,44 @@
+// Serves the build for the Android app over https, for the end-to-end tests
+// that run it under the origin it has inside the app, https://localhost
+// (playwright.config.ts, the `inapp` project). Every address that is no
+// file gets the app's page, as in the app.
+//
+//   node e2e/serveInApp.mjs <folder> <port>
+//
+// The certificate is made for the run and trusted by nothing: the tests'
+// browser is told not to mind.
+import {execFileSync} from 'node:child_process'
+import fs from 'node:fs'
+import https from 'node:https'
+import path from 'node:path'
+import {fileURLToPath} from 'node:url'
+
+const root = path.resolve(process.argv[2])
+const port = Number(process.argv[3])
+const kept = path.join(path.dirname(fileURLToPath(import.meta.url)), '.run', 'inapp')
+const key = path.join(kept, 'key.pem')
+const cert = path.join(kept, 'cert.pem')
+
+fs.mkdirSync(kept, {recursive: true})
+if (!fs.existsSync(key) || !fs.existsSync(cert)) {
+	execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=localhost', '-addext', 'subjectAltName=DNS:localhost', '-keyout', key, '-out', cert], {stdio: 'ignore'})
+}
+
+const types = {
+	'.html': 'text/html; charset=utf-8',
+	'.js': 'text/javascript',
+	'.css': 'text/css',
+	'.svg': 'image/svg+xml',
+	'.png': 'image/png',
+	'.woff2': 'font/woff2',
+	'.webmanifest': 'application/manifest+json',
+}
+
+https.createServer({key: fs.readFileSync(key), cert: fs.readFileSync(cert)}, (request, response) => {
+	let file = path.join(root, path.normalize(decodeURIComponent(new URL(request.url ?? '/', 'https://localhost').pathname)))
+	if (!file.startsWith(root + path.sep) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
+		file = path.join(root, 'index.html')
+	}
+	response.writeHead(200, {'Content-Type': types[path.extname(file)] ?? 'application/octet-stream'})
+	fs.createReadStream(file).pipe(response)
+}).listen(port, '127.0.0.1')
