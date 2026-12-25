@@ -99,6 +99,10 @@ pnpm e2e:build                          # the app, built into a server binary
 pnpm e2e
 ```
 
+The run needs the `openssl` program: the Android app's build is tested under
+`https://localhost`, the address it has inside the app, with a certificate made
+for the run.
+
 The server is started for the run, on port 3478 (`CRIA_E2E_PORT` for another),
 with an empty database under `web-next/e2e/.run/`. Every test signs up a person
 of its own, so the tests don't see each other's tasks. They run one at a time:

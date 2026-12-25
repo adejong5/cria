@@ -66,12 +66,12 @@ export async function setupShell(router: Pick<Router, 'replace'>, leave: (addres
 	// One link is followed once: Android may hand over the link the app
 	// was started with a second time.
 	let followed = ''
-	const follow = (link: string | undefined) => {
-		const page = link === undefined ? null : pageOf(link)
+	const follow = (link: string) => {
+		const page = pageOf(link)
 		if (page === null || link === followed) {
 			return
 		}
-		followed = link ?? ''
+		followed = link
 		// The browser the sign-in happened in has done its part.
 		void Browser.close().catch(() => undefined)
 		void router.replace(page)
@@ -80,5 +80,5 @@ export async function setupShell(router: Pick<Router, 'replace'>, leave: (addres
 	await App.addListener('appUrlOpen', ({url}) => follow(url))
 	await App.addListener('backButton', ({canGoBack}) => goBack(canGoBack, window.history, () => void App.minimizeApp()))
 	// Closed while the browser was open, the app is started by the link.
-	follow((await App.getLaunchUrl())?.url)
+	follow((await App.getLaunchUrl())?.url ?? '')
 }
