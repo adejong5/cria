@@ -29,11 +29,13 @@ import (
 	"strconv"
 	"sync"
 	"testing"
+	"time"
 
 	"code.vikunja.io/api/pkg/config"
 	"code.vikunja.io/api/pkg/cria/criatest"
 	"code.vikunja.io/api/pkg/cria/push"
 	"code.vikunja.io/api/pkg/db"
+	"code.vikunja.io/api/pkg/models"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -217,8 +219,9 @@ func TestSubscribeDevice(t *testing.T) {
 		assert.Len(t, m.Code, 64)
 		assert.Equal(t, owner, m.UserID)
 		assert.Empty(t, m.Title)
-		// The app waits for it, for ten minutes at most.
-		assert.Equal(t, "HIGH", codes[0].Message.Android.Priority)
+		// The app is open and waits for it, for ten minutes at most: it
+		// need not wake the phone.
+		assert.Equal(t, "NORMAL", codes[0].Message.Android.Priority)
 		assert.Equal(t, "600s", codes[0].Message.Android.TTL)
 
 		t.Run("another code is not to be had at once", func(t *testing.T) {
@@ -274,6 +277,32 @@ func TestSubscribeDevice(t *testing.T) {
 			assert.Equal(t, "The same phone", again.Label)
 			assert.Len(t, f.codes(t, token), 1)
 		})
+	})
+
+	t.Run("two phones of one person each get a code of their own", func(t *testing.T) {
+		const second = "test-session-second-phone"
+		s := db.NewSession()
+		_, err := s.Insert(&models.Session{ID: second, UserID: owner, TokenHash: "hash-of-the-second-phone", LastActive: time.Now()})
+		require.NoError(t, err)
+		require.NoError(t, s.Commit())
+		s.Close()
+
+		push.AllowConfirm(owner)
+		_, err = push.SubscribeDevice(context.Background(), owner, sessionOf(owner), &push.NewDevice{Token: "token-first-phone"})
+		require.NoError(t, err)
+		push.AllowConfirm(owner) // ten seconds later
+		_, err = push.SubscribeDevice(context.Background(), owner, second, &push.NewDevice{Token: "token-second-phone"})
+		require.NoError(t, err)
+
+		first := f.codes(t, "token-first-phone")[0].cria(t).Code
+		other := f.codes(t, "token-second-phone")[0].cria(t).Code
+		// Each phone's code is for its own login session and its own token.
+		_, err = push.ConfirmDevice(owner, second, &push.DeviceCode{Token: "token-first-phone", Code: first})
+		require.ErrorAs(t, err, &invalid)
+		_, err = push.ConfirmDevice(owner, sessionOf(owner), &push.DeviceCode{Token: "token-first-phone", Code: first})
+		require.NoError(t, err)
+		_, err = push.ConfirmDevice(owner, second, &push.DeviceCode{Token: "token-second-phone", Code: other})
+		require.NoError(t, err)
 	})
 
 	t.Run("asked for many times at once, one code is sent", func(t *testing.T) {

@@ -82,8 +82,7 @@ func OverdueMessage(event *OverdueEvent) (*Message, error) {
 	return m, err
 }
 
-// AllowConfirm lets the user ask for a code again at once, and forgets the
-// one they were sent.
+// AllowConfirm lets the user ask for a code again at once.
 func AllowConfirm(userID int64) {
-	_ = keyvalue.Del(awaitedKey(userID))
+	_ = keyvalue.Del(askedKey(userID))
 }

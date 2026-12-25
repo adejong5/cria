@@ -208,17 +208,22 @@ const (
 )
 
 // awaited is a token a user said is theirs, until the app shows it: one for
-// a user, kept in upstream's key-value store for confirmFor.
+// each login session, since each is one installation of the app, kept in
+// upstream's key-value store for confirmFor.
 type awaited struct {
 	TokenHash string
-	SessionID string
 	CodeHash  string
 	Label     string
-	Asked     time.Time
 }
 
-func awaitedKey(userID int64) string {
-	return "cria_push_confirm_" + strconv.FormatInt(userID, 10)
+func awaitedKey(userID int64, sessionID string) string {
+	return "cria_push_confirm_" + strconv.FormatInt(userID, 10) + "_" + sessionID
+}
+
+// askedKey is there for ConfirmEvery after a user was sent a code, on
+// whichever of their devices.
+func askedKey(userID int64) string {
+	return "cria_push_confirm_asked_" + strconv.FormatInt(userID, 10)
 }
 
 func (sender *fcmSender) subscription(userID int64, sessionID, token, label string) *Subscription {
@@ -277,12 +282,15 @@ func SubscribeDevice(ctx context.Context, userID int64, sessionID string, in *Ne
 	if err != nil {
 		return nil, err
 	}
-	status, err := sendFCM(ctx, sender, payload, want, true, confirmFor)
+	// Not urgent: the app is open when it subscribes. A message that wakes
+	// the phone and shows nothing counts against the app with Firebase,
+	// which would then slow down the reminders.
+	status, err := sendFCM(ctx, sender, payload, want, false, confirmFor)
 	switch {
 	case err == nil && status >= 200 && status <= 299:
 		return nil, nil
 	case err == nil && status == http.StatusGone:
-		_ = keyvalue.Del(awaitedKey(userID))
+		_ = keyvalue.Del(awaitedKey(userID, sessionID))
 		return nil, &ErrInvalidSubscription{Reason: "Firebase does not know this token for the server's project"}
 	case err != nil:
 		log.Warningf("[Cria push] A code for user %d could not be sent: %s", userID, err)
@@ -303,12 +311,11 @@ func awaitCode(userID int64, sessionID, tokenHash, label string) (code string, e
 	awaitMu.Lock()
 	defer awaitMu.Unlock()
 
-	var before awaited
-	waiting, err := keyvalue.GetWithValue(awaitedKey(userID), &before)
+	_, justAsked, err := keyvalue.Get(askedKey(userID))
 	if err != nil {
 		return "", err
 	}
-	if waiting && time.Since(before.Asked) < ConfirmEvery {
+	if justAsked {
 		return "", &ErrConfirmTooSoon{}
 	}
 	random := make([]byte, 32)
@@ -316,12 +323,13 @@ func awaitCode(userID int64, sessionID, tokenHash, label string) (code string, e
 		return "", err
 	}
 	code = hex.EncodeToString(random)
-	return code, keyvalue.PutWithTTL(awaitedKey(userID), awaited{
+	if err := keyvalue.PutWithTTL(askedKey(userID), true, ConfirmEvery); err != nil {
+		return "", err
+	}
+	return code, keyvalue.PutWithTTL(awaitedKey(userID, sessionID), awaited{
 		TokenHash: tokenHash,
-		SessionID: sessionID,
 		CodeHash:  endpointHash(code),
 		Label:     label,
-		Asked:     time.Now(),
 	}, confirmFor)
 }
 
@@ -335,18 +343,22 @@ func ConfirmDevice(userID int64, sessionID string, in *DeviceCode) (*Subscriptio
 		return nil, &ErrNotConfigured{}
 	}
 	wrong := &ErrInvalidSubscription{Reason: "the code is not the one sent to this token, or it has run out"}
+	if sessionID == "" {
+		return nil, wrong
+	}
+	// The code this login session asked for: another session's is not its to answer.
 	var asked awaited
-	waiting, err := keyvalue.GetWithValue(awaitedKey(userID), &asked)
+	waiting, err := keyvalue.GetWithValue(awaitedKey(userID, sessionID), &asked)
 	if err != nil {
 		return nil, err
 	}
-	if !waiting || sessionID == "" || asked.SessionID != sessionID ||
+	if !waiting ||
 		subtle.ConstantTimeCompare([]byte(asked.TokenHash), []byte(endpointHash("fcm:"+in.Token))) != 1 ||
 		subtle.ConstantTimeCompare([]byte(asked.CodeHash), []byte(endpointHash(in.Code))) != 1 {
 		return nil, wrong
 	}
 	// One code, one subscription.
-	if err := keyvalue.Del(awaitedKey(userID)); err != nil {
+	if err := keyvalue.Del(awaitedKey(userID, sessionID)); err != nil {
 		return nil, err
 	}
 	shown := func(*xorm.Session, *Subscription) (bool, error) { return true, nil }
