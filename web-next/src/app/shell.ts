@@ -4,6 +4,7 @@ import {Capacitor} from '@capacitor/core'
 import type {Router} from 'vue-router'
 import {openOutsideWith} from '@/app/outside'
 import {APP_LINK} from '@/app/signIn'
+import {keep, kept} from '@/app/storage'
 
 /**
  * What the Android app does that a page in a browser can't: open the
@@ -46,6 +47,8 @@ export function goBack(canGoBack: boolean, history: Pick<History, 'back'>, minim
 	}
 }
 
+const FOLLOWED_KEY = 'cria.followed'
+
 /** Sets the app's shell up. Once, when the app starts. */
 export async function setupShell(router: Pick<Router, 'replace'>, leave: (address: string) => void = address => window.location.assign(address)): Promise<void> {
 	if (!Capacitor.isNativePlatform()) {
@@ -63,15 +66,17 @@ export async function setupShell(router: Pick<Router, 'replace'>, leave: (addres
 		})
 	})
 
-	// One link is followed once: Android may hand over the link the app
-	// was started with a second time.
-	let followed = ''
+	// One link is followed once. Android hands over the link the app was
+	// started with again: a second time while it runs, and each time it
+	// rebuilds the app from the list of recent apps after closing it. So
+	// the last one followed is kept on the device. Its code was spent when
+	// it was followed, and is of no use to anyone.
 	const follow = (link: string) => {
 		const page = pageOf(link)
-		if (page === null || link === followed) {
+		if (page === null || link === kept(FOLLOWED_KEY)) {
 			return
 		}
-		followed = link
+		keep(FOLLOWED_KEY, link)
 		// The browser the sign-in happened in has done its part.
 		void Browser.close().catch(() => undefined)
 		void router.replace(page)

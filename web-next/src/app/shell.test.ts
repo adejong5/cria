@@ -47,6 +47,7 @@ function aRouter() {
 const opens = (link: string) => (native.listeners.appUrlOpen as (event: {url: string}) => void)({url: link})
 
 beforeEach(() => {
+	localStorage.clear()
 	native.inApp = true
 	native.listeners = {}
 	native.launchUrl = undefined
@@ -111,6 +112,24 @@ describe('the app\'s shell', () => {
 		await setupShell(aRouter())
 		openOutside('https://cria.example.com/oauth/authorize?state=s')
 		expect(native.opened).toEqual(['https://cria.example.com/oauth/authorize?state=s'])
+	})
+
+	it('does not follow the link it was started with again, after Android closed the app and rebuilt it', async () => {
+		native.launchUrl = 'vikunja-cria://signed-in?code=c&state=s'
+		const first = aRouter()
+		await setupShell(first)
+		expect(first.went).toEqual(['/signed-in?code=c&state=s'])
+
+		// A new start: nothing in memory, the same link handed over.
+		const rebuilt = aRouter()
+		await setupShell(rebuilt)
+		expect(rebuilt.went).toEqual([])
+
+		// The next sign-in comes back with another link.
+		native.launchUrl = 'vikunja-cria://signed-in?code=d&state=t'
+		const next = aRouter()
+		await setupShell(next)
+		expect(next.went).toEqual(['/signed-in?code=d&state=t'])
 	})
 
 	it('leaves for the address when no browser tab can be opened', async () => {
