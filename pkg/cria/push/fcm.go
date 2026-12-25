@@ -278,7 +278,9 @@ func SubscribeDevice(ctx context.Context, userID int64, sessionID string, in *Ne
 	want := sender.subscription(userID, sessionID, in.Token, in.Label)
 
 	s := db.NewSession()
-	theirs, err := s.Where("endpoint_hash = ? AND user_id = ?", want.EndpointHash, userID).Exist(&Subscription{})
+	// Theirs through this project: one made through a project the server
+	// had before is not known to reach the app, and is shown again.
+	theirs, err := s.Where("endpoint_hash = ? AND user_id = ? AND vapid_key = ?", want.EndpointHash, userID, fcmKeyID(sender.project)).Exist(&Subscription{})
 	s.Close()
 	if err != nil {
 		return nil, false, err
@@ -381,7 +383,8 @@ func ConfirmDevice(userID int64, sessionID string, in *DeviceCode) (*Subscriptio
 	// One code, one subscription. Spent after the save: sent twice at the
 	// same moment, it saves the same subscription twice, which is one.
 	if err := keyvalue.Del(awaitedKey(userID, sessionID)); err != nil {
-		return nil, err
+		// The subscription is saved all the same, and the code runs out by itself.
+		log.Warningf("[Cria push] A used code of user %d could not be removed: %s", userID, err)
 	}
 	return sub, nil
 }

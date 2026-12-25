@@ -371,6 +371,16 @@ func TestDeviceEndsWithTheServersProject(t *testing.T) {
 	assert.Equal(t, push.KindWeb, listed[0].Kind)
 	device(t, f, owner, "token-new-project")
 
+	// The old project's token is the owner's still, until the sweep. Said
+	// again, it is not taken at its word: the new project sends it a code.
+	push.AllowConfirm(owner)
+	sub, pending, err := push.SubscribeDevice(context.Background(), owner, sessionOf(owner), &push.NewDevice{Token: "token-old-project"})
+	require.NoError(t, err)
+	assert.True(t, pending)
+	assert.Nil(t, sub)
+	codes := f.Codes(t, "token-old-project")
+	assert.Equal(t, "/v1/projects/cria-new/messages:send", codes[len(codes)-1].Path)
+
 	push.SweepIsDue()
 	notifyAbout(t, 1)
 	sent := f.Pushes(t)
