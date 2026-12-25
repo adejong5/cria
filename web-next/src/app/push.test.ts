@@ -35,7 +35,11 @@ describe('turning notifications on in the app', () => {
 	it('waits for the native part to say that the server\'s code was sent back', async () => {
 		const {native, say, remove} = phone({asked: 'code-sent'}, [{...OFF, permission: 'granted'}, ON])
 		// Never over by itself: only the native part's word ends the wait.
-		const push = appPush(native, OFF, () => new Promise(() => undefined))
+		let stopped: AbortSignal | undefined
+		const push = appPush(native, OFF, (_, signal) => {
+			stopped = signal
+			return new Promise(() => undefined)
+		})
 		const turned = push.turnOn('cria-example')
 		await vi.waitFor(() => expect(native.pushState).toHaveBeenCalledTimes(1))
 		// Other news is not it.
@@ -46,6 +50,8 @@ describe('turning notifications on in the app', () => {
 		await expect(turned).resolves.toBe('on')
 		expect(push.state().endpoint).toBe('hash-of-the-token')
 		await vi.waitFor(() => expect(remove).toHaveBeenCalledTimes(1))
+		// The wait's timer is told that nobody waits for it any more.
+		expect(stopped?.aborted).toBe(true)
 	})
 
 	it('is on at once when the code was sent back before anyone listened', async () => {

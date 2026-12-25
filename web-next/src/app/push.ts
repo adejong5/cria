@@ -71,11 +71,15 @@ export interface AppPush {
 	listen(hear: (news: unknown) => void): () => void
 }
 
-function pause(ms: number): Promise<void> {
-	return new Promise(resolve => setTimeout(resolve, ms))
+/** Over after so long, or never once `stopped` says nobody waits for it any more: its timer is taken down then. */
+function pause(ms: number, stopped: AbortSignal): Promise<void> {
+	return new Promise(resolve => {
+		const timer = setTimeout(resolve, ms)
+		stopped.addEventListener('abort', () => clearTimeout(timer), {once: true})
+	})
 }
 
-export function appPush(native: NativePush, first: PushState, wait: (ms: number) => Promise<void> = pause): AppPush {
+export function appPush(native: NativePush, first: PushState, wait: (ms: number, stopped: AbortSignal) => Promise<void> = pause): AppPush {
 	let state = first
 	const keep = (next: PushState): PushState => {
 		const {available, project, permission, on, endpoint} = next
@@ -94,6 +98,7 @@ export function appPush(native: NativePush, first: PushState, wait: (ms: number)
 		const subscribed = new Promise<void>(resolve => {
 			heard = resolve
 		})
+		const waiting = new AbortController()
 		const listening = native.addListener('news', news => {
 			if (typeof news === 'object' && news !== null && (news as {type?: unknown}).type === 'cria.subscribed') {
 				heard()
@@ -105,9 +110,11 @@ export function appPush(native: NativePush, first: PushState, wait: (ms: number)
 			if ((await look()).on) {
 				return true
 			}
-			await Promise.race([subscribed, wait(CODE_WAIT)])
+			await Promise.race([subscribed, wait(CODE_WAIT, waiting.signal)])
 			return (await look()).on
 		} finally {
+			// The wait is over, whichever way: its timer doesn't run on.
+			waiting.abort()
 			void listening.then(handle => handle.remove()).catch(() => undefined)
 		}
 	}

@@ -37,6 +37,13 @@ final class Pushes {
         return name.isEmpty() ? "Android" : name;
     }
 
+    /**
+     * Held while the server is asked (subscribe, confirm), one at a time:
+     * the pages and Firebase may both ask. What is kept (PushStore) is
+     * changed under the lock of this class, by them and by leave.
+     */
+    private static final Object ASKING = new Object();
+
     /** Bytes as hex, in lower case. */
     static String hex(byte[] bytes) {
         StringBuilder hex = new StringBuilder();
@@ -72,20 +79,37 @@ final class Pushes {
      * Tells the server the app's token. Whether the person wants
      * notifications on this phone is for whoever calls to know: the pages
      * when they turn them on, and Firebase's new token only when they are
-     * wanted (MessagingService). One at a time: both may ask.
+     * wanted (MessagingService). A phone that doesn't want them, or stops
+     * wanting them meanwhile, has nothing told or kept.
      */
-    static synchronized CriaApi.Subscribing subscribe(Context context, String token) {
+    static CriaApi.Subscribing subscribe(Context context, String token) {
         PushStore store = new PushStore(context);
-        store.setToken(token);
-        CriaApi api = new CriaApi(Sessions.of(context), Sessions.http());
-        CriaApi.Subscribing how = api.subscribe(token, label());
-        if (how == CriaApi.Subscribing.ON) {
-            store.setSubscribed(token);
-        } else if (!token.equals(store.subscribed())) {
-            // The server has no subscription for this token yet.
-            store.setSubscribed(null);
+        synchronized (ASKING) {
+            synchronized (Pushes.class) {
+                if (!store.wanted()) {
+                    // Turned off, or signed out, since this was asked for.
+                    return CriaApi.Subscribing.FAILED;
+                }
+                store.setToken(token);
+            }
+            CriaApi api = new CriaApi(Sessions.of(context), Sessions.http());
+            CriaApi.Subscribing how = api.subscribe(token, label());
+            synchronized (Pushes.class) {
+                // The phone left while the server was asked: what leave
+                // cleared stays cleared, and the token it gave back to
+                // Firebase is not kept as subscribed.
+                if (!store.wanted() || !token.equals(store.token())) {
+                    return how;
+                }
+                if (how == CriaApi.Subscribing.ON) {
+                    store.setSubscribed(token);
+                } else if (!token.equals(store.subscribed())) {
+                    // The server has no subscription for this token yet.
+                    store.setSubscribed(null);
+                }
+            }
+            return how;
         }
-        return how;
     }
 
     /**
@@ -97,10 +121,16 @@ final class Pushes {
      */
     static void leave(Context context) {
         PushStore store = new PushStore(context);
-        boolean had = store.wanted() || store.token() != null;
-        store.setWanted(false);
-        store.setSubscribed(null);
-        store.setToken(null);
+        boolean had;
+        // With the lock of what is kept, and not the one of asking the
+        // server: leaving doesn't wait for a request that is under way,
+        // and that request keeps nothing once the phone has left.
+        synchronized (Pushes.class) {
+            had = store.wanted() || store.token() != null;
+            store.setWanted(false);
+            store.setSubscribed(null);
+            store.setToken(null);
+        }
         Notes.clear(context);
         // An app that never had notifications on has no token to give back,
         // and Firebase is not asked for anything.
@@ -117,15 +147,27 @@ final class Pushes {
      * server takes it only from the person and the sign-in that asked for
      * it, so a code someone else had sent to this phone subscribes nothing.
      */
-    static synchronized void confirm(Context context, PushMessage message) {
+    static void confirm(Context context, PushMessage message) {
         PushStore store = new PushStore(context);
-        String token = store.token();
-        if (!store.wanted() || token == null || message.code.isEmpty()) {
-            return;
-        }
-        CriaApi api = new CriaApi(Sessions.of(context), Sessions.http());
-        if (api.confirm(token, message.code) == CriaApi.Outcome.OK) {
-            store.setSubscribed(token);
+        synchronized (ASKING) {
+            String token;
+            synchronized (Pushes.class) {
+                token = store.token();
+                if (!store.wanted() || token == null || message.code.isEmpty()) {
+                    return;
+                }
+            }
+            CriaApi api = new CriaApi(Sessions.of(context), Sessions.http());
+            if (api.confirm(token, message.code) != CriaApi.Outcome.OK) {
+                return;
+            }
+            synchronized (Pushes.class) {
+                // As in subscribe: nothing is kept for a phone that left meanwhile.
+                if (!store.wanted() || !token.equals(store.token())) {
+                    return;
+                }
+                store.setSubscribed(token);
+            }
             NativePlugin.subscribed();
         }
     }
