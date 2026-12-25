@@ -11,10 +11,23 @@ import java.util.Map;
  */
 final class PrefsStore implements SessionStore {
 
+    private static final String FILE = "cria.session";
+
+    private final Context context;
     private final SharedPreferences prefs;
 
     PrefsStore(Context context) {
-        prefs = context.getApplicationContext().getSharedPreferences("cria.session", Context.MODE_PRIVATE);
+        this.context = context.getApplicationContext();
+        prefs = this.context.getSharedPreferences(FILE, Context.MODE_PRIVATE);
+    }
+
+    @Override
+    public void wipe() throws NotKept {
+        // Emptied, and where even that can't be written, the file itself
+        // is removed: that needs no room on the phone's storage.
+        if (!prefs.edit().clear().commit() && !context.deleteSharedPreferences(FILE)) {
+            throw new NotKept();
+        }
     }
 
     @Override

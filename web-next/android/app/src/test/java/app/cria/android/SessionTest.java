@@ -29,6 +29,16 @@ public class SessionTest {
         final Map<String, String> kept = new HashMap<>();
         /** Whether writing fails, as a phone's storage can. */
         boolean fails;
+        /** Whether even removing everything fails. */
+        boolean wipeFails;
+
+        @Override
+        public synchronized void wipe() throws NotKept {
+            if (wipeFails) {
+                throw new NotKept();
+            }
+            kept.clear();
+        }
 
         @Override
         public synchronized String get(String name) {
@@ -259,9 +269,24 @@ public class SessionTest {
         server.enqueue(tokens("access-1", "second", 600));
         store.fails = true;
         assertThrows(SessionStore.NotKept.class, session::access);
-        assertThrows(SessionStore.NotKept.class, session::end);
         store.fails = false;
         assertEquals("first", store.get("refresh"));
+    }
+
+    @Test
+    public void aSignInThatEndedIsGoneEvenWhenWritingFails() throws Exception {
+        session.begin(address(), "first");
+        store.fails = true;
+        session.end();
+        store.fails = false;
+        assertNull(store.get("refresh"));
+        assertThrows(Session.SignedOut.class, session::access);
+
+        // Only when nothing at all can be done is it said, for the page to try again.
+        session.begin(address(), "second");
+        store.fails = true;
+        store.wipeFails = true;
+        assertThrows(SessionStore.NotKept.class, session::end);
     }
 
     @Test

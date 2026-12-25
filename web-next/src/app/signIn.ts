@@ -207,6 +207,8 @@ const onDevice: Keeper = {
 }
 
 let keeper = onDevice
+/** Done once a sign-in an earlier version kept in the page has been handed to the keeper. */
+let moved: Promise<void> = Promise.resolve()
 
 /**
  * Continues the sign-in: a new token from whoever keeps what continues it.
@@ -217,6 +219,7 @@ let keeper = onDevice
  */
 async function continueSignIn(): Promise<string | null> {
 	const server = serverAddress()
+	await moved
 	const next = await keeper.next(server)
 	// The app turned to another server while this was on its way.
 	return serverAddress() === server ? next : null
@@ -240,10 +243,19 @@ export function forgetSignIn(): void {
  */
 export function setupAppSignIn(keptBy: Keeper = onDevice): void {
 	keeper = keptBy
+	moved = Promise.resolve()
 	if (keptBy !== onDevice) {
 		// Someone else keeps it: what an earlier build left in the page's
-		// own storage would still continue a sign-in, and is removed.
-		keep(REFRESH_KEY, null)
+		// own storage would still continue a sign-in. It is handed over, so
+		// that the person stays signed in, and is not left here either way.
+		const left = refreshKept()
+		if (left === null) {
+			keep(REFRESH_KEY, null)
+		} else {
+			moved = keptBy.began(left.server, left.token)
+				.catch((error: unknown) => console.error('The sign-in of an earlier version could not be moved', error))
+				.finally(() => keep(REFRESH_KEY, null))
+		}
 	}
 	renewWith(continueSignIn)
 	const {signedIn} = useSession()

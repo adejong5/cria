@@ -95,16 +95,49 @@ describe('a sign-in the app\'s native part keeps', () => {
 		expect(calls.at(-1)).toEqual(['end'])
 	})
 
-	it('says so when the native part can\'t forget it, and goes on', async () => {
+	it('tries again when the native part can\'t forget it, then says so and goes on', async () => {
 		const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined)
-		const native = {...aNative(() => Promise.resolve(null)).native, end: () => Promise.reject(new Error('no'))}
-		nativeKeeper(native).forget()
+		let tried = 0
+		const native = {...aNative(() => Promise.resolve(null)).native, end: () => {
+			tried++
+			return Promise.reject(new Error('no'))
+		}}
+		nativeKeeper(native, () => Promise.resolve()).forget()
 		await vi.waitFor(() => expect(logged).toHaveBeenCalled())
+		expect(tried).toBe(3)
 		logged.mockRestore()
 	})
 
-	it('removes what an earlier build kept in the page\'s own storage', () => {
+	it('forgets it at the second try, and says nothing', async () => {
+		const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+		let tried = 0
+		const native = {...aNative(() => Promise.resolve(null)).native, end: () => ++tried === 1 ? Promise.reject(new Error('no')) : Promise.resolve()}
+		nativeKeeper(native, () => Promise.resolve()).forget()
+		await vi.waitFor(() => expect(tried).toBe(2))
+		expect(logged).not.toHaveBeenCalled()
+		logged.mockRestore()
+	})
+
+	it('hands what an earlier build kept in the page to the native part, and leaves none of it', async () => {
 		localStorage.setItem('cria.refresh', JSON.stringify({server: SERVER, token: 'left-behind'}))
+		const {native, calls} = aNative(() => Promise.resolve(null))
+		setupAppSignIn(nativeKeeper(native))
+		expect(calls).toEqual([['begin', {server: SERVER, refresh: 'left-behind'}]])
+		await vi.waitFor(() => expect(localStorage.getItem('cria.refresh')).toBeNull())
+	})
+
+	it('leaves none of it either when the native part does not take it', async () => {
+		const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+		localStorage.setItem('cria.refresh', JSON.stringify({server: SERVER, token: 'left-behind'}))
+		const native = {...aNative(() => Promise.resolve(null)).native, begin: () => Promise.reject(new Error('no'))}
+		setupAppSignIn(nativeKeeper(native))
+		await vi.waitFor(() => expect(localStorage.getItem('cria.refresh')).toBeNull())
+		expect(logged).toHaveBeenCalled()
+		logged.mockRestore()
+	})
+
+	it('removes what is there and is no sign-in', () => {
+		localStorage.setItem('cria.refresh', 'not a sign-in')
 		setupAppSignIn(nativeKeeper(aNative(() => Promise.resolve(null)).native))
 		expect(localStorage.getItem('cria.refresh')).toBeNull()
 	})

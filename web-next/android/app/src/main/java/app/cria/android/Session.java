@@ -81,7 +81,13 @@ public final class Session {
         values.put(REFRESH, null);
         values.put(ACCESS, null);
         values.put(EXPIRES, null);
-        store.set(values);
+        try {
+            store.set(values);
+        } catch (SessionStore.NotKept e) {
+            // A sign-in that was ended may not come back when the app
+            // starts again: it goes by whatever means are left.
+            store.wipe();
+        }
     }
 
     /** Whether a server's address is one a request can go to: http or https, as the pages keep it. */

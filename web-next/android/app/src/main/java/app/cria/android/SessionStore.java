@@ -15,4 +15,11 @@ public interface SessionStore {
 
     /** Keeps the values, all at once. A null value forgets its name. Throws NotKept when they are not written. */
     void set(java.util.Map<String, String> values) throws NotKept;
+
+    /**
+     * Forgets everything, by whatever means the storage has left: for a
+     * sign-in that has to go when writing failed. Throws NotKept when
+     * that fails too.
+     */
+    void wipe() throws NotKept;
 }
