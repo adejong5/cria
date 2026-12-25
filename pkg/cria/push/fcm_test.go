@@ -304,12 +304,19 @@ func TestSubscribeDevice(t *testing.T) {
 
 	t.Run("a code that could not be sent says so, and can be asked for again", func(t *testing.T) {
 		var away *push.ErrFirebaseAway
-		for _, how := range []string{"busy", "no such project", "something in between", "bad message"} {
+		push.AllowConfirm()
+		// More failures than one person may have codes sent to one phone:
+		// a code that never got there counts against nothing but the wait.
+		for _, how := range []string{"busy", "no such project", "something in between", "bad message", "busy"} {
 			f.Refuses("token-9", how)
-			push.AllowConfirm()
 			_, _, err := push.SubscribeDevice(context.Background(), owner, sessionOf(owner), &push.NewDevice{Token: "token-9"})
 			require.ErrorAs(t, err, &away, how)
+			push.TenSecondsLater(owner)
 		}
+		f.Refuses("token-9", "")
+		_, pending, err := push.SubscribeDevice(context.Background(), owner, sessionOf(owner), &push.NewDevice{Token: "token-9"})
+		require.NoError(t, err)
+		assert.True(t, pending)
 	})
 
 	t.Run("is not a browser's: that takes the VAPID keys", func(t *testing.T) {

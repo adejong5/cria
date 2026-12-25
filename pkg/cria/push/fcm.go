@@ -345,12 +345,26 @@ func SubscribeDevice(ctx context.Context, userID int64, sessionID string, in *Ne
 	case err == nil && status >= 200 && status <= 299:
 		return nil, true, nil
 	case err == nil && status == http.StatusGone:
-		_ = keyvalue.Del(awaitedKey(userID, sessionID))
+		codeNotSent(userID, sessionID, want.EndpointHash)
 		return nil, false, &ErrInvalidSubscription{Reason: "Firebase does not know this token for the server's project"}
 	default:
 		log.Warningf("[Cria push] A code for user %d could not be sent: %s", userID, err)
 	}
+	codeNotSent(userID, sessionID, want.EndpointHash)
 	return nil, false, &ErrFirebaseAway{}
+}
+
+// codeNotSent undoes awaitCode for a code that never reached the phone:
+// nothing waits for it, and it counts against no phone. The user's own
+// wait of ConfirmEvery stays: it is what keeps a request that fails from
+// being sent to Firebase over and over.
+func codeNotSent(userID int64, sessionID, tokenHash string) {
+	_ = keyvalue.Del(awaitedKey(userID, sessionID))
+	for _, key := range []string{sentToKey(tokenHash, userID), sentToKey(tokenHash, 0)} {
+		if _, err := keyvalue.IncrByWithTTL(key, -1, confirmFor); err != nil {
+			log.Warningf("[Cria push] A count of codes could not be taken back: %s", err)
+		}
+	}
 }
 
 // A limit on codes: how many may be counted under key within the time.
