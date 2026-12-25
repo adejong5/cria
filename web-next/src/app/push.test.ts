@@ -32,20 +32,37 @@ describe('turning notifications on in the app', () => {
 		expect(push.state()).toEqual(ON)
 	})
 
-	it('waits for the server\'s code to be sent back', async () => {
-		const {native} = phone({asked: 'code-sent'}, [{...OFF, permission: 'granted'}, {...OFF, permission: 'granted'}, ON])
-		const push = appPush(native, OFF, noWait)
-		await expect(push.turnOn('cria-example')).resolves.toBe('on')
-		expect(native.pushState).toHaveBeenCalledTimes(3)
+	it('waits for the native part to say that the server\'s code was sent back', async () => {
+		const {native, say, remove} = phone({asked: 'code-sent'}, [{...OFF, permission: 'granted'}, ON])
+		// Never over by itself: only the native part's word ends the wait.
+		const push = appPush(native, OFF, () => new Promise(() => undefined))
+		const turned = push.turnOn('cria-example')
+		await vi.waitFor(() => expect(native.pushState).toHaveBeenCalledTimes(1))
+		// Other news is not it.
+		say({type: 'cria.changed'})
+		await Promise.resolve()
+		expect(native.pushState).toHaveBeenCalledTimes(1)
+		say({type: 'cria.subscribed'})
+		await expect(turned).resolves.toBe('on')
 		expect(push.state().endpoint).toBe('hash-of-the-token')
+		await vi.waitFor(() => expect(remove).toHaveBeenCalledTimes(1))
 	})
 
-	it('says so when the code never comes', async () => {
+	it('is on at once when the code was sent back before anyone listened', async () => {
+		const {native} = phone({asked: 'code-sent'}, [ON])
+		const push = appPush(native, OFF, () => new Promise(() => undefined))
+		await expect(push.turnOn('cria-example')).resolves.toBe('on')
+	})
+
+	it('says so when the code never comes, and leaves nothing half on', async () => {
 		const {native} = phone({asked: 'code-sent'}, [{...OFF, permission: 'granted'}])
 		const waited: number[] = []
 		const push = appPush(native, OFF, async ms => void waited.push(ms))
 		await expect(push.turnOn('cria-example')).rejects.toThrow('didn\'t reach this phone')
-		expect(waited.reduce((sum, ms) => sum + ms, 0)).toBe(CODE_WAIT)
+		expect(waited).toEqual([CODE_WAIT])
+		// A code that comes late finds a phone that doesn't want it.
+		expect(native.pushOff).toHaveBeenCalledTimes(1)
+		expect(push.state().on).toBe(false)
 	})
 
 	it('tells a no from a question that wasn\'t answered', async () => {

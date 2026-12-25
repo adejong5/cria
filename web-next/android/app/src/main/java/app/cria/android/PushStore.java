@@ -27,12 +27,21 @@ final class PushStore {
      * the app a link too, and this tells its links from the app's own.
      */
     String tapKey() {
+        // One at a time, whichever store asks: the first push and a tap
+        // may ask at once, and must come to the same key.
+        synchronized (PushStore.class) {
+            return madeOnce();
+        }
+    }
+
+    private String madeOnce() {
         String key = prefs.getString("tap-key", null);
         if (key == null) {
             byte[] random = new byte[16];
             new java.security.SecureRandom().nextBytes(random);
             key = Pushes.hex(random);
-            prefs.edit().putString("tap-key", key).apply();
+            // Written before it is used: a link that carries it is checked against what is kept.
+            prefs.edit().putString("tap-key", key).commit();
         }
         return key;
     }

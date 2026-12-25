@@ -167,7 +167,7 @@ public class NativePlugin extends Plugin {
         }
     }
 
-    private JSObject pushState() {
+    private JSObject currentPushState() {
         PushStore store = new PushStore(getContext());
         String token = store.token();
         JSObject state = new JSObject();
@@ -186,7 +186,7 @@ public class NativePlugin extends Plugin {
     /** How notifications stand on this phone. */
     @PluginMethod
     public void pushState(PluginCall call) {
-        call.resolve(pushState());
+        call.resolve(currentPushState());
     }
 
     /**
@@ -199,7 +199,7 @@ public class NativePlugin extends Plugin {
     @PluginMethod
     public void pushOn(PluginCall call) {
         if (!Pushes.available(getContext())) {
-            call.resolve(pushState());
+            call.resolve(currentPushState());
             return;
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && getPermissionState(NOTIFICATIONS) != PermissionState.GRANTED) {
@@ -210,7 +210,7 @@ public class NativePlugin extends Plugin {
         // notifications off in Android's settings, and nothing is turned
         // on here that Android would not show.
         if (!"granted".equals(permission())) {
-            call.resolve(pushState());
+            call.resolve(currentPushState());
             return;
         }
         turnOn(call);
@@ -221,7 +221,7 @@ public class NativePlugin extends Plugin {
         if (getPermissionState(NOTIFICATIONS) == PermissionState.GRANTED) {
             turnOn(call);
         } else {
-            call.resolve(pushState());
+            call.resolve(currentPushState());
         }
     }
 
@@ -241,8 +241,12 @@ public class NativePlugin extends Plugin {
                 messaging.setAutoInitEnabled(true);
                 String token = Tasks.await(messaging.getToken(), 15, TimeUnit.SECONDS);
                 asked = saidBy(Pushes.subscribe(context, token));
-            } catch (ExecutionException | TimeoutException | InterruptedException e) {
+            } catch (ExecutionException | TimeoutException e) {
                 // Firebase gave no token: no Google services on the phone, or no connection.
+                asked = "failed";
+            } catch (InterruptedException e) {
+                // Whoever interrupted the thread still finds it interrupted.
+                Thread.currentThread().interrupt();
                 asked = "failed";
             }
             if (!before && !"on".equals(asked) && !"code-sent".equals(asked)) {
@@ -250,7 +254,7 @@ public class NativePlugin extends Plugin {
                 // token is not sent to the server behind the person's back.
                 Pushes.leave(context);
             }
-            JSObject state = pushState();
+            JSObject state = currentPushState();
             state.put("asked", asked);
             call.resolve(state);
         });
@@ -280,7 +284,7 @@ public class NativePlugin extends Plugin {
     public void pushOff(PluginCall call) {
         Context context = getContext();
         Pushes.leave(context);
-        call.resolve(pushState());
+        call.resolve(currentPushState());
     }
 
     /**
@@ -326,15 +330,29 @@ public class NativePlugin extends Plugin {
      * snoozed from a notification.
      */
     static void changed(long task) {
-        NativePlugin plugin = open;
-        if (plugin == null) {
-            return;
-        }
         JSObject news = new JSObject();
         news.put("type", "cria.changed");
         if (task != 0) {
             news.put("task", task);
         }
-        plugin.notifyListeners("news", news);
+        tell(news);
+    }
+
+    /**
+     * Tells the pages that the server has this app's subscription now: the
+     * code it sent was sent back. The page that turned notifications on
+     * waits for this (src/app/push.ts).
+     */
+    static void subscribed() {
+        JSObject news = new JSObject();
+        news.put("type", "cria.subscribed");
+        tell(news);
+    }
+
+    private static void tell(JSObject news) {
+        NativePlugin plugin = open;
+        if (plugin != null) {
+            plugin.notifyListeners("news", news);
+        }
     }
 }

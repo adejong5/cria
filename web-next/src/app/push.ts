@@ -40,9 +40,8 @@ export interface NativePush {
 	addListener(name: 'news', hear: (news: unknown) => void): Promise<{remove: () => Promise<void>}>
 }
 
-/** How long the server's code may take to come back through Firebase, and how often it is looked for. */
+/** How long the server's code may take to come back through Firebase. */
 export const CODE_WAIT = 20_000
-const CODE_LOOK_EVERY = 500
 
 /** How turning notifications on in the app ended. */
 export type AppTurnedOn = 'on' | 'denied' | 'unanswered'
@@ -90,13 +89,27 @@ export function appPush(native: NativePush, first: PushState, wait: (ms: number)
 
 	/** The server sent a code to the app, which the native part sends back: until that is done. */
 	async function confirmed(): Promise<boolean> {
-		for (let waited = 0; waited < CODE_WAIT; waited += CODE_LOOK_EVERY) {
-			await wait(CODE_LOOK_EVERY)
+		// The native part says when it is (NativePlugin.subscribed).
+		let heard: () => void = () => undefined
+		const subscribed = new Promise<void>(resolve => {
+			heard = resolve
+		})
+		const listening = native.addListener('news', news => {
+			if (typeof news === 'object' && news !== null && (news as {type?: unknown}).type === 'cria.subscribed') {
+				heard()
+			}
+		})
+		try {
+			await listening
+			// It may have been done before anyone listened.
 			if ((await look()).on) {
 				return true
 			}
+			await Promise.race([subscribed, wait(CODE_WAIT)])
+			return (await look()).on
+		} finally {
+			void listening.then(handle => handle.remove()).catch(() => undefined)
 		}
-		return false
 	}
 
 	return {
@@ -119,6 +132,9 @@ export function appPush(native: NativePush, first: PushState, wait: (ms: number)
 					if (await confirmed()) {
 						return 'on'
 					}
+					// Not turned on, so not left half on either: a code that
+					// comes late subscribes nothing behind the person's back.
+					keep(await native.pushOff())
 					throw new NotTurnedOn('The server\'s check didn\'t reach this phone. Check its connection, and try again in a moment.')
 				case 'not-set-up':
 					throw new NotTurnedOn('This server isn\'t set up to send notifications to this app.')

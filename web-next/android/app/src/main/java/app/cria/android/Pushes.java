@@ -111,6 +111,7 @@ final class Pushes {
         CriaApi api = new CriaApi(Sessions.of(context), Sessions.http());
         if (api.confirm(token, message.code) == CriaApi.Outcome.OK) {
             store.setSubscribed(token);
+            NativePlugin.subscribed();
         }
     }
 }

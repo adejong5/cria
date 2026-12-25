@@ -7,6 +7,7 @@ import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
+import android.os.Build;
 
 /**
  * The notifications the app shows, drawn from a push by the app itself:
@@ -82,7 +83,13 @@ final class Notes {
         }
         for (String button : message.buttons) {
             String says = PushMessage.DONE.equals(button) ? "Done" : "Snooze";
-            note.addAction(new Notification.Action.Builder(null, says, presses(context, message.tag(), button, json)).build());
+            Notification.Action.Builder action = new Notification.Action.Builder(null, says, presses(context, message.tag(), button, json));
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                // Not from a locked phone: the buttons change the person's
+                // tasks, and whoever holds the phone is asked to unlock it.
+                action.setAuthenticationRequired(true);
+            }
+            note.addAction(action.build());
         }
         context.getSystemService(NotificationManager.class).notify(message.tag(), 0, note.build());
     }
