@@ -136,7 +136,8 @@ export function appPush(native: NativePush, first: PushState, wait: (ms: number,
 				case 'on':
 					return 'on'
 				case 'code-sent':
-					if (await confirmed()) {
+					// Not known to be on when the native part can't be asked, either.
+					if (await confirmed().catch(() => false)) {
 						return 'on'
 					}
 					// Not turned on, so not left half on either: a code that

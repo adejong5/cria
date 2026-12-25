@@ -54,6 +54,15 @@ describe('turning notifications on in the app', () => {
 		expect(stopped?.aborted).toBe(true)
 	})
 
+	it('is not left half on when the native part can\'t be listened to', async () => {
+		const {native} = phone({asked: 'code-sent'})
+		native.addListener.mockRejectedValueOnce(new Error('no bridge'))
+		const push = appPush(native, OFF, noWait)
+		await expect(push.turnOn('cria-example')).rejects.toThrow('didn\'t reach this phone')
+		expect(native.pushOff).toHaveBeenCalledTimes(1)
+		expect(push.state().on).toBe(false)
+	})
+
 	it('is on at once when the code was sent back before anyone listened', async () => {
 		const {native} = phone({asked: 'code-sent'}, [ON])
 		const push = appPush(native, OFF, () => new Promise(() => undefined))

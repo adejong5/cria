@@ -64,6 +64,12 @@ public class PushStepsTest {
     private Memory store;
     private AtomicInteger said;
     private PushSteps steps;
+    private int signingIn;
+
+    /** How many requests the steps made: those since the sign-in's own, in setUp. */
+    private int asked() {
+        return server.getRequestCount() - signingIn;
+    }
 
     private static MockResponse answer(int code, String body) {
         return new MockResponse.Builder().code(code).body(body).build();
@@ -80,6 +86,8 @@ public class PushStepsTest {
         server.enqueue(answer(200, "{\"access_token\":\"" + SessionTest.tokenOf(2) + "\",\"expires_in\":600,\"refresh_token\":\"second\"}"));
         session.access();
         server.takeRequest();
+
+        signingIn = server.getRequestCount();
 
         store = new Memory();
         said = new AtomicInteger();
@@ -137,7 +145,7 @@ public class PushStepsTest {
         store.setToken("token-1");
         steps.confirm("c0de");
         steps.newToken("token-2");
-        assertEquals(0, server.getRequestCount() - 1);
+        assertEquals(0, asked());
         assertNull(store.subscribed());
         // A token that came unasked is not kept either.
         assertEquals("token-1", store.token());
@@ -208,18 +216,18 @@ public class PushStepsTest {
         // whoever turned them on tells the server, once.
         steps.want();
         steps.newToken("token-1");
-        assertEquals(1, server.getRequestCount());
+        assertEquals(0, asked());
         assertEquals("token-1", store.token());
 
         // The same one again changes nothing.
         store.setSubscribed("token-1");
         steps.newToken("token-1");
-        assertEquals(1, server.getRequestCount());
+        assertEquals(0, asked());
 
         // One that takes its place is told.
         server.enqueue(answer(200, "{\"subscribed\":true}"));
         steps.newToken("token-2");
-        assertEquals(2, server.getRequestCount());
+        assertEquals(1, asked());
         assertEquals("token-2", steps.on());
 
         assertTrue(PushSteps.replaces("old", "new"));
