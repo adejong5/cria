@@ -65,6 +65,9 @@ type Message struct {
 	// Actions are the buttons to show: "done" and "snooze" on a reminder.
 	// The apps write their labels.
 	Actions []string `json:"actions,omitempty"`
+	// Code is what the Android app sends back to show that a registration
+	// token is its own (TypeConfirm), and in no other message.
+	Code string `json:"code,omitempty"`
 }
 
 // TypeTest is the type of a test push.
@@ -437,7 +440,7 @@ func deliver(subs []*Subscription, m *Message) ([]outcome, error) {
 			var status int
 			var err error
 			if sub.Kind == KindFCM {
-				status, err = sendFCM(firebase, payload, sub, urgent)
+				status, err = sendFCM(firebase, payload, sub, urgent, timeToLive)
 			} else {
 				// Its own copy: the library pads the message in place.
 				status, err = sendOne(bytes.Clone(payload), sub, options)

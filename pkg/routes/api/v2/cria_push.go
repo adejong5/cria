@@ -59,6 +59,21 @@ type criaPushSubscribeDeviceInput struct {
 	Body criaPushNewDevice
 }
 
+type criaPushDeviceCode struct {
+	push.DeviceCode
+}
+
+type criaPushConfirmDeviceInput struct {
+	Body criaPushDeviceCode
+}
+
+type criaPushDeviceAnswer struct {
+	Body struct {
+		Subscribed   bool                  `json:"subscribed" doc:"Whether the app is subscribed now. False when the server first has to see that the token is the app's own: it has sent a code to the token, to send back with the confirm route."`
+		Subscription *criaPushSubscription `json:"subscription,omitempty" doc:"The subscription, when subscribed."`
+	}
+}
+
 type criaPushTestResult struct {
 	push.Result
 }
@@ -127,13 +142,22 @@ func RegisterCriaPushRoutes(api huma.API) {
 		Tags:        tags,
 	}, criaPushSubscribe)
 	Register(api, huma.Operation{
-		OperationID: "cria-push-devices-create",
-		Summary:     "Subscribe the Android app",
-		Description: "Saves the registration token the Android app got from Firebase Cloud Messaging, so that this installation of the app gets your notifications. As with a browser, the subscription belongs to the login session of this request and ends with it, so an API token answers 403. A token is one installation of the app. One the server already has under another user moves to you only once the login session it was stored in has ended, as signing out of the app does; until then this answers 409. Send the token again whenever Firebase gives the app a new one. It shows in the list of subscriptions with kind \"fcm\", its endpoint the SHA-256 (hex) of the token, and is removed like any other. Answers 503 while the server has no Firebase project (see fcm_project of the push key).",
-		Method:      http.MethodPost,
-		Path:        "/push/devices",
-		Tags:        tags,
+		OperationID:   "cria-push-devices-create",
+		Summary:       "Subscribe the Android app",
+		Description:   "Begins subscribing the Android app with the registration token it got from Firebase Cloud Messaging. A token is one installation of the app, and saying it proves nothing, so the server sends a code to the token through Firebase (a data message of type \"cria.confirm\"), answers with subscribed false, and the app sends the code back with the confirm route. A token that is your subscription already needs no code: it is updated and returned with subscribed true, so send the token again whenever the app starts or Firebase gives it a new one. As with a browser, the subscription belongs to the login session of this request and ends with it, so an API token answers 403. Answers 503 while the server has no Firebase project (see fcm_project of the push key), 422 for a token Firebase does not know for that project, 502 when the code could not be sent, and 429 when a code was sent in the last " + strconv.Itoa(int(push.ConfirmEvery.Seconds())) + " seconds.",
+		Method:        http.MethodPost,
+		Path:          "/push/devices",
+		Tags:          tags,
+		DefaultStatus: http.StatusOK,
 	}, criaPushSubscribeDevice)
+	Register(api, huma.Operation{
+		OperationID: "cria-push-devices-confirm",
+		Summary:     "Confirm the Android app's token",
+		Description: "Saves the subscription begun with the subscribe route, when the code is the one the server sent to the token and the request comes in the same login session. A token that was someone else's subscription moves to you then, as the phone did. It shows in the list of subscriptions with kind \"fcm\", its endpoint the SHA-256 (hex) of the token, and is removed like any other. A code is good once, for ten minutes; anything else answers 422.",
+		Method:      http.MethodPost,
+		Path:        "/push/devices/confirm",
+		Tags:        tags,
+	}, criaPushConfirmDevice)
 	Register(api, huma.Operation{
 		OperationID: "cria-push-subscriptions-delete",
 		Summary:     "Unsubscribe a browser or an app",
@@ -211,29 +235,44 @@ func criaPushSubscribe(ctx context.Context, in *criaPushSubscribeInput) (*single
 	if err != nil {
 		return nil, err
 	}
-	// The login session of the request: empty for an API token.
-	var session string
-	if ec := humabridge.EchoContextFrom(ctx); ec != nil {
-		session = auth.SessionIDFromContext(ec)
-	}
-	sub, err := push.Subscribe(u.ID, session, &in.Body.NewSubscription)
+	sub, err := push.Subscribe(u.ID, criaPushSession(ctx), &in.Body.NewSubscription)
 	if err != nil {
 		return nil, translateDomainError(err)
 	}
 	return &singleBody[criaPushSubscription]{Body: &criaPushSubscription{Subscription: sub.Shown()}}, nil
 }
 
-func criaPushSubscribeDevice(ctx context.Context, in *criaPushSubscribeDeviceInput) (*singleBody[criaPushSubscription], error) {
+// criaPushSession is the login session of the request: empty for an API token.
+func criaPushSession(ctx context.Context) string {
+	if ec := humabridge.EchoContextFrom(ctx); ec != nil {
+		return auth.SessionIDFromContext(ec)
+	}
+	return ""
+}
+
+func criaPushSubscribeDevice(ctx context.Context, in *criaPushSubscribeDeviceInput) (*criaPushDeviceAnswer, error) {
 	u, err := criaUser(ctx)
 	if err != nil {
 		return nil, err
 	}
-	// The login session of the request: empty for an API token.
-	var session string
-	if ec := humabridge.EchoContextFrom(ctx); ec != nil {
-		session = auth.SessionIDFromContext(ec)
+	sub, err := push.SubscribeDevice(u.ID, criaPushSession(ctx), &in.Body.NewDevice)
+	if err != nil {
+		return nil, translateDomainError(err)
 	}
-	sub, err := push.SubscribeDevice(u.ID, session, &in.Body.NewDevice)
+	out := &criaPushDeviceAnswer{}
+	if sub != nil {
+		out.Body.Subscribed = true
+		out.Body.Subscription = &criaPushSubscription{Subscription: sub.Shown()}
+	}
+	return out, nil
+}
+
+func criaPushConfirmDevice(ctx context.Context, in *criaPushConfirmDeviceInput) (*singleBody[criaPushSubscription], error) {
+	u, err := criaUser(ctx)
+	if err != nil {
+		return nil, err
+	}
+	sub, err := push.ConfirmDevice(u.ID, criaPushSession(ctx), &in.Body.DeviceCode)
 	if err != nil {
 		return nil, translateDomainError(err)
 	}

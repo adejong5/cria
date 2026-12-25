@@ -22,6 +22,7 @@ import (
 	"testing"
 	"time"
 
+	"code.vikunja.io/api/pkg/modules/keyvalue"
 	"code.vikunja.io/api/pkg/notifications"
 	"code.vikunja.io/api/pkg/user"
 )
@@ -81,11 +82,8 @@ func OverdueMessage(event *OverdueEvent) (*Message, error) {
 	return m, err
 }
 
-// UseFirebaseAt sends the Android app's pushes to the server at base, in
-// Firebase's place, for the rest of the test.
-func UseFirebaseAt(t *testing.T, base string) {
-	t.Helper()
-	old := fcmSendURL
-	fcmSendURL = base + "/v1/projects/%s/messages:send"
-	t.Cleanup(func() { fcmSendURL = old })
+// AllowConfirm lets the user ask for a code again at once, and forgets the
+// one they were sent.
+func AllowConfirm(userID int64) {
+	_ = keyvalue.Del(awaitedKey(userID))
 }

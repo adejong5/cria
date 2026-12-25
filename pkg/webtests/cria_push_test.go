@@ -19,19 +19,19 @@ package webtests
 import (
 	"crypto/ecdh"
 	"crypto/rand"
-	"crypto/rsa"
-	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
-	"encoding/pem"
+	"io"
 	"net/http"
-	"os"
-	"path/filepath"
+	"net/http/httptest"
 	"strconv"
+	"sync"
 	"testing"
 	"time"
 
 	"code.vikunja.io/api/pkg/config"
+	"code.vikunja.io/api/pkg/cria/criatest"
+	"code.vikunja.io/api/pkg/cria/push"
 	"code.vikunja.io/api/pkg/db"
 	"code.vikunja.io/api/pkg/models"
 
@@ -252,24 +252,46 @@ func TestCriaTaskSnooze(t *testing.T) {
 }
 
 // criaPushFirebase has the server send through a Firebase project, with a
-// service-account file made for the test. Nothing is sent in these tests.
-func criaPushFirebase(t *testing.T, project string) {
+// stand-in for Firebase that takes every message. It returns the code the
+// server last sent to a token.
+func criaPushFirebase(t *testing.T, project string) (codeFor func(token string) string) {
 	t.Helper()
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
-	require.NoError(t, err)
-	der, err := x509.MarshalPKCS8PrivateKey(key)
-	require.NoError(t, err)
-	file, err := json.Marshal(map[string]string{
-		"type":         "service_account",
-		"project_id":   project,
-		"client_email": "push@" + project + ".iam.gserviceaccount.com",
-		"private_key":  string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})),
-	})
-	require.NoError(t, err)
-	path := filepath.Join(t.TempDir(), "service-account.json")
-	require.NoError(t, os.WriteFile(path, file, 0o600))
-	config.Key("cria.push.fcm.credentialsfile").Set(path)
+	var mu sync.Mutex
+	codes := map[string]string{}
+	firebase := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/token" {
+			_, _ = io.WriteString(w, `{"access_token":"test-access","token_type":"Bearer","expires_in":3600}`)
+			return
+		}
+		var sent struct {
+			Message struct {
+				Token string `json:"token"`
+				Data  struct {
+					Cria string `json:"cria"`
+				} `json:"data"`
+			} `json:"message"`
+		}
+		var inner struct {
+			Type string `json:"type"`
+			Code string `json:"code"`
+		}
+		if json.NewDecoder(r.Body).Decode(&sent) == nil && json.Unmarshal([]byte(sent.Message.Data.Cria), &inner) == nil && inner.Type == "cria.confirm" {
+			mu.Lock()
+			codes[sent.Message.Token] = inner.Code
+			mu.Unlock()
+		}
+		_, _ = io.WriteString(w, `{"name":"projects/x/messages/1"}`)
+	}))
+	t.Cleanup(firebase.Close)
+	push.UseFirebaseAt(t, firebase.URL)
+	config.Key("cria.push.fcm.credentialsfile").Set(criatest.FirebaseCredentials(t, project, firebase.URL+"/token"))
 	t.Cleanup(func() { config.Key("cria.push.fcm.credentialsfile").Set("") })
+	return func(token string) string {
+		mu.Lock()
+		defer mu.Unlock()
+		return codes[token]
+	}
 }
 
 func TestCriaPushDevices(t *testing.T) {
@@ -284,9 +306,11 @@ func TestCriaPushDevices(t *testing.T) {
 		assert.Contains(t, rec.Body.String(), `"fcm_project":""`)
 		rec = humaRequest(t, e, http.MethodPost, "/api/v2/push/devices", `{"token":"token-1"}`, me, "")
 		assert.Equal(t, http.StatusServiceUnavailable, rec.Code, rec.Body.String())
+		rec = humaRequest(t, e, http.MethodPost, "/api/v2/push/devices/confirm", `{"token":"token-1","code":"c"}`, me, "")
+		assert.Equal(t, http.StatusServiceUnavailable, rec.Code, rec.Body.String())
 	})
 
-	criaPushFirebase(t, "cria-test")
+	codeFor := criaPushFirebase(t, "cria-test")
 
 	t.Run("the project is told, the file is not", func(t *testing.T) {
 		rec := humaRequest(t, e, http.MethodGet, "/api/v2/push/key", "", me, "")
@@ -298,8 +322,23 @@ func TestCriaPushDevices(t *testing.T) {
 	})
 
 	var id int64
-	t.Run("subscribe and list", func(t *testing.T) {
+	t.Run("subscribe with the code, and list", func(t *testing.T) {
 		rec := humaRequest(t, e, http.MethodPost, "/api/v2/push/devices", `{"token":"token-1","label":"A phone"}`, me, "")
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		assert.JSONEq(t, `{"subscribed":false}`, criaWithoutSchema(t, rec.Body.Bytes()))
+		code := codeFor("token-1")
+		require.NotEmpty(t, code)
+		assert.NotContains(t, rec.Body.String(), code, "the code goes to the phone, not to whoever asked")
+
+		rec = humaRequest(t, e, http.MethodPost, "/api/v2/push/devices", `{"token":"token-1"}`, me, "")
+		assert.Equal(t, http.StatusTooManyRequests, rec.Code, "one code at a time: "+rec.Body.String())
+
+		rec = humaRequest(t, e, http.MethodPost, "/api/v2/push/devices/confirm", `{"token":"token-1","code":"wrong"}`, me, "")
+		assert.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
+		rec = humaRequest(t, e, http.MethodPost, "/api/v2/push/devices/confirm", `{"token":"token-1","code":"`+code+`"}`, other, "")
+		assert.Equal(t, http.StatusUnprocessableEntity, rec.Code, "someone else with the code: "+rec.Body.String())
+
+		rec = humaRequest(t, e, http.MethodPost, "/api/v2/push/devices/confirm", `{"token":"token-1","code":"`+code+`"}`, me, "")
 		require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 		var sub struct {
 			ID    int64  `json:"id"`
@@ -316,12 +355,15 @@ func TestCriaPushDevices(t *testing.T) {
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 		assert.Contains(t, rec.Body.String(), `"kind":"fcm"`)
 		assert.NotContains(t, rec.Body.String(), `"token-1"`, "the token is never sent back")
-
-		rec = humaRequest(t, e, http.MethodPost, "/api/v2/push/devices", `{"token":"token-1"}`, other, "")
-		assert.Equal(t, http.StatusConflict, rec.Code, "someone else's token is not to be had: "+rec.Body.String())
 		rec = humaRequest(t, e, http.MethodGet, "/api/v2/push/subscriptions", "", other, "")
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 		assert.JSONEq(t, `[]`, rec.Body.String(), "one's own only")
+
+		// The app sends its token again when it starts: no code then.
+		rec = humaRequest(t, e, http.MethodPost, "/api/v2/push/devices", `{"token":"token-1","label":"A phone"}`, me, "")
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		assert.Contains(t, rec.Body.String(), `"subscribed":true`)
+		assert.Contains(t, rec.Body.String(), `"id":`+strconv.FormatInt(id, 10))
 	})
 
 	t.Run("what is not a token is refused", func(t *testing.T) {
@@ -342,5 +384,18 @@ func TestCriaPushDevices(t *testing.T) {
 	t.Run("needs authentication", func(t *testing.T) {
 		rec := humaRequest(t, e, http.MethodPost, "/api/v2/push/devices", `{"token":"token-1"}`, "", "")
 		assert.Equal(t, http.StatusUnauthorized, rec.Code)
+		rec = humaRequest(t, e, http.MethodPost, "/api/v2/push/devices/confirm", `{"token":"token-1","code":"c"}`, "", "")
+		assert.Equal(t, http.StatusUnauthorized, rec.Code)
 	})
+}
+
+// criaWithoutSchema is a JSON object without the "$schema" the API adds.
+func criaWithoutSchema(t *testing.T, body []byte) string {
+	t.Helper()
+	var object map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(body, &object))
+	delete(object, "$schema")
+	out, err := json.Marshal(object)
+	require.NoError(t, err)
+	return string(out)
 }

@@ -19,7 +19,13 @@
 package criatest
 
 import (
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/json"
+	"encoding/pem"
 	"os"
+	"path/filepath"
 	"testing"
 
 	"code.vikunja.io/api/pkg/config"
@@ -53,4 +59,38 @@ func Main(m *testing.M) {
 	events.Fake()
 
 	os.Exit(m.Run())
+}
+
+// FirebaseCredentials writes a service-account file as the Firebase console
+// does, for the project, with a key made for the test, and returns its path
+// (the setting cria.push.fcm.credentialsfile). tokenURI is where the server
+// signs in with it; empty for Google's, which a test must not reach.
+func FirebaseCredentials(t *testing.T, project, tokenURI string) string {
+	t.Helper()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fields := map[string]string{
+		"type":         "service_account",
+		"project_id":   project,
+		"client_email": "push@" + project + ".iam.gserviceaccount.com",
+		"private_key":  string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})),
+	}
+	if tokenURI != "" {
+		fields["token_uri"] = tokenURI
+	}
+	file, err := json.Marshal(fields)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "service-account.json")
+	if err := os.WriteFile(path, file, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
 }

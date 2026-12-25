@@ -19,7 +19,9 @@ package push
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
+	"crypto/subtle"
 	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
@@ -33,10 +35,12 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"code.vikunja.io/api/pkg/config"
 	"code.vikunja.io/api/pkg/db"
 	"code.vikunja.io/api/pkg/log"
+	"code.vikunja.io/api/pkg/modules/keyvalue"
 
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/jwt"
@@ -186,15 +190,68 @@ type NewDevice struct {
 	Label string `json:"label,omitempty" maxLength:"250" doc:"A name for the device, like \"Pixel 9\"."`
 }
 
-// SubscribeDevice saves the Android app's registration token for the user,
-// tied to the login session it was sent in, as Subscribe does for a browser.
+// DeviceCode is what the app sends to show that a token is its own.
+type DeviceCode struct {
+	Token string `json:"token" required:"true" minLength:"1" maxLength:"4096" doc:"The registration token the code was sent to."`
+	Code  string `json:"code" required:"true" minLength:"1" maxLength:"200" doc:"The code from the message of type \"cria.confirm\"."`
+}
+
+// TypeConfirm is the type of the message that carries a code to the app.
+// It is never shown as a notification.
+const TypeConfirm = "cria.confirm"
+
+const (
+	// A code is good for this long: the message is waited for by an app
+	// that is running.
+	confirmFor = 10 * time.Minute
+	// ConfirmEvery is how often one user may ask for a code. Each one makes
+	// the server send a message through Firebase.
+	ConfirmEvery = 10 * time.Second
+)
+
+// awaited is a token a user said is theirs, until the app shows it: one for
+// a user, kept in upstream's key-value store for confirmFor.
+type awaited struct {
+	TokenHash string
+	SessionID string
+	CodeHash  string
+	Label     string
+	Asked     time.Time
+}
+
+func awaitedKey(userID int64) string {
+	return "cria_push_confirm_" + strconv.FormatInt(userID, 10)
+}
+
+func hashOf(text string) string {
+	sum := sha256.Sum256([]byte(text))
+	return hex.EncodeToString(sum[:])
+}
+
+func (sender *fcmSender) subscription(userID int64, sessionID, token, label string) *Subscription {
+	return &Subscription{
+		UserID:       userID,
+		SessionID:    sessionID,
+		VAPIDKey:     fcmKeyID(sender.project),
+		Kind:         KindFCM,
+		Endpoint:     token,
+		EndpointHash: endpointHash("fcm:" + token),
+		Label:        label,
+	}
+}
+
+// SubscribeDevice begins subscribing the Android app: the user says that a
+// registration token is their phone's. A token is no secret kept by keys,
+// as a browser's subscription is, so saying it is not enough: someone who
+// learnt another's token could have their own notifications shown on that
+// phone, or keep its owner from subscribing. The server sends a code to
+// the token through Firebase, which only the app with that token receives,
+// and the subscription is saved when the app sends the code back
+// (ConfirmDevice).
 //
-// A token is one installation of the app, and the next person to sign in
-// on that phone sends the same one. It moves to them once the login session
-// it was stored in has ended, which signing out of the app does. While that
-// session lives the token stays with its user: someone who merely knows
-// another's token can neither cut their pushes off nor send their own to
-// that phone. It runs in its own transaction.
+// A token that is this user's subscription already needs no code: it is
+// updated (the login session, the label) and returned. Otherwise nil is
+// returned, and a code is on its way.
 func SubscribeDevice(userID int64, sessionID string, in *NewDevice) (*Subscription, error) {
 	sender := fcm()
 	if sender == nil {
@@ -206,29 +263,92 @@ func SubscribeDevice(userID int64, sessionID string, in *NewDevice) (*Subscripti
 	if len(in.Token) > maxFCMToken || !fcmTokenForm.MatchString(in.Token) {
 		return nil, &ErrInvalidSubscription{Reason: "the token is not a registration token"}
 	}
-	want := func() *Subscription {
-		return &Subscription{
-			UserID:       userID,
-			SessionID:    sessionID,
-			VAPIDKey:     fcmKeyID(sender.project),
-			Kind:         KindFCM,
-			Endpoint:     in.Token,
-			EndpointHash: endpointHash("fcm:" + in.Token),
-			Label:        in.Label,
-		}
+	want := sender.subscription(userID, sessionID, in.Token, in.Label)
+
+	s := db.NewSession()
+	theirs, err := s.Where("endpoint_hash = ? AND user_id = ?", want.EndpointHash, userID).Exist(&Subscription{})
+	s.Close()
+	if err != nil {
+		return nil, err
 	}
-	sub, err := save(want(), sessionEnded)
-	if db.IsUniqueConstraintError(err, "endpoint_hash") {
-		sub, err = save(want(), sessionEnded) // as in Subscribe
+	if theirs {
+		// It moves from nobody: never, since it is this user's already.
+		return save(want, func(*xorm.Session, *Subscription) (bool, error) { return false, nil })
 	}
-	return sub, err
+
+	var before awaited
+	waiting, err := keyvalue.GetWithValue(awaitedKey(userID), &before)
+	if err != nil {
+		return nil, err
+	}
+	if waiting && time.Since(before.Asked) < ConfirmEvery {
+		return nil, &ErrConfirmTooSoon{}
+	}
+	random := make([]byte, 32)
+	if _, err := rand.Read(random); err != nil {
+		return nil, err
+	}
+	code := hex.EncodeToString(random)
+	payload, err := encode(&Message{Type: TypeConfirm, Code: code, UserID: userID})
+	if err != nil {
+		return nil, err
+	}
+	// Kept before it is sent: the app may answer at once.
+	err = keyvalue.PutWithTTL(awaitedKey(userID), awaited{
+		TokenHash: want.EndpointHash,
+		SessionID: sessionID,
+		CodeHash:  hashOf(code),
+		Label:     in.Label,
+		Asked:     time.Now(),
+	}, confirmFor)
+	if err != nil {
+		return nil, err
+	}
+	status, err := sendFCM(sender, payload, want, true, confirmFor)
+	switch {
+	case err == nil && status >= 200 && status <= 299:
+		return nil, nil
+	case err == nil && status == http.StatusGone:
+		_ = keyvalue.Del(awaitedKey(userID))
+		return nil, &ErrInvalidSubscription{Reason: "Firebase does not know this token for the server's project"}
+	case err != nil:
+		log.Warningf("[Cria push] A code for user %d could not be sent: %s", userID, err)
+	default:
+		log.Warningf("[Cria push] A code for user %d could not be sent: Firebase answered %d", userID, status)
+	}
+	return nil, &ErrFirebaseAway{}
 }
 
-// sessionEnded says whether the login session a stored subscription was
-// made in is gone. Asked inside save's transaction.
-func sessionEnded(s *xorm.Session, stored *Subscription) (bool, error) {
-	live, err := s.Table("sessions").Where("id = ?", stored.SessionID).Exist()
-	return !live, err
+// ConfirmDevice saves the subscription SubscribeDevice began, when the code
+// is the one that was sent to the token: the request comes from the app
+// that has it. A token that was someone else's subscription moves to this
+// user then, as the phone did. It runs in its own transaction.
+func ConfirmDevice(userID int64, sessionID string, in *DeviceCode) (*Subscription, error) {
+	sender := fcm()
+	if sender == nil {
+		return nil, &ErrNotConfigured{}
+	}
+	wrong := &ErrInvalidSubscription{Reason: "the code is not the one sent to this token, or it has run out"}
+	var asked awaited
+	waiting, err := keyvalue.GetWithValue(awaitedKey(userID), &asked)
+	if err != nil {
+		return nil, err
+	}
+	if !waiting || sessionID == "" || asked.SessionID != sessionID ||
+		subtle.ConstantTimeCompare([]byte(asked.TokenHash), []byte(endpointHash("fcm:"+in.Token))) != 1 ||
+		subtle.ConstantTimeCompare([]byte(asked.CodeHash), []byte(hashOf(in.Code))) != 1 {
+		return nil, wrong
+	}
+	// One code, one subscription.
+	if err := keyvalue.Del(awaitedKey(userID)); err != nil {
+		return nil, err
+	}
+	shown := func(*xorm.Session, *Subscription) (bool, error) { return true, nil }
+	sub, err := save(sender.subscription(userID, sessionID, in.Token, asked.Label), shown)
+	if db.IsUniqueConstraintError(err, "endpoint_hash") {
+		sub, err = save(sender.subscription(userID, sessionID, in.Token, asked.Label), shown) // as in Subscribe
+	}
+	return sub, err
 }
 
 // Shown is the subscription as its owner is shown it. A browser's endpoint
@@ -239,16 +359,46 @@ func sessionEnded(s *xorm.Session, stored *Subscription) (bool, error) {
 func (sub *Subscription) Shown() Subscription {
 	shown := *sub
 	if shown.Kind == KindFCM {
-		sum := sha256.Sum256([]byte(shown.Endpoint))
-		shown.Endpoint = hex.EncodeToString(sum[:])
+		shown.Endpoint = hashOf(shown.Endpoint)
 	}
 	return shown
 }
 
+// A message as Firebase's HTTP v1 API takes it.
+type fcmRequest struct {
+	Message fcmMessage `json:"message"`
+}
+
+type fcmMessage struct {
+	Token   string     `json:"token"`
+	Data    fcmData    `json:"data"`
+	Android fcmAndroid `json:"android"`
+}
+
+// The data of a message: Cria's own message, as JSON, in one field.
+type fcmData struct {
+	Cria string `json:"cria"`
+}
+
+type fcmAndroid struct {
+	// "HIGH" wakes a sleeping device, "NORMAL" waits for it to wake.
+	Priority string `json:"priority"`
+	// How long Firebase keeps the message for a device that is off, in
+	// seconds, as "86400s".
+	TTL string `json:"ttl"`
+}
+
 // sendFCM sends the message, as JSON, to one installation of the app. It
 // goes as data alone: the app draws the notification itself, with its
-// buttons, also when it isn't running.
-func sendFCM(sender *fcmSender, payload []byte, sub *Subscription, urgent bool) (status int, err error) {
+// buttons, also when it isn't running. keptFor is how long Firebase keeps
+// it for a phone that is off.
+//
+// The status is Firebase's, but for a token that will never work with this
+// server, which is 410 whatever Firebase answered: record deletes the
+// subscription then, as a browser's whose push service says it is gone. No
+// other answer says that, so a 404 or 410 of another kind (a project that
+// is not there, something in between) comes back as 502.
+func sendFCM(sender *fcmSender, payload []byte, sub *Subscription, urgent bool, keptFor time.Duration) (status int, err error) {
 	if sender == nil {
 		return 0, errors.New("no Firebase project is configured")
 	}
@@ -257,15 +407,15 @@ func sendFCM(sender *fcmSender, payload []byte, sub *Subscription, urgent bool) 
 		return 0, fmt.Errorf("could not sign in to Firebase: %w", stripURL(err))
 	}
 
-	android := map[string]any{"ttl": strconv.Itoa(int(timeToLive.Seconds())) + "s", "priority": "NORMAL"}
-	if urgent {
-		android["priority"] = "HIGH" // wake a sleeping device
+	message := fcmMessage{
+		Token:   sub.Endpoint,
+		Data:    fcmData{Cria: string(payload)},
+		Android: fcmAndroid{Priority: "NORMAL", TTL: strconv.Itoa(int(keptFor.Seconds())) + "s"},
 	}
-	body, err := json.Marshal(map[string]any{"message": map[string]any{
-		"token":   sub.Endpoint,
-		"data":    map[string]string{"cria": string(payload)},
-		"android": android,
-	}})
+	if urgent {
+		message.Android.Priority = "HIGH"
+	}
+	body, err := json.Marshal(fcmRequest{Message: message})
 	if err != nil {
 		return 0, err
 	}
@@ -284,10 +434,11 @@ func sendFCM(sender *fcmSender, payload []byte, sub *Subscription, urgent bool) 
 	}
 	defer resp.Body.Close()
 	said, _ := io.ReadAll(io.LimitReader(resp.Body, 16*1024))
-	if resp.StatusCode >= 400 && fcmTokenIsDead(said) {
-		// record deletes the subscription then, as a browser's whose push
-		// service says it is gone.
+	switch {
+	case resp.StatusCode >= 400 && fcmTokenIsDead(said):
 		return http.StatusGone, nil
+	case resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone:
+		return http.StatusBadGateway, nil
 	}
 	return resp.StatusCode, nil
 }
@@ -325,8 +476,8 @@ func fcmTokenIsDead(said []byte) bool {
 	}
 	switch {
 	case code == "UNREGISTERED" || code == "SENDER_ID_MISMATCH":
-		return true
-	case code == "" && refusal.Error.Status == "NOT_FOUND":
+		// Firebase's own words about the token. A bare "not found" is not:
+		// a project that is not there answers so for every token.
 		return true
 	case code == "INVALID_ARGUMENT" || (code == "" && refusal.Error.Status == "INVALID_ARGUMENT"):
 		// Also what a message Firebase can't take gets: only the token's

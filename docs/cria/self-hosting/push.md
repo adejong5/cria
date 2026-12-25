@@ -74,6 +74,10 @@ The file is a secret: whoever has it can send messages to every copy of your app
 
 An app is built for one Firebase project and can be reached by that project's server alone. The build takes the project's `google-services.json`; how is described with the app's build, in [Android app](/development/android), when that part lands.
 
+### How the app subscribes
+
+The app tells the server its registration token, the name Firebase knows that copy of the app by. Saying a token proves nothing, so the server sends a code to it through Firebase, and saves the subscription when the app sends the code back: only the phone with that token gets the code. So nobody who has learnt someone's token can have their own notifications shown on that phone, or keep its owner from subscribing. When another person signs in on the phone, the subscription moves to them the same way.
+
 ### What is sent through Firebase
 
 The same message a browser gets: the notification's title and text, the task's number, and which buttons to show. Web push encrypts that for the browser; a message through Firebase is encrypted on its way, but Google's servers can read it. That is the price of notifications on an Android phone without the app running.

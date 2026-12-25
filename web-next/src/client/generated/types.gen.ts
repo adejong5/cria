@@ -1042,6 +1042,36 @@ export type CriaInfoBodyBody = {
     vikunja_version?: string;
 };
 
+export type CriaPushDeviceAnswerBody = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    /**
+     * Whether the app is subscribed now. False when the server first has to see that the token is the app's own: it has sent a code to the token, to send back with the confirm route.
+     */
+    subscribed?: boolean;
+    /**
+     * The subscription, when subscribed.
+     */
+    subscription?: CriaPushSubscription;
+};
+
+export type CriaPushDeviceCode = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    /**
+     * The code from the message of type "cria.confirm".
+     */
+    code: string;
+    /**
+     * The registration token the code was sent to.
+     */
+    token: string;
+};
+
 export type CriaPushKeyBodyBody = {
     /**
      * A URL to the JSON Schema for this object.
@@ -5490,6 +5520,28 @@ export type CriaInfoBodyBodyWritable = {
      * The Vikunja version Cria is built on, as upstream's git describe.
      */
     vikunja_version?: string;
+};
+
+export type CriaPushDeviceAnswerBodyWritable = {
+    /**
+     * Whether the app is subscribed now. False when the server first has to see that the token is the app's own: it has sent a code to the token, to send back with the confirm route.
+     */
+    subscribed?: boolean;
+    /**
+     * The subscription, when subscribed.
+     */
+    subscription?: CriaPushSubscriptionWritable;
+};
+
+export type CriaPushDeviceCodeWritable = {
+    /**
+     * The code from the message of type "cria.confirm".
+     */
+    code: string;
+    /**
+     * The registration token the code was sent to.
+     */
+    token: string;
 };
 
 export type CriaPushKeyBodyBodyWritable = {
@@ -11753,12 +11805,37 @@ export type CriaPushDevicesCreateError = CriaPushDevicesCreateErrors[keyof CriaP
 
 export type CriaPushDevicesCreateResponses = {
     /**
+     * OK
+     */
+    200: CriaPushDeviceAnswerBody;
+};
+
+export type CriaPushDevicesCreateResponse = CriaPushDevicesCreateResponses[keyof CriaPushDevicesCreateResponses];
+
+export type CriaPushDevicesConfirmData = {
+    body: CriaPushDeviceCodeWritable;
+    path?: never;
+    query?: never;
+    url: '/push/devices/confirm';
+};
+
+export type CriaPushDevicesConfirmErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type CriaPushDevicesConfirmError = CriaPushDevicesConfirmErrors[keyof CriaPushDevicesConfirmErrors];
+
+export type CriaPushDevicesConfirmResponses = {
+    /**
      * Created
      */
     201: CriaPushSubscription;
 };
 
-export type CriaPushDevicesCreateResponse = CriaPushDevicesCreateResponses[keyof CriaPushDevicesCreateResponses];
+export type CriaPushDevicesConfirmResponse = CriaPushDevicesConfirmResponses[keyof CriaPushDevicesConfirmResponses];
 
 export type CriaPushKeyData = {
     body?: never;
