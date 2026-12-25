@@ -187,6 +187,31 @@ upstream_sync() {
 }
 
 # Env: TAG (the tag name). Needs a full clone with origin/main.
+# The Android app's version code for the release tag in TAG: the number
+# Android compares to decide whether an APK is an update. Each release has a
+# higher one than every release and beta before it:
+#   X.Y.Z-beta.N -> X*1000000 + Y*10000 + Z*100 + N   (N up to 98)
+#   X.Y.Z        -> X*1000000 + Y*10000 + Z*100 + 99
+apk_version_code() {
+	local v=${TAG#cria-v} beta=99
+	if [[ "$TAG" =~ $BETA_TAG_RE ]]; then
+		beta=${v##*-beta.}
+		v=${v%-beta.*}
+	elif ! [[ "$TAG" =~ $RELEASE_TAG_RE ]]; then
+		echo "::error::Not a release tag: '$TAG'." >&2
+		exit 1
+	fi
+	local major minor patch
+	IFS=. read -r major minor patch <<<"$v"
+	# 10# keeps a leading zero from being read as octal.
+	major=$((10#$major)) minor=$((10#$minor)) patch=$((10#$patch)) beta=$((10#$beta))
+	if ((minor > 99 || patch > 99 || major > 2000)) || { [[ "$TAG" =~ $BETA_TAG_RE ]] && ((beta < 1 || beta > 98)); }; then
+		echo "::error::'$TAG' has no version code: minor and patch go up to 99, a beta from 1 to 98." >&2
+		exit 1
+	fi
+	echo $((major * 1000000 + minor * 10000 + patch * 100 + beta))
+}
+
 release_tag() {
 	if ! [[ "$TAG" =~ $RELEASE_TAG_RE || "$TAG" =~ $BETA_TAG_RE ]]; then
 		echo "::error::Release tags must be cria-vX.Y.Z or cria-vX.Y.Z-beta.N; got '$TAG'. Nothing is published."
@@ -291,6 +316,7 @@ site-data) site_data ;;
 secrets) secrets ;;
 upstream-sync) upstream_sync ;;
 release-tag) release_tag ;;
+apk-version-code) apk_version_code ;;
 release-rank) release_rank ;;
 image-version) image_version ;;
 upstream-version) shift; upstream_version "$@" ;;

@@ -6,8 +6,6 @@ The Android app wraps the new web app (`web-next/`) with [Capacitor](https://cap
 
 What the first version has: push notifications through Firebase Cloud Messaging, with *Done* and *Snooze* on them, and Android's own microphone permission for voice input. A share target, the phone's own speech recognizer as a fallback, and a home-screen widget are left for later.
 
-Signing a release and the Firebase config are added here as they are built.
-
 ## Building the app
 
 You need Node 24 or later, a JDK 21 and the Android SDK (`ANDROID_HOME` set). Gradle fetches the SDK parts it needs.
@@ -40,6 +38,25 @@ The JavaScript that talks to the native side is `web-next/src/app/shell.ts`, loa
 - `openOutside()` opens the server's site in a browser tab on top of the app (Capacitor's Browser plugin, a Custom Tab), with the person's own browser behind it.
 - The link a sign-in comes back with is turned into the app's page `/signed-in`, once, also when the link started the app.
 - The back button goes back a page, and from the first page puts the app in the background.
+
+## A release
+
+A tag of a Cria release builds the app too (the `apk` job of `.github/workflows/cria-image.yml`): from the tagged commit, with the tag's version, signed, and attached to the GitHub release as `cria-<version>.apk` with its SHA-256 beside it.
+
+- **The version code**, the number Android compares to tell an update, comes from the tag (`ci.sh apk-version-code`): `X.Y.Z` is `X·1000000 + Y·10000 + Z·100 + 99`, and its beta `N` ends in `N` instead of `99`, so every release is above its betas and below the next version's.
+- **The key** is the repository's, held as secrets, and exists as a file only while the APK is signed:
+
+  | Secret | What it is |
+  | --- | --- |
+  | `CRIA_ANDROID_KEYSTORE` | The keystore file, base64-encoded (`base64 -w0 release.jks`) |
+  | `CRIA_ANDROID_KEYSTORE_PASSWORD` | The keystore's password |
+  | `CRIA_ANDROID_KEY_ALIAS` | The key's name in the keystore |
+  | `CRIA_ANDROID_KEY_PASSWORD` | The key's password |
+  | `CRIA_ANDROID_GOOGLE_SERVICES` | Optional: the content of the Firebase project's `google-services.json`. Without it the APK has no push notifications. |
+
+  Without `CRIA_ANDROID_KEYSTORE` (a fork, say) the release is made without an APK, and the job says so.
+- **Keep the key.** Android installs an update only over an app signed with the same key. A lost key means every phone has to uninstall and install anew. Make one with `keytool -genkeypair -keystore release.jks -alias cria -keyalg RSA -keysize 4096 -validity 10000`, keep the file and its passwords somewhere safe outside the repository, and give the repository a copy as the secrets above. Git ignores `*.jks` and `*.keystore` in `web-next/android`.
+- **Signing a build of your own** takes the same four values in the environment: `CRIA_KEYSTORE_FILE` (the keystore's path), `CRIA_KEYSTORE_PASSWORD`, `CRIA_KEY_ALIAS` and `CRIA_KEY_PASSWORD`, then `./gradlew assembleRelease -PcriaVersionName=1.2.3 -PcriaVersionCode=1020399`. Without them `assembleRelease` leaves an unsigned APK, which no phone installs.
 
 ## A server on your computer
 

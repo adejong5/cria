@@ -140,6 +140,10 @@ tag gets its own `X.Y.Z` and moves neither, and its GitHub release isn't marked
 Latest. A newer merge to `main` cancels an older `main` build still running, so
 `main` never moves back; that merge's `sha-` image is then skipped.
 
+A release tag also builds the Android app, signs it and attaches it to the
+GitHub release, when the repository has a signing key: see
+[Building the Android app](development/android.md#a-release).
+
 A tag publishes nothing unless it is exactly `cria-vX.Y.Z` or `cria-vX.Y.Z-beta.N` and points to a commit
 that is on `main` (`ci.sh release-tag`). This catches mistakes, not abuse: a tag push
 runs the workflow from the tagged commit, which could change the check. Only people

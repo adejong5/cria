@@ -23,10 +23,30 @@ android {
         // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
         ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
     }
+    // A release is signed when the build is given a key: the path of a
+    // keystore in CRIA_KEYSTORE_FILE, with CRIA_KEYSTORE_PASSWORD,
+    // CRIA_KEY_ALIAS and CRIA_KEY_PASSWORD beside it, all in the
+    // environment and none in a file here. CI's release build is given
+    // one. Without it assembleRelease leaves an unsigned APK, which no
+    // phone installs.
+    def keystore = System.getenv('CRIA_KEYSTORE_FILE')
+    signingConfigs {
+        if (keystore) {
+            release {
+                storeFile file(keystore)
+                storePassword System.getenv('CRIA_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('CRIA_KEY_ALIAS')
+                keyPassword System.getenv('CRIA_KEY_PASSWORD')
+            }
+        }
+    }
     buildTypes {
         release {
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (keystore) {
+                signingConfig signingConfigs.release
+            }
         }
     }
 }
