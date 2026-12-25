@@ -101,7 +101,7 @@ public final class Session {
         }
 
         Request request = new Request.Builder()
-            .url(server + "/api/v1/oauth/token")
+            .url(server + "/api/v2/oauth/token")
             .post(new FormBody.Builder().add("grant_type", "refresh_token").add("refresh_token", refresh).build())
             .build();
         int status;
@@ -135,26 +135,12 @@ public final class Session {
         }
         Map<String, String> values = new HashMap<>();
         values.put(ACCESS, next);
-        values.put(EXPIRES, Long.toString(clock.now() + lasts * 1000));
+        values.put(EXPIRES, Long.toString(lasts > 0 ? clock.now() + lasts * 1000 : expiryOf(next)));
         if (!nextRefresh.isEmpty()) {
             values.put(REFRESH, nextRefresh);
         }
         store.set(values);
         return next;
-    }
-
-    /**
-     * The server refused a request made with this token: it is not handed
-     * out again. The next call asks the server, which says whether the
-     * sign-in is over.
-     */
-    public synchronized void refused(String access) {
-        if (access != null && access.equals(store.get(ACCESS))) {
-            Map<String, String> values = new HashMap<>();
-            values.put(ACCESS, null);
-            values.put(EXPIRES, null);
-            store.set(values);
-        }
     }
 
     private long expires() {
@@ -166,19 +152,19 @@ public final class Session {
     }
 
     /**
-     * Whose token it is: the person's number, as the server wrote it into
-     * the token, or 0 when it can't be read. Read to tell whether a
-     * notification is for whoever is signed in; the server is the one that
-     * checks a token.
+     * When a token runs out, as the server wrote it into the token, in
+     * milliseconds: for an answer that doesn't say how long its token
+     * lasts. 0 when that can't be read: such a token is used once, and the
+     * next call asks for another.
      */
-    public static long personOf(String access) {
+    private static long expiryOf(String access) {
         try {
             String[] parts = access.split("\\.");
             if (parts.length != 3) {
                 return 0;
             }
             String payload = new String(Base64.getUrlDecoder().decode(parts[1]), StandardCharsets.UTF_8);
-            return new JSONObject(payload).optLong("id", 0);
+            return new JSONObject(payload).optLong("exp", 0) * 1000;
         } catch (IllegalArgumentException | JSONException e) {
             return 0;
         }

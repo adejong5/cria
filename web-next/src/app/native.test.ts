@@ -61,7 +61,7 @@ describe('a sign-in the app\'s native part keeps', () => {
 		expect(await tokenForRequest()).toBe(token)
 		expect(calls).toEqual([['token', {server: SERVER}]])
 		// The page itself asks the server for no token, and keeps nothing that continues the sign-in.
-		expect(sent.some(request => request.startsWith('/api/v1/oauth/token'))).toBe(false)
+		expect(sent.some(request => request.includes('/oauth/token'))).toBe(false)
 		expect(localStorage.getItem('cria.refresh')).toBeNull()
 	})
 

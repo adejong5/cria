@@ -92,7 +92,7 @@ public class SessionTest {
 
         RecordedRequest asked = server.takeRequest();
         assertEquals("POST", asked.getMethod());
-        assertEquals("/api/v1/oauth/token", asked.getUrl().encodedPath());
+        assertEquals("/api/v2/oauth/token", asked.getUrl().encodedPath());
         assertEquals("grant_type=refresh_token&refresh_token=first", asked.getBody().utf8());
         assertEquals("second", store.get("refresh"));
     }
@@ -156,17 +156,17 @@ public class SessionTest {
     }
 
     @Test
-    public void aTokenTheServerRefusedIsNotHandedOutAgain() throws Exception {
+    public void anAnswerThatDoesNotSayHowLongItsTokenLastsIsReadFromTheToken() throws Exception {
         session.begin(address(), "first");
-        server.enqueue(tokens("access-1", "second", 600));
-        assertEquals("access-1", session.access());
+        // The clock of these tests stands at 1,000,000 ms: this token runs out ten minutes on.
+        String payload = Base64.getUrlEncoder().withoutPadding().encodeToString("{\"id\":42,\"exp\":1600}".getBytes(StandardCharsets.UTF_8));
+        String token = "head." + payload + ".signature";
+        server.enqueue(new MockResponse.Builder().code(200).body("{\"access_token\":\"" + token + "\",\"refresh_token\":\"second\"}").build());
 
-        session.refused("some other token");
-        assertEquals("access-1", session.access());
-
-        session.refused("access-1");
-        server.enqueue(tokens("access-2", "third", 600));
-        assertEquals("access-2", session.access());
+        assertEquals(token, session.access());
+        assertEquals(token, session.access());
+        assertEquals(1, server.getRequestCount());
+        assertEquals("second", store.get("refresh"));
     }
 
     @Test
@@ -209,14 +209,5 @@ public class SessionTest {
         assertEquals("access-1", mine);
         assertEquals("access-1", other.get());
         assertEquals(1, server.getRequestCount());
-    }
-
-    @Test
-    public void readsWhoseTokenItIs() {
-        String payload = Base64.getUrlEncoder().withoutPadding().encodeToString("{\"id\":42,\"type\":1}".getBytes(StandardCharsets.UTF_8));
-        assertEquals(42, Session.personOf("head." + payload + ".signature"));
-        assertEquals(0, Session.personOf("not a token"));
-        assertEquals(0, Session.personOf("a.!!!.c"));
-        assertEquals(0, Session.personOf("a." + Base64.getUrlEncoder().encodeToString("[]".getBytes(StandardCharsets.UTF_8)) + ".c"));
     }
 }
