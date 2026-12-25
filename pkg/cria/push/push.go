@@ -265,8 +265,8 @@ func Subscribe(userID int64, sessionID string, in *NewSubscription) (*Subscripti
 	}
 	// Someone who only knows another user's endpoint can't take it over or
 	// cut it off: moving it takes the keys it was subscribed with.
-	sameKeys := func(_ *xorm.Session, stored *Subscription) (bool, error) {
-		return stored.P256dh == in.Keys.P256dh && stored.Auth == in.Keys.Auth, nil
+	sameKeys := func(stored *Subscription) bool {
+		return stored.P256dh == in.Keys.P256dh && stored.Auth == in.Keys.Auth
 	}
 	sub, err := save(want(), sameKeys)
 	if db.IsUniqueConstraintError(err, "endpoint_hash") {
@@ -281,7 +281,7 @@ func Subscribe(userID int64, sessionID string, in *NewSubscription) (*Subscripti
 // save stores a subscription, or updates the stored one with the same
 // endpoint. One that is another user's moves to this user only if mayMove
 // says so of the stored one.
-func save(want *Subscription, mayMove func(s *xorm.Session, stored *Subscription) (bool, error)) (*Subscription, error) {
+func save(want *Subscription, mayMove func(stored *Subscription) bool) (*Subscription, error) {
 	// A write session: on SQLite it waits for its turn to write before it
 	// reads, so two subscribes run one after the other.
 	s, err := db.NewWriteSession()
@@ -297,11 +297,7 @@ func save(want *Subscription, mayMove func(s *xorm.Session, stored *Subscription
 	}
 	if exists {
 		if sub.UserID != want.UserID {
-			may, err := mayMove(s, sub)
-			if err != nil {
-				return nil, err
-			}
-			if !may {
+			if !mayMove(sub) {
 				return nil, &ErrEndpointTaken{}
 			}
 		}
