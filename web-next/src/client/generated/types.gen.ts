@@ -1042,19 +1042,68 @@ export type CriaInfoBodyBody = {
     vikunja_version?: string;
 };
 
+export type CriaPushDeviceAnswerBody = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    /**
+     * Whether the app is subscribed now. False when the server first has to see that the token is the app's own: it has sent a code to the token, to send back with the confirm route.
+     */
+    subscribed?: boolean;
+    /**
+     * The subscription, when subscribed.
+     */
+    subscription?: CriaPushSubscription;
+};
+
+export type CriaPushDeviceCode = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    /**
+     * The code from the message of type "cria.confirm".
+     */
+    code: string;
+    /**
+     * The registration token the code was sent to.
+     */
+    token: string;
+};
+
 export type CriaPushKeyBodyBody = {
     /**
      * A URL to the JSON Schema for this object.
      */
     readonly $schema?: string;
     /**
-     * Whether this server can send push notifications. False until its VAPID keys are configured.
+     * Whether this server can send push notifications to browsers. False until its VAPID keys are configured.
      */
     enabled?: boolean;
     /**
-     * The VAPID public key (base64url), for PushManager.subscribe's applicationServerKey. Empty while push is off.
+     * The id of the Firebase project this server pushes to the Android app through. Empty while it has none. An app built for another project can't be reached by this server.
+     */
+    fcm_project?: string;
+    /**
+     * The VAPID public key (base64url), for PushManager.subscribe's applicationServerKey. Empty while push to browsers is off.
      */
     public_key?: string;
+};
+
+export type CriaPushNewDevice = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    /**
+     * A name for the device, like "Pixel 9".
+     */
+    label?: string;
+    /**
+     * The app's registration token, from Firebase Cloud Messaging.
+     */
+    token: string;
 };
 
 export type CriaPushNewSubscription = {
@@ -1110,7 +1159,7 @@ export type CriaPushSubscription = {
      */
     readonly created?: string;
     /**
-     * The push service URL of the browser, as in its PushSubscription. A browser finds its own subscription in the list by this.
+     * For a browser, its push service URL, as in its PushSubscription. For the Android app, the SHA-256 (hex) of its registration token: the token itself is never sent back. A browser or an app finds its own subscription in the list by this.
      */
     readonly endpoint?: string;
     /**
@@ -1118,9 +1167,9 @@ export type CriaPushSubscription = {
      */
     readonly id?: number;
     /**
-     * How pushes are delivered. "web" is a browser (Web Push).
+     * How pushes are delivered. "web" is a browser (Web Push), "fcm" the Android app (Firebase Cloud Messaging).
      */
-    readonly kind?: 'web';
+    readonly kind?: 'web' | 'fcm';
     /**
      * A name for the device, chosen by the client, like "Firefox on Linux".
      */
@@ -5473,15 +5522,52 @@ export type CriaInfoBodyBodyWritable = {
     vikunja_version?: string;
 };
 
+export type CriaPushDeviceAnswerBodyWritable = {
+    /**
+     * Whether the app is subscribed now. False when the server first has to see that the token is the app's own: it has sent a code to the token, to send back with the confirm route.
+     */
+    subscribed?: boolean;
+    /**
+     * The subscription, when subscribed.
+     */
+    subscription?: CriaPushSubscriptionWritable;
+};
+
+export type CriaPushDeviceCodeWritable = {
+    /**
+     * The code from the message of type "cria.confirm".
+     */
+    code: string;
+    /**
+     * The registration token the code was sent to.
+     */
+    token: string;
+};
+
 export type CriaPushKeyBodyBodyWritable = {
     /**
-     * Whether this server can send push notifications. False until its VAPID keys are configured.
+     * Whether this server can send push notifications to browsers. False until its VAPID keys are configured.
      */
     enabled?: boolean;
     /**
-     * The VAPID public key (base64url), for PushManager.subscribe's applicationServerKey. Empty while push is off.
+     * The id of the Firebase project this server pushes to the Android app through. Empty while it has none. An app built for another project can't be reached by this server.
+     */
+    fcm_project?: string;
+    /**
+     * The VAPID public key (base64url), for PushManager.subscribe's applicationServerKey. Empty while push to browsers is off.
      */
     public_key?: string;
+};
+
+export type CriaPushNewDeviceWritable = {
+    /**
+     * A name for the device, like "Pixel 9".
+     */
+    label?: string;
+    /**
+     * The app's registration token, from Firebase Cloud Messaging.
+     */
+    token: string;
 };
 
 export type CriaPushNewSubscriptionWritable = {
@@ -11700,6 +11786,56 @@ export type WebhooksUpdateResponses = {
 };
 
 export type WebhooksUpdateResponse = WebhooksUpdateResponses[keyof WebhooksUpdateResponses];
+
+export type CriaPushDevicesCreateData = {
+    body: CriaPushNewDeviceWritable;
+    path?: never;
+    query?: never;
+    url: '/push/devices';
+};
+
+export type CriaPushDevicesCreateErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type CriaPushDevicesCreateError = CriaPushDevicesCreateErrors[keyof CriaPushDevicesCreateErrors];
+
+export type CriaPushDevicesCreateResponses = {
+    /**
+     * OK
+     */
+    200: CriaPushDeviceAnswerBody;
+};
+
+export type CriaPushDevicesCreateResponse = CriaPushDevicesCreateResponses[keyof CriaPushDevicesCreateResponses];
+
+export type CriaPushDevicesConfirmData = {
+    body: CriaPushDeviceCodeWritable;
+    path?: never;
+    query?: never;
+    url: '/push/devices/confirm';
+};
+
+export type CriaPushDevicesConfirmErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type CriaPushDevicesConfirmError = CriaPushDevicesConfirmErrors[keyof CriaPushDevicesConfirmErrors];
+
+export type CriaPushDevicesConfirmResponses = {
+    /**
+     * Created
+     */
+    201: CriaPushSubscription;
+};
+
+export type CriaPushDevicesConfirmResponse = CriaPushDevicesConfirmResponses[keyof CriaPushDevicesConfirmResponses];
 
 export type CriaPushKeyData = {
     body?: never;

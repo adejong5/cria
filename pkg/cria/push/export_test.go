@@ -22,6 +22,7 @@ import (
 	"testing"
 	"time"
 
+	"code.vikunja.io/api/pkg/modules/keyvalue"
 	"code.vikunja.io/api/pkg/notifications"
 	"code.vikunja.io/api/pkg/user"
 )
@@ -79,4 +80,34 @@ func OverdueAt(now time.Time) (int, error) { return overdue(context.Background()
 func OverdueMessage(event *OverdueEvent) (*Message, error) {
 	_, m, err := prepareOverdue(event)
 	return m, err
+}
+
+// AllowConfirm lets everyone ask for a code again at once, for any token.
+func AllowConfirm() {
+	_ = keyvalue.DelPrefix("cria_push_confirm_asked_")
+}
+
+// TenSecondsLater lets the user ask for a code again, as when ConfirmEvery
+// has passed: what was sent to each phone is still counted.
+func TenSecondsLater(userID int64) {
+	_ = keyvalue.Del(askedKey(userID))
+}
+
+// CodesToOnePhone sets how many codes all users together may have sent to
+// one phone, and returns the way back.
+func CodesToOnePhone(most int64) (restore func()) {
+	old := codesToOnePhone
+	codesToOnePhone = most
+	return func() { codesToOnePhone = old }
+}
+
+// CodeNotSent is codeNotSent for the token as the app gives it, and
+// CodesCounted what is counted for the user and the token afterwards.
+func CodeNotSent(userID int64, sessionID, token string) {
+	codeNotSent(userID, sessionID, fcmTokenHash(token))
+}
+
+func CodesCounted(userID int64, token string) (count int64, exists bool) {
+	count, exists, _ = keyvalue.GetInt64(sentToKey(fcmTokenHash(token), userID))
+	return count, exists
 }

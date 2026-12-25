@@ -34,8 +34,9 @@ import (
 
 type criaPushKeyBody struct {
 	Body struct {
-		Enabled   bool   `json:"enabled" doc:"Whether this server can send push notifications. False until its VAPID keys are configured."`
-		PublicKey string `json:"public_key" doc:"The VAPID public key (base64url), for PushManager.subscribe's applicationServerKey. Empty while push is off."`
+		Enabled    bool   `json:"enabled" doc:"Whether this server can send push notifications to browsers. False until its VAPID keys are configured."`
+		PublicKey  string `json:"public_key" doc:"The VAPID public key (base64url), for PushManager.subscribe's applicationServerKey. Empty while push to browsers is off."`
+		FCMProject string `json:"fcm_project" doc:"The id of the Firebase project this server pushes to the Android app through. Empty while it has none. An app built for another project can't be reached by this server."`
 	}
 }
 
@@ -48,6 +49,29 @@ type criaPushSubscription struct {
 
 type criaPushNewSubscription struct {
 	push.NewSubscription
+}
+
+type criaPushNewDevice struct {
+	push.NewDevice
+}
+
+type criaPushSubscribeDeviceInput struct {
+	Body criaPushNewDevice
+}
+
+type criaPushDeviceCode struct {
+	push.DeviceCode
+}
+
+type criaPushConfirmDeviceInput struct {
+	Body criaPushDeviceCode
+}
+
+type criaPushDeviceAnswer struct {
+	Body struct {
+		Subscribed   bool                  `json:"subscribed" doc:"Whether the app is subscribed now. False when the server first has to see that the token is the app's own: it has sent a code to the token, to send back with the confirm route."`
+		Subscription *criaPushSubscription `json:"subscription,omitempty" doc:"The subscription, when subscribed."`
+	}
 }
 
 type criaPushTestResult struct {
@@ -96,7 +120,7 @@ func RegisterCriaPushRoutes(api huma.API) {
 	Register(api, huma.Operation{
 		OperationID: "cria-push-key",
 		Summary:     "Get the push key",
-		Description: "Whether this server sends push notifications, and the VAPID public key a browser subscribes with.",
+		Description: "Whether this server sends push notifications to browsers, with the VAPID public key a browser subscribes with, and which Firebase project it reaches the Android app through, if any.",
 		Method:      http.MethodGet,
 		Path:        "/push/key",
 		Tags:        tags,
@@ -104,7 +128,7 @@ func RegisterCriaPushRoutes(api huma.API) {
 	Register(api, huma.Operation{
 		OperationID: "cria-push-subscriptions-list",
 		Summary:     "List your push subscriptions",
-		Description: "The browsers that get your push notifications, the most recently used first. Never anyone else's, and not one whose login session has ended. The subscriptions' keys are not returned.",
+		Description: "The browsers and Android apps that get your push notifications, the most recently used first. Never anyone else's, and not one whose login session has ended. The subscriptions' keys are not returned.",
 		Method:      http.MethodGet,
 		Path:        "/push/subscriptions",
 		Tags:        tags,
@@ -118,8 +142,25 @@ func RegisterCriaPushRoutes(api huma.API) {
 		Tags:        tags,
 	}, criaPushSubscribe)
 	Register(api, huma.Operation{
+		OperationID:   "cria-push-devices-create",
+		Summary:       "Subscribe the Android app",
+		Description:   "Begins subscribing the Android app with the registration token it got from Firebase Cloud Messaging. A token is one installation of the app, and saying it proves nothing, so the server sends a code to the token through Firebase (a data message of type \"cria.confirm\"), answers with subscribed false, and the app sends the code back with the confirm route. A token that is your subscription already needs no code: it is updated and returned with subscribed true, so send the token again whenever the app starts or Firebase gives it a new one. As with a browser, the subscription belongs to the login session of this request and ends with it, so an API token answers 403. Answers 503 while the server has no Firebase project (see fcm_project of the push key), 422 for a token Firebase does not know for that project, 502 when the code could not be sent, and 429 when codes are asked for too often: you get one every " + strconv.Itoa(int(push.ConfirmEvery.Seconds())) + " seconds, and a few for one token in ten minutes, and one token is sent only so many in ten minutes whoever asks. After a 429 wait ten seconds once, then ten minutes.",
+		Method:        http.MethodPost,
+		Path:          "/push/devices",
+		Tags:          tags,
+		DefaultStatus: http.StatusOK,
+	}, criaPushSubscribeDevice)
+	Register(api, huma.Operation{
+		OperationID: "cria-push-devices-confirm",
+		Summary:     "Confirm the Android app's token",
+		Description: "Saves the subscription begun with the subscribe route, when the code is the one the server sent to the token and the request comes in the same login session. A token that was someone else's subscription moves to you then, as the phone did. It shows in the list of subscriptions with kind \"fcm\", its endpoint the SHA-256 (hex) of the token, and is removed like any other. A code is good once, for ten minutes; anything else answers 422.",
+		Method:      http.MethodPost,
+		Path:        "/push/devices/confirm",
+		Tags:        tags,
+	}, criaPushConfirmDevice)
+	Register(api, huma.Operation{
 		OperationID: "cria-push-subscriptions-delete",
-		Summary:     "Unsubscribe a browser",
+		Summary:     "Unsubscribe a browser or an app",
 		Description: "Removes one of your push subscriptions, for example on logout. Someone else's answers 404, like one that doesn't exist.",
 		Method:      http.MethodDelete,
 		Path:        "/push/subscriptions/{id}",
@@ -167,7 +208,7 @@ func criaPushKey(ctx context.Context, _ *struct{}) (*criaPushKeyBody, error) {
 		return nil, err
 	}
 	out := &criaPushKeyBody{}
-	out.Body.Enabled, out.Body.PublicKey = push.Enabled(), push.PublicKey()
+	out.Body.Enabled, out.Body.PublicKey, out.Body.FCMProject = push.WebEnabled(), push.PublicKey(), push.FCMProject()
 	return out, nil
 }
 
@@ -184,7 +225,7 @@ func criaPushSubscriptionsList(ctx context.Context, _ *struct{}) (*criaPushSubsc
 	}
 	out := &criaPushSubscriptionsBody{Body: make([]criaPushSubscription, 0, len(subs))}
 	for _, sub := range subs {
-		out.Body = append(out.Body, criaPushSubscription{Subscription: *sub})
+		out.Body = append(out.Body, criaPushSubscription{Subscription: sub.Shown()})
 	}
 	return out, nil
 }
@@ -194,16 +235,48 @@ func criaPushSubscribe(ctx context.Context, in *criaPushSubscribeInput) (*single
 	if err != nil {
 		return nil, err
 	}
-	// The login session of the request: empty for an API token.
-	var session string
-	if ec := humabridge.EchoContextFrom(ctx); ec != nil {
-		session = auth.SessionIDFromContext(ec)
-	}
-	sub, err := push.Subscribe(u.ID, session, &in.Body.NewSubscription)
+	sub, err := push.Subscribe(u.ID, criaPushSession(ctx), &in.Body.NewSubscription)
 	if err != nil {
 		return nil, translateDomainError(err)
 	}
-	return &singleBody[criaPushSubscription]{Body: &criaPushSubscription{Subscription: *sub}}, nil
+	return &singleBody[criaPushSubscription]{Body: &criaPushSubscription{Subscription: sub.Shown()}}, nil
+}
+
+// criaPushSession is the login session of the request: empty for an API token.
+func criaPushSession(ctx context.Context) string {
+	if ec := humabridge.EchoContextFrom(ctx); ec != nil {
+		return auth.SessionIDFromContext(ec)
+	}
+	return ""
+}
+
+func criaPushSubscribeDevice(ctx context.Context, in *criaPushSubscribeDeviceInput) (*criaPushDeviceAnswer, error) {
+	u, err := criaUser(ctx)
+	if err != nil {
+		return nil, err
+	}
+	sub, pending, err := push.SubscribeDevice(ctx, u.ID, criaPushSession(ctx), &in.Body.NewDevice)
+	if err != nil {
+		return nil, translateDomainError(err)
+	}
+	out := &criaPushDeviceAnswer{}
+	if !pending {
+		out.Body.Subscribed = true
+		out.Body.Subscription = &criaPushSubscription{Subscription: sub.Shown()}
+	}
+	return out, nil
+}
+
+func criaPushConfirmDevice(ctx context.Context, in *criaPushConfirmDeviceInput) (*singleBody[criaPushSubscription], error) {
+	u, err := criaUser(ctx)
+	if err != nil {
+		return nil, err
+	}
+	sub, err := push.ConfirmDevice(u.ID, criaPushSession(ctx), &in.Body.DeviceCode)
+	if err != nil {
+		return nil, translateDomainError(err)
+	}
+	return &singleBody[criaPushSubscription]{Body: &criaPushSubscription{Subscription: sub.Shown()}}, nil
 }
 
 func criaPushUnsubscribe(ctx context.Context, in *criaPushSubscriptionInput) (*emptyBody, error) {

@@ -31,9 +31,12 @@ const (
 	ErrCodeUnknownType          = 90014
 	ErrCodeTestTooSoon          = 90015
 	ErrCodeNeedsSession         = 90016
+	ErrCodeConfirmTooSoon       = 90017
+	ErrCodeFirebaseAway         = 90018
 )
 
-// ErrNotConfigured means the server has no VAPID keys, so it can't push.
+// ErrNotConfigured means the server lacks what this kind of push takes:
+// VAPID keys for a browser, a Firebase project for the Android app.
 type ErrNotConfigured struct{}
 
 func (*ErrNotConfigured) Error() string {
@@ -114,4 +117,31 @@ func (*ErrNeedsSession) Error() string {
 // HTTPError holds the http error description
 func (err *ErrNeedsSession) HTTPError() web.HTTPError {
 	return web.HTTPError{HTTPCode: http.StatusForbidden, Code: ErrCodeNeedsSession, Message: err.Error()}
+}
+
+// ErrConfirmTooSoon is a code asked for right after another, or after too
+// many for one phone: each one makes the server send a message through
+// Firebase.
+type ErrConfirmTooSoon struct{}
+
+func (*ErrConfirmTooSoon) Error() string {
+	return "a code was just sent to the app, or too many were: wait, and try again"
+}
+
+// HTTPError holds the http error description
+func (err *ErrConfirmTooSoon) HTTPError() web.HTTPError {
+	return web.HTTPError{HTTPCode: http.StatusTooManyRequests, Code: ErrCodeConfirmTooSoon, Message: err.Error()}
+}
+
+// ErrFirebaseAway means Firebase could not be asked, or refused for a
+// reason that is not the token's: the same request may work later.
+type ErrFirebaseAway struct{}
+
+func (*ErrFirebaseAway) Error() string {
+	return "the code could not be sent to the app through Firebase"
+}
+
+// HTTPError holds the http error description
+func (err *ErrFirebaseAway) HTTPError() web.HTTPError {
+	return web.HTTPError{HTTPCode: http.StatusBadGateway, Code: ErrCodeFirebaseAway, Message: err.Error()}
 }

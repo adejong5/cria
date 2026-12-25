@@ -65,6 +65,9 @@ type Message struct {
 	// Actions are the buttons to show: "done" and "snooze" on a reminder.
 	// The apps write their labels.
 	Actions []string `json:"actions,omitempty"`
+	// Code is what the Android app sends back to show that a registration
+	// token is its own (TypeConfirm), and in no other message.
+	Code string `json:"code,omitempty"`
 }
 
 // TypeTest is the type of a test push.
@@ -411,6 +414,7 @@ func deliver(subs []*Subscription, m *Message) ([]outcome, error) {
 	if err != nil {
 		return nil, fmt.Errorf("write the message: %w", err)
 	}
+	urgent := m.Type == typeReminder // wake a sleeping device
 	options := &webpush.Options{
 		HTTPClient:      httpClient(),
 		Subscriber:      subject(),
@@ -419,9 +423,12 @@ func deliver(subs []*Subscription, m *Message) ([]outcome, error) {
 		TTL:             int(timeToLive.Seconds()),
 		Urgency:         webpush.UrgencyNormal,
 	}
-	if m.Type == typeReminder {
-		options.Urgency = webpush.UrgencyHigh // wake a sleeping device
+	if urgent {
+		options.Urgency = webpush.UrgencyHigh
 	}
+
+	// The project the app's subscriptions were listed under, for all of them.
+	firebase := fcm()
 
 	// A user has at most MaxSubscriptions, so this many requests at once.
 	outcomes := make([]outcome, len(subs))
@@ -430,8 +437,14 @@ func deliver(subs []*Subscription, m *Message) ([]outcome, error) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			// Its own copy: the library pads the message in place.
-			status, err := sendOne(bytes.Clone(payload), sub, options)
+			var status int
+			var err error
+			if sub.Kind == KindFCM {
+				status, err = sendFCM(context.Background(), firebase, payload, sub, urgent, timeToLive)
+			} else {
+				// Its own copy: the library pads the message in place.
+				status, err = sendOne(bytes.Clone(payload), sub, options)
+			}
 			outcomes[i] = outcome{sub: sub, status: status, err: err}
 		}()
 	}
@@ -568,17 +581,23 @@ func sweepIfDue() {
 }
 
 // Sweep deletes what nothing uses any more: subscriptions whose login
-// session has ended or that were made with another VAPID key than the
-// server now has, and the subscriptions and settings of users who no longer
+// session has ended or that were made with another VAPID key, or for
+// another Firebase project, than the server now has, and the subscriptions and settings of users who no longer
 // exist. Upstream has no event for a deleted user or a session that ran out,
 // and Cria's tables are not in upstream's user deletion.
 func Sweep(s *xorm.Session) error {
 	if _, err := s.Where(builder.Not{inLiveSession}).Delete(&Subscription{}); err != nil {
 		return err
 	}
-	// Not while the keys are unset: they may be back in a moment.
-	if Enabled() {
-		if _, err := s.Where("vapid_key <> ?", keyID()).Delete(&Subscription{}); err != nil {
+	// Not while the keys are unset: they may be back in a moment. The same
+	// goes for the Firebase project and the Android app's.
+	if WebEnabled() {
+		if _, err := s.Where("kind = ? AND vapid_key <> ?", KindWeb, keyID()).Delete(&Subscription{}); err != nil {
+			return err
+		}
+	}
+	if sender := fcm(); sender != nil {
+		if _, err := s.Where("kind = ? AND vapid_key <> ?", KindFCM, fcmKeyID(sender.project)).Delete(&Subscription{}); err != nil {
 			return err
 		}
 	}

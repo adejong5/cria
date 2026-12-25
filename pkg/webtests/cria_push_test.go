@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"code.vikunja.io/api/pkg/config"
+	"code.vikunja.io/api/pkg/cria/push/pushtest"
 	"code.vikunja.io/api/pkg/db"
 	"code.vikunja.io/api/pkg/models"
 
@@ -244,4 +245,119 @@ func TestCriaTaskSnooze(t *testing.T) {
 	rec = humaRequest(t, e, http.MethodPost, "/api/v2/tasks/999999/snooze", `{"minutes":30}`, owner, "")
 	assert.Equal(t, http.StatusNotFound, rec.Code, rec.Body.String())
 	assert.Equal(t, before+1, reminders())
+}
+
+func TestCriaPushDevices(t *testing.T) {
+	e, err := setupTestEnv()
+	require.NoError(t, err)
+	me := humaTokenFor(t, &testuser1)
+	other := humaTokenFor(t, &testuser2)
+
+	t.Run("while the server has no Firebase project", func(t *testing.T) {
+		rec := humaRequest(t, e, http.MethodGet, "/api/v2/push/key", "", me, "")
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		assert.Contains(t, rec.Body.String(), `"fcm_project":""`)
+		rec = humaRequest(t, e, http.MethodPost, "/api/v2/push/devices", `{"token":"token-1"}`, me, "")
+		assert.Equal(t, http.StatusServiceUnavailable, rec.Code, rec.Body.String())
+		rec = humaRequest(t, e, http.MethodPost, "/api/v2/push/devices/confirm", `{"token":"token-1","code":"c"}`, me, "")
+		assert.Equal(t, http.StatusServiceUnavailable, rec.Code, rec.Body.String())
+	})
+
+	firebase := pushtest.New(t)
+	firebase.UseProject(t, "cria-test")
+	// The code the server last sent to a token.
+	codeFor := func(token string) string {
+		codes := firebase.Codes(t, token)
+		if len(codes) == 0 {
+			return ""
+		}
+		return codes[len(codes)-1].Cria(t).Code
+	}
+
+	t.Run("the project is told, the file is not", func(t *testing.T) {
+		rec := humaRequest(t, e, http.MethodGet, "/api/v2/push/key", "", me, "")
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		// Browsers still can't subscribe: that takes the VAPID keys.
+		assert.Contains(t, rec.Body.String(), `"enabled":false,"public_key":"","fcm_project":"cria-test"`)
+		assert.NotContains(t, rec.Body.String(), "PRIVATE KEY")
+		assert.NotContains(t, rec.Body.String(), "gserviceaccount")
+	})
+
+	var id int64
+	t.Run("subscribe with the code, and list", func(t *testing.T) {
+		rec := humaRequest(t, e, http.MethodPost, "/api/v2/push/devices", `{"token":"token-1","label":"A phone"}`, me, "")
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		assert.JSONEq(t, `{"subscribed":false}`, criaWithoutSchema(t, rec.Body.Bytes()))
+		code := codeFor("token-1")
+		require.NotEmpty(t, code)
+		assert.NotContains(t, rec.Body.String(), code, "the code goes to the phone, not to whoever asked")
+
+		rec = humaRequest(t, e, http.MethodPost, "/api/v2/push/devices", `{"token":"token-1"}`, me, "")
+		assert.Equal(t, http.StatusTooManyRequests, rec.Code, "one code at a time: "+rec.Body.String())
+
+		rec = humaRequest(t, e, http.MethodPost, "/api/v2/push/devices/confirm", `{"token":"token-1","code":"wrong"}`, me, "")
+		assert.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
+		rec = humaRequest(t, e, http.MethodPost, "/api/v2/push/devices/confirm", `{"token":"token-1","code":"`+code+`"}`, other, "")
+		assert.Equal(t, http.StatusUnprocessableEntity, rec.Code, "someone else with the code: "+rec.Body.String())
+
+		rec = humaRequest(t, e, http.MethodPost, "/api/v2/push/devices/confirm", `{"token":"token-1","code":"`+code+`"}`, me, "")
+		require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+		var sub struct {
+			ID    int64  `json:"id"`
+			Kind  string `json:"kind"`
+			Label string `json:"label"`
+		}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &sub))
+		id = sub.ID
+		assert.Equal(t, "fcm", sub.Kind)
+		assert.Equal(t, "A phone", sub.Label)
+		assert.NotContains(t, rec.Body.String(), `"token-1"`, "the token is never sent back")
+
+		rec = humaRequest(t, e, http.MethodGet, "/api/v2/push/subscriptions", "", me, "")
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		assert.Contains(t, rec.Body.String(), `"kind":"fcm"`)
+		assert.NotContains(t, rec.Body.String(), `"token-1"`, "the token is never sent back")
+		rec = humaRequest(t, e, http.MethodGet, "/api/v2/push/subscriptions", "", other, "")
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		assert.JSONEq(t, `[]`, rec.Body.String(), "one's own only")
+
+		// The app sends its token again when it starts: no code then.
+		rec = humaRequest(t, e, http.MethodPost, "/api/v2/push/devices", `{"token":"token-1","label":"A phone"}`, me, "")
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		assert.Contains(t, rec.Body.String(), `"subscribed":true`)
+		assert.Contains(t, rec.Body.String(), `"id":`+strconv.FormatInt(id, 10))
+	})
+
+	t.Run("what is not a token is refused", func(t *testing.T) {
+		for _, body := range []string{`{}`, `{"token":""}`, `{"token":"two words"}`} {
+			rec := humaRequest(t, e, http.MethodPost, "/api/v2/push/devices", body, me, "")
+			assert.Equal(t, http.StatusUnprocessableEntity, rec.Code, body)
+		}
+	})
+
+	t.Run("unsubscribe, as a browser's", func(t *testing.T) {
+		path := "/api/v2/push/subscriptions/" + strconv.FormatInt(id, 10)
+		rec := humaRequest(t, e, http.MethodDelete, path, "", other, "")
+		assert.Equal(t, http.StatusNotFound, rec.Code, "someone else's looks like none")
+		rec = humaRequest(t, e, http.MethodDelete, path, "", me, "")
+		assert.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
+	})
+
+	t.Run("needs authentication", func(t *testing.T) {
+		rec := humaRequest(t, e, http.MethodPost, "/api/v2/push/devices", `{"token":"token-1"}`, "", "")
+		assert.Equal(t, http.StatusUnauthorized, rec.Code)
+		rec = humaRequest(t, e, http.MethodPost, "/api/v2/push/devices/confirm", `{"token":"token-1","code":"c"}`, "", "")
+		assert.Equal(t, http.StatusUnauthorized, rec.Code)
+	})
+}
+
+// criaWithoutSchema is a JSON object without the "$schema" the API adds.
+func criaWithoutSchema(t *testing.T, body []byte) string {
+	t.Helper()
+	var object map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(body, &object))
+	delete(object, "$schema")
+	out, err := json.Marshal(object)
+	require.NoError(t, err)
+	return string(out)
 }
