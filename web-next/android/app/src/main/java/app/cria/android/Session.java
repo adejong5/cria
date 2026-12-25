@@ -1,0 +1,186 @@
+package app.cria.android;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
+import java.util.HashMap;
+import java.util.Map;
+import okhttp3.FormBody;
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.Response;
+import okhttp3.ResponseBody;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+/**
+ * The sign-in, as the app's native part keeps it.
+ *
+ * The server gives the app a token that works for a short while, and a
+ * second one that gets it the next pair. The server takes each second one
+ * once, so one place has to hold it: the pages of the app and a
+ * notification's buttons, which work while no page is open, both ask here.
+ * One call at a time swaps it (the methods are synchronized, and the app
+ * is one process).
+ *
+ * The token is sent to the server it is a sign-in at, and nowhere else.
+ */
+public final class Session {
+
+    /** The sign-in is over: there is none, or the server refused to continue it. */
+    public static final class SignedOut extends Exception {
+
+        public SignedOut() {
+            super("signed out");
+        }
+    }
+
+    /** The time, for tests to set. */
+    public interface Clock {
+        long now();
+    }
+
+    /** A token is swapped this long before it stops working, so that a request made with it arrives in time. */
+    static final long MARGIN_MS = 60_000;
+
+    private static final String SERVER = "server";
+    private static final String REFRESH = "refresh";
+    private static final String ACCESS = "access";
+    private static final String EXPIRES = "expires";
+
+    private final SessionStore store;
+    private final OkHttpClient http;
+    private final Clock clock;
+
+    public Session(SessionStore store, OkHttpClient http, Clock clock) {
+        this.store = store;
+        this.http = http;
+        this.clock = clock;
+    }
+
+    /** A sign-in began: at this server, continued with this token. Whatever was kept before is forgotten. */
+    public synchronized void begin(String server, String refresh) {
+        Map<String, String> values = new HashMap<>();
+        values.put(SERVER, server);
+        values.put(REFRESH, refresh);
+        values.put(ACCESS, null);
+        values.put(EXPIRES, null);
+        store.set(values);
+    }
+
+    /** Forgets the sign-in, without a word to the server. */
+    public synchronized void end() {
+        Map<String, String> values = new HashMap<>();
+        values.put(SERVER, null);
+        values.put(REFRESH, null);
+        values.put(ACCESS, null);
+        values.put(EXPIRES, null);
+        store.set(values);
+    }
+
+    /** The server the sign-in is at, or null without one. */
+    public synchronized String server() {
+        return store.get(REFRESH) == null ? null : store.get(SERVER);
+    }
+
+    /**
+     * A token for a request to the server. Swapped for a new one first when
+     * it is about to stop working. Throws SignedOut when there is no
+     * sign-in or the server ends it, and IOException when the server
+     * can't be asked: the sign-in stays as it is then, to try again.
+     */
+    public synchronized String access() throws SignedOut, IOException {
+        String server = store.get(SERVER);
+        String refresh = store.get(REFRESH);
+        if (server == null || refresh == null) {
+            throw new SignedOut();
+        }
+        String access = store.get(ACCESS);
+        if (access != null && expires() - MARGIN_MS > clock.now()) {
+            return access;
+        }
+
+        Request request = new Request.Builder()
+            .url(server + "/api/v1/oauth/token")
+            .post(new FormBody.Builder().add("grant_type", "refresh_token").add("refresh_token", refresh).build())
+            .build();
+        int status;
+        String said;
+        try (Response response = http.newCall(request).execute()) {
+            status = response.code();
+            ResponseBody body = response.body();
+            said = body == null ? "" : body.string();
+        }
+        if (status >= 400 && status < 500 && status != 429) {
+            // Refused: it continues nothing any more, and is not kept.
+            end();
+            throw new SignedOut();
+        }
+        if (status != 200) {
+            throw new IOException("The server answered " + status);
+        }
+        String next;
+        String nextRefresh;
+        long lasts;
+        try {
+            JSONObject answer = new JSONObject(said);
+            next = answer.optString("access_token", "");
+            nextRefresh = answer.optString("refresh_token", "");
+            lasts = answer.optLong("expires_in", 0);
+        } catch (JSONException e) {
+            throw new IOException("The server's answer could not be read");
+        }
+        if (next.isEmpty()) {
+            throw new IOException("The server sent no token");
+        }
+        Map<String, String> values = new HashMap<>();
+        values.put(ACCESS, next);
+        values.put(EXPIRES, Long.toString(clock.now() + lasts * 1000));
+        if (!nextRefresh.isEmpty()) {
+            values.put(REFRESH, nextRefresh);
+        }
+        store.set(values);
+        return next;
+    }
+
+    /**
+     * The server refused a request made with this token: it is not handed
+     * out again. The next call asks the server, which says whether the
+     * sign-in is over.
+     */
+    public synchronized void refused(String access) {
+        if (access != null && access.equals(store.get(ACCESS))) {
+            Map<String, String> values = new HashMap<>();
+            values.put(ACCESS, null);
+            values.put(EXPIRES, null);
+            store.set(values);
+        }
+    }
+
+    private long expires() {
+        try {
+            return Long.parseLong(store.get(EXPIRES));
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
+    /**
+     * Whose token it is: the person's number, as the server wrote it into
+     * the token, or 0 when it can't be read. Read to tell whether a
+     * notification is for whoever is signed in; the server is the one that
+     * checks a token.
+     */
+    public static long personOf(String access) {
+        try {
+            String[] parts = access.split("\\.");
+            if (parts.length != 3) {
+                return 0;
+            }
+            String payload = new String(Base64.getUrlDecoder().decode(parts[1]), StandardCharsets.UTF_8);
+            return new JSONObject(payload).optLong("id", 0);
+        } catch (IllegalArgumentException | JSONException e) {
+            return 0;
+        }
+    }
+}

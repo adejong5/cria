@@ -8,6 +8,8 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        // The app's own plugin, before the pages load.
+        registerPlugin(NativePlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
     }

@@ -128,9 +128,28 @@ export async function finishSignIn(query: Record<string, unknown>): Promise<Sign
 	if (!data.access_token || !data.refresh_token) {
 		throw new Error('The server sent no token.')
 	}
-	keepRefresh(data.refresh_token, was.server)
+	await keeper.began(was.server, data.refresh_token)
 	await enter(data.access_token)
 	return {next: was.next}
+}
+
+/**
+ * Who keeps what continues the sign-in. In a browser the page does, on the
+ * device (`onDevice`). In the Android app its native part does
+ * (app/native.ts): a notification's buttons need it while no page is open,
+ * and the server takes each such token once, so one place holds it.
+ */
+export interface Keeper {
+	/** A sign-in began at the server, continued with this token. */
+	began(server: string, refresh: string): Promise<void>
+	/**
+	 * A new token for the sign-in at the server. Null when nothing is kept
+	 * for that server, or the server ended the sign-in. Throws when the
+	 * server can't be asked: the sign-in stays as it is then.
+	 */
+	next(server: string): Promise<string | null>
+	/** Nothing of a sign-in is kept any more. */
+	forget(): void
 }
 
 /** What continues a sign-in, and the server it is a sign-in at: it is sent nowhere else. */
@@ -152,42 +171,53 @@ function refreshKept(): Kept | null {
 	}
 }
 
-function keepRefresh(token: string, server: string): void {
-	keep(REFRESH_KEY, JSON.stringify({server, token} satisfies Kept))
+/** Keeps it in the page's own storage, and swaps it for a new one each time it is used. */
+const onDevice: Keeper = {
+	began(server, refresh) {
+		keep(REFRESH_KEY, JSON.stringify({server, token: refresh} satisfies Kept))
+		return Promise.resolve()
+	},
+	async next(server) {
+		const refresh = refreshKept()
+		if (refresh === null || refresh.server !== server) {
+			// Nothing, or a sign-in at another server: that one's is not this one's to see.
+			keep(REFRESH_KEY, null)
+			return null
+		}
+		let data: Awaited<ReturnType<typeof oauthToken>>['data']
+		try {
+			data = (await oauthToken({body: {grant_type: 'refresh_token', refresh_token: refresh.token}})).data
+		} catch (error) {
+			// Refused: it continues nothing any more, and is not kept.
+			if (error instanceof ApiProblem && error.status >= 400 && error.status < 500 && error.status !== 429) {
+				keep(REFRESH_KEY, null)
+			}
+			throw error
+		}
+		// The app turned to another server while this was on its way: what
+		// came back is not kept for the new one.
+		if (data.refresh_token && serverAddress() === server) {
+			await this.began(server, data.refresh_token)
+		}
+		return data.access_token ?? null
+	},
+	forget() {
+		keep(REFRESH_KEY, null)
+	},
 }
 
+let keeper = onDevice
+
 /**
- * Continues the sign-in: swaps what the device keeps for a new token, and
- * for what continues it the next time. Null when the device keeps nothing
- * for the server the app has now. Throws an ApiProblem when the server
- * refuses: the sign-in is over then.
+ * Continues the sign-in: a new token from whoever keeps what continues it.
+ * Null when nothing is kept for the server the app has now. Throws an
+ * ApiProblem when the server refuses: the sign-in is over then.
  */
 async function continueSignIn(): Promise<string | null> {
-	const refresh = refreshKept()
 	const server = serverAddress()
-	if (refresh === null || refresh.server !== server) {
-		// Nothing, or a sign-in at another server: that one's is not this one's to see.
-		keep(REFRESH_KEY, null)
-		return null
-	}
-	let data: Awaited<ReturnType<typeof oauthToken>>['data']
-	try {
-		data = (await oauthToken({body: {grant_type: 'refresh_token', refresh_token: refresh.token}})).data
-	} catch (error) {
-		// Refused: it continues nothing any more, and is not kept.
-		if (error instanceof ApiProblem && error.status >= 400 && error.status < 500 && error.status !== 429) {
-			keep(REFRESH_KEY, null)
-		}
-		throw error
-	}
+	const next = await keeper.next(server)
 	// The app turned to another server while this was on its way.
-	if (serverAddress() !== server) {
-		return null
-	}
-	if (data.refresh_token) {
-		keepRefresh(data.refresh_token, server)
-	}
-	return data.access_token ?? null
+	return serverAddress() === server ? next : null
 }
 
 /**
@@ -196,22 +226,25 @@ async function continueSignIn(): Promise<string | null> {
  * before is kept, so that none of it is sent to the new one.
  */
 export function forgetSignIn(): void {
-	keep(REFRESH_KEY, null)
+	keeper.forget()
 	keep(BEGUN_KEY, null)
 	forgetSession()
 }
 
 /**
  * Has the session work the app's way. Called once, before the app starts.
+ * `keptBy` is who keeps what continues the sign-in, when the page itself
+ * doesn't: the Android app's native part.
  */
-export function setupAppSignIn(): void {
+export function setupAppSignIn(keptBy: Keeper = onDevice): void {
+	keeper = keptBy
 	renewWith(continueSignIn)
 	const {signedIn} = useSession()
 	// The session ended, here or on the server: what continued it is of no
 	// use, and is not left on the device.
 	onPersonChanged(() => {
 		if (!signedIn.value) {
-			keep(REFRESH_KEY, null)
+			keeper.forget()
 		}
 	})
 }
