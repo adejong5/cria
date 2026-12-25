@@ -40,7 +40,7 @@ import (
 // through Firebase, and sends the code back.
 func device(t *testing.T, f *pushtest.Fake, userID int64, token string) *push.Subscription {
 	t.Helper()
-	push.AllowConfirm(userID)
+	push.AllowConfirm()
 	sub, _, err := push.SubscribeDevice(context.Background(), userID, sessionOf(userID), &push.NewDevice{Token: token, Label: "A phone"})
 	require.NoError(t, err)
 	require.Nil(t, sub, "a code first")
@@ -78,7 +78,8 @@ func TestSubscribeDevice(t *testing.T) {
 		require.Len(t, codes, 1)
 		m := codes[0].Cria(t)
 		assert.Len(t, m.Code, 64)
-		assert.Equal(t, owner, m.UserID)
+		// It doesn't say who asked: the phone it reaches may be someone else's.
+		assert.Zero(t, m.UserID)
 		assert.Empty(t, m.Title)
 		// The app is open and waits for it, for ten minutes at most: it
 		// need not wake the phone.
@@ -87,6 +88,13 @@ func TestSubscribeDevice(t *testing.T) {
 
 		t.Run("another code is not to be had at once", func(t *testing.T) {
 			_, _, err := push.SubscribeDevice(context.Background(), owner, sessionOf(owner), &push.NewDevice{Token: token})
+			var tooSoon *push.ErrConfirmTooSoon
+			require.ErrorAs(t, err, &tooSoon)
+			assert.Len(t, f.Codes(t, token), 1)
+		})
+
+		t.Run("nor by someone else for the same phone", func(t *testing.T) {
+			_, _, err := push.SubscribeDevice(context.Background(), stranger, sessionOf(stranger), &push.NewDevice{Token: token})
 			var tooSoon *push.ErrConfirmTooSoon
 			require.ErrorAs(t, err, &tooSoon)
 			assert.Len(t, f.Codes(t, token), 1)
@@ -145,10 +153,10 @@ func TestSubscribeDevice(t *testing.T) {
 		require.NoError(t, s.Commit())
 		s.Close()
 
-		push.AllowConfirm(owner)
+		push.AllowConfirm()
 		_, _, err = push.SubscribeDevice(context.Background(), owner, sessionOf(owner), &push.NewDevice{Token: "token-first-phone"})
 		require.NoError(t, err)
-		push.AllowConfirm(owner) // ten seconds later
+		push.AllowConfirm() // ten seconds later
 		_, _, err = push.SubscribeDevice(context.Background(), owner, second, &push.NewDevice{Token: "token-second-phone"})
 		require.NoError(t, err)
 
@@ -164,7 +172,7 @@ func TestSubscribeDevice(t *testing.T) {
 	})
 
 	t.Run("asked for many times at once, one code is sent", func(t *testing.T) {
-		push.AllowConfirm(owner)
+		push.AllowConfirm()
 		var wg sync.WaitGroup
 		errs := make([]error, 8)
 		for i := range errs {
@@ -191,7 +199,7 @@ func TestSubscribeDevice(t *testing.T) {
 	t.Run("is not to be had by someone who knows the token", func(t *testing.T) {
 		first := device(t, f, owner, "token-3")
 		// The code goes to the phone, not to whoever asked.
-		push.AllowConfirm(stranger)
+		push.AllowConfirm()
 		sub, _, err := push.SubscribeDevice(context.Background(), stranger, sessionOf(stranger), &push.NewDevice{Token: "token-3"})
 		require.NoError(t, err)
 		assert.Nil(t, sub)
@@ -206,7 +214,7 @@ func TestSubscribeDevice(t *testing.T) {
 	})
 
 	t.Run("is not kept from its phone by someone who said it first", func(t *testing.T) {
-		push.AllowConfirm(stranger)
+		push.AllowConfirm()
 		_, _, err := push.SubscribeDevice(context.Background(), stranger, sessionOf(stranger), &push.NewDevice{Token: "token-4"})
 		require.NoError(t, err)
 		sub := device(t, f, owner, "token-4")
@@ -251,7 +259,7 @@ func TestSubscribeDevice(t *testing.T) {
 	t.Run("a token Firebase does not know is refused", func(t *testing.T) {
 		for _, how := range []string{"gone", "other project", "no token"} {
 			f.Refuses("token-8", how)
-			push.AllowConfirm(owner)
+			push.AllowConfirm()
 			_, _, err := push.SubscribeDevice(context.Background(), owner, sessionOf(owner), &push.NewDevice{Token: "token-8"})
 			require.ErrorAs(t, err, &invalid, how)
 		}
@@ -261,7 +269,7 @@ func TestSubscribeDevice(t *testing.T) {
 		var away *push.ErrFirebaseAway
 		for _, how := range []string{"busy", "no such project", "something in between", "bad message"} {
 			f.Refuses("token-9", how)
-			push.AllowConfirm(owner)
+			push.AllowConfirm()
 			_, _, err := push.SubscribeDevice(context.Background(), owner, sessionOf(owner), &push.NewDevice{Token: "token-9"})
 			require.ErrorAs(t, err, &away, how)
 		}
@@ -373,7 +381,7 @@ func TestDeviceEndsWithTheServersProject(t *testing.T) {
 
 	// The old project's token is the owner's still, until the sweep. Said
 	// again, it is not taken at its word: the new project sends it a code.
-	push.AllowConfirm(owner)
+	push.AllowConfirm()
 	sub, pending, err := push.SubscribeDevice(context.Background(), owner, sessionOf(owner), &push.NewDevice{Token: "token-old-project"})
 	require.NoError(t, err)
 	assert.True(t, pending)

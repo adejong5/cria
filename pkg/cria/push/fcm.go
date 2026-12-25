@@ -226,6 +226,12 @@ func askedKey(userID int64) string {
 	return "cria_push_confirm_asked_" + strconv.FormatInt(userID, 10)
 }
 
+// sentToKey is there for ConfirmEvery after a code was sent to a token,
+// whoever asked: several accounts get no more sent to one phone than one.
+func sentToKey(tokenHash string) string {
+	return "cria_push_confirm_asked_token_" + tokenHash
+}
+
 func (sender *fcmSender) subscription(userID int64, sessionID, token, label string) *Subscription {
 	return &Subscription{
 		UserID:       userID,
@@ -241,9 +247,21 @@ func (sender *fcmSender) subscription(userID int64, sessionID, token, label stri
 // StandIn sends the Android app's messages to a stand-in for Firebase at
 // base. For tests only, see package pushtest. It returns the way back.
 func StandIn(base string) (restore func()) {
-	old := fcmSendURL
-	fcmSendURL = base + "/v1/projects/%s/messages:send"
-	return func() { fcmSendURL = old }
+	set := func(to string) (was string) {
+		fcmMu.Lock()
+		defer fcmMu.Unlock()
+		was, fcmSendURL = fcmSendURL, to
+		return was
+	}
+	old := set(base + "/v1/projects/%s/messages:send")
+	return func() { set(old) }
+}
+
+// fcmSendAddress is where a project's messages are sent.
+func fcmSendAddress(project string) string {
+	fcmMu.Lock()
+	defer fcmMu.Unlock()
+	return fmt.Sprintf(fcmSendURL, project)
 }
 
 // fcmTokenHash is what a registration token's subscription is looked up
@@ -300,7 +318,9 @@ func SubscribeDevice(ctx context.Context, userID int64, sessionID string, in *Ne
 	if err != nil {
 		return nil, false, err
 	}
-	payload, err := encode(&Message{Type: TypeConfirm, Code: code, UserID: userID})
+	// Without who asked: the phone it reaches may be a stranger's, and the
+	// app sends the code back as whoever is signed in on it.
+	payload, err := encode(&Message{Type: TypeConfirm, Code: code})
 	if err != nil {
 		return nil, false, err
 	}
@@ -314,10 +334,8 @@ func SubscribeDevice(ctx context.Context, userID int64, sessionID string, in *Ne
 	case err == nil && status == http.StatusGone:
 		_ = keyvalue.Del(awaitedKey(userID, sessionID))
 		return nil, false, &ErrInvalidSubscription{Reason: "Firebase does not know this token for the server's project"}
-	case err != nil:
-		log.Warningf("[Cria push] A code for user %d could not be sent: %s", userID, err)
 	default:
-		log.Warningf("[Cria push] A code for user %d could not be sent: Firebase answered %d", userID, status)
+		log.Warningf("[Cria push] A code for user %d could not be sent: %s", userID, err)
 	}
 	return nil, false, &ErrFirebaseAway{}
 }
@@ -328,12 +346,14 @@ func SubscribeDevice(ctx context.Context, userID int64, sessionID string, in *Ne
 func awaitCode(userID int64, sessionID, tokenHash, label string) (code string, err error) {
 	// Counted and checked in one step, in the store itself: it may be one
 	// that several instances of the server share.
-	asked, err := keyvalue.IncrByWithTTL(askedKey(userID), 1, ConfirmEvery)
-	if err != nil {
-		return "", err
-	}
-	if asked > 1 {
-		return "", &ErrConfirmTooSoon{}
+	for _, key := range []string{askedKey(userID), sentToKey(tokenHash)} {
+		asked, err := keyvalue.IncrByWithTTL(key, 1, ConfirmEvery)
+		if err != nil {
+			return "", err
+		}
+		if asked > 1 {
+			return "", &ErrConfirmTooSoon{}
+		}
 	}
 	random := make([]byte, 32)
 	if _, err := rand.Read(random); err != nil {
@@ -462,7 +482,7 @@ func sendFCM(ctx context.Context, sender *fcmSender, payload []byte, sub *Subscr
 
 	ctx, cancel := context.WithTimeout(ctx, sendTimeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, fmt.Sprintf(fcmSendURL, sender.project), bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, fcmSendAddress(sender.project), bytes.NewReader(body))
 	if err != nil {
 		return 0, err
 	}
@@ -474,22 +494,41 @@ func sendFCM(ctx context.Context, sender *fcmSender, payload []byte, sub *Subscr
 	}
 	defer resp.Body.Close()
 	said, _ := io.ReadAll(io.LimitReader(resp.Body, 16*1024))
-	switch {
-	case resp.StatusCode >= 400 && fcmTokenIsDead(said):
-		return http.StatusGone, nil
-	case resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone:
-		return http.StatusBadGateway, nil
+	if resp.StatusCode >= 200 && resp.StatusCode <= 299 {
+		return resp.StatusCode, nil
 	}
-	return resp.StatusCode, nil
+	dead, reason := readFCMRefusal(said)
+	if dead {
+		return http.StatusGone, nil
+	}
+	// Not about the token, whatever the status: Firebase's 404 for a
+	// project that is not there must not end a subscription.
+	return 0, &fcmRefusal{status: resp.StatusCode, reason: reason}
 }
 
-// fcmTokenIsDead reads Firebase's refusal of a message: whether it says
-// that the token will never work with this server. That is a token Firebase
+// fcmRefusal is Firebase refusing a message for a reason that is not the
+// token's: with its status, and the name Firebase gives the reason.
+type fcmRefusal struct {
+	status int
+	reason string
+}
+
+func (err *fcmRefusal) Error() string {
+	if err.reason == "" {
+		return "Firebase answered " + strconv.Itoa(err.status)
+	}
+	return "Firebase answered " + strconv.Itoa(err.status) + " " + err.reason
+}
+
+// readFCMRefusal reads Firebase's refusal of a message: the name it gives
+// the reason (one of its own fixed words, like PERMISSION_DENIED, or
+// nothing when the answer is not Firebase's), and whether it says that the
+// token will never work with this server. That is a token Firebase
 // no longer knows (the app was removed, or has a new one), one of another
 // Firebase project, or something that is no token at all. Any other
 // refusal (the server's own sign-in, the message, too many at once) says
 // nothing about the token.
-func fcmTokenIsDead(said []byte) bool {
+func readFCMRefusal(said []byte) (dead bool, reason string) {
 	var refusal struct {
 		Error struct {
 			Status  string `json:"status"`
@@ -502,7 +541,7 @@ func fcmTokenIsDead(said []byte) bool {
 		} `json:"error"`
 	}
 	if err := json.Unmarshal(said, &refusal); err != nil {
-		return false
+		return false, ""
 	}
 	code := ""
 	tokenAtFault := false
@@ -514,15 +553,29 @@ func fcmTokenIsDead(said []byte) bool {
 			tokenAtFault = tokenAtFault || violation.Field == "message.token"
 		}
 	}
+	reason = fcmReason(code, refusal.Error.Status)
 	switch {
 	case code == "UNREGISTERED" || code == "SENDER_ID_MISMATCH":
 		// Firebase's own words about the token. A bare "not found" is not:
 		// a project that is not there answers so for every token.
-		return true
+		return true, reason
 	case code == "INVALID_ARGUMENT" || (code == "" && refusal.Error.Status == "INVALID_ARGUMENT"):
 		// Also what a message Firebase can't take gets: only the token's
 		// own fault ends the subscription.
-		return tokenAtFault
+		return tokenAtFault, reason
 	}
-	return false
+	return false, reason
+}
+
+// fcmWord is what Firebase's names for a reason look like. Anything else in
+// their place is not written to the log.
+var fcmWord = regexp.MustCompile(`^[A-Z_]{1,64}$`)
+
+func fcmReason(code, status string) string {
+	for _, word := range []string{code, status} {
+		if fcmWord.MatchString(word) {
+			return word
+		}
+	}
+	return ""
 }

@@ -82,7 +82,7 @@ func OverdueMessage(event *OverdueEvent) (*Message, error) {
 	return m, err
 }
 
-// AllowConfirm lets the user ask for a code again at once.
-func AllowConfirm(userID int64) {
-	_ = keyvalue.Del(askedKey(userID))
+// AllowConfirm lets everyone ask for a code again at once, for any token.
+func AllowConfirm() {
+	_ = keyvalue.DelPrefix("cria_push_confirm_asked_")
 }
