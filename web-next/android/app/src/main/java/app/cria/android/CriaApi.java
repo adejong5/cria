@@ -1,6 +1,7 @@
 package app.cria.android;
 
 import java.io.IOException;
+import okhttp3.Call;
 import okhttp3.MediaType;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
@@ -39,6 +40,22 @@ public final class CriaApi {
 
     private final Session session;
     private final OkHttpClient http;
+
+    private volatile boolean givenUp;
+    private volatile Call sending;
+
+    /**
+     * Whoever asked waits no longer: a request that is under way is
+     * ended, and none is begun after this. One the server has taken
+     * already is done all the same.
+     */
+    public void giveUp() {
+        givenUp = true;
+        Call call = sending;
+        if (call != null) {
+            call.cancel();
+        }
+    }
 
     public CriaApi(Session session, OkHttpClient http) {
         this.session = session;
@@ -84,7 +101,14 @@ public final class CriaApi {
                 .header("Authorization", "Bearer " + access)
                 .method(method, body)
                 .build();
-            try (Response response = http.newCall(request).execute()) {
+            // Not begun, and ended where it is under way, once the one who
+            // asked has given up: what they were told must stay true.
+            Call call = http.newCall(request);
+            sending = call;
+            if (givenUp) {
+                call.cancel();
+            }
+            try (Response response = call.execute()) {
                 // No more of it than an answer of the API takes: a server may send anything.
                 answer = new Answer(response.code(), response.peekBody(MOST_READ).string());
             }

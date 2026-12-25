@@ -32,33 +32,44 @@ public class ActionReceiver extends BroadcastReceiver {
         }
         Context app = context.getApplicationContext();
         PendingResult pending = goAsync();
-        Future<CriaApi.Outcome> asked = WORK.submit(() -> press(app, message, button));
+        CriaApi api = new CriaApi(Sessions.of(app), Sessions.http());
+        Future<CriaApi.Outcome> asked = WORK.submit(() -> press(api, message, button));
         WORK.execute(() -> {
-            CriaApi.Outcome outcome;
             try {
-                outcome = asked.get(BUDGET_SECONDS, TimeUnit.SECONDS);
-            } catch (TimeoutException | InterruptedException | ExecutionException e) {
-                asked.cancel(true);
-                outcome = CriaApi.Outcome.FAILED;
+                answer(app, api, asked, message, button);
+            } finally {
+                // Whatever happened: Android is told that the receiver is done.
+                pending.finish();
             }
-            if (outcome == CriaApi.Outcome.OK) {
-                Notes.dismiss(app, message);
-                NativePlugin.changed(message.taskId);
-                // Dealt with: it isn't unread in the list any more. After
-                // the answer, and not part of it: when this is slow or
-                // fails, the notification only stays marked unread.
-                if (message.notificationId != 0) {
-                    WORK.execute(() -> new CriaApi(Sessions.of(app), Sessions.http()).read(message.notificationId, message.userId));
-                }
-            } else {
-                Notes.showFailure(app, message, button, outcome);
-            }
-            pending.finish();
         });
     }
 
-    private static CriaApi.Outcome press(Context app, PushMessage message, String button) {
-        CriaApi api = new CriaApi(Sessions.of(app), Sessions.http());
+    private static void answer(Context app, CriaApi api, Future<CriaApi.Outcome> asked, PushMessage message, String button) {
+        CriaApi.Outcome outcome;
+        try {
+            outcome = asked.get(BUDGET_SECONDS, TimeUnit.SECONDS);
+        } catch (TimeoutException | InterruptedException | ExecutionException e) {
+            // Said to have failed, so it may not go through after all:
+            // the request is ended, and none is begun any more.
+            api.giveUp();
+            asked.cancel(true);
+            outcome = CriaApi.Outcome.FAILED;
+        }
+        if (outcome == CriaApi.Outcome.OK) {
+            Notes.dismiss(app, message);
+            NativePlugin.changed(message.taskId);
+            // Dealt with: it isn't unread in the list any more. After
+            // the answer, and not part of it: when this is slow or
+            // fails, the notification only stays marked unread.
+            if (message.notificationId != 0) {
+                WORK.execute(() -> new CriaApi(Sessions.of(app), Sessions.http()).read(message.notificationId, message.userId));
+            }
+        } else {
+            Notes.showFailure(app, message, button, outcome);
+        }
+    }
+
+    private static CriaApi.Outcome press(CriaApi api, PushMessage message, String button) {
         return PushMessage.DONE.equals(button)
             ? api.done(message.taskId, message.userId)
             : api.snooze(message.taskId, CriaApi.SNOOZE_MINUTES, message.userId);

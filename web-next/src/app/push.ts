@@ -188,8 +188,9 @@ const OPEN_LINK = 'vikunja-cria://open?'
 
 /**
  * Reads the link a tapped notification opens the app with (Notes.java).
- * Null for any other link, and for one that leads out of the app: Android
- * lets another app send the app a link too.
+ * Null for any other link, and for one that leads anywhere but where a
+ * notification can: Android lets another app send the app a link too, and
+ * the app has pages that act on what their address carries.
  */
 export function openedBy(link: string): Opened | null {
 	if (!link.startsWith(OPEN_LINK)) {
@@ -197,8 +198,10 @@ export function openedBy(link: string): Opened | null {
 	}
 	const carried = new URLSearchParams(link.slice(OPEN_LINK.length).split('#')[0])
 	const path = carried.get('path') ?? ''
-	// A path of this app: never an address somewhere else.
-	if (!/^\/(?![/\\])/.test(path)) {
+	// Only where a notification leads (PushMessage.path in the native
+	// part): a task, the list of notifications, their settings. No other
+	// page of the app, and nothing after the path.
+	if (!/^\/(tasks\/[1-9][0-9]*|notifications|settings\/notifications)$/.test(path)) {
 		return null
 	}
 	const opened: Opened = {path}

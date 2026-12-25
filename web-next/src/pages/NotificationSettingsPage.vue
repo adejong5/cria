@@ -330,7 +330,11 @@ const words = appDevice() ? {
 const allowed = ref(permission())
 function look(): void {
 	allowed.value = permission()
-	void here.refetch()
+	// In the app the answer is the native part's, and is asked for by the
+	// refetch: read again once that has it.
+	void here.refetch().finally(() => {
+		allowed.value = permission()
+	})
 }
 onMounted(() => window.addEventListener('focus', look))
 onBeforeUnmount(() => window.removeEventListener('focus', look))

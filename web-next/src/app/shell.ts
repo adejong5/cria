@@ -62,7 +62,12 @@ const OPENED_KEY = 'cria.opened'
 export async function setupShell(
 	router: Pick<Router, 'replace' | 'push'>,
 	leave: (address: string) => void = address => window.location.assign(address),
-	onOpened: (opened: Opened) => void = () => undefined,
+	notes: {
+		/** Whether what opened the app is a notification of its own (AppPush.own). */
+		own: (opened: Opened) => Promise<boolean>,
+		/** A notification of the app's own was followed. */
+		followed: (opened: Opened) => void,
+	} = {own: () => Promise.resolve(false), followed: () => undefined},
 ): Promise<void> {
 	if (!Capacitor.isNativePlatform()) {
 		return
@@ -94,9 +99,16 @@ export async function setupShell(
 				return
 			}
 			keep(OPENED_KEY, link)
-			// On top of where the person was: back leads there again.
-			void router.push(opened.path)
-			onOpened(opened)
+			// Followed only when it is a notification of the app's own:
+			// any app on the phone can open this one with such a link.
+			void notes.own(opened).then(own => {
+				if (!own) {
+					return
+				}
+				// On top of where the person was: back leads there again.
+				void router.push(opened.path)
+				notes.followed(opened)
+			}).catch(() => undefined)
 			return
 		}
 		if (link === kept(FOLLOWED_KEY)) {

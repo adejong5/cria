@@ -31,14 +31,13 @@ createApp(App)
 if (IN_APP) {
 	// After the router has a first page to show: a link the app was started
 	// with leads on from there.
-	import('@/app/shell').then(shell => shell.setupShell(router, undefined, opened => {
-		// Marked as read only for a notification of the app's own: another
-		// app can open this one with a link too, and gets a page shown,
-		// nothing more.
-		const {notification} = opened
-		if (notification !== undefined) {
-			void appDevice()?.own(opened).then(own => own ? readOutside(queryClient, notification) : undefined)
-		}
+	import('@/app/shell').then(shell => shell.setupShell(router, undefined, {
+		own: opened => appDevice()?.own(opened) ?? Promise.resolve(false),
+		followed: ({notification}) => {
+			if (notification !== undefined) {
+				void readOutside(queryClient, notification)
+			}
+		},
 	})).catch((error: unknown) => {
 		// Without it the back button and the way back from a sign-in don't work.
 		console.error('The app\'s shell could not be set up', error)

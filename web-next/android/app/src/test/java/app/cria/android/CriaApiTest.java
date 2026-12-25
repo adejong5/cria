@@ -110,6 +110,15 @@ public class CriaApiTest {
     }
 
     @Test
+    public void asksNothingMoreOnceGivenUp() {
+        api.giveUp();
+        server.enqueue(tokens(tokenOf(2), "second"));
+        assertEquals(CriaApi.Outcome.FAILED, api.done(7, 2));
+        // The swap for a token, which changes nothing; the request about the task is never taken by the server.
+        assertEquals(1, server.getRequestCount());
+    }
+
+    @Test
     public void doesNothingWhenNobodyIsSignedIn() throws Exception {
         session.end();
         assertEquals(CriaApi.Outcome.SIGNED_OUT, api.done(7, 2));

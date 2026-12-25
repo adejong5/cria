@@ -115,6 +115,7 @@ describe('the link of a tapped notification', () => {
 	it('gives the path and the notification', () => {
 		expect(openedBy('vikunja-cria://open?path=%2Ftasks%2F7&notification=31&at=1700000000000')).toEqual({path: '/tasks/7', notification: 31})
 		expect(openedBy('vikunja-cria://open?path=%2Fnotifications&at=1')).toEqual({path: '/notifications'})
+		expect(openedBy('vikunja-cria://open?path=%2Fsettings%2Fnotifications')).toEqual({path: '/settings/notifications'})
 		expect(openedBy('vikunja-cria://open?path=%2Ftasks%2F7&notification=abc')).toEqual({path: '/tasks/7'})
 		expect(openedBy('vikunja-cria://open?path=%2Ftasks%2F7&key=k3y&notification=31&at=1')).toEqual({path: '/tasks/7', notification: 31, key: 'k3y'})
 	})
@@ -138,6 +139,15 @@ describe('the link of a tapped notification', () => {
 			'vikunja-cria://open',
 			'vikunja-cria://open?notification=31',
 			'vikunja-cria://open?path=https%3A%2F%2Fexample.com',
+			// Pages of the app a notification never leads to, and anything after the path.
+			'vikunja-cria://open?path=%2F',
+			'vikunja-cria://open?path=%2Foauth%2Fauthorize%3Fclient_id%3Dx%26redirect_uri%3Dvikunja-evil%3A%2F%2Fcb',
+			'vikunja-cria://open?path=%2Fconfirm-email%3Ftoken%3Dt',
+			'vikunja-cria://open?path=%2Ftasks%2F7%3Fx%3D1',
+			'vikunja-cria://open?path=%2Ftasks%2F7%23x',
+			'vikunja-cria://open?path=%2Ftasks%2F7%2F..%2F..%2Foauth%2Fauthorize',
+			'vikunja-cria://open?path=%2Ftasks%2F0',
+			'vikunja-cria://open?path=%2Fsettings',
 			'vikunja-cria://open?path=%2F%2Fexample.com',
 			'vikunja-cria://open?path=%2F%5Cexample.com',
 			'vikunja-cria://open?path=tasks%2F7',
