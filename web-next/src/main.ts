@@ -27,7 +27,7 @@ createApp(App)
 if (IN_APP) {
 	// After the router has a first page to show: a link the app was started
 	// with leads on from there.
-	(await import('@/app/shell')).setupShell(router).catch((error: unknown) => {
+	import('@/app/shell').then(shell => shell.setupShell(router)).catch((error: unknown) => {
 		// Without it the back button and the way back from a sign-in don't work.
 		console.error('The app\'s shell could not be set up', error)
 	})

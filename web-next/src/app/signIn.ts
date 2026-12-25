@@ -1,7 +1,7 @@
 import {oauthToken} from '@/client/generated/sdk.gen'
 import {ApiProblem} from '@/client/problem'
 import {enter, forgetSession, onPersonChanged, renewWith, useSession} from '@/auth/session'
-import {serverAddress} from '@/app/server'
+import {onThisDevice, serverAddress} from '@/app/server'
 import {keep, kept} from '@/app/storage'
 
 /**
@@ -52,8 +52,7 @@ function base64Url(bytes: Uint8Array): string {
  * plain http address of the computer itself, and to no other web address.
  */
 export function comesBackTo(page: URL = new URL(window.location.href)): string {
-	const local = page.protocol === 'http:' && (page.hostname === 'localhost' || page.hostname === '127.0.0.1')
-	return local ? `${page.origin}/signed-in` : APP_LINK
+	return onThisDevice(page) ? `${page.origin}/signed-in` : APP_LINK
 }
 
 /**

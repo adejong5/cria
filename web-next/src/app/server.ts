@@ -72,7 +72,7 @@ export function cameOverHttps(page: URL = new URL(window.location.href)): boolea
 }
 
 /** Whether an address is plain http on the device itself: see `withinReach`. */
-export function onThisDevice(address: string): boolean {
+export function onThisDevice(address: string | URL): boolean {
 	const at = new URL(address)
 	return at.protocol === 'http:' && (at.hostname === 'localhost' || at.hostname === '127.0.0.1')
 }
