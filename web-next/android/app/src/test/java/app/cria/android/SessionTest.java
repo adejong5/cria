@@ -278,4 +278,20 @@ public class SessionTest {
         assertThrows(Session.SignedOut.class, session::access);
         assertNull(session.server());
     }
+
+    @Test
+    public void anAnswerWithoutEndIsNotReadToItsEnd() throws Exception {
+        session.begin(address(), "first");
+        StringBuilder endless = new StringBuilder("{\"access_token\":\"");
+        for (int i = 0; i < 200_000; i++) {
+            endless.append('a');
+        }
+        server.enqueue(new MockResponse.Builder().code(200).body(endless.append("\"}").toString()).build());
+
+        // Cut off, it is no JSON: it counts as a server that can't be asked, and the sign-in stays.
+        assertThrows(IOException.class, () -> session.access());
+        server.enqueue(tokens("access-1", "second", 600));
+        assertEquals("access-1", session.access());
+    }
+
 }

@@ -10,7 +10,6 @@ import okhttp3.HttpUrl;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.Response;
-import okhttp3.ResponseBody;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -40,6 +39,9 @@ public final class Session {
     public interface Clock {
         long now();
     }
+
+    /** The most that is read of the server's answer. Tokens are a few thousand bytes. */
+    private static final long MOST_READ = 64 * 1024;
 
     /** A token is swapped this long before it stops working, so that a request made with it arrives in time. */
     static final long MARGIN_MS = 60_000;
@@ -156,8 +158,9 @@ public final class Session {
         String said;
         try (Response response = http.newCall(request).execute()) {
             status = response.code();
-            ResponseBody body = response.body();
-            said = body == null ? "" : body.string();
+            // Only an answer with tokens is read, and no more of it than
+            // tokens take: a server may send anything, of any length.
+            said = status == 200 ? response.peekBody(MOST_READ).string() : "";
         }
         if (status >= 400 && status < 500 && status != 429) {
             // Refused: it continues nothing any more, and is not kept.
