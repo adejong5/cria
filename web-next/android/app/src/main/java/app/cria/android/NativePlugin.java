@@ -6,6 +6,8 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import java.io.IOException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import org.json.JSONObject;
 
 /**
@@ -21,6 +23,9 @@ public class NativePlugin extends Plugin {
     private static final String BAD_CALL = "bad-call";
     private static final String NOT_KEPT = "not-kept";
     private static final String UNREACHABLE = "unreachable";
+
+    /** Where the calls that wait for the server run. One at a time is enough: the session takes one at a time. */
+    private static final ExecutorService WORK = Executors.newSingleThreadExecutor();
 
     private Session session() {
         return Sessions.of(getContext());
@@ -67,9 +72,16 @@ public class NativePlugin extends Plugin {
             call.reject("A token is asked for a server.", BAD_CALL);
             return;
         }
+        // On a thread of the plugin's own: Capacitor runs every plugin's
+        // calls on one, and this may wait for the server for seconds.
+        Session session = session();
+        WORK.execute(() -> answer(call, session, server));
+    }
+
+    private static void answer(PluginCall call, Session session, String server) {
         JSObject answer = new JSObject();
         try {
-            answer.put("token", session().access(server));
+            answer.put("token", session.access(server));
         } catch (Session.SignedOut e) {
             // None is kept for this server, or the server ended it.
             answer.put("token", JSONObject.NULL);
@@ -79,6 +91,10 @@ public class NativePlugin extends Plugin {
         } catch (IOException e) {
             // Without the reason: an error's words can hold an address.
             call.reject("The server can't be reached.", UNREACHABLE);
+            return;
+        } catch (RuntimeException e) {
+            // Nothing a call may be left unanswered for.
+            call.reject("The sign-in could not be asked about.");
             return;
         }
         call.resolve(answer);
