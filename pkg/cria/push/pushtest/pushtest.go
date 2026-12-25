@@ -28,7 +28,6 @@ import (
 	"sync"
 	"testing"
 
-	"code.vikunja.io/api/pkg/config"
 	"code.vikunja.io/api/pkg/cria/criatest"
 	"code.vikunja.io/api/pkg/cria/push"
 )
@@ -174,6 +173,5 @@ func (f *Fake) SignIns() int {
 // UseProject has the server send through the project, at the stand-in.
 func (f *Fake) UseProject(t *testing.T, project string) {
 	t.Helper()
-	config.Key("cria.push.fcm.credentialsfile").Set(criatest.FirebaseCredentials(t, project, f.URL+"/token"))
-	t.Cleanup(func() { config.Key("cria.push.fcm.credentialsfile").Set("") })
+	t.Cleanup(push.StandInProject(criatest.FirebaseCredentials(t, project, f.URL+"/token")))
 }

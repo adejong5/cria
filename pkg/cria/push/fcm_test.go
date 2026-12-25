@@ -26,7 +26,6 @@ import (
 	"testing"
 	"time"
 
-	"code.vikunja.io/api/pkg/config"
 	"code.vikunja.io/api/pkg/cria/push"
 	"code.vikunja.io/api/pkg/cria/push/pushtest"
 	"code.vikunja.io/api/pkg/db"
@@ -462,9 +461,8 @@ func TestCredentialsFileThatIsWrong(t *testing.T) {
 		"no project":            write(`{"type":"service_account","client_email":"a@example.com","private_key":"x"}`),
 		"no key in the key":     write(`{"type":"service_account","project_id":"p","client_email":"a@example.com","private_key":"not a key"}`),
 	}
-	t.Cleanup(func() { config.Key("cria.push.fcm.credentialsfile").Set("") })
 	for name, path := range wrong {
-		config.Key("cria.push.fcm.credentialsfile").Set(path)
+		t.Cleanup(push.StandInProject(path))
 		assert.Empty(t, push.FCMProject(), name)
 		assert.False(t, push.Enabled(), name)
 		_, _, err := push.SubscribeDevice(context.Background(), owner, sessionOf(owner), &push.NewDevice{Token: "token"})

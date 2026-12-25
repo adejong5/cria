@@ -259,6 +259,15 @@ func (sender *fcmSender) subscription(userID int64, sessionID, token, label stri
 
 // StandIn sends the Android app's messages to a stand-in for Firebase at
 // base. For tests only, see package pushtest. It returns the way back.
+// StandInProject has the server take the service-account file at path for
+// its Firebase project, and gives what puts the setting back. For tests,
+// as StandIn is.
+func StandInProject(path string) (restore func()) {
+	old := keyFCMCredentials.GetString()
+	keyFCMCredentials.Set(path)
+	return func() { keyFCMCredentials.Set(old) }
+}
+
 func StandIn(base string) (restore func()) {
 	set := func(to string) (was string) {
 		fcmMu.Lock()
@@ -360,11 +369,10 @@ func SubscribeDevice(ctx context.Context, userID int64, sessionID string, in *Ne
 // being sent to Firebase over and over.
 func codeNotSent(userID int64, sessionID, tokenHash string) {
 	_ = keyvalue.Del(awaitedKey(userID, sessionID))
-	for _, key := range []string{sentToKey(tokenHash, userID), sentToKey(tokenHash, 0)} {
-		if _, err := keyvalue.IncrByWithTTL(key, -1, confirmFor); err != nil {
-			log.Warningf("[Cria push] A count of codes could not be taken back: %s", err)
-		}
-	}
+	takeBack([]codeLimit{
+		{sentToKey(tokenHash, userID), codesOfOneUser, confirmFor},
+		{sentToKey(tokenHash, 0), codesToOnePhone, confirmFor},
+	})
 }
 
 // A limit on codes: how many may be counted under key within the time.
@@ -410,14 +418,16 @@ func awaitCode(userID int64, sessionID, tokenHash, label string) (code string, e
 		}
 		if count > limit.most {
 			// Refused after all: what this request counted is taken back.
-			for _, counted := range limits[:i+1] {
-				if _, err := keyvalue.IncrByWithTTL(counted.key, -1, counted.within); err != nil {
-					log.Warningf("[Cria push] A count of codes could not be taken back: %s", err)
-				}
-			}
+			takeBack(limits[:i+1])
 			return "", &ErrConfirmTooSoon{}
 		}
 	}
+	// From here on a failure means no code: what was counted is taken back.
+	defer func() {
+		if err != nil {
+			takeBack(limits)
+		}
+	}()
 	random := make([]byte, 32)
 	if _, err := rand.Read(random); err != nil {
 		return "", err
@@ -428,6 +438,15 @@ func awaitCode(userID int64, sessionID, tokenHash, label string) (code string, e
 		CodeHash:  sha256Hex(code),
 		Label:     label,
 	}, confirmFor)
+}
+
+// takeBack lowers the counts a request raised that got no code after all.
+func takeBack(limits []codeLimit) {
+	for _, counted := range limits {
+		if _, err := keyvalue.IncrByWithTTL(counted.key, -1, counted.within); err != nil {
+			log.Warningf("[Cria push] A count of codes could not be taken back: %s", err)
+		}
+	}
 }
 
 // ConfirmDevice saves the subscription SubscribeDevice began, when the code
