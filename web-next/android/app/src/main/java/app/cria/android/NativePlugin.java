@@ -51,6 +51,9 @@ public class NativePlugin extends Plugin {
      */
     private static final ExecutorService WORK = Executors.newSingleThreadExecutor();
 
+    /** Where turning notifications on runs, one at a time. */
+    private static final ExecutorService PUSH_WORK = Executors.newSingleThreadExecutor();
+
     private Session session() {
         return Sessions.of(getContext());
     }
@@ -227,8 +230,11 @@ public class NativePlugin extends Plugin {
 
     private void turnOn(PluginCall call) {
         Context context = getContext();
-        // Off the main thread: it waits for Firebase and for the server.
-        getBridge().execute(() -> {
+        // On a thread of its own: it waits for Firebase and for the server,
+        // and neither Capacitor's thread for all plugins nor the sign-in's
+        // (WORK, which every request of the pages asks for a token) waits
+        // with it.
+        PUSH_WORK.execute(() -> {
             // Wanted from here on, for the code the server sends to be
             // answered; and as it was before, if this comes to nothing.
             PushStore store = new PushStore(context);

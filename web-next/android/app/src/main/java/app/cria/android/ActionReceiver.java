@@ -1,5 +1,6 @@
 package app.cria.android;
 
+import android.app.KeyguardManager;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -31,6 +32,15 @@ public class ActionReceiver extends BroadcastReceiver {
             return;
         }
         Context app = context.getApplicationContext();
+        // Not from a locked phone: the buttons change the person's tasks.
+        // From Android 12 on, Android itself asks for the phone to be
+        // unlocked first (Notes); before that it would let the press
+        // through, so it is left undone here, and the notification stays
+        // for when the phone is unlocked.
+        KeyguardManager keyguard = app.getSystemService(KeyguardManager.class);
+        if (keyguard != null && keyguard.isDeviceLocked()) {
+            return;
+        }
         PendingResult pending = goAsync();
         CriaApi api = new CriaApi(Sessions.of(app), Sessions.http());
         Future<CriaApi.Outcome> asked = WORK.submit(() -> press(api, message, button));

@@ -37,7 +37,7 @@ The first time you press the mic button, Android asks whether Cria may record au
 
 Turn them on in the app under **Settings**, then **Notifications**. Android asks whether Cria may show notifications; after that, reminders, assignments, comments and mentions arrive also while the app is closed. Which kinds arrive is set on the same page, for all your devices at once.
 
-- A reminder has **Done** and **Snooze**. Both work without opening the app: Done checks the task off, Snooze reminds you again in an hour. On a locked phone, Android asks you to unlock it first (Android 12 and later). If that can't be done (no connection, or the task is gone) the notification says so.
+- A reminder has **Done** and **Snooze**. Both work without opening the app: Done checks the task off, Snooze reminds you again in an hour. Neither works on a locked phone: Android 12 and later ask you to unlock it first, and on older versions the buttons do nothing until you have. If that can't be done (no connection, or the task is gone) the notification says so.
 - Tapping a notification opens what it is about.
 - Reminders and everything else are two kinds in Android's own settings for the app, so you can give them different sounds, or silence one.
 - Notifications are shown only to whoever is signed in. Signing out takes down what is showing.
