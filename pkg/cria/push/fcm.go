@@ -41,6 +41,7 @@ import (
 
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/jwt"
+	"xorm.io/builder"
 )
 
 // KindFCM is the Android app's subscription: pushes go through Firebase
@@ -302,15 +303,17 @@ func SubscribeDevice(ctx context.Context, userID int64, sessionID string, in *Ne
 // renew updates the subscription of a token that is this user's already,
 // through this project: one made through a project the server had before
 // is not known to reach the app, and is shown again. It gives nil for a
-// token that is not theirs. Looked up and updated in one write session, so
-// that it only ever updates a row that is there: one deleted meanwhile is
-// not put back without a code.
+// token that is not theirs. It looks first without writing, and then finds
+// the row again inside the write session that updates it, so that it only
+// ever updates a row that is there: one deleted meanwhile is not put back
+// without a code.
 func renew(want *Subscription) (*Subscription, error) {
 	// Looked for without writing first: most tokens asked about are new,
 	// and a write session for each would have them wait for one another
 	// (on SQLite, for the one writer there is) for nothing.
-	r := db.NewSession()
-	known, err := r.Where("endpoint_hash = ? AND user_id = ? AND vapid_key = ?", want.EndpointHash, want.UserID, want.VAPIDKey).Exist(&Subscription{})
+	theirs := builder.Eq{"endpoint_hash": want.EndpointHash, "user_id": want.UserID, "vapid_key": want.VAPIDKey}
+	r := db.NewReadSession()
+	known, err := r.Where(theirs).Exist(&Subscription{})
 	r.Close()
 	if err != nil || !known {
 		return nil, err
@@ -323,8 +326,8 @@ func renew(want *Subscription) (*Subscription, error) {
 	defer s.Close()
 
 	sub := &Subscription{}
-	theirs, err := s.Where("endpoint_hash = ? AND user_id = ? AND vapid_key = ?", want.EndpointHash, want.UserID, want.VAPIDKey).Get(sub)
-	if err != nil || !theirs {
+	still, err := s.Where(theirs).Get(sub)
+	if err != nil || !still {
 		_ = s.Rollback()
 		return nil, err
 	}
@@ -333,9 +336,9 @@ func renew(want *Subscription) (*Subscription, error) {
 	if err == nil && updated == 0 {
 		// Nothing changed, or (MySQL counts only rows it changed) the row
 		// went between the two statements: told apart by looking again.
-		theirs, err = s.Where("id = ? AND user_id = ?", sub.ID, want.UserID).Exist(&Subscription{})
+		still, err = s.Where("id = ? AND user_id = ?", sub.ID, want.UserID).Exist(&Subscription{})
 	}
-	if err != nil || !theirs {
+	if err != nil || !still {
 		_ = s.Rollback()
 		return nil, err
 	}
