@@ -17,6 +17,11 @@ import org.json.JSONObject;
 @CapacitorPlugin(name = "CriaNative")
 public class NativePlugin extends Plugin {
 
+    // Why a call is rejected, for the pages to tell apart (web-next/src/app/native.ts).
+    private static final String BAD_CALL = "bad-call";
+    private static final String NOT_KEPT = "not-kept";
+    private static final String UNREACHABLE = "unreachable";
+
     private Session session() {
         return Sessions.of(getContext());
     }
@@ -26,14 +31,14 @@ public class NativePlugin extends Plugin {
     public void begin(PluginCall call) {
         String server = call.getString("server");
         String refresh = call.getString("refresh");
-        if (server == null || server.isEmpty() || refresh == null || refresh.isEmpty()) {
-            call.reject("A sign-in has a server and a token.");
+        if (!Session.isAddress(server) || refresh == null || refresh.isEmpty()) {
+            call.reject("A sign-in has a server and a token.", BAD_CALL);
             return;
         }
         try {
             session().begin(server, refresh);
         } catch (SessionStore.NotKept e) {
-            call.reject("The sign-in could not be kept on this phone.");
+            call.reject("The sign-in could not be kept on this phone.", NOT_KEPT);
             return;
         }
         call.resolve();
@@ -45,7 +50,7 @@ public class NativePlugin extends Plugin {
         try {
             session().end();
         } catch (SessionStore.NotKept e) {
-            call.reject("The sign-in could not be removed from this phone.");
+            call.reject("The sign-in could not be removed from this phone.", NOT_KEPT);
             return;
         }
         call.resolve();
@@ -59,7 +64,7 @@ public class NativePlugin extends Plugin {
     public void token(PluginCall call) {
         String server = call.getString("server");
         if (server == null || server.isEmpty()) {
-            call.reject("A token is asked for a server.");
+            call.reject("A token is asked for a server.", BAD_CALL);
             return;
         }
         JSObject answer = new JSObject();
@@ -69,11 +74,11 @@ public class NativePlugin extends Plugin {
             // None is kept for this server, or the server ended it.
             answer.put("token", JSONObject.NULL);
         } catch (SessionStore.NotKept e) {
-            call.reject("The sign-in could not be kept on this phone.");
+            call.reject("The sign-in could not be kept on this phone.", NOT_KEPT);
             return;
         } catch (IOException e) {
             // Without the reason: an error's words can hold an address.
-            call.reject("The server can't be reached.");
+            call.reject("The server can't be reached.", UNREACHABLE);
             return;
         }
         call.resolve(answer);

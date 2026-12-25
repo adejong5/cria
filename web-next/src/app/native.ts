@@ -13,9 +13,17 @@ export interface CriaNative {
 	end(): Promise<void>
 	/**
 	 * A token for the sign-in at the server. Null when none is kept for that
-	 * server, or the server ended it. Rejects when the server can't be asked.
+	 * server, or the server ended it. Rejects with the code "unreachable"
+	 * when the server can't be asked, and "not-kept" when the phone's
+	 * storage failed.
 	 */
 	token(options: {server: string}): Promise<{token: string | null}>
+}
+
+/** Why the native part rejected a call: "unreachable", "not-kept" or "bad-call" (NativePlugin.java). */
+function codeOf(error: unknown): string | undefined {
+	const code = typeof error === 'object' && error !== null ? (error as {code?: unknown}).code : undefined
+	return typeof code === 'string' ? code : undefined
 }
 
 /** Keeps what continues the sign-in in the app's native part. */
@@ -26,7 +34,12 @@ export function nativeKeeper(native: CriaNative): Keeper {
 			try {
 				return (await native.token({server})).token
 			} catch (error) {
-				throw new Unreachable(error)
+				// The server couldn't be asked: tried again later. Anything
+				// else (the phone didn't keep the sign-in) is not that.
+				if (codeOf(error) === 'unreachable') {
+					throw new Unreachable(error)
+				}
+				throw error
 			}
 		},
 		forget() {

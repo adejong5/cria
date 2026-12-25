@@ -6,6 +6,7 @@ import java.util.Base64;
 import java.util.HashMap;
 import java.util.Map;
 import okhttp3.FormBody;
+import okhttp3.HttpUrl;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.Response;
@@ -81,6 +82,11 @@ public final class Session {
         store.set(values);
     }
 
+    /** Whether a server's address is one a request can go to: http or https, as the pages keep it. */
+    public static boolean isAddress(String server) {
+        return server != null && HttpUrl.parse(server) != null;
+    }
+
     /** The server the sign-in is at, or null without one. */
     public synchronized String server() {
         return store.get(REFRESH) == null ? null : store.get(SERVER);
@@ -119,8 +125,18 @@ public final class Session {
             return access;
         }
 
+        HttpUrl address = HttpUrl.parse(server + "/api/v2/oauth/token");
+        if (address == null) {
+            // Not an address a request can go to: no sign-in is to be had there.
+            try {
+                end();
+            } catch (SessionStore.NotKept e) {
+                // It stays, and is no sign-in the next time either.
+            }
+            throw new SignedOut();
+        }
         Request request = new Request.Builder()
-            .url(server + "/api/v2/oauth/token")
+            .url(address)
             .post(new FormBody.Builder().add("grant_type", "refresh_token").add("refresh_token", refresh).build())
             .build();
         int status;

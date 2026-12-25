@@ -1,6 +1,8 @@
 package app.cria.android;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
 
@@ -249,5 +251,20 @@ public class SessionTest {
         assertThrows(SessionStore.NotKept.class, session::end);
         store.fails = false;
         assertEquals("first", store.get("refresh"));
+    }
+
+    @Test
+    public void whatIsNoAddressIsNoSignIn() throws Exception {
+        assertTrue(Session.isAddress("https://cria.example.com"));
+        assertTrue(Session.isAddress(address()));
+        assertFalse(Session.isAddress(null));
+        assertFalse(Session.isAddress(""));
+        assertFalse(Session.isAddress("cria.example.com"));
+        assertFalse(Session.isAddress("vikunja-cria://signed-in"));
+
+        // Kept all the same, by an older build or by hand: it ends, and nothing is thrown past the caller.
+        session.begin("not an address", "first");
+        assertThrows(Session.SignedOut.class, session::access);
+        assertNull(session.server());
     }
 }

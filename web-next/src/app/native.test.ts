@@ -74,8 +74,14 @@ describe('a sign-in the app\'s native part keeps', () => {
 	})
 
 	it('stays as it is when the server can\'t be asked', async () => {
-		const keeper = nativeKeeper(aNative(() => Promise.reject(new Error('The server can\'t be reached.'))).native)
+		const keeper = nativeKeeper(aNative(() => Promise.reject(Object.assign(new Error('The server can\'t be reached.'), {code: 'unreachable'}))).native)
 		await expect(keeper.next(SERVER)).rejects.toBeInstanceOf(Unreachable)
+	})
+
+	it('says what else went wrong as it is: a phone that didn\'t keep the sign-in is not a server out of reach', async () => {
+		const notKept = Object.assign(new Error('The sign-in could not be kept on this phone.'), {code: 'not-kept'})
+		const keeper = nativeKeeper(aNative(() => Promise.reject(notKept)).native)
+		await expect(keeper.next(SERVER)).rejects.toBe(notKept)
 	})
 
 	it('is handed to the native part when it begins, and forgotten there when it ends', async () => {

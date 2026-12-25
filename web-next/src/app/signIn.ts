@@ -210,8 +210,10 @@ let keeper = onDevice
 
 /**
  * Continues the sign-in: a new token from whoever keeps what continues it.
- * Null when nothing is kept for the server the app has now. Throws an
- * ApiProblem when the server refuses: the sign-in is over then.
+ * Null when nothing is kept for the server the app has now, and, from a
+ * keeper that says so (`Keeper.next`), when the server ended the sign-in.
+ * Throws when the server can't be asked, and, from the page's own keeper,
+ * an ApiProblem when the server refuses: the sign-in is over then.
  */
 async function continueSignIn(): Promise<string | null> {
 	const server = serverAddress()
