@@ -20,7 +20,7 @@ export interface CriaNative {
 	token(options: {server: string}): Promise<{token: string | null}>
 }
 
-/** Why the native part rejected a call: "unreachable", "not-kept" or "bad-call" (NativePlugin.java). */
+/** Why the native part rejected a call: "unreachable", "not-kept", "bad-call" or "failed" (NativePlugin.java). */
 function codeOf(error: unknown): string | undefined {
 	const code = typeof error === 'object' && error !== null ? (error as {code?: unknown}).code : undefined
 	return typeof code === 'string' ? code : undefined

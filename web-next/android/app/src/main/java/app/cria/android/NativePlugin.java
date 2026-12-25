@@ -1,5 +1,6 @@
 package app.cria.android;
 
+import android.util.Log;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -23,6 +24,7 @@ public class NativePlugin extends Plugin {
     private static final String BAD_CALL = "bad-call";
     private static final String NOT_KEPT = "not-kept";
     private static final String UNREACHABLE = "unreachable";
+    private static final String FAILED = "failed";
 
     /**
      * Where every call about the sign-in runs: off Capacitor's one thread
@@ -79,7 +81,8 @@ public class NativePlugin extends Plugin {
     @PluginMethod
     public void token(PluginCall call) {
         String server = call.getString("server");
-        if (server == null || server.isEmpty()) {
+        // Anything else would count as another server, and end the sign-in that is kept.
+        if (!Session.isAddress(server)) {
             call.reject("A token is asked for a server.", BAD_CALL);
             return;
         }
@@ -102,8 +105,10 @@ public class NativePlugin extends Plugin {
             call.reject("The server can't be reached.", UNREACHABLE);
             return;
         } catch (RuntimeException e) {
-            // Nothing a call may be left unanswered for.
-            call.reject("The sign-in could not be asked about.");
+            // Nothing a call may be left unanswered for. Its kind is logged
+            // and its words are not: they can hold an address.
+            Log.e("Cria", "Asking for a token failed: " + e.getClass().getName());
+            call.reject("The sign-in could not be asked about.", FAILED);
             return;
         }
         call.resolve(answer);

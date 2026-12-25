@@ -124,15 +124,28 @@ public final class Session {
         if (access != null && expires() - MARGIN_MS > clock.now()) {
             return access;
         }
+        return keep(swap(server, refresh));
+    }
 
+    /** Forgets a sign-in that continues nothing any more. When that fails it stays, and is found to be none again the next time. */
+    private void forget() {
+        try {
+            end();
+        } catch (SessionStore.NotKept e) {
+            // As said above.
+        }
+    }
+
+    /**
+     * Swaps what continues the sign-in for a new token at the server, and
+     * gives the server's answer. A refusal ends the sign-in; anything else
+     * that goes wrong leaves it as it is.
+     */
+    private JSONObject swap(String server, String refresh) throws SignedOut, IOException {
         HttpUrl address = HttpUrl.parse(server + "/api/v2/oauth/token");
         if (address == null) {
             // Not an address a request can go to: no sign-in is to be had there.
-            try {
-                end();
-            } catch (SessionStore.NotKept e) {
-                // It stays, and is no sign-in the next time either.
-            }
+            forget();
             throw new SignedOut();
         }
         Request request = new Request.Builder()
@@ -148,27 +161,24 @@ public final class Session {
         }
         if (status >= 400 && status < 500 && status != 429) {
             // Refused: it continues nothing any more, and is not kept.
-            try {
-                end();
-            } catch (SessionStore.NotKept e) {
-                // It stays, and is refused again the next time.
-            }
+            forget();
             throw new SignedOut();
         }
         if (status != 200) {
             throw new IOException("The server answered " + status);
         }
-        String next;
-        String nextRefresh;
-        long lasts;
         try {
-            JSONObject answer = new JSONObject(said);
-            next = answer.optString("access_token", "");
-            nextRefresh = answer.optString("refresh_token", "");
-            lasts = answer.optLong("expires_in", 0);
+            return new JSONObject(said);
         } catch (JSONException e) {
             throw new IOException("The server's answer could not be read");
         }
+    }
+
+    /** Keeps the tokens of the server's answer, and gives the one for requests. */
+    private String keep(JSONObject answer) throws IOException {
+        String next = answer.optString("access_token", "");
+        String nextRefresh = answer.optString("refresh_token", "");
+        long lasts = answer.optLong("expires_in", 0);
         if (next.isEmpty()) {
             throw new IOException("The server sent no token");
         }
@@ -176,6 +186,7 @@ public final class Session {
         values.put(ACCESS, next);
         values.put(EXPIRES, Long.toString(lasts > 0 ? clock.now() + lasts * 1000 : expiryOf(next)));
         if (!nextRefresh.isEmpty()) {
+            // The only one the server takes next.
             values.put(REFRESH, nextRefresh);
         }
         store.set(values);

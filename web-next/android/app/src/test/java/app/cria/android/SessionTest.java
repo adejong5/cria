@@ -11,7 +11,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import mockwebserver3.MockResponse;
 import mockwebserver3.MockWebServer;
@@ -196,20 +196,31 @@ public class SessionTest {
     @Test
     public void twoAtOnceSwapOnce() throws Exception {
         session.begin(address(), "first");
-        server.enqueue(tokens("access-1", "second", 600));
+        // The first answer takes its time; a second swap, if one were made, would get another token.
+        server.enqueue(
+            new MockResponse.Builder()
+                .code(200)
+                .headersDelay(500, TimeUnit.MILLISECONDS)
+                .body("{\"access_token\":\"access-1\",\"expires_in\":600,\"refresh_token\":\"second\"}")
+                .build()
+        );
+        server.enqueue(tokens("access-2", "third", 600));
 
-        CountDownLatch go = new CountDownLatch(1);
         AtomicReference<String> other = new AtomicReference<>();
         Thread thread = new Thread(() -> {
             try {
-                go.await();
                 other.set(session.access());
             } catch (Exception e) {
                 other.set("failed: " + e);
             }
         });
         thread.start();
-        go.countDown();
+        // Asked again while the first is still waiting for the server.
+        long deadline = System.currentTimeMillis() + 5000;
+        while (server.getRequestCount() == 0 && System.currentTimeMillis() < deadline) {
+            Thread.sleep(5);
+        }
+        assertEquals(1, server.getRequestCount());
         String mine = session.access();
         thread.join();
 
