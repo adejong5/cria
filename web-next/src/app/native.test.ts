@@ -95,26 +95,16 @@ describe('a sign-in the app\'s native part keeps', () => {
 		expect(calls.at(-1)).toEqual(['end'])
 	})
 
-	it('tries again when the native part can\'t forget it, then says so and goes on', async () => {
+	it('says so when the native part can\'t forget it, asks once, and goes on', async () => {
 		const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined)
-		let tried = 0
+		let asked = 0
 		const native = {...aNative(() => Promise.resolve(null)).native, end: () => {
-			tried++
+			asked++
 			return Promise.reject(new Error('no'))
 		}}
-		nativeKeeper(native, () => Promise.resolve()).forget()
+		nativeKeeper(native).forget()
 		await vi.waitFor(() => expect(logged).toHaveBeenCalled())
-		expect(tried).toBe(3)
-		logged.mockRestore()
-	})
-
-	it('forgets it at the second try, and says nothing', async () => {
-		const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined)
-		let tried = 0
-		const native = {...aNative(() => Promise.resolve(null)).native, end: () => ++tried === 1 ? Promise.reject(new Error('no')) : Promise.resolve()}
-		nativeKeeper(native, () => Promise.resolve()).forget()
-		await vi.waitFor(() => expect(tried).toBe(2))
-		expect(logged).not.toHaveBeenCalled()
+		expect(asked).toBe(1)
 		logged.mockRestore()
 	})
 

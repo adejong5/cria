@@ -74,7 +74,11 @@ public final class Session {
         store.set(values);
     }
 
-    /** Forgets the sign-in, without a word to the server. Throws when the phone's storage fails: it is still kept then. */
+    /**
+     * Forgets the sign-in, without a word to the server. Throws when the
+     * phone's storage fails in every way there is: the running app has
+     * none then, and one that starts again finds it.
+     */
     public synchronized void end() throws SessionStore.NotKept {
         Map<String, String> values = new HashMap<>();
         values.put(SERVER, null);
@@ -120,7 +124,9 @@ public final class Session {
      * sign-in or the server ends it, and IOException when the server
      * can't be asked: the sign-in stays as it is then, to try again. The
      * IOException is a SessionStore.NotKept when the server gave a token
-     * that the phone then failed to keep.
+     * that the phone then failed to write. The running app goes on with
+     * it; one that starts again finds the token before it, which the
+     * server has used up, and is signed out.
      */
     public synchronized String access() throws SignedOut, IOException {
         String server = store.get(SERVER);

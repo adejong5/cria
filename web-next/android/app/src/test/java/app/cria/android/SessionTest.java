@@ -24,20 +24,36 @@ import org.junit.Test;
 public class SessionTest {
 
     /** What a phone keeps, in memory. */
+    /**
+     * A store that fails as the phone's does (PrefsStore, on Android's
+     * SharedPreferences): a write changes what the running app sees first,
+     * and only then goes to the phone's storage, where it can fail. What
+     * the app finds when it starts again is what was written.
+     */
     static final class MemoryStore implements SessionStore {
 
+        /** What the running app sees. */
         final Map<String, String> kept = new HashMap<>();
+        /** What is on the phone's storage. */
+        final Map<String, String> written = new HashMap<>();
         /** Whether writing fails, as a phone's storage can. */
         boolean fails;
         /** Whether even removing everything fails. */
         boolean wipeFails;
 
+        /** The app starts again: it sees what was written. */
+        synchronized void restart() {
+            kept.clear();
+            kept.putAll(written);
+        }
+
         @Override
         public synchronized void wipe() throws NotKept {
+            kept.clear();
             if (wipeFails) {
                 throw new NotKept();
             }
-            kept.clear();
+            written.clear();
         }
 
         @Override
@@ -47,9 +63,6 @@ public class SessionTest {
 
         @Override
         public synchronized void set(Map<String, String> values) throws NotKept {
-            if (fails) {
-                throw new NotKept();
-            }
             for (Map.Entry<String, String> value : values.entrySet()) {
                 if (value.getValue() == null) {
                     kept.remove(value.getKey());
@@ -57,6 +70,11 @@ public class SessionTest {
                     kept.put(value.getKey(), value.getValue());
                 }
             }
+            if (fails) {
+                throw new NotKept();
+            }
+            written.clear();
+            written.putAll(kept);
         }
     }
 
@@ -270,7 +288,15 @@ public class SessionTest {
         store.fails = true;
         assertThrows(SessionStore.NotKept.class, session::access);
         store.fails = false;
+
+        // The running app has it, and goes on with it, asking the server nothing.
+        assertEquals("access-1", session.access());
+        assertEquals(1, server.getRequestCount());
+        // Started again, it has the one the server has used up: the sign-in ends there.
+        store.restart();
         assertEquals("first", store.get("refresh"));
+        server.enqueue(new MockResponse.Builder().code(400).body("{}").build());
+        assertThrows(Session.SignedOut.class, session::access);
     }
 
     @Test
@@ -279,14 +305,19 @@ public class SessionTest {
         store.fails = true;
         session.end();
         store.fails = false;
+        store.restart();
         assertNull(store.get("refresh"));
         assertThrows(Session.SignedOut.class, session::access);
 
-        // Only when nothing at all can be done is it said, for the page to try again.
+        // Only when nothing at all can be done is it said: the running
+        // app has none, and one that starts again finds it.
         session.begin(address(), "second");
         store.fails = true;
         store.wipeFails = true;
         assertThrows(SessionStore.NotKept.class, session::end);
+        assertNull(store.get("refresh"));
+        store.restart();
+        assertEquals("second", store.get("refresh"));
     }
 
     @Test

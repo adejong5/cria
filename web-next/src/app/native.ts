@@ -27,31 +27,7 @@ function codeOf(error: unknown): string | undefined {
 }
 
 /** Keeps what continues the sign-in in the app's native part. */
-/** How often forgetting the sign-in is tried, and how long between tries. */
-const FORGET_TRIES = 3
-const FORGET_WAIT = 1000
-
-export function nativeKeeper(
-	native: CriaNative,
-	wait: (ms: number) => Promise<void> = ms => new Promise(resolve => setTimeout(resolve, ms)),
-): Keeper {
-	// Tried again when the phone could not do it: a sign-in that was ended
-	// and stays on the phone would be back when the app starts again. The
-	// native part removes it by other means too (Session.end).
-	async function forgotten(): Promise<void> {
-		for (let tried = 1; ; tried++) {
-			try {
-				await native.end()
-				return
-			} catch (error) {
-				if (tried === FORGET_TRIES) {
-					console.error('The sign-in could not be forgotten', error)
-					return
-				}
-				await wait(FORGET_WAIT)
-			}
-		}
-	}
+export function nativeKeeper(native: CriaNative): Keeper {
 	return {
 		began: (server, refresh) => native.begin({server, refresh}),
 		async next(server) {
@@ -67,8 +43,11 @@ export function nativeKeeper(
 			}
 		},
 		forget() {
-			// Nothing waits for it: the page is signed out at once either way.
-			void forgotten()
+			// Nothing waits for it: the page is signed out at once either
+			// way. Asked once: the native part removes it by more than one
+			// means (Session.end), and a second asking that came late
+			// would end a sign-in begun since.
+			native.end().catch((error: unknown) => console.error('The sign-in could not be forgotten', error))
 		},
 	}
 }

@@ -13,7 +13,11 @@ public interface SessionStore {
         }
     }
 
-    /** Keeps the values, all at once. A null value forgets its name. Throws NotKept when they are not written. */
+    /**
+     * Keeps the values, all at once. A null value forgets its name. Throws
+     * NotKept when they are not written to the phone's storage: get gives
+     * them all the same until the app starts again.
+     */
     void set(java.util.Map<String, String> values) throws NotKept;
 
     /**
