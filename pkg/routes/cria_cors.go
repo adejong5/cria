@@ -62,10 +62,7 @@ func criaAppCORS() echo.MiddlewareFunc {
 // Read at each request: the settings can change under a running server in
 // tests.
 func criaAppOriginLetIn() bool {
-	if !config.CorsEnable.GetBool() || criaapp.Disabled() {
-		return false
-	}
-	// Named in cors.origins, it is the server's own choice, credentials and all.
-	_, named, err := matchCORSOrigin(criaapp.Origin, config.CorsOrigins.GetStringSlice())
-	return err == nil && !named
+	// Named in cors.origins, it is the server's own choice, credentials and
+	// all: upstream's check says whether it is.
+	return config.CorsEnable.GetBool() && !criaapp.Disabled() && !corsOriginAllowed(criaapp.Origin)
 }

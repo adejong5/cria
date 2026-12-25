@@ -68,7 +68,8 @@ func TestCriaAppCORS(t *testing.T) {
 		config.Key("cria.app.disabled").Set(false)
 	})
 	config.CorsEnable.Set(true)
-	config.CorsOrigins.Set([]string{"http://127.0.0.1:*", "https://cria.example.com"})
+	set := []string{"http://127.0.0.1:*", "https://cria.example.com"}
+	config.CorsOrigins.Set(set)
 	e := criaCORSEcho()
 
 	t.Run("the app's origin is let in, without credentials", func(t *testing.T) {
@@ -103,7 +104,7 @@ func TestCriaAppCORS(t *testing.T) {
 
 	t.Run("named in cors.origins, it is the server's own choice", func(t *testing.T) {
 		config.CorsOrigins.Set([]string{criaapp.Origin})
-		defer config.CorsOrigins.Set([]string{"https://cria.example.com"})
+		defer config.CorsOrigins.Set(set)
 		require.False(t, criaAppOriginLetIn())
 		got := criaCORSAsk(e, http.MethodGet, "/api/v2/info", criaapp.Origin)
 		assert.Equal(t, criaapp.Origin, got.Get("Access-Control-Allow-Origin"))
