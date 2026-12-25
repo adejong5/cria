@@ -24,7 +24,12 @@ public class NativePlugin extends Plugin {
     private static final String NOT_KEPT = "not-kept";
     private static final String UNREACHABLE = "unreachable";
 
-    /** Where the calls that wait for the server run. One at a time is enough: the session takes one at a time. */
+    /**
+     * Where every call about the sign-in runs: off Capacitor's one thread
+     * for all plugins, since asking for a token may wait for the server,
+     * and one at a time in the order the pages made them, so that a token
+     * asked for before a new sign-in began is answered before it begins.
+     */
     private static final ExecutorService WORK = Executors.newSingleThreadExecutor();
 
     private Session session() {
@@ -40,25 +45,31 @@ public class NativePlugin extends Plugin {
             call.reject("A sign-in has a server and a token.", BAD_CALL);
             return;
         }
-        try {
-            session().begin(server, refresh);
-        } catch (SessionStore.NotKept e) {
-            call.reject("The sign-in could not be kept on this phone.", NOT_KEPT);
-            return;
-        }
-        call.resolve();
+        Session session = session();
+        WORK.execute(() -> {
+            try {
+                session.begin(server, refresh);
+            } catch (SessionStore.NotKept e) {
+                call.reject("The sign-in could not be kept on this phone.", NOT_KEPT);
+                return;
+            }
+            call.resolve();
+        });
     }
 
     /** Forgets the sign-in. */
     @PluginMethod
     public void end(PluginCall call) {
-        try {
-            session().end();
-        } catch (SessionStore.NotKept e) {
-            call.reject("The sign-in could not be removed from this phone.", NOT_KEPT);
-            return;
-        }
-        call.resolve();
+        Session session = session();
+        WORK.execute(() -> {
+            try {
+                session.end();
+            } catch (SessionStore.NotKept e) {
+                call.reject("The sign-in could not be removed from this phone.", NOT_KEPT);
+                return;
+            }
+            call.resolve();
+        });
     }
 
     /**
@@ -72,8 +83,6 @@ public class NativePlugin extends Plugin {
             call.reject("A token is asked for a server.", BAD_CALL);
             return;
         }
-        // On a thread of the plugin's own: Capacitor runs every plugin's
-        // calls on one, and this may wait for the server for seconds.
         Session session = session();
         WORK.execute(() -> answer(call, session, server));
     }

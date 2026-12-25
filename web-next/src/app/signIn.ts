@@ -240,6 +240,11 @@ export function forgetSignIn(): void {
  */
 export function setupAppSignIn(keptBy: Keeper = onDevice): void {
 	keeper = keptBy
+	if (keptBy !== onDevice) {
+		// Someone else keeps it: what an earlier build left in the page's
+		// own storage would still continue a sign-in, and is removed.
+		keep(REFRESH_KEY, null)
+	}
 	renewWith(continueSignIn)
 	const {signedIn} = useSession()
 	// The session ended, here or on the server: what continued it is of no

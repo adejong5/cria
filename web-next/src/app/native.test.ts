@@ -102,4 +102,11 @@ describe('a sign-in the app\'s native part keeps', () => {
 		await vi.waitFor(() => expect(logged).toHaveBeenCalled())
 		logged.mockRestore()
 	})
+
+	it('removes what an earlier build kept in the page\'s own storage', () => {
+		localStorage.setItem('cria.refresh', JSON.stringify({server: SERVER, token: 'left-behind'}))
+		setupAppSignIn(nativeKeeper(aNative(() => Promise.resolve(null)).native))
+		expect(localStorage.getItem('cria.refresh')).toBeNull()
+	})
+
 })
