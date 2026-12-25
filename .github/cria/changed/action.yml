@@ -1,0 +1,41 @@
+name: Did it change?
+description: >-
+  Says whether a push or a pull request changed any of the paths, so that a
+  job can skip work nothing in it could have changed. Needs a checkout with
+  the base commit in it (fetch-depth 0).
+inputs:
+  base:
+    description: The commit to compare with, as the event names it. Empty or all zeros (a new branch) counts as changed, to be safe.
+    required: true
+  paths:
+    description: The paths that matter, separated by spaces.
+    required: true
+  needs:
+    description: A file without which there is nothing to do, whatever changed. Optional.
+    required: false
+    default: ''
+outputs:
+  run:
+    description: '"true" when the work is to be done, else "false".'
+    value: ${{ steps.changed.outputs.run }}
+runs:
+  using: composite
+  steps:
+    - id: changed
+      shell: bash
+      env:
+        BASE: ${{ inputs.base }}
+        PATHS: ${{ inputs.paths }}
+        NEEDS: ${{ inputs.needs }}
+      run: |
+        # $PATHS is split into words on purpose: one path each.
+        # shellcheck disable=SC2086
+        if [ -n "$NEEDS" ] && [ ! -f "$NEEDS" ]; then
+          echo "run=false" >> "$GITHUB_OUTPUT"
+        elif [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ]; then
+          echo "run=true" >> "$GITHUB_OUTPUT"
+        elif git diff --quiet "$BASE"...HEAD -- $PATHS; then
+          echo "run=false" >> "$GITHUB_OUTPUT"
+        else
+          echo "run=true" >> "$GITHUB_OUTPUT"
+        fi
