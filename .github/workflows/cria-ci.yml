@@ -317,10 +317,11 @@ jobs:
           pnpm install --frozen-lockfile
           pnpm run app:sync
 
-      - name: Build the APK
+      # The tests of the app's native part that need no phone, then the APK.
+      - name: Test and build the APK
         if: steps.changed.outputs.run == 'true'
         working-directory: web-next/android
-        run: ./gradlew --no-daemon assembleDebug
+        run: ./gradlew --no-daemon testDebugUnitTest assembleDebug
 
       - name: Keep the APK, to try the change on a phone
         if: steps.changed.outputs.run == 'true'

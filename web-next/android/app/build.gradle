@@ -58,6 +58,14 @@ dependencies {
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     implementation project(':capacitor-android')
+    // The native part's requests to the server: the sign-in (Session).
+    implementation "com.squareup.okhttp3:okhttp:$okhttpVersion"
+
+    // Tests of what needs no phone: they run on the computer (./gradlew testDebugUnitTest).
+    testImplementation "junit:junit:$junitVersion"
+    testImplementation "com.squareup.okhttp3:mockwebserver3:$okhttpVersion"
+    // Android has org.json built in; on the computer it comes from here.
+    testImplementation "org.json:json:$orgJsonVersion"
 }
 
 apply from: 'capacitor.build.gradle'

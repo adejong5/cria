@@ -12,7 +12,7 @@ startTheme()
 setupClient()
 if (IN_APP) {
 	// Asked for only here: the build a server serves never loads it.
-	(await import('@/app/signIn')).setupAppSignIn()
+	(await import('@/app/signIn')).setupAppSignIn((await import('@/app/native')).keeperHere())
 }
 
 const queryClient = new QueryClient()
