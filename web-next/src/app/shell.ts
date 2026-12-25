@@ -19,19 +19,24 @@ import {keep, kept} from '@/app/storage'
  * link carries. Null for a link that is not the app's own.
  */
 export function pageOf(link: string): string | null {
-	let read: URL
-	let own: URL
-	try {
-		read = new URL(link)
-		own = new URL(APP_LINK)
-	} catch {
+	// Read as text, not as a URL: a browser older than the app's newest
+	// finds no host in an address with a scheme of the app's own, and the
+	// app runs in whatever browser the phone has.
+	if (!link.startsWith(APP_LINK)) {
 		return null
 	}
-	// `vikunja-cria://signed-in?code=…`: what a browser calls the host is the page.
-	if (read.protocol !== own.protocol || read.host !== own.host || (read.pathname !== '' && read.pathname !== '/')) {
-		return null
+	const page = APP_LINK.slice(APP_LINK.indexOf('://') + 3)
+	// What follows the page: nothing, or what the link carries. Anything
+	// else is another address that only begins the same way.
+	let rest = link.slice(APP_LINK.length)
+	if (rest.startsWith('/')) {
+		rest = rest.slice(1)
 	}
-	return `/${own.host}${read.search}`
+	const fragment = rest.indexOf('#')
+	if (fragment !== -1) {
+		rest = rest.slice(0, fragment)
+	}
+	return rest === '' || rest.startsWith('?') ? `/${page}${rest === '?' ? '' : rest}` : null
 }
 
 /**

@@ -64,12 +64,17 @@ describe('a link into the app', () => {
 		expect(pageOf('vikunja-cria://signed-in?error=access_denied&state=s')).toBe('/signed-in?error=access_denied&state=s')
 		expect(pageOf('vikunja-cria://signed-in')).toBe('/signed-in')
 		expect(pageOf('vikunja-cria://signed-in/?code=c0de')).toBe('/signed-in?code=c0de')
+		expect(pageOf('vikunja-cria://signed-in?')).toBe('/signed-in')
+		expect(pageOf('vikunja-cria://signed-in?code=c0de#part')).toBe('/signed-in?code=c0de')
 	})
 
 	it('leads nowhere when it is not the app\'s own', () => {
 		for (const link of [
 			'vikunja-cria://elsewhere?code=c0de',
 			'vikunja-cria://signed-in/today?code=c0de',
+			'vikunja-cria://signed-in-elsewhere?code=c0de',
+			'vikunja-cria://signed-in.example.com?code=c0de',
+			'vikunja-cria://signed-in:8080?code=c0de',
 			'vikunja-other://signed-in?code=c0de',
 			'https://signed-in/?code=c0de',
 			'https://example.com/signed-in?code=c0de',
