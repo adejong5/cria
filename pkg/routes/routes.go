@@ -129,7 +129,7 @@ func corsOriginAllowed(origin string) bool {
 	if !config.CorsEnable.GetBool() {
 		return false
 	}
-	_, ok, err := matchCORSOrigin(origin, config.CorsOrigins.GetStringSlice())
+	_, ok, err := matchCORSOrigin(origin, criaCORSOrigins()) // cria: and the Android app's
 	return ok && err == nil
 }
 
@@ -253,7 +253,7 @@ func RegisterRoutes(e *echo.Echo) *mcpmodule.Module {
 
 	// CORS
 	if config.CorsEnable.GetBool() {
-		allowedOrigins := config.CorsOrigins.GetStringSlice()
+		allowedOrigins := criaCORSOrigins() // cria: and the Android app's
 		log.Infof("CORS enabled with origins: %s", strings.Join(allowedOrigins, ", "))
 
 		// Echo v5 CORS middleware is stricter and doesn't accept wildcards in ports like "http://127.0.0.1:*"

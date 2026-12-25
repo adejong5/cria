@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest'
-import {afterSession, beforeSession, type Going, withSession} from '@/router/guard'
+import {afterSession, beforeSession, type Going, withServer, withSession} from '@/router/guard'
 
 function going(fullPath: string, extra: Partial<Going> = {}): Going {
 	const url = new URL(fullPath, 'https://cria.example.com')
@@ -85,5 +85,18 @@ describe('afterSession', () => {
 
 	it('leaves the open pages alone', () => {
 		expect(afterSession(going('/login', {name: 'login', meta: {public: true}}), 'ended', '')).toEqual({go: 'on'})
+	})
+})
+
+describe('withServer', () => {
+	it('asks which server first, in an app that has none', () => {
+		expect(withServer(going('/today'), '')).toEqual({go: 'to', to: {name: 'server'}})
+		expect(withServer(going('/login', {name: 'login', meta: {public: true}}), '')).toEqual({go: 'to', to: {name: 'server'}})
+		expect(withServer(going('/server', {name: 'server', meta: {public: true}}), '')).toEqual({go: 'on'})
+	})
+
+	it('lets everything through once the app has one', () => {
+		expect(withServer(going('/today'), 'https://cria.example.com')).toEqual({go: 'on'})
+		expect(withServer(going('/server', {name: 'server', meta: {public: true}}), 'https://cria.example.com')).toEqual({go: 'on'})
 	})
 })

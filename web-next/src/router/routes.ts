@@ -1,4 +1,5 @@
 import type {RouteRecordRaw} from 'vue-router'
+import {IN_APP} from '@/app/mode'
 
 /**
  * The app's screens. Addresses that have none here yet are the classic
@@ -7,8 +8,18 @@ import type {RouteRecordRaw} from 'vue-router'
  * Every screen needs a sign-in, except those marked `public`, which are
  * also the ones shown without the app's navigation around them (App.vue).
  */
+/** The screens only the Android app has: which server, and the way back from signing in there. */
+const appRoutes: RouteRecordRaw[] = IN_APP
+	? [
+		{path: '/server', name: 'server', component: () => import('@/pages/app/ServerPage.vue'), meta: {public: true, title: 'Server'}},
+		{path: '/signed-in', name: 'signed-in', component: () => import('@/pages/app/SignedInPage.vue'), meta: {public: true, title: 'Signing in'}},
+	]
+	: []
+
 export const routes: RouteRecordRaw[] = [
-	{path: '/login', name: 'login', component: () => import('@/pages/auth/LoginPage.vue'), meta: {public: true, title: 'Sign in'}},
+	// In the Android app, signing in happens on the server's own site (app/signIn.ts).
+	{path: '/login', name: 'login', component: IN_APP ? () => import('@/pages/app/AppLoginPage.vue') : () => import('@/pages/auth/LoginPage.vue'), meta: {public: true, title: 'Sign in'}},
+	...appRoutes,
 	{path: '/register', name: 'register', component: () => import('@/pages/auth/RegisterPage.vue'), meta: {public: true, title: 'Create an account'}},
 	{path: '/get-password-reset', name: 'forgot-password', component: () => import('@/pages/auth/ForgotPasswordPage.vue'), meta: {public: true, title: 'Reset your password'}},
 	{path: '/password-reset', name: 'reset-password', component: () => import('@/pages/auth/ResetPasswordPage.vue'), meta: {public: true, title: 'Set a new password'}},

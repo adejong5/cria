@@ -119,8 +119,24 @@ async function askForToken(startedAt: number): Promise<string | null> {
 	if (stored !== token && isFresh(stored, REFRESH_MARGIN)) {
 		return stored
 	}
-	const {data} = await authRefreshToken()
-	return epoch === startedAt ? data.token ?? null : null
+	const next = await renew()
+	return epoch === startedAt ? next : null
+}
+
+/**
+ * Asks the server to continue the session, for a new token: in a browser,
+ * with the refresh cookie. Throws an ApiProblem when the server refuses.
+ */
+const renewByCookie = async (): Promise<string | null> => (await authRefreshToken()).data.token ?? null
+let renew = renewByCookie
+
+/**
+ * Has the session be continued another way: the Android app has no cookie,
+ * and keeps what continues its sign-in itself (app/signIn.ts). Set before
+ * the session starts.
+ */
+export function renewWith(ask: () => Promise<string | null>): void {
+	renew = ask
 }
 
 /** Swaps the refresh cookie for a new token. Null when there is no session to continue. */
@@ -325,8 +341,11 @@ export async function signIn(credentials: Credentials): Promise<void> {
  * that their name is there with the first screen. When those don't come,
  * the sign-in still stands: the server gave a token. Unless the server
  * refused that token straight away, which ends the session again.
+ *
+ * Its own ways to sign in call it from here; the Android app, which signs
+ * in through a browser, from app/signIn.ts.
  */
-async function enter(next: string): Promise<void> {
+export async function enter(next: string): Promise<void> {
 	await adopt(next).catch(() => undefined)
 	if (status.value !== 'in') {
 		throw new Error('The session ended as it began.')
@@ -398,6 +417,7 @@ export function useSession() {
 
 /** For tests: as before anyone was here. */
 export function resetSession(): void {
+	renew = renewByCookie
 	epoch++
 	token = null
 	user.value = null

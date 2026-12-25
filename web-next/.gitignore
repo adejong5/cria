@@ -3,6 +3,8 @@ node_modules/
 # before the first build; public/.gitkeep puts it back after one.
 dist/*
 !dist/.gitkeep
+# The build for the Android app (`pnpm run build:app`).
+dist-app/
 *.tsbuildinfo
 openapi.json
 # End-to-end tests: the server they run against, and what a run leaves.

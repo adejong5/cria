@@ -1,0 +1,72 @@
+<template>
+	<form
+		class="flex flex-col gap-5"
+		novalidate
+		@submit.prevent="submit"
+	>
+		<h1 class="text-lg font-semibold">
+			Where is your Cria?
+		</h1>
+		<CTextField
+			v-model="typed"
+			label="Server address"
+			inputmode="url"
+			autocomplete="url"
+			hint="The address you open Cria at in a browser, like cria.example.com"
+			:error="problem"
+			required
+		/>
+		<CButton
+			look="primary"
+			type="submit"
+			:busy="busy"
+		>
+			Continue
+		</CButton>
+	</form>
+</template>
+
+<script setup lang="ts">
+import {ref} from 'vue'
+import {useRouter} from 'vue-router'
+import {checkServer, readAddress, serverAddress, setServerAddress} from '@/app/server'
+import {setupClient} from '@/client/http'
+import CButton from '@/components/ui/CButton.vue'
+import CTextField from '@/components/ui/CTextField.vue'
+
+// The Android app's first screen: it is not served by a server, so the
+// person says where theirs is. Shown again from the sign-in screen, to
+// name another one.
+
+const router = useRouter()
+const typed = ref(serverAddress())
+const problem = ref('')
+const busy = ref(false)
+
+async function submit() {
+	const address = readAddress(typed.value)
+	if (address === null) {
+		problem.value = 'This is not an address. It looks like cria.example.com.'
+		return
+	}
+	busy.value = true
+	problem.value = ''
+	try {
+		const found = await checkServer(address)
+		if (found === 'unreachable') {
+			problem.value = 'No answer from there. Check the address and your connection. If both are right, the server may not let this app in yet: whoever runs it can find how in Cria\'s docs.'
+			return
+		}
+		if (found === 'other') {
+			problem.value = 'Something answers there, but it is not a Cria server.'
+			return
+		}
+		setServerAddress(address)
+		// Every request from here on goes there.
+		setupClient()
+		await router.replace({name: 'login'})
+	} finally {
+		busy.value = false
+	}
+}
+</script>

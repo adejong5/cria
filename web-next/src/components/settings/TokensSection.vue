@@ -228,6 +228,7 @@
 import {computed, ref} from 'vue'
 import {useSession} from '@/auth/session'
 import {apiOrigin} from '@/client/apiUrl'
+import {knownOrigin} from '@/app/server'
 import {sayProblem} from '@/client/problem'
 import {useServerInfo} from '@/client/queries/info'
 import {useApiRoutes, useApiTokenChanges, useApiTokens, useCaldavTokenChanges, useCaldavTokens} from '@/client/queries/settings'
@@ -249,7 +250,7 @@ const {zone, today} = useNow()
 const clock = useClock()
 const {attempt, said, problem} = useAttempt()
 
-const caldavAddress = computed(() => `${apiOrigin(window.API_URL ?? '', window.location.origin)}/dav/principals/${user.value?.username ?? ''}/`)
+const caldavAddress = computed(() => `${apiOrigin(knownOrigin(), window.location.origin)}/dav/principals/${user.value?.username ?? ''}/`)
 const caldav = useCaldavTokens(() => info.data.value?.caldav_enabled === true)
 const caldavChanges = useCaldavTokenChanges()
 const madeCaldav = ref('')

@@ -141,8 +141,12 @@ export default defineConfig(({mode}) => {
 				'/classic': {target: server, changeOrigin: true},
 			},
 		},
+		// A build that is looked at (`vite preview`) is on its own: nothing behind it.
+		preview: {proxy: {}},
 		build: {
-			outDir: 'dist',
+			// The build for the Android app (`pnpm run build:app`, src/app/mode.ts)
+			// goes beside the one the server serves, not over it.
+			outDir: process.env.VITE_CRIA_APP === '1' ? 'dist-app' : 'dist',
 		},
 		test: {
 			environment: 'happy-dom',
