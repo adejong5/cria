@@ -4,8 +4,6 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.util.Base64;
 import mockwebserver3.MockResponse;
 import mockwebserver3.MockWebServer;
 import mockwebserver3.RecordedRequest;
@@ -24,8 +22,7 @@ public class CriaApiTest {
 
     /** A token as the server writes one, for a person. */
     private static String tokenOf(long person) {
-        String payload = Base64.getUrlEncoder().withoutPadding().encodeToString(("{\"id\":" + person + ",\"type\":1}").getBytes(StandardCharsets.UTF_8));
-        return "head." + payload + ".signature";
+        return SessionTest.tokenOf(person);
     }
 
     private static MockResponse tokens(String access, String refresh) {

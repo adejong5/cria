@@ -5,8 +5,6 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
-import java.nio.charset.StandardCharsets;
-import java.util.Base64;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -79,8 +77,7 @@ public class PushStepsTest {
         String url = server.url("/").toString();
         session.begin(url.substring(0, url.length() - 1), "first");
         // Signed in, with a token at hand: the requests below are the steps' own.
-        String payload = Base64.getUrlEncoder().withoutPadding().encodeToString("{\"id\":2}".getBytes(StandardCharsets.UTF_8));
-        server.enqueue(answer(200, "{\"access_token\":\"head." + payload + ".sig\",\"expires_in\":600,\"refresh_token\":\"second\"}"));
+        server.enqueue(answer(200, "{\"access_token\":\"" + SessionTest.tokenOf(2) + "\",\"expires_in\":600,\"refresh_token\":\"second\"}"));
         session.access();
         server.takeRequest();
 

@@ -23,6 +23,16 @@ import org.junit.Test;
 
 public class SessionTest {
 
+    /** An access token as the server's look to the app: only its claims are read. */
+    static String tokenWith(String claims) {
+        return "head." + Base64.getUrlEncoder().withoutPadding().encodeToString(claims.getBytes(StandardCharsets.UTF_8)) + ".signature";
+    }
+
+    /** The access token of a person. */
+    static String tokenOf(long person) {
+        return tokenWith("{\"id\":" + person + ",\"type\":1}");
+    }
+
     /**
      * A store that fails as the phone's does (PrefsStore, on Android's
      * SharedPreferences): a write changes what the running app sees first,
@@ -193,8 +203,7 @@ public class SessionTest {
     public void anAnswerThatDoesNotSayHowLongItsTokenLastsIsReadFromTheToken() throws Exception {
         session.begin(address(), "first");
         // The clock of these tests stands at 1,000,000 ms: this token runs out ten minutes on.
-        String payload = Base64.getUrlEncoder().withoutPadding().encodeToString("{\"id\":42,\"exp\":1600}".getBytes(StandardCharsets.UTF_8));
-        String token = "head." + payload + ".signature";
+        String token = tokenWith("{\"id\":42,\"exp\":1600}");
         server.enqueue(new MockResponse.Builder().code(200).body("{\"access_token\":\"" + token + "\",\"refresh_token\":\"second\"}").build());
 
         assertEquals(token, session.access());
@@ -366,8 +375,7 @@ public class SessionTest {
 
     @Test
     public void readsWhoseTokenItIs() {
-        String payload = Base64.getUrlEncoder().withoutPadding().encodeToString("{\"id\":42,\"type\":1}".getBytes(StandardCharsets.UTF_8));
-        assertEquals(42, Session.personOf("head." + payload + ".signature"));
+        assertEquals(42, Session.personOf(tokenOf(42)));
         assertEquals(0, Session.personOf("not a token"));
         assertEquals(0, Session.personOf("a.!!!.c"));
         assertEquals(0, Session.personOf("a." + Base64.getUrlEncoder().encodeToString("[]".getBytes(StandardCharsets.UTF_8)) + ".c"));
@@ -377,8 +385,7 @@ public class SessionTest {
     public void saysWhoIsSignedIn() throws Exception {
         assertEquals(0, session.person());
         session.begin(address(), "first");
-        String payload = Base64.getUrlEncoder().withoutPadding().encodeToString("{\"id\":42}".getBytes(StandardCharsets.UTF_8));
-        server.enqueue(tokens("head." + payload + ".signature", "second", 600));
+        server.enqueue(tokens(tokenWith("{\"id\":42}"), "second", 600));
         assertEquals(42, session.person());
         // Kept from then on: nothing more is asked, also when the token has run out.
         now += 3_600_000;

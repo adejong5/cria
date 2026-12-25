@@ -236,9 +236,9 @@ public class NativePlugin extends Plugin {
             // answered; and as it was before, if this comes to nothing.
             PushSteps steps = Pushes.steps(context);
             boolean before = steps.want();
-            Notes.channels(context);
             String asked;
             try {
+                Notes.channels(context);
                 FirebaseMessaging messaging = FirebaseMessaging.getInstance();
                 messaging.setAutoInitEnabled(true);
                 String token = Tasks.await(messaging.getToken(), 15, TimeUnit.SECONDS);
@@ -250,15 +250,22 @@ public class NativePlugin extends Plugin {
                 // Whoever interrupted the thread still finds it interrupted.
                 Thread.currentThread().interrupt();
                 asked = "failed";
+            } catch (RuntimeException e) {
+                // Whatever else went wrong: the page still gets its answer.
+                asked = "failed";
             }
-            if (!before && !"on".equals(asked) && !"code-sent".equals(asked)) {
-                // Not turned on after all: nothing is shown, and a new
-                // token is not sent to the server behind the person's back.
-                Pushes.leave(context);
+            try {
+                if (!before && !"on".equals(asked) && !"code-sent".equals(asked)) {
+                    // Not turned on after all: nothing is shown, and a new
+                    // token is not sent to the server behind the person's back.
+                    Pushes.leave(context);
+                }
+                JSObject state = currentPushState();
+                state.put("asked", asked);
+                call.resolve(state);
+            } catch (RuntimeException e) {
+                call.reject("Notifications couldn't be turned on.", FAILED);
             }
-            JSObject state = currentPushState();
-            state.put("asked", asked);
-            call.resolve(state);
         });
     }
 
