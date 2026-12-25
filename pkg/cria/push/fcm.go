@@ -535,18 +535,6 @@ type fcmAndroid struct {
 	TTL string `json:"ttl"`
 }
 
-// sendFCM sends the message, as JSON, to one installation of the app. It
-// goes as data alone: the app draws the notification itself, with its
-// buttons, also when it isn't running. keptFor is how long Firebase keeps
-// it for a phone that is off.
-// ctx ends the send with the request it is made in; a push from the queue
-// has none to end it.
-//
-// The status is Firebase's, but for a token that will never work with this
-// server, which is 410 whatever Firebase answered: record deletes the
-// subscription then, as a browser's whose push service says it is gone. No
-// other answer says that, so a 404 or 410 of another kind (a project that
-// is not there, something in between) comes back as 502.
 // access is the token Firebase takes, signing in to Google when the one
 // at hand has run out. The sign-in itself knows no context, so it is left
 // behind when ctx ends: the request it was made for is answered then, and
@@ -572,6 +560,18 @@ func (sender *fcmSender) access(ctx context.Context) (*oauth2.Token, error) {
 	}
 }
 
+// sendFCM sends the message, as JSON, to one installation of the app. It
+// goes as data alone: the app draws the notification itself, with its
+// buttons, also when it isn't running. keptFor is how long Firebase keeps
+// it for a phone that is off.
+// ctx ends the send with the request it is made in; a push from the queue
+// has none to end it.
+//
+// The status is Firebase's, but for a token that will never work with this
+// server, which is 410 whatever Firebase answered: record deletes the
+// subscription then, as a browser's whose push service says it is gone. No
+// other answer says that, so a 404 or 410 of another kind (a project that
+// is not there, something in between) comes back as 502.
 func sendFCM(ctx context.Context, sender *fcmSender, payload []byte, sub *Subscription, urgent bool, keptFor time.Duration) (status int, err error) {
 	if sender == nil {
 		return 0, errors.New("no Firebase project is configured")
