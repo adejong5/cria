@@ -318,6 +318,23 @@ func TestSubscribeDevice(t *testing.T) {
 		assert.True(t, pending)
 	})
 
+	t.Run("a count that has run out is not taken below nothing", func(t *testing.T) {
+		push.CodeNotSent(owner, sessionOf(owner), "token-never-counted")
+		count, exists := push.CodesCounted(owner, "token-never-counted")
+		assert.False(t, exists)
+		assert.Zero(t, count)
+	})
+
+	t.Run("a request that is over does not wait for Firebase", func(t *testing.T) {
+		push.AllowConfirm()
+		over, cancel := context.WithCancel(context.Background())
+		cancel()
+		var away *push.ErrFirebaseAway
+		_, _, err := push.SubscribeDevice(over, owner, sessionOf(owner), &push.NewDevice{Token: "token-10"})
+		require.ErrorAs(t, err, &away)
+		assert.Empty(t, f.Codes(t, "token-10"))
+	})
+
 	t.Run("is not a browser's: that takes the VAPID keys", func(t *testing.T) {
 		assert.False(t, push.WebEnabled())
 		assert.Empty(t, push.PublicKey())

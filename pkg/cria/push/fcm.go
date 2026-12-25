@@ -444,7 +444,13 @@ func awaitCode(userID int64, sessionID, tokenHash, label string) (code string, e
 // takeBack lowers the counts a request raised that got no code after all.
 func takeBack(limits []codeLimit) {
 	for _, counted := range limits {
-		if _, err := keyvalue.IncrByWithTTL(counted.key, -1, counted.within); err != nil {
+		// Only from a count that is still there: one that has run out
+		// meanwhile would begin anew below nothing, and allow one more.
+		count, exists, err := keyvalue.GetInt64(counted.key)
+		if err == nil && exists && count > 0 {
+			_, err = keyvalue.IncrByWithTTL(counted.key, -1, counted.within)
+		}
+		if err != nil {
 			log.Warningf("[Cria push] A count of codes could not be taken back: %s", err)
 		}
 	}
@@ -541,11 +547,36 @@ type fcmAndroid struct {
 // subscription then, as a browser's whose push service says it is gone. No
 // other answer says that, so a 404 or 410 of another kind (a project that
 // is not there, something in between) comes back as 502.
+// access is the token Firebase takes, signing in to Google when the one
+// at hand has run out. The sign-in itself knows no context, so it is left
+// behind when ctx ends: the request it was made for is answered then, and
+// the token it brings is there for the next.
+func (sender *fcmSender) access(ctx context.Context) (*oauth2.Token, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	type signedIn struct {
+		token *oauth2.Token
+		err   error
+	}
+	done := make(chan signedIn, 1)
+	go func() {
+		token, err := sender.tokens.Token()
+		done <- signedIn{token, err}
+	}()
+	select {
+	case got := <-done:
+		return got.token, got.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
 func sendFCM(ctx context.Context, sender *fcmSender, payload []byte, sub *Subscription, urgent bool, keptFor time.Duration) (status int, err error) {
 	if sender == nil {
 		return 0, errors.New("no Firebase project is configured")
 	}
-	access, err := sender.tokens.Token()
+	access, err := sender.access(ctx)
 	if err != nil {
 		return 0, fmt.Errorf("could not sign in to Firebase: %w", stripURL(err))
 	}

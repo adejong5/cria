@@ -100,3 +100,14 @@ func CodesToOnePhone(most int64) (restore func()) {
 	codesToOnePhone = most
 	return func() { codesToOnePhone = old }
 }
+
+// CodeNotSent is codeNotSent for the token as the app gives it, and
+// CodesCounted what is counted for the user and the token afterwards.
+func CodeNotSent(userID int64, sessionID, token string) {
+	codeNotSent(userID, sessionID, fcmTokenHash(token))
+}
+
+func CodesCounted(userID int64, token string) (count int64, exists bool) {
+	count, exists, _ = keyvalue.GetInt64(sentToKey(fcmTokenHash(token), userID))
+	return count, exists
+}
