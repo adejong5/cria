@@ -197,8 +197,10 @@ type NewSubscription struct {
 // the one unused the longest.
 const MaxSubscriptions = 20
 
-func endpointHash(endpoint string) string {
-	sum := sha256.Sum256([]byte(endpoint))
+// sha256Hex is the SHA-256 of a text, in hex: how an endpoint is looked up,
+// and how a code is kept.
+func sha256Hex(text string) string {
+	sum := sha256.Sum256([]byte(text))
 	return hex.EncodeToString(sum[:])
 }
 
@@ -255,7 +257,7 @@ func Subscribe(userID int64, sessionID string, in *NewSubscription) (*Subscripti
 			VAPIDKey:     keyID(),
 			Kind:         KindWeb,
 			Endpoint:     in.Endpoint,
-			EndpointHash: endpointHash(in.Endpoint),
+			EndpointHash: sha256Hex(in.Endpoint),
 			P256dh:       in.Keys.P256dh,
 			Auth:         in.Keys.Auth,
 			Label:        in.Label,

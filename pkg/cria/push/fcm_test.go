@@ -180,7 +180,7 @@ func useProject(t *testing.T, f *firebase, project string) {
 func device(t *testing.T, f *firebase, userID int64, token string) *push.Subscription {
 	t.Helper()
 	push.AllowConfirm(userID)
-	sub, err := push.SubscribeDevice(context.Background(), userID, sessionOf(userID), &push.NewDevice{Token: token, Label: "A phone"})
+	sub, _, err := push.SubscribeDevice(context.Background(), userID, sessionOf(userID), &push.NewDevice{Token: token, Label: "A phone"})
 	require.NoError(t, err)
 	require.Nil(t, sub, "a code first")
 	codes := f.codes(t, token)
@@ -193,7 +193,7 @@ func device(t *testing.T, f *firebase, userID int64, token string) *push.Subscri
 func TestSubscribeDevice(t *testing.T) {
 	db.LoadAndAssertFixtures(t)
 
-	_, err := push.SubscribeDevice(context.Background(), owner, sessionOf(owner), &push.NewDevice{Token: "token-1"})
+	_, _, err := push.SubscribeDevice(context.Background(), owner, sessionOf(owner), &push.NewDevice{Token: "token-1"})
 	var notConfigured *push.ErrNotConfigured
 	require.ErrorAs(t, err, &notConfigured)
 	_, err = push.ConfirmDevice(owner, sessionOf(owner), &push.DeviceCode{Token: "token-1", Code: "code"})
@@ -208,7 +208,7 @@ func TestSubscribeDevice(t *testing.T) {
 
 	t.Run("sends a code to the token, and subscribes nothing yet", func(t *testing.T) {
 		const token = "token-1:APA91b_x-y.z"
-		sub, err := push.SubscribeDevice(context.Background(), owner, sessionOf(owner), &push.NewDevice{Token: token, Label: "A phone"})
+		sub, _, err := push.SubscribeDevice(context.Background(), owner, sessionOf(owner), &push.NewDevice{Token: token, Label: "A phone"})
 		require.NoError(t, err)
 		assert.Nil(t, sub)
 		assert.Empty(t, subscriptions(t, owner))
@@ -225,7 +225,7 @@ func TestSubscribeDevice(t *testing.T) {
 		assert.Equal(t, "600s", codes[0].Message.Android.TTL)
 
 		t.Run("another code is not to be had at once", func(t *testing.T) {
-			_, err := push.SubscribeDevice(context.Background(), owner, sessionOf(owner), &push.NewDevice{Token: token})
+			_, _, err := push.SubscribeDevice(context.Background(), owner, sessionOf(owner), &push.NewDevice{Token: token})
 			var tooSoon *push.ErrConfirmTooSoon
 			require.ErrorAs(t, err, &tooSoon)
 			assert.Len(t, f.codes(t, token), 1)
@@ -241,9 +241,6 @@ func TestSubscribeDevice(t *testing.T) {
 				},
 				"another login session": func() (*push.Subscription, error) {
 					return push.ConfirmDevice(owner, "test-session-other", &push.DeviceCode{Token: token, Code: m.Code})
-				},
-				"no login session": func() (*push.Subscription, error) {
-					return push.ConfirmDevice(owner, "", &push.DeviceCode{Token: token, Code: m.Code})
 				},
 				"someone else": func() (*push.Subscription, error) {
 					return push.ConfirmDevice(stranger, sessionOf(stranger), &push.DeviceCode{Token: token, Code: m.Code})
@@ -270,7 +267,7 @@ func TestSubscribeDevice(t *testing.T) {
 		})
 
 		t.Run("again with the same token needs no code", func(t *testing.T) {
-			again, err := push.SubscribeDevice(context.Background(), owner, sessionOf(owner), &push.NewDevice{Token: token, Label: "The same phone"})
+			again, _, err := push.SubscribeDevice(context.Background(), owner, sessionOf(owner), &push.NewDevice{Token: token, Label: "The same phone"})
 			require.NoError(t, err)
 			require.NotNil(t, again)
 			assert.Equal(t, subscriptions(t, owner)[0].ID, again.ID)
@@ -288,10 +285,10 @@ func TestSubscribeDevice(t *testing.T) {
 		s.Close()
 
 		push.AllowConfirm(owner)
-		_, err = push.SubscribeDevice(context.Background(), owner, sessionOf(owner), &push.NewDevice{Token: "token-first-phone"})
+		_, _, err = push.SubscribeDevice(context.Background(), owner, sessionOf(owner), &push.NewDevice{Token: "token-first-phone"})
 		require.NoError(t, err)
 		push.AllowConfirm(owner) // ten seconds later
-		_, err = push.SubscribeDevice(context.Background(), owner, second, &push.NewDevice{Token: "token-second-phone"})
+		_, _, err = push.SubscribeDevice(context.Background(), owner, second, &push.NewDevice{Token: "token-second-phone"})
 		require.NoError(t, err)
 
 		first := f.codes(t, "token-first-phone")[0].cria(t).Code
@@ -313,7 +310,7 @@ func TestSubscribeDevice(t *testing.T) {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
-				_, errs[i] = push.SubscribeDevice(context.Background(), owner, sessionOf(owner), &push.NewDevice{Token: "token-2"})
+				_, _, errs[i] = push.SubscribeDevice(context.Background(), owner, sessionOf(owner), &push.NewDevice{Token: "token-2"})
 			}()
 		}
 		wg.Wait()
@@ -334,7 +331,7 @@ func TestSubscribeDevice(t *testing.T) {
 		first := device(t, f, owner, "token-3")
 		// The code goes to the phone, not to whoever asked.
 		push.AllowConfirm(stranger)
-		sub, err := push.SubscribeDevice(context.Background(), stranger, sessionOf(stranger), &push.NewDevice{Token: "token-3"})
+		sub, _, err := push.SubscribeDevice(context.Background(), stranger, sessionOf(stranger), &push.NewDevice{Token: "token-3"})
 		require.NoError(t, err)
 		assert.Nil(t, sub)
 		_, err = push.ConfirmDevice(stranger, sessionOf(stranger), &push.DeviceCode{Token: "token-3", Code: "a guess"})
@@ -349,7 +346,7 @@ func TestSubscribeDevice(t *testing.T) {
 
 	t.Run("is not kept from its phone by someone who said it first", func(t *testing.T) {
 		push.AllowConfirm(stranger)
-		_, err := push.SubscribeDevice(context.Background(), stranger, sessionOf(stranger), &push.NewDevice{Token: "token-4"})
+		_, _, err := push.SubscribeDevice(context.Background(), stranger, sessionOf(stranger), &push.NewDevice{Token: "token-4"})
 		require.NoError(t, err)
 		sub := device(t, f, owner, "token-4")
 		assert.Equal(t, owner, sub.UserID)
@@ -376,14 +373,16 @@ func TestSubscribeDevice(t *testing.T) {
 	})
 
 	t.Run("needs a login session", func(t *testing.T) {
-		_, err := push.SubscribeDevice(context.Background(), owner, "", &push.NewDevice{Token: "token-7"})
+		_, _, err := push.SubscribeDevice(context.Background(), owner, "", &push.NewDevice{Token: "token-7"})
 		var needsSession *push.ErrNeedsSession
+		require.ErrorAs(t, err, &needsSession)
+		_, err = push.ConfirmDevice(owner, "", &push.DeviceCode{Token: "token-7", Code: "0000"})
 		require.ErrorAs(t, err, &needsSession)
 	})
 
 	t.Run("takes nothing that is not a token", func(t *testing.T) {
 		for _, token := range []string{"", "two words", "https://example.com/a", "line\nbreak", string(make([]byte, 4097))} {
-			_, err := push.SubscribeDevice(context.Background(), owner, sessionOf(owner), &push.NewDevice{Token: token})
+			_, _, err := push.SubscribeDevice(context.Background(), owner, sessionOf(owner), &push.NewDevice{Token: token})
 			require.ErrorAs(t, err, &invalid, token)
 		}
 	})
@@ -392,7 +391,7 @@ func TestSubscribeDevice(t *testing.T) {
 		for _, how := range []string{"gone", "other project", "no token"} {
 			f.refuses("token-8", how)
 			push.AllowConfirm(owner)
-			_, err := push.SubscribeDevice(context.Background(), owner, sessionOf(owner), &push.NewDevice{Token: "token-8"})
+			_, _, err := push.SubscribeDevice(context.Background(), owner, sessionOf(owner), &push.NewDevice{Token: "token-8"})
 			require.ErrorAs(t, err, &invalid, how)
 		}
 	})
@@ -402,7 +401,7 @@ func TestSubscribeDevice(t *testing.T) {
 		for _, how := range []string{"busy", "no such project", "something in between", "bad message"} {
 			f.refuses("token-9", how)
 			push.AllowConfirm(owner)
-			_, err := push.SubscribeDevice(context.Background(), owner, sessionOf(owner), &push.NewDevice{Token: "token-9"})
+			_, _, err := push.SubscribeDevice(context.Background(), owner, sessionOf(owner), &push.NewDevice{Token: "token-9"})
 			require.ErrorAs(t, err, &away, how)
 		}
 	})
@@ -547,7 +546,7 @@ func TestCredentialsFileThatIsWrong(t *testing.T) {
 		config.Key("cria.push.fcm.credentialsfile").Set(path)
 		assert.Empty(t, push.FCMProject(), name)
 		assert.False(t, push.Enabled(), name)
-		_, err := push.SubscribeDevice(context.Background(), owner, sessionOf(owner), &push.NewDevice{Token: "token"})
+		_, _, err := push.SubscribeDevice(context.Background(), owner, sessionOf(owner), &push.NewDevice{Token: "token"})
 		var notConfigured *push.ErrNotConfigured
 		require.ErrorAs(t, err, &notConfigured, name)
 	}

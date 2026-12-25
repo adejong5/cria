@@ -179,7 +179,7 @@ func FCMProject() string {
 // fcmKeyID names the Firebase project in a subscription's row, as keyID
 // names the VAPID keys: a token is of use with its project alone.
 func fcmKeyID(project string) string {
-	return endpointHash("fcm:" + project)
+	return sha256Hex("fcm:" + project)
 }
 
 // NewDevice is what the Android app sends to subscribe.
@@ -233,7 +233,7 @@ func (sender *fcmSender) subscription(userID int64, sessionID, token, label stri
 		VAPIDKey:     fcmKeyID(sender.project),
 		Kind:         KindFCM,
 		Endpoint:     token,
-		EndpointHash: endpointHash("fcm:" + token),
+		EndpointHash: sha256Hex("fcm:" + token),
 		Label:        label,
 	}
 }
@@ -248,18 +248,18 @@ func (sender *fcmSender) subscription(userID int64, sessionID, token, label stri
 // (ConfirmDevice).
 //
 // A token that is this user's subscription already needs no code: it is
-// updated (the login session, the label) and returned. Otherwise nil is
-// returned, and a code is on its way.
-func SubscribeDevice(ctx context.Context, userID int64, sessionID string, in *NewDevice) (*Subscription, error) {
+// updated (the login session, the label) and returned. Otherwise pending is
+// true: a code is on its way, and there is no subscription yet.
+func SubscribeDevice(ctx context.Context, userID int64, sessionID string, in *NewDevice) (sub *Subscription, pending bool, err error) {
 	sender := fcm()
 	if sender == nil {
-		return nil, &ErrNotConfigured{}
+		return nil, false, &ErrNotConfigured{}
 	}
 	if sessionID == "" {
-		return nil, &ErrNeedsSession{}
+		return nil, false, &ErrNeedsSession{}
 	}
 	if len(in.Token) > maxFCMToken || !fcmTokenForm.MatchString(in.Token) {
-		return nil, &ErrInvalidSubscription{Reason: "the token is not a registration token"}
+		return nil, false, &ErrInvalidSubscription{Reason: "the token is not a registration token"}
 	}
 	want := sender.subscription(userID, sessionID, in.Token, in.Label)
 
@@ -267,20 +267,21 @@ func SubscribeDevice(ctx context.Context, userID int64, sessionID string, in *Ne
 	theirs, err := s.Where("endpoint_hash = ? AND user_id = ?", want.EndpointHash, userID).Exist(&Subscription{})
 	s.Close()
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if theirs {
 		// It moves from nobody: never, since it is this user's already.
-		return save(want, func(*xorm.Session, *Subscription) (bool, error) { return false, nil })
+		sub, err = save(want, func(*xorm.Session, *Subscription) (bool, error) { return false, nil })
+		return sub, false, err
 	}
 
 	code, err := awaitCode(userID, sessionID, want.EndpointHash, in.Label)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	payload, err := encode(&Message{Type: TypeConfirm, Code: code, UserID: userID})
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	// Not urgent: the app is open when it subscribes. A message that wakes
 	// the phone and shows nothing counts against the app with Firebase,
@@ -288,34 +289,29 @@ func SubscribeDevice(ctx context.Context, userID int64, sessionID string, in *Ne
 	status, err := sendFCM(ctx, sender, payload, want, false, confirmFor)
 	switch {
 	case err == nil && status >= 200 && status <= 299:
-		return nil, nil
+		return nil, true, nil
 	case err == nil && status == http.StatusGone:
 		_ = keyvalue.Del(awaitedKey(userID, sessionID))
-		return nil, &ErrInvalidSubscription{Reason: "Firebase does not know this token for the server's project"}
+		return nil, false, &ErrInvalidSubscription{Reason: "Firebase does not know this token for the server's project"}
 	case err != nil:
 		log.Warningf("[Cria push] A code for user %d could not be sent: %s", userID, err)
 	default:
 		log.Warningf("[Cria push] A code for user %d could not be sent: Firebase answered %d", userID, status)
 	}
-	return nil, &ErrFirebaseAway{}
+	return nil, false, &ErrFirebaseAway{}
 }
-
-// One at a time: two requests of one user at the same moment would both
-// find no code waiting, and both have one sent.
-var awaitMu sync.Mutex
 
 // awaitCode makes the code the user's app is to send back for the token,
 // and keeps what it is checked against. Refused when the user was sent one
 // a moment ago. Kept before the code is sent: the app may answer at once.
 func awaitCode(userID int64, sessionID, tokenHash, label string) (code string, err error) {
-	awaitMu.Lock()
-	defer awaitMu.Unlock()
-
-	_, justAsked, err := keyvalue.Get(askedKey(userID))
+	// Counted and checked in one step, in the store itself: it may be one
+	// that several instances of the server share.
+	asked, err := keyvalue.IncrByWithTTL(askedKey(userID), 1, ConfirmEvery)
 	if err != nil {
 		return "", err
 	}
-	if justAsked {
+	if asked > 1 {
 		return "", &ErrConfirmTooSoon{}
 	}
 	random := make([]byte, 32)
@@ -323,12 +319,9 @@ func awaitCode(userID int64, sessionID, tokenHash, label string) (code string, e
 		return "", err
 	}
 	code = hex.EncodeToString(random)
-	if err := keyvalue.PutWithTTL(askedKey(userID), true, ConfirmEvery); err != nil {
-		return "", err
-	}
 	return code, keyvalue.PutWithTTL(awaitedKey(userID, sessionID), awaited{
 		TokenHash: tokenHash,
-		CodeHash:  endpointHash(code),
+		CodeHash:  sha256Hex(code),
 		Label:     label,
 	}, confirmFor)
 }
@@ -342,10 +335,10 @@ func ConfirmDevice(userID int64, sessionID string, in *DeviceCode) (*Subscriptio
 	if sender == nil {
 		return nil, &ErrNotConfigured{}
 	}
-	wrong := &ErrInvalidSubscription{Reason: "the code is not the one sent to this token, or it has run out"}
 	if sessionID == "" {
-		return nil, wrong
+		return nil, &ErrNeedsSession{}
 	}
+	wrong := &ErrInvalidSubscription{Reason: "the code is not the one sent to this token, or it has run out"}
 	// The code this login session asked for: another session's is not its to answer.
 	var asked awaited
 	waiting, err := keyvalue.GetWithValue(awaitedKey(userID, sessionID), &asked)
@@ -353,8 +346,8 @@ func ConfirmDevice(userID int64, sessionID string, in *DeviceCode) (*Subscriptio
 		return nil, err
 	}
 	if !waiting ||
-		subtle.ConstantTimeCompare([]byte(asked.TokenHash), []byte(endpointHash("fcm:"+in.Token))) != 1 ||
-		subtle.ConstantTimeCompare([]byte(asked.CodeHash), []byte(endpointHash(in.Code))) != 1 {
+		subtle.ConstantTimeCompare([]byte(asked.TokenHash), []byte(sha256Hex("fcm:"+in.Token))) != 1 ||
+		subtle.ConstantTimeCompare([]byte(asked.CodeHash), []byte(sha256Hex(in.Code))) != 1 {
 		return nil, wrong
 	}
 	// One code, one subscription.
@@ -377,7 +370,7 @@ func ConfirmDevice(userID int64, sessionID string, in *DeviceCode) (*Subscriptio
 func (sub *Subscription) Shown() Subscription {
 	shown := *sub
 	if shown.Kind == KindFCM {
-		shown.Endpoint = endpointHash(shown.Endpoint)
+		shown.Endpoint = sha256Hex(shown.Endpoint)
 	}
 	return shown
 }

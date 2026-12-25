@@ -255,12 +255,12 @@ func criaPushSubscribeDevice(ctx context.Context, in *criaPushSubscribeDeviceInp
 	if err != nil {
 		return nil, err
 	}
-	sub, err := push.SubscribeDevice(ctx, u.ID, criaPushSession(ctx), &in.Body.NewDevice)
+	sub, pending, err := push.SubscribeDevice(ctx, u.ID, criaPushSession(ctx), &in.Body.NewDevice)
 	if err != nil {
 		return nil, translateDomainError(err)
 	}
 	out := &criaPushDeviceAnswer{}
-	if sub != nil {
+	if !pending {
 		out.Body.Subscribed = true
 		out.Body.Subscription = &criaPushSubscription{Subscription: sub.Shown()}
 	}
