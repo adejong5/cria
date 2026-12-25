@@ -43,7 +43,10 @@ test('an app is signed in once the person has signed in here and agreed', async 
 	const {verifier, challenge} = proof()
 	const back = await cameBack(page)
 
-	await page.goto(asking(challenge, 'state-1'))
+	const answered = await page.goto(asking(challenge, 'state-1'))
+	// No other site gets to show this page inside one of its own, with its button under a finger.
+	expect(answered?.headers()['content-security-policy']).toBe('frame-ancestors \'none\'')
+	expect(answered?.headers()['x-frame-options']).toBe('DENY')
 	// Nobody is signed in here: that comes first, and leads on.
 	await expect(page).toHaveURL(/\/login\?next=/)
 	await fillSignIn(page, person)

@@ -1,7 +1,7 @@
 <template>
 	<div class="flex flex-col gap-5">
 		<h1 class="text-lg font-semibold">
-			{{ request === null ? 'This sign-in can\'t go on' : heading }}
+			{{ request === null ? 'This sign-in can\'t go on' : words.heading }}
 		</h1>
 		<p
 			v-if="refused"
@@ -26,10 +26,25 @@
 			</a>
 		</template>
 		<template v-else-if="request">
-			<p>
+			<!-- Which account it is has to be seen before it is given: nothing is offered until it is known. -->
+			<p v-if="user">
 				{{ words.who }} asks to use Cria as
-				<strong class="font-semibold">{{ name || 'you' }}</strong>.
+				<strong class="font-semibold break-all">{{ account }}</strong>.
 				It will be able to see and change everything you can.
+			</p>
+			<p
+				v-else-if="userFailed"
+				class="text-sm text-danger"
+				role="alert"
+			>
+				Who is signed in here couldn't be loaded, so nothing can be signed in. Load the page again.
+			</p>
+			<p
+				v-else
+				class="text-muted"
+				role="status"
+			>
+				One moment…
 			</p>
 			<p class="text-sm text-muted">
 				Only go on if you started this from {{ words.it }} yourself, just now.
@@ -45,6 +60,7 @@
 				<CButton
 					look="primary"
 					:busy="busy"
+					:disabled="!user"
 					@click="allow"
 				>
 					{{ words.yes }}
@@ -74,11 +90,20 @@ import CButton from '@/components/ui/CButton.vue'
 // is given to the app until they say so here: a link to this page could be
 // made by anyone, and opened by a tap on it.
 
-const {name} = useSession()
+const {user, userFailed} = useSession()
 const route = useRoute()
+/** The account by its username, which is its own alone, with the name beside it when it has another. */
+const account = computed(() => {
+	const {username = '', name = ''} = user.value ?? {}
+	return name && name !== username ? `${username} (${name})` : username
+})
 // Read from the address as it is now: an app that asks again in the same
 // tab is answered for what it asks then, not for what it asked first.
-const read = computed(() => readAppRequest(route.query))
+// Inside another page, that page could put the button under a finger. The
+// server tells browsers not to show the app that way; this is for when
+// something in between dropped what it said.
+const framed = window.top !== window.self
+const read = computed(() => framed ? 'This page can\'t be used inside another page. Open it by itself.' : readAppRequest(route.query))
 const request = computed(() => typeof read.value === 'string' ? null : read.value)
 const refused = computed(() => typeof read.value === 'string' ? read.value : '')
 
@@ -100,7 +125,6 @@ const words = computed(() => request.value?.asker === 'program'
 		back: 'Open the app',
 		finish: 'Go back to the app to finish. If it didn\'t open by itself, open it from here. You can close this page after.',
 	})
-const heading = computed(() => words.value.heading)
 
 const busy = ref(false)
 const problem = ref('')
@@ -115,7 +139,7 @@ watch(read, () => {
 
 async function allow() {
 	const asked = request.value
-	if (asked === null) {
+	if (asked === null || !user.value) {
 		return
 	}
 	busy.value = true
