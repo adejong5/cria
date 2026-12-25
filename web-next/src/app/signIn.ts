@@ -207,6 +207,8 @@ const onDevice: Keeper = {
 }
 
 let keeper = onDevice
+/** While forgetSignIn ends the session: it has asked the keeper to forget already. */
+let forgetting = false
 /** Done once a sign-in an earlier version kept in the page has been handed to the keeper. */
 let moved: Promise<void> = Promise.resolve()
 
@@ -231,9 +233,16 @@ async function continueSignIn(): Promise<string | null> {
  * before is kept, so that none of it is sent to the new one.
  */
 export function forgetSignIn(): void {
+	// Asked here, once, whether or not anyone is signed in: the session
+	// says that it ended only when someone was.
 	keeper.forget()
 	keep(BEGUN_KEY, null)
-	forgetSession()
+	forgetting = true
+	try {
+		forgetSession()
+	} finally {
+		forgetting = false
+	}
 }
 
 /**
@@ -262,7 +271,7 @@ export function setupAppSignIn(keptBy: Keeper = onDevice): void {
 	// The session ended, here or on the server: what continued it is of no
 	// use, and is not left on the device.
 	onPersonChanged(() => {
-		if (!signedIn.value) {
+		if (!signedIn.value && !forgetting) {
 			keeper.forget()
 		}
 	})

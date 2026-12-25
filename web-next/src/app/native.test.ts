@@ -95,6 +95,17 @@ describe('a sign-in the app\'s native part keeps', () => {
 		expect(calls.at(-1)).toEqual(['end'])
 	})
 
+	it('asks the native part once to forget it, with someone signed in', async () => {
+		const {native, calls} = aNative(() => Promise.resolve(makeToken({id: 1, exp: fromNow(600)})))
+		server()
+		setupAppSignIn(nativeKeeper(native))
+		await startSession()
+		expect(useSession().signedIn.value).toBe(true)
+
+		forgetSignIn()
+		expect(calls.filter(call => call[0] === 'end')).toHaveLength(1)
+	})
+
 	it('says so when the native part can\'t forget it, asks once, and goes on', async () => {
 		const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined)
 		let asked = 0
