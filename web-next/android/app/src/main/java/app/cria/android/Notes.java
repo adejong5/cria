@@ -107,14 +107,19 @@ final class Notes {
     /**
      * Says that a button's request didn't go through, in the place of the
      * notification it was pressed on. Without buttons: the same request
-     * would end the same way. Tapping it opens the task, or the app.
+     * would end the same way. `unsure` when the app stopped waiting for
+     * the answer: the server may have done it all the same, and the
+     * notice says so. Tapping it opens the task, or the app.
      */
-    static void showFailure(Context context, PushMessage message, String button, CriaApi.Outcome outcome) {
+    static void showFailure(Context context, PushMessage message, String button, CriaApi.Outcome outcome, boolean unsure) {
         channels(context);
         String what = PushMessage.DONE.equals(button) ? "checked off" : "snoozed";
         String why;
         String path = "/";
-        switch (outcome) {
+        if (unsure) {
+            why = "Cria took too long to answer. Tap to open the task and see.";
+            path = message.path();
+        } else switch (outcome) {
             case SIGNED_OUT:
                 why = "You are signed out of Cria on this phone, or someone else is signed in. Tap to open Cria.";
                 break;
@@ -128,7 +133,7 @@ final class Notes {
         Notification.Builder note = new Notification.Builder(context, ACTIVITY)
             .setSmallIcon(R.drawable.ic_stat_cria)
             .setColor(context.getColor(R.color.brand))
-            .setContentTitle("Not " + what + ": " + message.title)
+            .setContentTitle((unsure ? "May not be " : "Not ") + what + ": " + message.title)
             .setContentText(why)
             .setStyle(new Notification.BigTextStyle().bigText(why))
             .setContentIntent(opens(context, message.tag(), path, 0))
