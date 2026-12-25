@@ -275,6 +275,12 @@ jobs:
             echo "::notice::No CRIA_ANDROID_KEYSTORE secret in the android-release environment: this release has no Android app."
             exit 0
           fi
+          # Whose signature it has to be, known before the key is touched.
+          want=$(printf '%s' "$EXPECTED" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')
+          if [ -z "$want" ]; then
+            echo "::error::Set the repository variable CRIA_ANDROID_CERT_SHA256 to the release key's certificate fingerprint. Nothing is signed without it."
+            exit 1
+          fi
           apk="cria-${TAG#cria-v}.apk"
           # The newest build tools the runner has, and not older than 35:
           # aligning to 16 KB pages (zipalign -P) came with those.
@@ -304,9 +310,8 @@ jobs:
           echo "Signed by the certificate $signer"
           # A valid signature is not yet the right one: an update installs
           # only over an app signed with the same key.
-          want=$(printf '%s' "$EXPECTED" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')
-          if [ -z "$want" ]; then
-            echo "::error::Set the repository variable CRIA_ANDROID_CERT_SHA256 to the release key's certificate fingerprint. Nothing is attached without it."
+          if [ -z "$signer" ]; then
+            echo "::error::No signer certificate found in what apksigner printed. Nothing is attached."
             exit 1
           fi
           if [ "$signer" != "$want" ]; then

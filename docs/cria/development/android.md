@@ -58,11 +58,19 @@ What they go by:
   | `CRIA_ANDROID_KEY_ALIAS` | The key's name in the keystore |
   | `CRIA_ANDROID_KEY_PASSWORD` | The key's password |
 
-  Then narrow who can reach it: under the environment's **Deployment branches and tags**, allow only tags named `cria-v*`, and add yourself as a **required reviewer**, so each release's signing waits for a yes. A tag ruleset that lets only maintainers make `cria-v*` tags closes the rest.
+  **Before the key goes in**, narrow who can reach it, in this order:
+
+  1. Under the environment's **Deployment branches and tags**, allow only tags named `cria-v*`.
+  2. Add yourself as a **required reviewer**, so each release's signing waits for a yes.
+  3. Make a tag ruleset that lets only maintainers create `cria-v*` tags.
+  4. Only then add the four secrets.
+
+  The workflow can't set or check these: they are settings of the repository. Without them, anyone who can push a branch can write a workflow that names the environment and reads the key.
 
   Without the keystore secret (a fork, say) the release is made without an APK, and the job says so.
 - **Whose signature it is** is checked before anything is attached: the repository *variable* `CRIA_ANDROID_CERT_SHA256` holds the SHA-256 of the key's certificate (`keytool -list -v -keystore release.jks`, or what the job prints as "Signed by the certificate"). It is no secret. A release signed by any other key fails instead of being published.
 - **Firebase**: the repository secret `CRIA_ANDROID_GOOGLE_SERVICES`, optional, is the content of the project's `google-services.json`, for the build job. Without it the APK has no push notifications.
+- **What the signature says**: which key signed the APK, not what went into it. The build's libraries and plugins are fetched by version and not yet checked against recorded hashes (Gradle's dependency verification, a tracked follow-up). Until that is in, a release's APK is as trustworthy as what the build downloaded.
 - **Keep the key.** Android installs an update only over an app signed with the same key. A lost key means every phone has to uninstall and install anew. Make one with `keytool -genkeypair -keystore release.jks -alias cria -keyalg RSA -keysize 4096 -validity 10000`, and keep the file and its passwords somewhere safe outside the repository. Git ignores `*.jks` and `*.keystore` in `web-next/android`.
 - **Signing a build of your own**: Gradle signs a release when the environment names a keystore, `CRIA_KEYSTORE_FILE` (its path), `CRIA_KEYSTORE_PASSWORD`, `CRIA_KEY_ALIAS` and `CRIA_KEY_PASSWORD`, then `./gradlew assembleRelease -PcriaVersionName=1.2.3 -PcriaVersionCode=1020399`. Without them `assembleRelease` leaves an unsigned APK, which no phone installs.
 

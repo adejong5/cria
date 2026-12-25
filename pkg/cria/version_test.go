@@ -152,7 +152,8 @@ func TestAPKVersionCode(t *testing.T) {
 	t.Run("a tag without a number is refused", func(t *testing.T) {
 		for _, tag := range []string{
 			"cria-v0.5.0-beta.0", "cria-v0.5.0-beta.99", "cria-v0.100.0", "cria-v0.5.100",
-			"cria-v2001.0.0", "v0.5.0", "cria-v0.5", "cria-v0.5.0-rc.1", "",
+			"cria-v2001.0.0", "cria-v99999999999999999999.0.0", "cria-v0.18446744073709551616.0",
+			"cria-v0.5.0-beta.18446744073709551617", "v0.5.0", "cria-v0.5", "cria-v0.5.0-rc.1", "",
 		} {
 			if got, err := code(t, tag); err == nil {
 				t.Errorf("%q got the code %d", tag, got)

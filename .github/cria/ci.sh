@@ -206,10 +206,16 @@ apk_version_code() {
 	fi
 	local major minor patch
 	IFS=. read -r major minor patch <<<"$v"
+	# Told by their length first: a number too long for the shell's
+	# arithmetic would wrap around, and pass for a small one.
+	if ((${#major} > 4 || ${#minor} > 4 || ${#patch} > 4 || ${#beta} > 4)); then
+		echo "::error::'$TAG' has no version code: a number in it is too long." >&2
+		exit 1
+	fi
 	# 10# keeps a leading zero from being read as octal.
 	major=$((10#$major)) minor=$((10#$minor)) patch=$((10#$patch)) beta=$((10#$beta))
 	if ((minor > 99 || patch > 99 || major > 2000)) || ((is_beta && (beta < 1 || beta > 98))); then
-		echo "::error::'$TAG' has no version code: minor and patch go up to 99, a beta from 1 to 98." >&2
+		echo "::error::'$TAG' has no version code: the major goes up to 2000, minor and patch up to 99, a beta from 1 to 98." >&2
 		exit 1
 	fi
 	echo $((major * 1000000 + minor * 10000 + patch * 100 + beta))
