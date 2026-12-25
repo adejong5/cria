@@ -2,10 +2,22 @@ import {computed, onBeforeUnmount, type Ref, ref} from 'vue'
 import {sayProblem} from '@/client/problem'
 import {transcribe, useAi} from '@/client/queries/ai'
 import {canRecord, MicRefused, record, type Recording} from '@/tasks/recorder'
+import {IN_APP} from '@/app/mode'
 
 // Saying something in place of typing it: the microphone listens, the
 // server writes down what was said, and whoever asked is given the words.
 // One for each field that can be spoken into.
+
+/**
+ * What to say when the microphone was not allowed: where it is allowed
+ * again. In a browser that is the site's settings; in the Android app,
+ * which asks through Android, the app's permissions on the phone.
+ */
+export function micRefusedWords(inApp: boolean = IN_APP): string {
+	return inApp
+		? 'The microphone is not allowed for Cria. Allow it in your phone\'s settings, under the app\'s permissions, then try again.'
+		: 'The microphone is blocked for this site. Allow it in the browser\'s settings, then try again.'
+}
 
 export interface Dictation {
 	/** Whether the server writes down what is said and this browser can record it: the microphone is shown only then. */
@@ -63,9 +75,7 @@ export function useDictation(field: {
 			recording = started
 			listening.value = true
 		} catch (error) {
-			field.says(error instanceof MicRefused
-				? 'The microphone is blocked for this site. Allow it in the browser\'s settings, then try again.'
-				: 'The microphone couldn\'t be used.')
+			field.says(error instanceof MicRefused ? micRefusedWords() : 'The microphone couldn\'t be used.')
 		} finally {
 			starting = false
 		}

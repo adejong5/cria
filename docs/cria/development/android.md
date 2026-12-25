@@ -29,6 +29,7 @@ The APK is `web-next/android/app/build/outputs/apk/debug/app-debug.apk`. Install
 - **The app's ID** is `app.cria.android`. Android tells apps apart by it: a build with another ID is another app, with its own sign-in.
 - **The icon and the start screen** are drawn from `public/favicon.svg` as a vector (`res/drawable/ic_launcher_foreground.xml`) on the brand green. There are no pictures in fixed sizes: every Android the app runs on (8 and later) draws icons from layers.
 - **The link back from signing in**: the main activity opens for `vikunja-cria://signed-in` (`AndroidManifest.xml`).
+- **The microphone.** The manifest asks for `RECORD_AUDIO` and `MODIFY_AUDIO_SETTINGS`. The web app records as it does in a browser (`getUserMedia`, `src/tasks/recorder.ts`); Capacitor turns the page's request into Android's own permission question, the first time the mic button is pressed. A refusal is remembered by Android, and the app then says where to allow it again.
 - **Nothing is backed up.** The app keeps the server's address and a sign-in, and neither is copied to a cloud backup or to a new phone (`allowBackup`, `res/xml/data_extraction_rules.xml`).
 - **The version** comes from the build: `./gradlew assembleDebug -PcriaVersionName=1.2.3 -PcriaVersionCode=10203`.
 - The template's example tests, its splash pictures and its file provider (which shared the whole of external storage, for plugins the app doesn't have) are gone.
