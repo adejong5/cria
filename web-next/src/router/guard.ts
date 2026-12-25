@@ -36,6 +36,14 @@ function forLinkToken(going: Going): RouteLocationRaw | null {
 	return null
 }
 
+/**
+ * In the Android app: before anything else, the app has to know its server.
+ * `server` is the one it has, empty for none.
+ */
+export function withServer(going: Going, server: string): Verdict {
+	return server === '' && going.name !== 'server' ? {go: 'to', to: {name: 'server'}} : {go: 'on'}
+}
+
 /** Decides where a navigation ends, before anyone's sign-in is looked at. */
 export function beforeSession(going: Going): Verdict {
 	const link = forLinkToken(going)

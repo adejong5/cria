@@ -12,13 +12,15 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:app": "VITE_CRIA_APP=1 vite build",
+    "preview:app": "VITE_CRIA_APP=1 vite preview --host 127.0.0.1 --port 3479",
     "preview": "vite preview",
     "lint": "eslint 'src/**/*.{ts,vue}' 'e2e/**/*.ts' '*.{ts,js}'",
     "lint:fix": "pnpm run lint --fix",
     "typecheck": "vue-tsc --build --force",
     "test": "vitest run",
     "generate:api-client": "openapi-ts",
-    "e2e:build": "pnpm run build && (test -f ../frontend/dist/index.html || (mkdir -p ../frontend/dist && touch ../frontend/dist/index.html)) && go build -C .. -o web-next/e2e/.run/cria .",
+    "e2e:build": "pnpm run build && (test -f ../frontend/dist/index.html || (mkdir -p ../frontend/dist && touch ../frontend/dist/index.html)) && go build -C .. -o web-next/e2e/.run/cria . && pnpm run build:app",
     "e2e": "playwright test"
   },
   "dependencies": {

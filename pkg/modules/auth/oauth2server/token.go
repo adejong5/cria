@@ -22,6 +22,7 @@ import (
 	"net/http"
 
 	"code.vikunja.io/api/pkg/config"
+	criaapp "code.vikunja.io/api/pkg/cria/app" // cria: see CreateSession below
 	"code.vikunja.io/api/pkg/db"
 	"code.vikunja.io/api/pkg/events"
 	"code.vikunja.io/api/pkg/log"
@@ -142,7 +143,7 @@ func exchangeAuthorizationCode(ctx context.Context, req *TokenRequest, deviceInf
 	defer s.Close()
 
 	// Create a session (reuses existing session infrastructure)
-	session, err := models.CreateSession(s, oauthCode.UserID, deviceInfo, ipAddress, false, nil)
+	session, err := models.CreateSession(s, oauthCode.UserID, deviceInfo, ipAddress, criaapp.LongSession(oauthCode.ClientID, oauthCode.RedirectURI), nil) // cria: the Android app stays signed in for longer
 	if err != nil {
 		_ = s.Rollback()
 		return nil, err

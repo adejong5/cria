@@ -1,6 +1,6 @@
 import {defineConfig, devices} from '@playwright/test'
 import {join} from 'node:path'
-import {ADDRESS, PORT} from './e2e/address'
+import {ADDRESS, APP_ADDRESS, APP_PORT, PORT} from './e2e/address'
 
 // End-to-end tests of the app as it is served: the server's own binary, with
 // the built app inside, on a database that is new for the run (the one
@@ -33,10 +33,13 @@ export default defineConfig({
 		locale: 'en-US',
 	},
 	projects: [
-		{name: 'desktop', use: {...devices['Desktop Chrome'], viewport: {width: 1280, height: 800}}},
-		{name: 'phone', use: {...devices['Pixel 7']}},
+		{name: 'desktop', testIgnore: /\/app\./, use: {...devices['Desktop Chrome'], viewport: {width: 1280, height: 800}}},
+		{name: 'phone', testIgnore: /\/app\./, use: {...devices['Pixel 7']}},
+		// The build for the Android app, served from another origin than
+		// the server's, as it is in the app (e2e/app.*.spec.ts).
+		{name: 'app', testMatch: /\/app\..*\.spec\.ts$/, use: {...devices['Pixel 7'], baseURL: APP_ADDRESS}},
 	],
-	webServer: {
+	webServer: [{
 		command: `rm -rf '${home}' && mkdir -p '${home}' && exec ./e2e/.run/cria web`,
 		url: `${ADDRESS}/api/v2/info`,
 		reuseExistingServer: false,
@@ -60,5 +63,13 @@ export default defineConfig({
 			VIKUNJA_SERVICE_TIMEZONE: 'UTC',
 			VIKUNJA_LOG_LEVEL: 'WARNING',
 		},
-	},
+	}, {
+		command: `exec pnpm exec vite preview --host 127.0.0.1 --port ${APP_PORT} --strictPort`,
+		url: APP_ADDRESS,
+		env: {VITE_CRIA_APP: '1'},
+		reuseExistingServer: false,
+		timeout: 60_000,
+		stdout: 'ignore',
+		stderr: 'pipe',
+	}],
 })

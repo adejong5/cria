@@ -1,7 +1,10 @@
 import {watch} from 'vue'
 import {createRouter, createWebHistory, type RouteMeta} from 'vue-router'
 import {startSession, useSession} from '@/auth/session'
-import {afterSession, beforeSession, type Verdict, withSession} from '@/router/guard'
+import {IN_APP} from '@/app/mode'
+import {openOutside} from '@/app/outside'
+import {serverAddress} from '@/app/server'
+import {afterSession, beforeSession, type Verdict, withServer, withSession} from '@/router/guard'
 import {routes} from '@/router/routes'
 
 /** The title of a screen, from its route. Empty when it has none. */
@@ -16,8 +19,25 @@ export const router = createRouter({
 
 const {signedIn, ending, providerSignOut} = useSession()
 
+/**
+ * Leaves this app for an address: another app on this site (the classic
+ * app), or another site. A real page load in a browser, where replacing
+ * keeps "back" from leading here again. The Android app has no classic app
+ * in it: there the address is the server's, and opens in a browser on top.
+ */
+function away(address: string): void {
+	if (IN_APP) {
+		openOutside(address.startsWith('/') ? serverAddress() + address : address)
+		return
+	}
+	window.location.replace(address)
+}
+
 router.beforeEach(async to => {
-	let verdict: Verdict = beforeSession(to)
+	let verdict: Verdict = IN_APP ? withServer(to, serverAddress()) : {go: 'on'}
+	if (verdict.go === 'on') {
+		verdict = beforeSession(to)
+	}
 	if (verdict.go === 'on') {
 		await startSession()
 		verdict = withSession(to, signedIn.value)
@@ -28,9 +48,7 @@ router.beforeEach(async to => {
 		case 'to':
 			return verdict.to
 		case 'away':
-			// Another app on this site, so a real page load. Replacing
-			// keeps "back" from leading here again.
-			window.location.replace(verdict.address)
+			away(verdict.address)
 			return false
 	}
 })
@@ -48,7 +66,11 @@ watch(signedIn, now => {
 	if (verdict.go === 'to') {
 		void router.replace(verdict.to)
 	} else if (verdict.go === 'away') {
-		window.location.replace(verdict.address)
+		away(verdict.address)
+		if (IN_APP) {
+			// The app itself stays open under the browser: at its sign-in screen.
+			void router.replace({name: 'login', query: {notice: 'signed-out'}})
+		}
 	}
 })
 

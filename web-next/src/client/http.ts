@@ -1,5 +1,6 @@
 import {client} from '@/client/generated/client.gen'
 import {apiBaseUrl} from '@/client/apiUrl'
+import {IN_APP} from '@/app/mode'
 import {toProblem} from '@/client/problem'
 import {sessionRefused, tokenForRequest} from '@/auth/session'
 
@@ -7,13 +8,15 @@ let ready = false
 
 /**
  * Points the generated client at this server and gives it the session.
- * Called once, before the app starts.
+ * Called once, before the app starts, and in the Android app again when
+ * the person names another server.
  */
 export function setupClient(): void {
 	client.setConfig({
 		baseUrl: apiBaseUrl(),
-		// The refresh cookie, also when the API is on another origin.
-		credentials: 'include',
+		// The refresh cookie, also when the API is on another origin. The
+		// Android app has none: it keeps its sign-in itself (app/signIn.ts).
+		credentials: IN_APP ? 'omit' : 'include',
 		// Asked for by the routes that need a sign-in, and by no others.
 		auth: () => tokenForRequest(),
 	})

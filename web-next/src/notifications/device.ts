@@ -1,4 +1,6 @@
 import {apiOrigin} from '@/client/apiUrl'
+import {IN_APP} from '@/app/mode'
+import {knownOrigin} from '@/app/server'
 
 // Push in this browser: whether it can, the service worker, and the
 // browser's own subscription at its push service. What the server knows
@@ -13,6 +15,10 @@ export type Support =
 	| 'unsupported'
 
 export function pushSupport(): Support {
+	// The Android app gets its pushes another way than a browser's.
+	if (IN_APP) {
+		return 'unsupported'
+	}
 	if (!window.isSecureContext) {
 		return 'insecure'
 	}
@@ -28,7 +34,7 @@ export function permission(): NotificationPermission {
  * The worker's address. The worker has no page to read the API's address
  * from, so it is told there when the API isn't on this origin.
  */
-export function workerAddress(injected: string | undefined = window.API_URL, pageOrigin: string = window.location.origin): string {
+export function workerAddress(injected: string | undefined = knownOrigin(), pageOrigin: string = window.location.origin): string {
 	const api = apiOrigin(injected, pageOrigin)
 	return api === pageOrigin ? '/sw.js' : `/sw.js?api=${encodeURIComponent(api)}`
 }

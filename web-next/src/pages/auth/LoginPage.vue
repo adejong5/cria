@@ -137,6 +137,7 @@ import {useServerInfo} from '@/client/queries/info'
 import type {Provider} from '@/client/generated/types.gen'
 import {ApiProblem, sayProblem} from '@/client/problem'
 import {nextQuery, safeNext} from '@/auth/next'
+import {signInNotice} from '@/auth/notices'
 import {webAddress} from '@/auth/webAddress'
 import {beginOpenId} from '@/auth/openid'
 import {CODE_NEEDED, signIn} from '@/auth/session'
@@ -152,20 +153,7 @@ const providers = computed(() => info.data.value?.auth?.openid_connect?.enabled
 	: [])
 
 /** What just happened on the way here. */
-const notice = computed(() => {
-	switch (route.query.notice) {
-		case 'password-set':
-			return 'Your password is changed. Sign in with the new one.'
-		case 'email-confirmed':
-			return 'Your email address is confirmed. You can sign in now.'
-		case 'signed-out':
-			return 'You are signed out.'
-		case 'codes-on':
-			return 'Two-factor codes are on. Sign in again; you will be asked for a code.'
-		default:
-			return ''
-	}
-})
+const notice = computed(() => signInNotice(route.query.notice))
 
 const username = ref('')
 const password = ref('')

@@ -251,6 +251,8 @@ func RegisterRoutes(e *echo.Echo) *mcpmodule.Module {
 
 	setupStaticFrontendFilesHandler(e)
 
+	e.Use(criaAppCORS()) // cria: the Android app's origin is let in, without credentials
+
 	// CORS
 	if config.CorsEnable.GetBool() {
 		allowedOrigins := config.CorsOrigins.GetStringSlice()
