@@ -136,7 +136,9 @@ function onClick(event: MouseEvent): void {
 <style scoped>
 /* The browser's own rule hides a closed dialog; nothing here may undo that. */
 dialog[open] {
-	max-height: calc(100dvh - 2rem - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+	/* Centred on the whole screen: the larger inset is left out twice, so
+	   that the dialog is clear of the system's bars at both ends. */
+	max-height: calc(100dvh - 2rem - 2 * max(env(safe-area-inset-top), env(safe-area-inset-bottom)));
 }
 
 .cria-side-panel[open] {
