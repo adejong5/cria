@@ -54,6 +54,13 @@
 
 	/* The least a finger needs: every control is this tall or taller. */
 	--spacing-tap: 2.75rem;
+
+	/* A phone: the navigation at the bottom, the main button that floats
+	   above it, and the gap between the two. The page leaves room under
+	   its last row by the same numbers. */
+	--spacing-nav: 3.5rem;
+	--spacing-main-button: 3.5rem;
+	--spacing-main-button-gap: 1rem;
 }
 
 html, body, #app {
