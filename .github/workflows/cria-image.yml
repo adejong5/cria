@@ -306,8 +306,16 @@ jobs:
 
           # Fails for an APK whose signature doesn't hold.
           "$tools/apksigner" verify --print-certs "$apk" > certs.txt
-          signer=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' certs.txt)
+          # Every signer's line, whatever the build tools call it ("Signer
+          # #1" before the build tools 37, "V3.0 Signer:" from them on): the
+          # words before the digest are not gone by, and each of them has
+          # to be the one key, so there is one digest among them.
+          signer=$(sed -n 's/^.*certificate SHA-256 digest: *//p' certs.txt | sort -u)
           echo "Signed by the certificate $signer"
+          if [ "$(printf '%s\n' "$signer" | wc -l)" != 1 ]; then
+            echo "::error::Signed with more than one certificate. Nothing is attached."
+            exit 1
+          fi
           # A valid signature is not yet the right one: an update installs
           # only over an app signed with the same key.
           if [ -z "$signer" ]; then
