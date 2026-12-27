@@ -1,5 +1,5 @@
 <template>
-	<!-- A phone: the main button, over the page, above the navigation. Where the server has a language model, it has a half that asks. -->
+	<!-- A phone: the main button, over the page, above the navigation. Where the server has a language model, it has a half that asks. Its height and place decide the room AppLayout leaves under a page. -->
 	<div
 		v-if="ready"
 		class="fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom))] right-4 z-10 inline-flex h-14 items-stretch overflow-hidden rounded-full bg-primary text-on-primary shadow-lg md:hidden"

@@ -93,7 +93,7 @@
 			</div>
 		</nav>
 
-		<!-- A phone: room under the last thing on the page, so that it can be scrolled out from under the main button. -->
+		<!-- A phone: room under the last thing on the page, so that it can be scrolled out from under the main button. The button (QuickAddBar) is 3.5rem tall and starts 0.5rem above the navigation: 5rem clears it. -->
 		<main
 			id="main"
 			class="min-h-0 flex-1 overflow-y-auto pb-20 md:pb-0"
