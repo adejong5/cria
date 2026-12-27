@@ -93,9 +93,10 @@
 			</div>
 		</nav>
 
+		<!-- A phone: room under the last thing on the page, so that it can be scrolled out from under the main button. -->
 		<main
 			id="main"
-			class="min-h-0 flex-1 overflow-y-auto"
+			class="min-h-0 flex-1 overflow-y-auto pb-20 md:pb-0"
 			tabindex="-1"
 		>
 			<!-- By the screen that shows: one that needs no account stays as it is behind a task's panel. -->
