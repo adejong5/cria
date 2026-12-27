@@ -93,10 +93,10 @@
 			</div>
 		</nav>
 
-		<!-- A phone: room under the last thing on the page, so that it can be scrolled out from under the main button. -->
+		<!-- A phone: room under the last thing on the page, so that it can be scrolled out from under the main button: the button, and the same gap above it as below. -->
 		<main
 			id="main"
-			class="min-h-0 flex-1 overflow-y-auto pb-[calc(var(--spacing-main-button-gap)+var(--spacing-main-button)+0.5rem)] md:pb-0"
+			class="min-h-0 flex-1 overflow-y-auto pb-[calc(var(--spacing-main-button)+2*var(--spacing-main-button-gap))] md:pb-0"
 			tabindex="-1"
 		>
 			<!-- By the screen that shows: one that needs no account stays as it is behind a task's panel. -->
