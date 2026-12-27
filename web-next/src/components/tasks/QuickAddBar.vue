@@ -2,7 +2,7 @@
 	<!-- A phone: the main button, over the page, above the navigation. Where the server has a language model, it has a half that asks. -->
 	<div
 		v-if="ready"
-		class="fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom))] right-4 z-10 inline-flex h-14 items-stretch overflow-hidden rounded-full bg-primary text-on-primary shadow-lg md:hidden"
+		class="fixed bottom-[calc(var(--spacing-nav)+var(--spacing-main-button-gap)+env(safe-area-inset-bottom))] right-4 z-10 inline-flex h-main-button items-stretch overflow-hidden rounded-full bg-primary text-on-primary shadow-lg md:hidden"
 	>
 		<template v-if="answers">
 			<button
@@ -22,7 +22,7 @@
 		<button
 			type="button"
 			class="inline-flex cursor-pointer items-center justify-center"
-			:class="answers ? 'w-13 pr-1.5' : 'w-14'"
+			:class="answers ? 'w-13 pr-1.5' : 'w-main-button'"
 			aria-label="Add a task"
 			data-quick-add
 			@click="open = true"

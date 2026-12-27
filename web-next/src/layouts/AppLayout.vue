@@ -93,9 +93,10 @@
 			</div>
 		</nav>
 
+		<!-- A phone: room under the last thing on the page, so that it can be scrolled out from under the main button: the button, and the same gap above it as below. -->
 		<main
 			id="main"
-			class="min-h-0 flex-1 overflow-y-auto"
+			class="min-h-0 flex-1 overflow-y-auto pb-[calc(var(--spacing-main-button)+2*var(--spacing-main-button-gap))] md:pb-0"
 			tabindex="-1"
 		>
 			<!-- By the screen that shows: one that needs no account stays as it is behind a task's panel. -->
@@ -139,7 +140,7 @@
 				v-for="item in phoneNavigation"
 				:key="item.name"
 				:to="{name: item.name}"
-				class="flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-xs text-muted"
+				class="flex min-h-nav flex-1 flex-col items-center justify-center gap-0.5 text-xs text-muted"
 				:class="marked === item.name ? 'font-medium !text-primary-text' : ''"
 				:aria-current="marked === item.name ? 'page' : undefined"
 			>

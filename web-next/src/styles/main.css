@@ -54,6 +54,13 @@
 
 	/* The least a finger needs: every control is this tall or taller. */
 	--spacing-tap: 2.75rem;
+
+	/* A phone: the navigation at the bottom, the main button that floats
+	   above it, and the gap between the two. The page leaves room under
+	   its last row by the same numbers. */
+	--spacing-nav: 3.5rem;
+	--spacing-main-button: 3.5rem;
+	--spacing-main-button-gap: 1rem;
 }
 
 html, body, #app {
@@ -62,6 +69,10 @@ html, body, #app {
 
 body {
 	margin: 0;
+	/* The Android app draws under the status bar, and so does a browser
+	   on a phone with a notch: keep clear of what the system shows there.
+	   Zero everywhere else. What is fixed to the screen keeps clear itself. */
+	padding-top: env(safe-area-inset-top);
 	background: var(--cria-bg);
 	color: var(--cria-text);
 	font-family: var(--font-sans);
