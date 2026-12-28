@@ -393,7 +393,7 @@ func again(listID int64) *imported.Import {
 			LocalID: listID,
 			Tasks: []*imported.Task{
 				{ID: "t1", Responsible: "a", Labels: []imported.Label{{Title: "errand"}}, Reminders: []time.Time{soon}},
-				{ID: "t2", Responsible: "b", Labels: []imported.Label{{Title: " Errand "}, {Title: "Soon", HexColor: "ff0000"}}, Reminders: []time.Time{soon, soon}},
+				{ID: "t2", Responsible: "b", Labels: []imported.Label{{Title: "errand"}, {Title: "Soon", HexColor: "ff0000"}}, Reminders: []time.Time{soon, soon}},
 				{ID: "t3", Reminders: []time.Time{soon}},
 				{ID: "t4", Responsible: "b"},
 			},
@@ -464,6 +464,29 @@ func TestSecondImport(t *testing.T) {
 		n, err := s.Where("created_by_id = ? AND title = ?", second, "errand").Count(&models.Label{})
 		require.NoError(t, err)
 		assert.Equal(t, int64(1), n)
+	})
+
+	t.Run("takes the person's label of the same title and colour, as upstream's import does", func(t *testing.T) {
+		setup(t)
+		list, _ := imports(t)
+		s := db.NewSession()
+		same := &models.Label{Title: "Soon", HexColor: "ff0000"}
+		require.NoError(t, same.Create(s, &user.User{ID: second}))
+		other := &models.Label{Title: "errand", HexColor: "00ff00"}
+		require.NoError(t, other.Create(s, &user.User{ID: second}))
+		require.NoError(t, s.Commit())
+		s.Close()
+
+		add(t, again(list.Local.ID))
+
+		r := db.NewReadSession()
+		defer r.Close()
+		n, err := r.Where("created_by_id = ? AND title = ?", second, "Soon").Count(&models.Label{})
+		require.NoError(t, err)
+		assert.Equal(t, int64(1), n, "the one they had")
+		n, err = r.Where("created_by_id = ? AND title = ?", second, "errand").Count(&models.Label{})
+		require.NoError(t, err)
+		assert.Equal(t, int64(2), n, "another colour is another label")
 	})
 
 	t.Run("brings a list again that went to the trash, and remembers the new one", func(t *testing.T) {

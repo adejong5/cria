@@ -34,6 +34,7 @@ import (
 	"code.vikunja.io/api/pkg/migration"
 	"code.vikunja.io/api/pkg/models"
 	"code.vikunja.io/api/pkg/user"
+	"code.vikunja.io/api/pkg/utils"
 
 	"github.com/ThreeDotsLabs/watermill/message"
 	"src.techknowlogick.com/xormigrate"
@@ -263,6 +264,11 @@ func (i *Import) Finish(s *xorm.Session, importerID int64) (Result, error) {
 // one is archived, what its tasks have) and what is written to them take
 // their turn with other changes: another person's import, at least. In the
 // order of their ids, so that two imports don't wait for each other.
+//
+// On PostgreSQL and MySQL. SQLite has no row to hold, and upstream's import
+// doesn't open the transaction that would take its turn at writing first:
+// there, the second of two imports at once fails with the database's own
+// "busy" error, saves nothing, and works when tried again.
 func (f *finishing) takeTurns(local map[string]int64) error {
 	ids := make([]int64, 0, len(local))
 	for _, id := range local {
@@ -690,7 +696,10 @@ func sameTitle(title string) string {
 	return strings.ToLower(strings.TrimSpace(title))
 }
 
-// label finds the importing person's label of a title, or creates it.
+// label finds the importing person's label, or creates it, by the rule of
+// upstream's import (insertFromStructure), which brings the labels of a
+// project this import creates: the same title and the same colour. So a
+// label is the same one whichever way a project comes. The oldest counts.
 func (f *finishing) label(l Label) (*models.Label, error) {
 	if f.labels == nil {
 		var mine []*models.Label
@@ -699,20 +708,24 @@ func (f *finishing) label(l Label) (*models.Label, error) {
 		}
 		f.labels = make(map[string]*models.Label, len(mine))
 		for _, label := range mine {
-			if key := sameTitle(label.Title); f.labels[key] == nil {
+			if key := labelKey(label.Title, label.HexColor); f.labels[key] == nil {
 				f.labels[key] = label
 			}
 		}
 	}
-	title := strings.TrimSpace(l.Title)
-	key := sameTitle(title)
+	key := labelKey(l.Title, l.HexColor)
 	if label, mine := f.labels[key]; mine {
 		return label, nil
 	}
-	label := &models.Label{Title: title, HexColor: l.HexColor}
+	label := &models.Label{Title: l.Title, HexColor: l.HexColor}
 	if err := label.Create(f.s, f.importer); err != nil {
 		return nil, err
 	}
 	f.labels[key] = label
 	return label, nil
+}
+
+// labelKey is what upstream's import tells labels apart by.
+func labelKey(title, hexColor string) string {
+	return title + utils.NormalizeHex(hexColor)
 }
