@@ -466,33 +466,33 @@ func criaOverdueTimeFallsIn(now time.Time, tz *time.Location, at string) bool {
 // telling anyone: no event, so no notification and no invitation. For an
 // import, which assigns many tasks at once to people who already had them
 // elsewhere. It follows upstream's addNewAssigneeByID in what it checks and
-// writes: the user can read the project, gets the rows and the implicit
-// subscriptions, and the tasks and the project count as changed. Tasks that
-// are not in the project, or that the user is an assignee of already, are
-// left alone. added counts the rest; it is zero, without an error, when the
-// user can't read the project.
-func CriaAssignQuietly(s *xorm.Session, projectID int64, u *user.User, taskIDs []int64) (added int, err error) {
+// writes: the user can read the project, and gets the rows and the implicit
+// subscriptions. Tasks that are not in the project, or that the user is an
+// assignee of already, are left alone. It returns the rest; none, without an
+// error, when the user can't read the project. Marking them as changed is
+// the caller's, with CriaTasksChanged, once for all it wrote.
+func CriaAssignQuietly(s *xorm.Session, projectID int64, u *user.User, taskIDs []int64) (assigned []int64, err error) {
 	if len(taskIDs) == 0 {
-		return 0, nil
+		return nil, nil
 	}
 	project, err := GetProjectSimpleByID(s, projectID)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	canRead, _, err := project.CanRead(s, u)
 	if err != nil || !canRead {
-		return 0, err
+		return nil, err
 	}
 
 	var assign []int64
 	for _, some := range CriaChunks(taskIDs) {
 		var inProject []int64
 		if err := s.Table("tasks").Where("project_id = ? AND deleted_at IS NULL", projectID).In("id", some).Cols("id").Find(&inProject); err != nil {
-			return 0, err
+			return nil, err
 		}
 		var has []int64
 		if err := s.Table("task_assignees").Where("user_id = ?", u.ID).In("task_id", some).Cols("task_id").Find(&has); err != nil {
-			return 0, err
+			return nil, err
 		}
 		already := make(map[int64]bool, len(has))
 		for _, id := range has {
@@ -511,13 +511,13 @@ func CriaAssignQuietly(s *xorm.Session, projectID int64, u *user.User, taskIDs [
 			rows = append(rows, &TaskAssginee{TaskID: id, UserID: u.ID})
 		}
 		if _, err := s.Insert(&rows); err != nil {
-			return 0, err
+			return nil, err
 		}
 	}
 	if err := criaSubscribeImplicitly(s, u.ID, assign); err != nil {
-		return 0, err
+		return nil, err
 	}
-	return len(assign), CriaTasksChanged(s, projectID, assign)
+	return assign, nil
 }
 
 // CriaTasksChanged marks tasks of a project, and the project, as changed

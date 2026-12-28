@@ -371,8 +371,33 @@ func TestSecondImport(t *testing.T) {
 		mine, theirs, nobodys := list.Tasks[0].Local.ID, list.Tasks[1].Local.ID, list.Tasks[2].Local.ID
 		require.False(t, canWrite(t, list.Local.ID, second))
 		events.ClearDispatchedEvents()
+		long := time.Now().Add(-time.Hour)
+		w := db.NewSession()
+		_, err := w.ID(list.Local.ID).NoAutoTime().Cols("updated").Update(&models.Project{Updated: long})
+		require.NoError(t, err)
+		_, err = w.In("id", mine, theirs, nobodys).NoAutoTime().Cols("updated").Update(&models.Task{Updated: long})
+		require.NoError(t, err)
+		require.NoError(t, w.Commit())
+		w.Close()
 
 		res := add(t, again(list.Local.ID), second)
+
+		// What was added to counts as changed, and the list with it.
+		changed := func(taskID int64) bool {
+			r := db.NewReadSession()
+			defer r.Close()
+			task, err := models.GetTaskByIDSimple(r, taskID)
+			require.NoError(t, err)
+			return task.Updated.After(long.Add(time.Minute))
+		}
+		assert.True(t, changed(mine), "a label")
+		assert.True(t, changed(theirs), "an assignee")
+		assert.True(t, changed(nobodys), "a reminder")
+		r := db.NewReadSession()
+		project, err := models.GetProjectSimpleByID(r, list.Local.ID)
+		r.Close()
+		require.NoError(t, err)
+		assert.True(t, project.Updated.After(long.Add(time.Minute)))
 
 		assert.True(t, canWrite(t, list.Local.ID, second))
 		assert.Equal(t, []int64{first}, assignees(t, mine))
@@ -445,7 +470,7 @@ func TestSecondImport(t *testing.T) {
 		s := db.NewSession()
 		added, err := models.CriaAssignQuietly(s, list.Local.ID, &user.User{ID: first}, []int64{theirs})
 		require.NoError(t, err)
-		require.Equal(t, 1, added)
+		require.Equal(t, []int64{theirs}, added)
 		require.NoError(t, s.Commit())
 		s.Close()
 

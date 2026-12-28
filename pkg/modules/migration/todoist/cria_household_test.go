@@ -68,7 +68,8 @@ const criaAnswer = `{
 		{"id": "r1", "item_id": "i4", "notify_uid": "u2", "due": {"date": "2030-01-02T09:00:00Z"}},
 		{"id": "r2", "item_id": "i4", "notify_uid": "u1", "due": {"date": "2030-01-03T09:00:00Z"}},
 		{"id": "r3", "item_id": "i4", "notify_uid": "u2"},
-		{"id": "r4", "item_id": "i2", "notify_uid": "u2", "due": {"date": "2030-01-04T09:00:00Z"}}
+		{"id": "r4", "item_id": "i2", "notify_uid": "u2", "due": {"date": "2030-01-04T09:00:00Z"}},
+		{"id": "r5", "item_id": "i2", "notify_uid": "u1", "due": {"date": "2030-01-05T09:00:00Z"}}
 	]
 }`
 
@@ -97,7 +98,7 @@ func TestCriaShared(t *testing.T) {
 	require.Len(t, answer.Notes, 1)
 	assert.Equal(t, "n2", answer.Notes[0].ID)
 	assert.Empty(t, answer.ProjectNotes)
-	require.Len(t, answer.Reminders, 1)
+	require.Len(t, answer.Reminders, 1, "of a new shared project, only the person's own")
 	assert.Equal(t, "r4", answer.Reminders[0].ID)
 
 	// A label name that isn't the person's own gets a label; one that only

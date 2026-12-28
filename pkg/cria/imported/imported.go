@@ -320,14 +320,16 @@ func (f *finishing) share(project *models.Project, u *user.User) error {
 	}
 	f.res.Shares++
 	// Who got which project: ids only, so that it can be traced.
-	log.Infof("[Cria import] %s: user %d was let into project %d, which user %d imported and shared with them there", f.Source, u.ID, project.ID, project.OwnerID)
-	return models.CriaProjectChanged(f.s, project.ID)
+	log.Infof("[Cria import] %s: user %d was let into project %d of user %d, who shared it with them there", f.Source, u.ID, project.ID, project.OwnerID)
+	return nil
 }
 
-func (f *finishing) assign(projectID int64, u *user.User, taskIDs []int64) error {
-	added, err := models.CriaAssignQuietly(f.s, projectID, u, taskIDs)
-	f.res.Assigned += added
-	return err
+// assign makes the importing person the assignee of tasks, and returns
+// those it did.
+func (f *finishing) assign(projectID int64, taskIDs []int64) ([]int64, error) {
+	assigned, err := models.CriaAssignQuietly(f.s, projectID, f.importer, taskIDs)
+	f.res.Assigned += len(assigned)
+	return assigned, err
 }
 
 // created finishes a shared project this import created.
@@ -365,7 +367,10 @@ func (f *finishing) created(p *Project) error {
 	if err := f.remember(kindTask, origins); err != nil {
 		return err
 	}
-	return f.assign(p.Local.ID, f.importer, mine)
+	// The tasks are new: nothing has read them yet, so nothing is marked
+	// as changed.
+	_, err := f.assign(p.Local.ID, mine)
+	return err
 }
 
 // alreadyHere adds this person's side to a project someone imported before.
@@ -378,6 +383,7 @@ func (f *finishing) alreadyHere(p *Project) error {
 	if err != nil {
 		return err
 	}
+	shares := f.res.Shares
 	can, err := f.letIn(project, p.ID)
 	if err != nil {
 		return err
@@ -419,10 +425,20 @@ func (f *finishing) alreadyHere(p *Project) error {
 	}
 	f.res.Labels += len(add.labels)
 	f.res.Reminders += len(add.reminders)
-	if err := f.assign(project.ID, f.importer, add.assign); err != nil {
+	assigned, err := f.assign(project.ID, add.assign)
+	if err != nil {
 		return err
 	}
-	return models.CriaTasksChanged(f.s, project.ID, add.changed)
+	// Once for the project, whatever was written.
+	touched := make([]int64, 0, len(add.changed)+len(assigned))
+	touched = append(append(touched, add.changed...), assigned...)
+	if len(touched) > 0 {
+		return models.CriaTasksChanged(f.s, project.ID, touched)
+	}
+	if f.res.Shares > shares {
+		return models.CriaProjectChanged(f.s, project.ID)
+	}
+	return nil
 }
 
 // letIn tells whether the importing person can write to a project that is

@@ -118,6 +118,7 @@ func (s *sync) criaBefore() error {
 		return err
 	}
 	c.leaveOut(s, here)
+	s.criaOwnReminders(c.plan.Me)
 	s.criaNameLabels()
 	s.cria = c
 	return nil
@@ -182,7 +183,7 @@ func (c *criaImport) leaveOut(s *sync, here map[string]int64) {
 		}
 		// Only this person's own. Upstream reads a reminder that has a
 		// moment of its own, and so does this.
-		if r.Due == nil || (r.NotifyUID != "" && r.NotifyUID != c.plan.Me) {
+		if r.Due == nil || (r.NotifyUID != "" && c.plan.Me != "" && r.NotifyUID != c.plan.Me) {
 			continue
 		}
 		if moment, err := parseDate(r.Due.Date); err == nil {
@@ -223,6 +224,19 @@ func (c *criaImport) leaveOut(s *sync, here map[string]int64) {
 		}
 	}
 	s.Sections = sections
+}
+
+// criaOwnReminders takes other people's reminders out of what upstream
+// converts. A reminder here is the task's and reaches everyone who follows
+// it, so only the importing person's own come over.
+func (s *sync) criaOwnReminders(me string) {
+	reminders := s.Reminders[:0:0]
+	for _, r := range s.Reminders {
+		if r != nil && (r.NotifyUID == "" || me == "" || r.NotifyUID == me) {
+			reminders = append(reminders, r)
+		}
+	}
+	s.Reminders = reminders
 }
 
 // criaNameLabels adds a label for every name a task carries that the
