@@ -275,7 +275,16 @@ type finishing struct {
 // and with it the whole import: two imports at once that both took a shared
 // project for new don't both keep it.
 func (f *finishing) remember(kind string, rows []*Origin) error {
-	for _, batch := range models.CriaChunks(rows) {
+	// A service may name something twice. The first one counts.
+	seen := make(map[string]bool, len(rows))
+	once := make([]*Origin, 0, len(rows))
+	for _, o := range rows {
+		if !seen[o.ForeignID] {
+			seen[o.ForeignID] = true
+			once = append(once, o)
+		}
+	}
+	for _, batch := range models.CriaChunks(once) {
 		ids := make([]string, 0, len(batch))
 		for _, o := range batch {
 			o.Source, o.Kind, o.UserID = f.Source, kind, f.importer.ID
@@ -482,7 +491,7 @@ func (f *finishing) addTo(add *additions, has *onTasks, taskID int64, t *Task) e
 	before := len(add.labels) + len(add.reminders)
 
 	for _, l := range t.Labels {
-		key := strings.ToLower(strings.TrimSpace(l.Title))
+		key := sameTitle(l.Title)
 		if key == "" || has.labels[taskID][key] {
 			continue
 		}
@@ -567,7 +576,7 @@ func (f *finishing) read(taskIDs []int64) (*onTasks, error) {
 			return nil, err
 		}
 		for _, row := range titles {
-			has.label(row.TaskID, strings.ToLower(row.Title))
+			has.label(row.TaskID, sameTitle(row.Title))
 		}
 
 		var reminders []*models.TaskReminder
@@ -581,6 +590,12 @@ func (f *finishing) read(taskIDs []int64) (*onTasks, error) {
 	return has, nil
 }
 
+// sameTitle is what two label titles that count as the same have in common:
+// the letters, whatever their size, without the space around them.
+func sameTitle(title string) string {
+	return strings.ToLower(strings.TrimSpace(title))
+}
+
 // label finds the importing person's label of a title, or creates it.
 func (f *finishing) label(l Label) (*models.Label, error) {
 	if f.labels == nil {
@@ -590,13 +605,13 @@ func (f *finishing) label(l Label) (*models.Label, error) {
 		}
 		f.labels = make(map[string]*models.Label, len(mine))
 		for _, label := range mine {
-			if key := strings.ToLower(label.Title); f.labels[key] == nil {
+			if key := sameTitle(label.Title); f.labels[key] == nil {
 				f.labels[key] = label
 			}
 		}
 	}
 	title := strings.TrimSpace(l.Title)
-	key := strings.ToLower(title)
+	key := sameTitle(title)
 	if label, mine := f.labels[key]; mine {
 		return label, nil
 	}

@@ -17,6 +17,8 @@
 package todoist
 
 import (
+	"slices"
+
 	"code.vikunja.io/api/pkg/config"
 	"code.vikunja.io/api/pkg/cria/imported"
 	"code.vikunja.io/api/pkg/db"
@@ -99,7 +101,10 @@ func (s *sync) criaBefore() error {
 		if state == nil || state.IsDeleted || state.State != "active" || state.UserID == "" {
 			continue
 		}
-		c.members[state.ProjectID] = append(c.members[state.ProjectID], state.UserID)
+		// Named once, also when both keys of the answer name them.
+		if !slices.Contains(c.members[state.ProjectID], state.UserID) {
+			c.members[state.ProjectID] = append(c.members[state.ProjectID], state.UserID)
+		}
 	}
 
 	var shared []string

@@ -252,6 +252,49 @@ func TestFirstImport(t *testing.T) {
 		assert.Equal(t, map[string]int64{"p1": list.Local.ID}, here)
 	})
 
+	t.Run("takes once what the service names twice", func(t *testing.T) {
+		setup(t)
+		plan, created := household()
+		list := plan.New[0]
+		list.Members = append(list.Members, "b", "b")
+		list.Tasks = append(list.Tasks, list.Tasks[1])
+		res := run(t, plan, created, first)
+		assert.Equal(t, imported.Result{Assigned: 1}, res)
+	})
+
+	t.Run("forgets a task that is deleted for good", func(t *testing.T) {
+		setup(t)
+		list, _ := imports(t)
+		gone, kept := list.Tasks[0].Local.ID, list.Tasks[1].Local.ID
+
+		s := db.NewSession()
+		require.NoError(t, (&models.Task{ID: gone}).Delete(s, &user.User{ID: first}))
+		require.NoError(t, s.Commit())
+		s.Close()
+		s = db.NewSession()
+		trashed := &models.Task{}
+		_, err := s.Unscoped().ID(gone).Get(trashed)
+		require.NoError(t, err)
+		require.NoError(t, trashed.DeletePermanently(s, &user.User{ID: first}))
+		require.NoError(t, s.Commit())
+		s.Close()
+
+		db.AssertMissing(t, "cria_import_origins", map[string]interface{}{"task_id": gone})
+		db.AssertExists(t, "cria_import_origins", map[string]interface{}{"task_id": kept}, false)
+	})
+
+	t.Run("forgets a list that is deleted for good", func(t *testing.T) {
+		setup(t)
+		list, _ := imports(t)
+		other := &models.ProjectWithTasksAndBuckets{Project: models.Project{Title: "Other"}}
+		run(t, &imported.Import{Source: "service", Me: "a", New: []*imported.Project{{ID: "p2", Local: &other.Project}}}, []*models.ProjectWithTasksAndBuckets{other}, first)
+
+		events.TestListener(t, &models.ProjectPurgedEvent{Project: &models.Project{ID: list.Local.ID}}, &imported.Listener{})
+
+		db.AssertMissing(t, "cria_import_origins", map[string]interface{}{"project_id": list.Local.ID})
+		db.AssertExists(t, "cria_import_origins", map[string]interface{}{"project_id": other.ID}, false)
+	})
+
 	t.Run("takes a list in the trash for gone", func(t *testing.T) {
 		setup(t)
 		list, _ := imports(t)
@@ -313,7 +356,7 @@ func again(listID int64) *imported.Import {
 			LocalID: listID,
 			Tasks: []*imported.Task{
 				{ID: "t1", Responsible: "a", Labels: []imported.Label{{Title: "errand"}}, Reminders: []time.Time{soon}},
-				{ID: "t2", Responsible: "b", Labels: []imported.Label{{Title: "errand"}, {Title: "Soon", HexColor: "ff0000"}}, Reminders: []time.Time{soon, soon}},
+				{ID: "t2", Responsible: "b", Labels: []imported.Label{{Title: " Errand "}, {Title: "Soon", HexColor: "ff0000"}}, Reminders: []time.Time{soon, soon}},
 				{ID: "t3", Reminders: []time.Time{soon}},
 				{ID: "t4", Responsible: "b"},
 			},

@@ -38,7 +38,8 @@ const criaAnswer = `{
 		{"project_id": "new", "user_id": "u9", "state": "active", "is_deleted": true}
 	],
 	"collaborators_states": [
-		{"project_id": "here", "user_id": "u1", "state": "active"}
+		{"project_id": "here", "user_id": "u1", "state": "active"},
+		{"project_id": "new", "user_id": "u1", "state": "active"}
 	],
 	"projects": [
 		{"id": "own", "name": "Own"},
@@ -137,7 +138,7 @@ func TestCriaShared(t *testing.T) {
 	require.Len(t, plan.New, 1, "the private project is upstream's alone")
 	created := plan.New[0]
 	assert.Equal(t, "new", created.ID)
-	assert.Equal(t, []string{"u1", "u2"}, created.Members, "not who was only invited, nor who left")
+	assert.Equal(t, []string{"u1", "u2"}, created.Members, "not who was only invited, nor who left, and nobody twice")
 	assert.Same(t, &hierarchy[2].Project, created.Local)
 
 	require.Len(t, created.Tasks, 2)
