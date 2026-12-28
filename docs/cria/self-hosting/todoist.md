@@ -2,7 +2,7 @@
 
 <Status />
 
-Cria can import everything from Todoist: projects, tasks, labels, due dates, priorities, notes and done tasks.
+Cria can import everything from Todoist: projects, tasks and subtasks, labels, due dates and repeats, reminders, priorities, comments and done tasks.
 
 ## Before you start
 
@@ -20,6 +20,19 @@ Whoever runs Cria needs to turn on the Todoist importer. Create an app in the [T
 1. Open the classic app (**More → Classic app** in Cria), and there **Settings → Import from other services**. Pick Todoist.
 2. Sign in to Todoist and allow access.
 3. Wait for the import to finish. Large accounts can take a few minutes.
+
+## What comes over
+
+<Status milestone="cutover" />
+
+- **Due dates.** A task due on a day is due all day in Cria; a task due at a time is due at that time. Todoist keeps most times without a time zone, as the time on your clock: Cria reads them in the time zone of your Todoist account (the server's, should Todoist name none). That zone is kept with each task, where everyone who can see the task sees it.
+- **Repeats.** Todoist keeps a repeat as the words you typed. Cria reads the English ones it has a [repeat rule](/guide/repeating-tasks) for: every day, week, month, quarter or year, and every so many of them; weekdays; named days ("every Monday and Thursday", "every other Tuesday"); days of the month ("every 17th", "every 1st and 15th", "every last day"); a weekday of the month ("every 3rd Friday"); and a date in the year ("every 27 January"). "Every!" and "after 3 days" repeat from when the task was done.
+- **Repeats Cria can't read.** A repeat by the hour, by workdays ("every 3 workdays"), with an end ("until 1 May", "for 3 weeks"), with two times of day, or in another language than English comes over as a task that is due once. Its notes then end with a line that starts "Repeated in Todoist:" and gives the words, so searching for that finds every one of them. Give each a repeat rule by hand.
+- **Reminders.** A reminder at a moment of its own stays at that moment. A reminder so long before the task stays that, and moves with the task when its due date does. A reminder at a place doesn't come over.
+- **Comments.** A task's comments come over as comments, with the time each was written. They are all yours in Cria, since you are who imports: one that someone else wrote in Todoist starts with a line saying who. A file on a comment is attached to the task. Webhooks and the audit log hear of each imported task, not of each of its comments.
+- **Calendar events.** If you have [linked your Google account](/guide/calendar), each task that is due at a time and isn't done gets its calendar event, as when you add one by hand.
+
+The server's log has a line for each import with how many of each it read, and how many repeats and reminders it had nothing for.
 
 ## Importing as a household
 
@@ -60,4 +73,4 @@ A clean switch works best:
 4. Move any integrations, like [Home Assistant](/self-hosting/home-assistant), over to Cria.
 5. Turn off Todoist's reminders, and its integrations elsewhere, so nobody gets things twice.
 
-Repeating tasks come over with Todoist's simpler patterns. Check any tricky ones after the import and give them a [repeat rule](/guide/repeating-tasks).
+After the import, search for "Repeated in Todoist" to find the repeating tasks whose repeat Cria couldn't read, and give each a [repeat rule](/guide/repeating-tasks). See [What comes over](#what-comes-over).

@@ -411,9 +411,9 @@ func again(listID int64) *imported.Import {
 			ID:      "p1",
 			LocalID: listID,
 			Tasks: []*imported.Task{
-				{ID: "t1", Responsible: "a", Labels: []imported.Label{{Title: "errand"}}, Reminders: []time.Time{soon}},
-				{ID: "t2", Responsible: "b", Labels: []imported.Label{{Title: "errand"}, {Title: "Soon", HexColor: "ff0000"}}, Reminders: []time.Time{soon, soon}},
-				{ID: "t3", Reminders: []time.Time{soon}},
+				{ID: "t1", Responsible: "a", Labels: []imported.Label{{Title: "errand"}}, Reminders: []imported.Reminder{{At: soon}}},
+				{ID: "t2", Responsible: "b", Labels: []imported.Label{{Title: "errand"}, {Title: "Soon", HexColor: "ff0000"}}, Reminders: []imported.Reminder{{At: soon}, {At: soon}}},
+				{ID: "t3", Reminders: []imported.Reminder{{At: soon}}},
 				{ID: "t4", Responsible: "b"},
 			},
 		}},
@@ -483,6 +483,41 @@ func TestSecondImport(t *testing.T) {
 		n, err := s.Where("created_by_id = ? AND title = ?", second, "errand").Count(&models.Label{})
 		require.NoError(t, err)
 		assert.Equal(t, int64(1), n)
+	})
+
+	t.Run("puts a reminder so long before the task where the task is due here", func(t *testing.T) {
+		setup(t)
+		list, _ := imports(t)
+		theirs, nobodys := list.Tasks[1].Local.ID, list.Tasks[2].Local.ID
+		// Moved here since it came; the other one isn't due.
+		due := time.Date(2031, 5, 6, 12, 0, 0, 0, time.UTC)
+		w := db.NewSession()
+		_, err := w.ID(theirs).Cols("due_date").Update(&models.Task{DueDate: due})
+		require.NoError(t, err)
+		require.NoError(t, w.Commit())
+		w.Close()
+
+		before := imported.Reminder{At: time.Date(2030, 1, 2, 9, 0, 0, 0, time.UTC), Relative: true, Before: 30 * 60}
+		atOnce := imported.Reminder{At: time.Date(2030, 1, 2, 9, 30, 0, 0, time.UTC), Relative: true}
+		plan := again(list.Local.ID)
+		plan.Here[0].Tasks = []*imported.Task{
+			{ID: "t2", Responsible: "b", Reminders: []imported.Reminder{before, atOnce, before}},
+			{ID: "t3", Reminders: []imported.Reminder{before}},
+		}
+		res := add(t, plan)
+		assert.Equal(t, 2, res.Reminders, "each once, and none before a task that isn't due")
+
+		r := db.NewReadSession()
+		defer r.Close()
+		saved := []*models.TaskReminder{}
+		require.NoError(t, r.Where("task_id = ?", theirs).OrderBy("reminder").Find(&saved))
+		require.Len(t, saved, 2)
+		assert.True(t, saved[0].Reminder.Equal(due.Add(-30*time.Minute)), "counted from when it is due here")
+		assert.Equal(t, int64(-30*60), saved[0].RelativePeriod)
+		assert.Equal(t, models.ReminderRelationDueDate, saved[0].RelativeTo)
+		assert.True(t, saved[1].Reminder.Equal(due))
+		assert.Equal(t, models.ReminderRelationDueDate, saved[1].RelativeTo)
+		assert.Zero(t, reminders(t, nobodys))
 	})
 
 	t.Run("takes the person's label of the same title and colour, as upstream's import does", func(t *testing.T) {
@@ -880,7 +915,7 @@ func TestLargeList(t *testing.T) {
 		list.Tasks = append(list.Tasks, task)
 		id := fmt.Sprintf("t%d", n)
 		shared.Tasks = append(shared.Tasks, &imported.Task{ID: id, Responsible: "a", Local: &task.Task})
-		next.Tasks = append(next.Tasks, &imported.Task{ID: id, Responsible: "a", Labels: []imported.Label{{Title: "errand"}}, Reminders: []time.Time{soon}})
+		next.Tasks = append(next.Tasks, &imported.Task{ID: id, Responsible: "a", Labels: []imported.Label{{Title: "errand"}}, Reminders: []imported.Reminder{{At: soon}}})
 	}
 	// The last one is the next person's, with a reminder of theirs.
 	shared.Tasks[many-1].Responsible = "b"

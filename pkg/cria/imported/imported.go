@@ -180,7 +180,30 @@ type Task struct {
 	// For a task of a project that was here already: what this person's
 	// side adds to it.
 	Labels    []Label
-	Reminders []time.Time
+	Reminders []Reminder
+}
+
+// Reminder is one reminder of a task, as the service has it.
+type Reminder struct {
+	// The moment it is at. For a relative one of a task that is here
+	// already, the task's due date here says when, not this.
+	At time.Time
+	// Whether it is so long before the task is due, and moves with it, and
+	// not at a moment of its own.
+	Relative bool
+	// For a relative one: how long before, in seconds. Zero is when the
+	// task is due.
+	Before int64
+}
+
+// Of is the reminder as one of the task with that id.
+func (r Reminder) Of(taskID int64) *models.TaskReminder {
+	reminder := &models.TaskReminder{TaskID: taskID, Reminder: r.At}
+	if r.Relative {
+		reminder.RelativePeriod = -r.Before
+		reminder.RelativeTo = models.ReminderRelationDueDate
+	}
+	return reminder
 }
 
 // Project is a shared project, as the service has it.
@@ -197,7 +220,9 @@ type Project struct {
 	LocalID int64
 }
 
-// Import is the shared part of what one person imports from a service.
+// Import is what Cria adds to what one person imports from a service: the
+// shared part, and what the tasks it created have that upstream's import
+// has no place for.
 type Import struct {
 	// The service, as its importer names itself.
 	Source string
@@ -207,6 +232,10 @@ type Import struct {
 	New []*Project
 	// The shared projects that were here already, which it left alone.
 	Here []*Project
+	// Of the tasks this import created, shared or not: when they are due,
+	// and their comments (dated.go).
+	Dated    []*Dated
+	Comments []*Comment
 }
 
 // Result counts what Finish did. It holds numbers only: it is logged.
@@ -221,10 +250,14 @@ type Result struct {
 	// are not among the tasks the first import brought, or the project is
 	// archived.
 	LeftOut int
+	// Tasks the import created that got their schedule, and the comments
+	// it created.
+	Schedules, Comments int
 }
 
-// Finish does the shared part of an import, in the import's own transaction,
-// when its projects and tasks are created and have their ids. For a project
+// Finish does Cria's part of an import, in the import's own transaction,
+// when its projects and tasks are created and have their ids. The tasks it
+// created get their schedules and comments. For a shared project
 // the import created: it remembers where the project and its tasks came
 // from and who it was shared with, and assigns the importing person the
 // tasks that were theirs. For a project that was here already: it lets the
@@ -238,7 +271,10 @@ type Result struct {
 // another person's on theirs would be given that person's lists.
 func (i *Import) Finish(s *xorm.Session, importerID int64) (Result, error) {
 	var res Result
-	// An import nothing is shared in: nothing to read or write.
+	if err := i.saveOwn(s, importerID, &res); err != nil {
+		return res, err
+	}
+	// An import nothing is shared in: nothing more to read or write.
 	if len(i.New) == 0 && len(i.Here) == 0 {
 		return res, nil
 	}
@@ -645,12 +681,22 @@ func (f *finishing) addTo(adding *additions, state *onTasks, taskID int64, t *Ta
 	// the task gets it. So this person's reminders are only added to a task
 	// that is theirs or nobody's.
 	if theirs || len(assignees) == 0 {
-		for _, moment := range t.Reminders {
-			if moment.IsZero() || state.reminders[taskID][moment.Unix()] {
+		for _, r := range t.Reminders {
+			// So long before the task as it is due here: it may have been
+			// moved since it came. Before a task that isn't due any more,
+			// it is no reminder.
+			if r.Relative {
+				due := state.due[taskID]
+				if due.IsZero() {
+					continue
+				}
+				r.At = due.Add(-time.Duration(r.Before) * time.Second)
+			}
+			if r.At.IsZero() || state.reminders[taskID][r.At.Unix()] {
 				continue
 			}
-			state.reminder(taskID, moment.Unix())
-			adding.reminders = append(adding.reminders, &models.TaskReminder{TaskID: taskID, Reminder: moment})
+			state.reminder(taskID, r.At.Unix())
+			adding.reminders = append(adding.reminders, r.Of(taskID))
 		}
 	}
 	if len(adding.labels)+len(adding.reminders) > before {
@@ -665,6 +711,8 @@ type onTasks struct {
 	assignees map[int64][]int64
 	labels    map[int64]map[string]bool
 	reminders map[int64]map[int64]bool
+	// When each is due, for those that are.
+	due map[int64]time.Time
 }
 
 func (o *onTasks) label(taskID int64, title string) {
@@ -683,8 +731,18 @@ func (o *onTasks) reminder(taskID, unix int64) {
 
 // readTaskState reads what tasks have, a few statements for all of them.
 func (f *finishing) readTaskState(taskIDs []int64) (*onTasks, error) {
-	state := &onTasks{assignees: map[int64][]int64{}, labels: map[int64]map[string]bool{}, reminders: map[int64]map[int64]bool{}}
+	state := &onTasks{assignees: map[int64][]int64{}, labels: map[int64]map[string]bool{}, reminders: map[int64]map[int64]bool{}, due: map[int64]time.Time{}}
 	for _, chunk := range models.CriaChunks(taskIDs) {
+		var dues []*models.Task
+		if err := f.s.In("id", chunk).Cols("id", "due_date").Find(&dues); err != nil {
+			return nil, err
+		}
+		for _, task := range dues {
+			if !task.DueDate.IsZero() {
+				state.due[task.ID] = task.DueDate
+			}
+		}
+
 		var assigned []*models.TaskAssginee
 		if err := f.s.In("task_id", chunk).Find(&assigned); err != nil {
 			return nil, err

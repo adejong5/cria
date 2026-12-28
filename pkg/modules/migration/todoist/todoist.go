@@ -145,6 +145,8 @@ type note struct {
 	Content        string          `json:"content"`
 	FileAttachment *fileAttachment `json:"file_attachment"`
 	Posted         time.Time       `json:"posted_at"`
+	// cria: who wrote it.
+	PostedUID string `json:"posted_uid"`
 }
 
 type projectNote struct {
@@ -161,6 +163,8 @@ type reminder struct {
 	Type     string   `json:"type"`
 	Due      *dueDate `json:"due"`
 	MmOffset int64    `json:"mm_offset"`
+	// cria: how long before the task a relative reminder is, in minutes.
+	MinuteOffset int64 `json:"minute_offset"`
 	// cria: whose reminder it is.
 	NotifyUID string `json:"notify_uid"`
 }
@@ -541,6 +545,9 @@ func convertTodoistToVikunja(sync *sync, doneItems map[string]*doneItem, spool *
 		delete(tasks, i.ID)
 	}
 
+	// cria: subtasks keep their notes.
+	sync.cria.subtasks(tasks)
+
 	// Task Notes -> Task Descriptions
 	// FIXME: Should be comments
 	hc := newAttachmentClient()
@@ -550,10 +557,13 @@ func convertTodoistToVikunja(sync *sync, doneItems map[string]*doneItem, spool *
 			continue
 		}
 
+		// cria: a note becomes a comment, and the description stays as it was.
+		criaDescription := tasks[n.ItemID].Description
 		if tasks[n.ItemID].Description != "" {
 			tasks[n.ItemID].Description += "\n"
 		}
 		tasks[n.ItemID].Description += n.Content
+		sync.cria.note(n, tasks[n.ItemID], criaDescription)
 
 		if n.FileAttachment == nil {
 			continue

@@ -102,16 +102,32 @@ func Find(s *xorm.Session, taskID int64) (sch *Schedule, stored bool, err error)
 	return sch, true, nil
 }
 
-// zones loads each time zone once for a batch of schedules.
-type zones map[string]*time.Location
+// Zones loads each time zone once for a batch of schedules or dates: by
+// name, with nil for a name that is no zone's. A nil Zones keeps nothing.
+type Zones map[string]*time.Location
 
-func (z zones) of(name string) *time.Location {
+// Named is the zone of that name, or nil when there is none.
+func (z Zones) Named(name string) *time.Location {
 	loc, known := z[name]
 	if !known {
-		loc = location(name)
-		z[name] = loc
+		// Nil for a name that is no zone's.
+		loc, _ = time.LoadLocation(name)
+		if z != nil {
+			z[name] = loc
+		}
 	}
 	return loc
+}
+
+// of is a stored schedule's zone: the server's for no name, which is what
+// a save would store for it, or for a name that no longer loads.
+func (z Zones) of(name string) *time.Location {
+	if name != "" {
+		if loc := z.Named(name); loc != nil {
+			return loc
+		}
+	}
+	return config.GetTimeZone()
 }
 
 // Attach sets CriaSchedule on tasks: nil without a stored schedule. Only
@@ -129,7 +145,7 @@ func Attach(s *xorm.Session, tasks ...*models.Task) error {
 		byID[task.ID] = task
 		ids = append(ids, task.ID)
 	}
-	locations := zones{}
+	locations := Zones{}
 	// In parts: a project's whole task list can hold more IDs than a database
 	// takes as parameters of one query.
 	for len(ids) > 0 {
@@ -180,14 +196,7 @@ func ZoneNamed(name string) (*time.Location, error) {
 // location is a stored schedule's time zone, or the server's when the name no
 // longer loads (the zone database can change under a stored name).
 func location(name string) *time.Location {
-	if name == "" {
-		return config.GetTimeZone() // what a save would store for it
-	}
-	loc, err := time.LoadLocation(name)
-	if err != nil {
-		return config.GetTimeZone()
-	}
-	return loc
+	return Zones(nil).of(name)
 }
 
 // Location is the time zone the schedule's rule and all-day date are read
@@ -211,7 +220,7 @@ const maxStalledWork = 40 * time.Millisecond
 // keep a nil flag, and get their answer on a later call.
 func MarkStalled(schedules []*Schedule, due map[int64]time.Time, now time.Time) {
 	deadline := time.Now().Add(maxStalledWork)
-	locations := zones{}
+	locations := Zones{}
 	for _, sch := range schedules {
 		if sch.Rule == "" {
 			sch.RuleStalled = new(bool)
@@ -265,21 +274,33 @@ func SaveTouching(s *xorm.Session, a web.Auth, sch *Schedule) (taskUpdated time.
 	return taskUpdated, err
 }
 
-func save(s *xorm.Session, a web.Auth, sch *Schedule, taskUpdated *time.Time) error {
+// settle fills in what a schedule that is saved may leave out, and checks
+// where it repeats from and its time zone, which it returns. loaded keeps
+// the zones looked up, for a caller that settles many schedules; nil for
+// one that settles one.
+func (sch *Schedule) settle(loaded Zones) (*time.Location, error) {
 	if sch.RepeatFrom == "" {
 		sch.RepeatFrom = RepeatFromDue
 	}
 	if sch.RepeatFrom != RepeatFromDue && sch.RepeatFrom != RepeatFromCompletion {
-		return &ErrInvalidRepeatFrom{Value: sch.RepeatFrom}
+		return nil, &ErrInvalidRepeatFrom{Value: sch.RepeatFrom}
 	}
 	if sch.Timezone == "" {
 		// Not the saving user's own setting: the schedule is shared with
 		// everyone who can read the task, and a user's time zone is private.
 		sch.Timezone = config.GetTimeZone().String()
 	}
-	loc, err := time.LoadLocation(sch.Timezone)
+	loc := loaded.Named(sch.Timezone)
+	if loc == nil {
+		return nil, &ErrInvalidTimezone{Name: sch.Timezone}
+	}
+	return loc, nil
+}
+
+func save(s *xorm.Session, a web.Auth, sch *Schedule, taskUpdated *time.Time) error {
+	loc, err := sch.settle(nil)
 	if err != nil {
-		return &ErrInvalidTimezone{Name: sch.Timezone}
+		return err
 	}
 
 	// Locking the task row makes concurrent saves for one task take turns, so
@@ -351,6 +372,31 @@ func save(s *xorm.Session, a web.Auth, sch *Schedule, taskUpdated *time.Time) er
 	// isn't stalled; one the task already had may be.
 	*sch = *saved
 	MarkStalled([]*Schedule{sch}, map[int64]time.Time{sch.TaskID: task.DueDate}, time.Now())
+	return nil
+}
+
+// InsertNew stores the schedules of tasks that were created in this
+// transaction and have none: an import's. The rules are the caller's to
+// check with ParseRule, and so are permissions. No event is sent: the
+// tasks' own creation tells of them when the transaction commits, and the
+// schedules are there by then.
+func InsertNew(s *xorm.Session, schedules []*Schedule) error {
+	// A zone is looked up once: an import has thousands of schedules, in
+	// a few zones.
+	loaded := Zones{}
+	for _, sch := range schedules {
+		if _, err := sch.settle(loaded); err != nil {
+			return err
+		}
+		if len(sch.Rule) > MaxRuleLength {
+			return &ErrInvalidRule{Reason: "the rule is too long"}
+		}
+	}
+	for _, chunk := range models.CriaChunks(schedules) {
+		if _, err := s.Insert(chunk); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
