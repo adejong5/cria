@@ -165,11 +165,6 @@ func (lu *ProjectUser) Delete(s *xorm.Session, _ web.Auth) (err error) {
 		return err
 	}
 
-	// cria: a share was taken away.
-	if err = criaProjectIsUnshared(s, lu.ProjectID); err != nil {
-		return err
-	}
-
 	err = cleanupAfterProjectAccessLoss(s, lu.UserID, []int64{lu.ProjectID})
 	if err != nil {
 		return err

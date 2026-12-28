@@ -95,7 +95,7 @@ func init() {
 		return err
 	})
 	models.AddCriaProjectUnshared(func(s *xorm.Session, projectID int64) error {
-		// Whoever takes a share of a project away has its sharing in hand:
+		// Whoever takes access to a project away has its sharing in hand:
 		// from then on no import lets anyone into it. The records don't say
 		// which account a person of the service is, so all of them go.
 		_, err := s.Where("project_id = ? AND kind = ?", projectID, kindMember).Delete(&Origin{})

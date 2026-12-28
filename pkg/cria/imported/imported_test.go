@@ -760,6 +760,26 @@ func TestSecondImport(t *testing.T) {
 		assert.Equal(t, map[string]bool{"p1": true}, apart)
 	})
 
+	t.Run("lets nobody in once a team that had the list is deleted", func(t *testing.T) {
+		setup(t)
+		list, _ := imports(t)
+		s := db.NewSession()
+		defer s.Close()
+		owner, err := user.GetUserByID(s, first)
+		require.NoError(t, err)
+		team := &models.Team{Name: "Helpers"}
+		require.NoError(t, team.Create(s, owner))
+		require.NoError(t, (&models.TeamProject{TeamID: team.ID, ProjectID: list.Local.ID, Permission: models.PermissionRead}).Create(s, owner))
+		require.NoError(t, s.Commit())
+		db.AssertExists(t, "cria_import_origins", map[string]interface{}{"kind": "member", "project_id": list.Local.ID}, false)
+		d := db.NewSession()
+		defer d.Close()
+		require.NoError(t, (&models.Team{ID: team.ID}).Delete(d, owner))
+		require.NoError(t, d.Commit())
+
+		db.AssertMissing(t, "cria_import_origins", map[string]interface{}{"kind": "member", "project_id": list.Local.ID})
+	})
+
 	t.Run("lets nobody in long after the first import", func(t *testing.T) {
 		setup(t)
 		list, _ := imports(t)
