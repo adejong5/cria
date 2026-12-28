@@ -39,10 +39,12 @@ A few things to know:
 
 - Nobody gets a notification for any of this.
 - A reminder in Cria belongs to the task, and everyone who follows the task gets it. So the next person's reminders are only added to tasks that are theirs or nobody's.
-- A task added to a shared project in Todoist after the first import isn't brought by the next one. Import one right after the other.
+- Import one right after the other, and within 30 days. The first import remembers who each project was shared with in Todoist, and that is what lets the next person in. After 30 days it is forgotten: sharing a list is then up to its owner, in Cria.
+- Someone who can't be let in gets the project as a list of their own instead, with everything in it, not shared with anyone. That happens to someone who joined the project in Todoist after the first import, whose invitation there was still open, or who comes after the 30 days.
+- A task added to a shared project in Todoist after the first import isn't brought by the next one.
 - Importing the same account twice still creates its private projects twice. Shared ones stay single.
 - Access that an import gave is given once. If the list's owner takes it away again, importing again doesn't bring it back.
-- If the shared part of an import fails, nothing of that import is saved, and it can be tried again.
+- If the shared part of an import fails, nothing of that import is saved, and it can be tried again. That is also what happens when two people import at the same moment: one of the imports fails, and works when tried again.
 - The server's log has one line for each import with what it did, in numbers, and one for each list someone was let into, with the ids of the list and the people.
 
 ## Doing the big switch

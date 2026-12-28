@@ -21,6 +21,7 @@ import (
 	"testing"
 
 	"code.vikunja.io/api/pkg/config"
+	"code.vikunja.io/api/pkg/user"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -44,14 +45,16 @@ const criaAnswer = `{
 	"projects": [
 		{"id": "own", "name": "Own"},
 		{"id": "new", "name": "New", "shared": true},
-		{"id": "here", "name": "Here", "shared": true}
+		{"id": "here", "name": "Here", "shared": true},
+		{"id": "apart", "name": "Apart", "shared": true}
 	],
 	"labels": [{"id": "l1", "name": "mine", "color": "red"}],
 	"items": [
 		{"id": "i1", "project_id": "own", "content": "Private", "responsible_uid": "u2"},
 		{"id": "i2", "project_id": "new", "content": "Shared", "responsible_uid": "u1", "labels": ["mine", "theirs"]},
 		{"id": "i3", "project_id": "new", "content": "Part", "parent_id": "i2"},
-		{"id": "i4", "project_id": "here", "content": "Known", "responsible_uid": "u2", "labels": ["mine", "other"]}
+		{"id": "i4", "project_id": "here", "content": "Known", "responsible_uid": "u2", "labels": ["mine", "other"]},
+		{"id": "i5", "project_id": "apart", "content": "Copied", "responsible_uid": "u2"}
 	],
 	"sections": [
 		{"id": "s1", "project_id": "here", "name": "Gone"},
@@ -76,23 +79,26 @@ const criaAnswer = `{
 func TestCriaShared(t *testing.T) {
 	asked := []string(nil)
 	old := criaProjectsHere
-	criaProjectsHere = func(ids []string) (map[string]int64, error) {
+	criaProjectsHere = func(ids []string, u *user.User, me string) (map[string]int64, map[string]bool, error) {
 		asked = ids
-		return map[string]int64{"here": 42}, nil
+		assert.Equal(t, int64(7), u.ID)
+		assert.Equal(t, "u2", me)
+		return map[string]int64{"here": 42}, map[string]bool{"apart": true}, nil
 	}
 	t.Cleanup(func() { criaProjectsHere = old })
 
 	answer := &sync{}
 	require.NoError(t, json.Unmarshal([]byte(criaAnswer), answer))
-	require.NoError(t, answer.criaBefore())
+	require.NoError(t, answer.criaBefore(&user.User{ID: 7}))
 
-	assert.Equal(t, []string{"new", "here"}, asked, "only shared projects are looked up")
+	assert.Equal(t, []string{"new", "here", "apart"}, asked, "only shared projects are looked up")
 
 	// What upstream still converts: nothing of the project that is here.
-	require.Len(t, answer.Projects, 2)
+	require.Len(t, answer.Projects, 3)
 	assert.Equal(t, "own", answer.Projects[0].ID)
 	assert.Equal(t, "new", answer.Projects[1].ID)
-	require.Len(t, answer.Items, 3)
+	assert.Equal(t, "apart", answer.Projects[2].ID)
+	require.Len(t, answer.Items, 4)
 	require.Len(t, answer.Sections, 1)
 	assert.Equal(t, "s2", answer.Sections[0].ID)
 	require.Len(t, answer.Notes, 1)
@@ -133,10 +139,14 @@ func TestCriaShared(t *testing.T) {
 	// Upstream converts the rest, and tells which became which.
 	hierarchy, err := convertTodoistToVikunja(answer, map[string]*doneItem{}, nil, "")
 	require.NoError(t, err)
-	require.Len(t, hierarchy, 3)
+	require.Len(t, hierarchy, 4)
 	assert.Equal(t, "New", hierarchy[2].Title)
+	// A shared project that is here apart from this person: a copy of their
+	// own, which nothing is remembered of.
+	assert.Equal(t, "Apart", hierarchy[3].Title)
+	require.Len(t, hierarchy[3].Tasks, 1)
 
-	require.Len(t, plan.New, 1, "the private project is upstream's alone")
+	require.Len(t, plan.New, 1, "the private project and the copy are upstream's alone")
 	created := plan.New[0]
 	assert.Equal(t, "new", created.ID)
 	assert.Equal(t, []string{"u1", "u2"}, created.Members, "not who was only invited, nor who left, and nobody twice")
@@ -172,15 +182,15 @@ func TestCriaShared(t *testing.T) {
 // before.
 func TestCriaSharedNothing(t *testing.T) {
 	old := criaProjectsHere
-	criaProjectsHere = func(ids []string) (map[string]int64, error) {
+	criaProjectsHere = func(ids []string, _ *user.User, _ string) (map[string]int64, map[string]bool, error) {
 		assert.Empty(t, ids)
-		return map[string]int64{}, nil
+		return map[string]int64{}, map[string]bool{}, nil
 	}
 	t.Cleanup(func() { criaProjectsHere = old })
 
 	answer := &sync{}
 	require.NoError(t, json.Unmarshal([]byte(`{"projects": [{"id": "own", "name": "Own"}], "items": [{"id": "i1", "project_id": "own", "content": "Private"}]}`), answer))
-	require.NoError(t, answer.criaBefore())
+	require.NoError(t, answer.criaBefore(&user.User{ID: 7}))
 	_, err := convertTodoistToVikunja(answer, map[string]*doneItem{}, nil, "")
 	require.NoError(t, err)
 	assert.Empty(t, answer.cria.plan.New)

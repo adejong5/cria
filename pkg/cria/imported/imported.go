@@ -22,6 +22,7 @@ package imported
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"time"
 
@@ -135,11 +136,26 @@ func write(change func(s *xorm.Session) error) error {
 	return s.Commit()
 }
 
-// Here tells which of a service's projects are here already: its id there
-// to the project's id here. A project that was deleted since is not, nor
-// one in the trash: the next import brings it again.
-func Here(s *xorm.Session, source string, foreignIDs []string) (map[string]int64, error) {
-	here := map[string]int64{}
+// LetInFor is how long after an import the others a project was shared
+// with can still be let in by importing themselves. The owner can't see who
+// is remembered, so it doesn't last: later, a share is the owner's to give.
+const LetInFor = 30 * 24 * time.Hour
+
+// ErrChanged is an import that found the shared lists different, when it
+// saved, from what it saw when it started: someone else's import, or a
+// change of sharing, came between. Nothing of it is saved.
+var ErrChanged = errors.New("a shared list changed while it was imported: nothing was imported, import again")
+
+// Here tells, of a service's shared projects, which are here already for
+// the person who imports: its id there to the project's id here. Those are
+// the ones the person can write to, or will be let into (see letIn). A
+// project that is here for others only is in apart: the person gets a copy
+// of their own, as of a project that isn't shared. A project that was
+// deleted since is neither, nor one in the trash: the next import brings it
+// again. me is what the service calls the person.
+func Here(s *xorm.Session, source string, foreignIDs []string, importerID int64, me string) (here map[string]int64, apart map[string]bool, err error) {
+	here, apart = map[string]int64{}, map[string]bool{}
+	importer := &user.User{ID: importerID}
 	for _, some := range models.CriaChunks(foreignIDs) {
 		var rows []*Origin
 		err := s.Where(builder.And(
@@ -148,13 +164,41 @@ func Here(s *xorm.Session, source string, foreignIDs []string) (map[string]int64
 			builder.In("project_id", liveProjects()),
 		)).Find(&rows)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		for _, row := range rows {
-			here[row.ForeignID] = row.ProjectID
+			can, err := (&models.Project{ID: row.ProjectID}).CanWrite(s, importer)
+			if err != nil {
+				return nil, nil, err
+			}
+			if !can && me != "" {
+				record, err := remembered(s, source, row.ForeignID, me, row.ProjectID)
+				if err != nil {
+					return nil, nil, err
+				}
+				can = record != nil
+			}
+			if can {
+				here[row.ForeignID] = row.ProjectID
+			} else {
+				apart[row.ForeignID] = true
+			}
 		}
 	}
-	return here, nil
+	return here, apart, nil
+}
+
+// remembered finds the record that lets a person into a project: the first
+// import saw them among those it was shared with, not too long ago. Nil
+// when there is none. The age is compared here, not by the database, which
+// each keep and compare times their own way.
+func remembered(s *xorm.Session, source, foreignProject, person string, projectID int64) (*Origin, error) {
+	record := &Origin{}
+	found, err := s.Where(builder.Eq{"source": source, "kind": kindMember, "foreign_id": foreignProject + "/" + person, "project_id": projectID}).Get(record)
+	if err != nil || !found || time.Since(record.Created) > LetInFor {
+		return nil, err
+	}
+	return record, nil
 }
 
 // liveProjects selects the ids of the projects that are not in the trash.
@@ -218,8 +262,8 @@ type Result struct {
 	Assigned int
 	// Labels and reminders added to tasks that were here already.
 	Labels, Reminders int
-	// Tasks of projects here already that the import couldn't add to:
-	// they came after the first import, or the person has no access.
+	// Tasks of projects here already that the import couldn't add to: they
+	// are not among the tasks the first import brought.
 	LeftOut int
 }
 
@@ -298,6 +342,9 @@ func (f *finishing) remember(kind string, rows []*Origin) error {
 			return err
 		}
 		if _, err := f.s.Insert(&batch); err != nil {
+			if db.IsUniqueConstraintError(err, "cria_import_origins") {
+				return ErrChanged
+			}
 			return err
 		}
 	}
@@ -375,10 +422,12 @@ func (f *finishing) created(p *Project) error {
 
 // alreadyHere adds this person's side to a project someone imported before.
 func (f *finishing) alreadyHere(p *Project) error {
+	// Here said the project is here for this person. If it no longer is,
+	// what the import left out of its own lists would be lost: nothing is
+	// saved, and the next try gives the person a copy of their own.
 	project, err := models.GetProjectSimpleByID(f.s, p.LocalID)
 	if models.IsErrProjectDoesNotExist(err) {
-		f.res.LeftOut += len(p.Tasks)
-		return nil
+		return ErrChanged
 	}
 	if err != nil {
 		return err
@@ -389,8 +438,7 @@ func (f *finishing) alreadyHere(p *Project) error {
 		return err
 	}
 	if !can {
-		f.res.LeftOut += len(p.Tasks)
-		return nil
+		return ErrChanged
 	}
 	here, known, err := f.tasksHere(project.ID, p.Tasks)
 	if err != nil {
@@ -443,8 +491,8 @@ func (f *finishing) alreadyHere(p *Project) error {
 
 // letIn tells whether the importing person can write to a project that is
 // here, after letting them in if the first import remembered them among
-// those the project was shared with. Both sides then say so: that import
-// saw them, and the service now gave the project to them.
+// those the project was shared with, within LetInFor. Both sides then say
+// so: that import saw them, and the service now gave the project to them.
 func (f *finishing) letIn(project *models.Project, foreignID string) (bool, error) {
 	can, err := project.CanWrite(f.s, f.importer)
 	if err != nil || can || f.Me == "" {
@@ -452,8 +500,12 @@ func (f *finishing) letIn(project *models.Project, foreignID string) (bool, erro
 	}
 	// The row is used once, and by one import: someone whose share is
 	// taken away here since doesn't get it back by importing again.
-	used, err := f.s.Where("source = ? AND kind = ? AND foreign_id = ? AND project_id = ?",
-		f.Source, kindMember, foreignID+"/"+f.Me, project.ID).Delete(&Origin{})
+	record, err := remembered(f.s, f.Source, foreignID, f.Me, project.ID)
+	if err != nil || record == nil {
+		return false, err
+	}
+	// Deleted by its id, and counted: of two imports at once, one uses it.
+	used, err := f.s.ID(record.ID).Delete(&Origin{})
 	if err != nil || used == 0 {
 		return false, err
 	}

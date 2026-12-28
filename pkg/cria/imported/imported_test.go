@@ -98,6 +98,26 @@ func imports(t *testing.T) (*imported.Project, imported.Result) {
 	return plan.New[0], res
 }
 
+// here asks which of the service's shared projects are here for a person.
+func here(t *testing.T, source string, importer int64, me string, ids ...string) (map[string]int64, map[string]bool) {
+	t.Helper()
+	s := db.NewReadSession()
+	defer s.Close()
+	found, apart, err := imported.Here(s, source, ids, importer, me)
+	require.NoError(t, err)
+	return found, apart
+}
+
+// refused is an import whose shared part finds things changed.
+func refused(t *testing.T, plan *imported.Import, importer int64) {
+	t.Helper()
+	err := migration.CriaInsertFromStructure(nil, &user.User{ID: importer}, nil, func(s *xorm.Session) error {
+		_, err := plan.Finish(s, importer)
+		return err
+	})
+	require.ErrorIs(t, err, imported.ErrChanged)
+}
+
 func assignees(t *testing.T, taskID int64) []int64 {
 	t.Helper()
 	s := db.NewReadSession()
@@ -156,12 +176,18 @@ func TestFirstImport(t *testing.T) {
 
 		s := db.NewReadSession()
 		defer s.Close()
-		here, err := imported.Here(s, "service", []string{"p1", "p2"})
-		require.NoError(t, err)
-		assert.Equal(t, map[string]int64{"p1": list.Local.ID}, here)
-		elsewhere, err := imported.Here(s, "another", []string{"p1"})
-		require.NoError(t, err)
+		mine, apart := here(t, "service", first, "a", "p1", "p2")
+		assert.Equal(t, map[string]int64{"p1": list.Local.ID}, mine)
+		assert.Empty(t, apart)
+		theirs, apart := here(t, "service", second, "b", "p1")
+		assert.Equal(t, map[string]int64{"p1": list.Local.ID}, theirs, "remembered among those it was shared with")
+		assert.Empty(t, apart)
+		none, apart := here(t, "service", third, "c", "p1")
+		assert.Empty(t, none)
+		assert.Equal(t, map[string]bool{"p1": true}, apart, "here, but not for someone it wasn't shared with")
+		elsewhere, apart := here(t, "another", first, "a", "p1")
 		assert.Empty(t, elsewhere)
+		assert.Empty(t, apart)
 
 		// Who is assigned follows the task, as when assigned by hand.
 		follows, err := s.Where("entity_type = ? AND entity_id = ? AND user_id = ?", models.SubscriptionEntityTask, list.Tasks[0].Local.ID, first).Exist(&models.Subscription{})
@@ -200,7 +226,7 @@ func TestFirstImport(t *testing.T) {
 			_, err := plan.Finish(s, second)
 			return err
 		})
-		require.Error(t, err)
+		require.ErrorIs(t, err, imported.ErrChanged)
 
 		s := db.NewReadSession()
 		defer s.Close()
@@ -237,7 +263,7 @@ func TestFirstImport(t *testing.T) {
 		setup(t)
 		list, _ := imports(t)
 
-		add(t, again(list.Local.ID), second)
+		add(t, again(list.Local.ID))
 		s := db.NewSession()
 		deleted, err := user.GetUserByID(s, first)
 		require.NoError(t, err)
@@ -245,11 +271,9 @@ func TestFirstImport(t *testing.T) {
 		require.NoError(t, s.Commit())
 		s.Close()
 
-		r := db.NewReadSession()
-		defer r.Close()
-		here, err := imported.Here(r, "service", []string{"p1"})
-		require.NoError(t, err)
-		assert.Equal(t, map[string]int64{"p1": list.Local.ID}, here)
+		// The list went to the next person, who can write to it.
+		found, _ := here(t, "service", second, "b", "p1")
+		assert.Equal(t, map[string]int64{"p1": list.Local.ID}, found)
 	})
 
 	t.Run("takes once what the service names twice", func(t *testing.T) {
@@ -304,11 +328,9 @@ func TestFirstImport(t *testing.T) {
 		require.NoError(t, s.Commit())
 		s.Close()
 
-		r := db.NewReadSession()
-		defer r.Close()
-		here, err := imported.Here(r, "service", []string{"p1"})
-		require.NoError(t, err)
-		assert.Empty(t, here)
+		found, apart := here(t, "service", first, "a", "p1")
+		assert.Empty(t, found)
+		assert.Empty(t, apart)
 	})
 
 	t.Run("saves nothing of an import whose shared part fails", func(t *testing.T) {
@@ -330,18 +352,15 @@ func TestFirstImport(t *testing.T) {
 		require.ErrorIs(t, err, assert.AnError)
 		assert.Zero(t, count(), "so that trying again doesn't make the list twice")
 
-		s := db.NewReadSession()
-		defer s.Close()
-		here, err := imported.Here(s, "service", []string{"p1"})
-		require.NoError(t, err)
-		assert.Empty(t, here)
+		found, _ := here(t, "service", first, "a", "p1")
+		assert.Empty(t, found)
 	})
 }
 
 // add is the next person's import of what is here already.
-func add(t *testing.T, plan *imported.Import, importer int64) imported.Result {
+func add(t *testing.T, plan *imported.Import) imported.Result {
 	t.Helper()
-	return run(t, plan, nil, importer)
+	return run(t, plan, nil, second)
 }
 
 // again is what the second person's import finds of the same list: their
@@ -380,7 +399,7 @@ func TestSecondImport(t *testing.T) {
 		require.NoError(t, w.Commit())
 		w.Close()
 
-		res := add(t, again(list.Local.ID), second)
+		res := add(t, again(list.Local.ID))
 
 		// What was added to counts as changed, and the list with it.
 		changed := func(taskID int64) bool {
@@ -431,26 +450,23 @@ func TestSecondImport(t *testing.T) {
 		s.Close()
 
 		newer, _ := imports(t)
-		r := db.NewReadSession()
-		defer r.Close()
-		here, err := imported.Here(r, "service", []string{"p1"})
-		require.NoError(t, err)
-		assert.Equal(t, map[string]int64{"p1": newer.Local.ID}, here)
+		found, _ := here(t, "service", first, "a", "p1")
+		assert.Equal(t, map[string]int64{"p1": newer.Local.ID}, found)
 	})
 
 	t.Run("adds nothing twice", func(t *testing.T) {
 		setup(t)
 		list, _ := imports(t)
-		add(t, again(list.Local.ID), second)
+		add(t, again(list.Local.ID))
 
-		res := add(t, again(list.Local.ID), second)
+		res := add(t, again(list.Local.ID))
 		assert.Equal(t, imported.Result{LeftOut: 1}, res)
 	})
 
 	t.Run("doesn't give back a share that was taken away", func(t *testing.T) {
 		setup(t)
 		list, _ := imports(t)
-		add(t, again(list.Local.ID), second)
+		add(t, again(list.Local.ID))
 		s := db.NewSession()
 		_, err := s.Where("project_id = ? AND user_id = ?", list.Local.ID, second).Delete(&models.ProjectUser{})
 		require.NoError(t, err)
@@ -458,9 +474,31 @@ func TestSecondImport(t *testing.T) {
 		s.Close()
 		require.False(t, canWrite(t, list.Local.ID, second))
 
-		res := add(t, again(list.Local.ID), second)
+		// The list is here apart from them now: their next import gives
+		// them a copy of their own.
+		found, apart := here(t, "service", second, "b", "p1")
+		assert.Empty(t, found)
+		assert.Equal(t, map[string]bool{"p1": true}, apart)
+
+		// And an import that still took it for theirs saves nothing.
+		refused(t, again(list.Local.ID), second)
 		assert.False(t, canWrite(t, list.Local.ID, second))
-		assert.Equal(t, imported.Result{LeftOut: 4}, res)
+	})
+
+	t.Run("lets nobody in long after the first import", func(t *testing.T) {
+		setup(t)
+		list, _ := imports(t)
+		s := db.NewSession()
+		_, err := s.Table("cria_import_origins").Where("kind = ?", "member").Update(map[string]interface{}{"created": time.Now().Add(-imported.LetInFor - time.Hour)})
+		require.NoError(t, err)
+		require.NoError(t, s.Commit())
+		s.Close()
+
+		found, apart := here(t, "service", second, "b", "p1")
+		assert.Empty(t, found)
+		assert.Equal(t, map[string]bool{"p1": true}, apart)
+		refused(t, again(list.Local.ID), second)
+		assert.False(t, canWrite(t, list.Local.ID, second))
 	})
 
 	t.Run("keeps who was assigned here since", func(t *testing.T) {
@@ -474,7 +512,7 @@ func TestSecondImport(t *testing.T) {
 		require.NoError(t, s.Commit())
 		s.Close()
 
-		add(t, again(list.Local.ID), second)
+		add(t, again(list.Local.ID))
 		assert.Equal(t, []int64{first}, assignees(t, theirs))
 		assert.Zero(t, reminders(t, theirs))
 	})
@@ -485,11 +523,10 @@ func TestSecondImport(t *testing.T) {
 
 		stranger := again(list.Local.ID)
 		stranger.Me = "c"
-		res := add(t, stranger, third)
+		refused(t, stranger, third)
 
 		assert.False(t, canWrite(t, list.Local.ID, third))
 		assert.Empty(t, labels(t, list.Tasks[1].Local.ID))
-		assert.Equal(t, imported.Result{LeftOut: 4}, res)
 	})
 
 	t.Run("leaves a task alone that was moved to another list", func(t *testing.T) {
@@ -502,7 +539,7 @@ func TestSecondImport(t *testing.T) {
 		require.NoError(t, s.Commit())
 		s.Close()
 
-		add(t, again(list.Local.ID), second)
+		add(t, again(list.Local.ID))
 		assert.Empty(t, labels(t, theirs))
 		assert.Empty(t, assignees(t, theirs))
 	})
@@ -531,7 +568,7 @@ func TestLargeList(t *testing.T) {
 	assert.Equal(t, imported.Result{Assigned: many - 1}, res)
 
 	next.LocalID = list.ID
-	res = add(t, &imported.Import{Source: "service", Me: "b", Here: []*imported.Project{next}}, second)
+	res = add(t, &imported.Import{Source: "service", Me: "b", Here: []*imported.Project{next}})
 	assert.Equal(t, imported.Result{Shares: 1, Assigned: 1, Labels: many, Reminders: 1}, res)
 	assert.Equal(t, []int64{second}, assignees(t, list.Tasks[many-1].ID))
 	assert.Equal(t, []string{"errand"}, labels(t, list.Tasks[0].ID))

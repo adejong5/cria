@@ -71,14 +71,19 @@ type criaImport struct {
 	created map[string]*imported.Project
 	// Who is in which project, by Todoist's ids.
 	members map[string][]string
+	// Shared projects that are here, but not for this person: someone
+	// imported them when this person wasn't in them yet. They get a copy of
+	// their own, as of a project that isn't shared.
+	apart map[string]bool
 }
 
-// criaProjectsHere tells which shared projects an earlier import brought.
-// A variable so that a test can answer without a database.
-var criaProjectsHere = func(todoistIDs []string) (map[string]int64, error) {
+// criaProjectsHere tells which shared projects an earlier import brought:
+// those that are here for this person too, and those that are here apart
+// from them. A variable so that a test can answer without a database.
+var criaProjectsHere = func(todoistIDs []string, u *user.User, me string) (here map[string]int64, apart map[string]bool, err error) {
 	s := db.NewReadSession()
 	defer s.Close()
-	return imported.Here(s, criaSource, todoistIDs)
+	return imported.Here(s, criaSource, todoistIDs, u.ID, me)
 }
 
 // criaBefore runs when everything is fetched from Todoist and nothing is
@@ -88,7 +93,7 @@ var criaProjectsHere = func(todoistIDs []string) (map[string]int64, error) {
 // upstream a label for every label name on a task that is not one of the
 // person's own: Todoist lists only personal labels, and a task of a shared
 // project also carries the names of other people's.
-func (s *sync) criaBefore() error {
+func (s *sync) criaBefore(u *user.User) error {
 	c := &criaImport{
 		plan:    &imported.Import{Source: criaSource},
 		created: map[string]*imported.Project{},
@@ -113,10 +118,11 @@ func (s *sync) criaBefore() error {
 			shared = append(shared, p.ID)
 		}
 	}
-	here, err := criaProjectsHere(shared)
+	here, apart, err := criaProjectsHere(shared, u, c.plan.Me)
 	if err != nil {
 		return err
 	}
+	c.apart = apart
 	c.leaveOut(s, here)
 	s.criaOwnReminders(c.plan.Me)
 	s.criaNameLabels()
@@ -264,7 +270,7 @@ func (s *sync) criaNameLabels() {
 
 // project runs for each project upstream converts.
 func (c *criaImport) project(p *project, into *models.ProjectWithTasksAndBuckets) {
-	if c == nil || !p.Shared || p.IsDeleted {
+	if c == nil || !p.Shared || p.IsDeleted || c.apart[p.ID] {
 		return
 	}
 	created := &imported.Project{ID: p.ID, Members: c.members[p.ID], Local: &into.Project}
