@@ -178,8 +178,6 @@ func TestCriaShared(t *testing.T) {
 	assert.Equal(t, []string{"mine", "theirs"}, titles)
 }
 
-// Upstream's own conversion, and an import nothing is shared in, go on as
-// before.
 // A project that is archived in Todoist comes in an answer of its own, with
 // the people it is shared with.
 func TestCriaSharedArchived(t *testing.T) {
@@ -223,6 +221,8 @@ func TestCriaSharedArchived(t *testing.T) {
 	assert.True(t, found)
 }
 
+// Upstream's own conversion, and an import nothing is shared in, go on as
+// before.
 func TestCriaSharedNothing(t *testing.T) {
 	old := criaProjectsHere
 	criaProjectsHere = func(ids []string, _ *user.User, _ string) (map[string]int64, map[string]bool, error) {

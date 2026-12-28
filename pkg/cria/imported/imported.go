@@ -216,22 +216,10 @@ func Here(s *xorm.Session, source string, foreignIDs []string, importerID int64,
 	return here, apart, nil
 }
 
-// remembered finds the record that lets a person into a project: the first
-// import saw them among those it was shared with, not too long ago. Nil
-// when there is none. The age is compared here, not by the database, which
-// each keep and compare times their own way.
-func remembered(s *xorm.Session, source, foreignProject, person string, projectID int64) (*Origin, error) {
-	records, err := rememberedIn(s, source, []string{foreignProject + "/" + person})
-	if err != nil {
-		return nil, err
-	}
-	if record := records[foreignProject+"/"+person]; record != nil && record.ProjectID == projectID {
-		return record, nil
-	}
-	return nil, nil
-}
-
-// rememberedIn finds such records for many at once, by "<project>/<person>"
+// rememberedIn finds the records that let a person into a project: the
+// first import saw them among those it was shared with, not too long ago.
+// The age is compared here, not by the database, which each keep and compare
+// times their own way. They are asked for many at once, by "<project>/<person>"
 // as the service calls them. No more than 500, a piece of CriaChunks.
 func rememberedIn(s *xorm.Session, source string, foreignIDs []string) (map[string]*Origin, error) {
 	records := map[string]*Origin{}
@@ -383,6 +371,23 @@ func (i *Import) Finish(s *xorm.Session, importerID int64) (Result, error) {
 	if f.accesses, err = models.CriaProjectAccesses(s, here, importerID); err != nil {
 		return res, err
 	}
+	// And what may let them into those they have no access to.
+	var ask []string
+	for _, p := range i.Here {
+		if access := f.accesses[p.LocalID]; access != nil && !access.Has && i.Me != "" {
+			ask = append(ask, p.ID+"/"+i.Me)
+		}
+	}
+	f.let = map[string]*Origin{}
+	for _, some := range models.CriaChunks(ask) {
+		let, err := rememberedIn(s, i.Source, some)
+		if err != nil {
+			return res, err
+		}
+		for id, record := range let {
+			f.let[id] = record
+		}
+	}
 	for _, p := range i.New {
 		if err := f.created(p); err != nil {
 			return res, err
@@ -406,7 +411,10 @@ type finishing struct {
 	labels map[string]*models.Label
 	// What the importing person may do with the projects that are here.
 	accesses map[int64]*models.CriaProjectAccess
-	res      *Result
+	// The records that may let them in, by "<project>/<person>" as the
+	// service calls them.
+	let map[string]*Origin
+	res *Result
 }
 
 // remember writes where things came from, in place of what was written for
@@ -604,9 +612,9 @@ func (f *finishing) letIn(access *models.CriaProjectAccess, foreignID string) (b
 		return writes(access), nil
 	}
 	project := access.Project
-	record, err := remembered(f.s, f.Source, foreignID, f.Me, project.ID)
-	if err != nil || record == nil {
-		return false, err
+	record := f.let[foreignID+"/"+f.Me]
+	if record == nil || record.ProjectID != project.ID {
+		return false, nil
 	}
 	// The record is used once, and by one import: someone whose share is
 	// taken away here since doesn't get it back by importing again. Deleted

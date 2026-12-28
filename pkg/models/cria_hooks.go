@@ -469,8 +469,10 @@ func criaOverdueTimeFallsIn(now time.Time, tz *time.Location, at string) bool {
 // writes: the user can read the project, and gets the rows and the implicit
 // subscriptions. Tasks that are not in the project, or that the user is an
 // assignee of already, are left alone. It returns the rest; none, without an
-// error, when the user can't read the project. Marking them as changed is
-// the caller's, with CriaTasksChanged, once for all it wrote.
+// error, when the user can't read the project. It asks that itself, also of
+// a caller that knows: it writes assignees, and whoever calls it next may
+// not have asked. Marking them as changed is the caller's, with
+// CriaTasksChanged, once for all it wrote.
 func CriaAssignQuietly(s *xorm.Session, projectID int64, u *user.User, taskIDs []int64) (assigned []int64, err error) {
 	if len(taskIDs) == 0 {
 		return nil, nil
