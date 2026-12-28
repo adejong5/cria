@@ -461,3 +461,43 @@ func criaOverdueTimeFallsIn(now time.Time, tz *time.Location, at string) bool {
 	due := time.Date(nowInTz.Year(), nowInTz.Month(), nowInTz.Day(), tm.Hour(), tm.Minute(), 0, 0, tz)
 	return !due.Before(now) && due.Before(now.Add(time.Minute))
 }
+
+// CriaAssignQuietly makes a user an assignee of a task without telling
+// anyone: no event, so no notification and no invitation. For an import,
+// which assigns many tasks at once to people who already had them elsewhere.
+// It follows upstream's addNewAssigneeByID in what it checks and writes: the
+// user can read the task's project, gets the row and the implicit
+// subscription, and the task counts as changed. added is false, without an
+// error, when the user can't read the project or is an assignee already.
+func CriaAssignQuietly(s *xorm.Session, taskID int64, u *user.User) (added bool, err error) {
+	task, err := GetTaskByIDSimple(s, taskID)
+	if err != nil {
+		return false, err
+	}
+	project, err := GetProjectSimpleByID(s, task.ProjectID)
+	if err != nil {
+		return false, err
+	}
+	canRead, _, err := project.CanRead(s, u)
+	if err != nil || !canRead {
+		return false, err
+	}
+	exists, err := s.Where("task_id = ? AND user_id = ?", taskID, u.ID).Exist(&TaskAssginee{})
+	if err != nil || exists {
+		return false, err
+	}
+	if _, err := s.Insert(&TaskAssginee{TaskID: taskID, UserID: u.ID}); err != nil {
+		return false, err
+	}
+	if err := subscribeUserImplicitly(s, SubscriptionEntityTask, taskID, u); err != nil {
+		return false, err
+	}
+	return true, updateTaskLastUpdated(s, &task)
+}
+
+// CriaTaskChanged marks a task as changed now, for code that wrote rows of
+// the task itself (a label, a reminder) without an event: what reads tasks
+// by when they changed, like CalDAV, then sees it.
+func CriaTaskChanged(s *xorm.Session, taskID int64) error {
+	return updateTaskLastUpdated(s, &Task{ID: taskID})
+}
