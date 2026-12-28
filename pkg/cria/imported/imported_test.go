@@ -329,12 +329,31 @@ func TestFirstImport(t *testing.T) {
 		setup(t)
 		list, _ := imports(t)
 		other := &models.ProjectWithTasksAndBuckets{Project: models.Project{Title: "Other"}}
-		run(t, &imported.Import{Source: "service", Me: "a", New: []*imported.Project{{ID: "p2", Local: &other.Project}}}, []*models.ProjectWithTasksAndBuckets{other}, first)
+		run(t, &imported.Import{Source: "service", Me: "a", New: []*imported.Project{{ID: "p2", Members: []string{"a", "b"}, Local: &other.Project}}}, []*models.ProjectWithTasksAndBuckets{other}, first)
+
+		// One of its tasks was moved to the other list before.
+		moved := list.Tasks[1].Local.ID
+		s := db.NewSession()
+		_, err := s.ID(moved).Cols("project_id").Update(&models.Task{ProjectID: other.ID})
+		require.NoError(t, err)
+		require.NoError(t, s.Commit())
+		s.Close()
 
 		events.TestListener(t, &models.ProjectPurgedEvent{Project: &models.Project{ID: list.Local.ID}}, &imported.Listener{})
 
-		db.AssertMissing(t, "cria_import_origins", map[string]interface{}{"project_id": list.Local.ID})
+		db.AssertMissing(t, "cria_import_origins", map[string]interface{}{"project_id": list.Local.ID, "kind": "project"})
+		db.AssertMissing(t, "cria_import_origins", map[string]interface{}{"project_id": list.Local.ID, "kind": "member"})
 		db.AssertExists(t, "cria_import_origins", map[string]interface{}{"project_id": other.ID}, false)
+
+		// The moved task is still known, and gets the next person's side
+		// where it is now.
+		db.AssertExists(t, "cria_import_origins", map[string]interface{}{"task_id": moved}, false)
+		res := add(t, &imported.Import{Source: "service", Me: "b", Here: []*imported.Project{{
+			ID: "p2", LocalID: other.ID,
+			Tasks: []*imported.Task{{ID: "t2", Responsible: "b"}},
+		}}})
+		assert.Equal(t, 1, res.Assigned)
+		assert.Equal(t, []int64{second}, assignees(t, moved))
 	})
 
 	t.Run("takes a list in the trash for gone", func(t *testing.T) {

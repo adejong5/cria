@@ -130,7 +130,10 @@ func (*Listener) Handle(msg *message.Message) error {
 		return nil
 	}
 	return cria.InWriteSession(func(s *xorm.Session) error {
-		_, err := s.Where("project_id = ?", event.Project.ID).Delete(&Origin{})
+		// Not its tasks' rows: those of the tasks deleted with it go with
+		// each task (Purged), and a task that was moved to another project
+		// before is still there, and still known.
+		_, err := s.Where("project_id = ? AND kind <> ?", event.Project.ID, kindTask).Delete(&Origin{})
 		return err
 	})
 }
