@@ -265,12 +265,14 @@ func SaveTouching(s *xorm.Session, a web.Auth, sch *Schedule) (taskUpdated time.
 	return taskUpdated, err
 }
 
-func save(s *xorm.Session, a web.Auth, sch *Schedule, taskUpdated *time.Time) error {
+// settle fills in what a schedule that is saved may leave out, and checks
+// where it repeats from and its time zone, which it returns.
+func (sch *Schedule) settle() (*time.Location, error) {
 	if sch.RepeatFrom == "" {
 		sch.RepeatFrom = RepeatFromDue
 	}
 	if sch.RepeatFrom != RepeatFromDue && sch.RepeatFrom != RepeatFromCompletion {
-		return &ErrInvalidRepeatFrom{Value: sch.RepeatFrom}
+		return nil, &ErrInvalidRepeatFrom{Value: sch.RepeatFrom}
 	}
 	if sch.Timezone == "" {
 		// Not the saving user's own setting: the schedule is shared with
@@ -279,7 +281,15 @@ func save(s *xorm.Session, a web.Auth, sch *Schedule, taskUpdated *time.Time) er
 	}
 	loc, err := time.LoadLocation(sch.Timezone)
 	if err != nil {
-		return &ErrInvalidTimezone{Name: sch.Timezone}
+		return nil, &ErrInvalidTimezone{Name: sch.Timezone}
+	}
+	return loc, nil
+}
+
+func save(s *xorm.Session, a web.Auth, sch *Schedule, taskUpdated *time.Time) error {
+	loc, err := sch.settle()
+	if err != nil {
+		return err
 	}
 
 	// Locking the task row makes concurrent saves for one task take turns, so
@@ -361,17 +371,8 @@ func save(s *xorm.Session, a web.Auth, sch *Schedule, taskUpdated *time.Time) er
 // schedules are there by then.
 func InsertNew(s *xorm.Session, schedules []*Schedule) error {
 	for _, sch := range schedules {
-		if sch.RepeatFrom == "" {
-			sch.RepeatFrom = RepeatFromDue
-		}
-		if sch.RepeatFrom != RepeatFromDue && sch.RepeatFrom != RepeatFromCompletion {
-			return &ErrInvalidRepeatFrom{Value: sch.RepeatFrom}
-		}
-		if sch.Timezone == "" {
-			sch.Timezone = config.GetTimeZone().String()
-		}
-		if _, err := time.LoadLocation(sch.Timezone); err != nil {
-			return &ErrInvalidTimezone{Name: sch.Timezone}
+		if _, err := sch.settle(); err != nil {
+			return err
 		}
 		if len(sch.Rule) > MaxRuleLength {
 			return &ErrInvalidRule{Reason: "the rule is too long"}

@@ -107,8 +107,8 @@ func TestOwnTasks(t *testing.T) {
 	assert.True(t, comments[0].Created.Equal(posted), "when it was written, not when it was imported")
 	assert.Equal(t, part.ID, comments[1].TaskID)
 
-	// Nobody is told of a comment: the only one on the tasks wrote it.
-	assert.Equal(t, 2, events.CountDispatchedEvents((&models.TaskCommentCreatedEvent{}).Name()))
+	// A comment comes with its task, and no event of its own tells of it.
+	assert.Zero(t, events.CountDispatchedEvents((&models.TaskCommentCreatedEvent{}).Name()))
 }
 
 // A schedule that can't be stored fails the import, and nothing is saved.

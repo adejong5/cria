@@ -187,9 +187,22 @@ type Task struct {
 type Reminder struct {
 	// The moment it is at.
 	At time.Time
-	// For a reminder that is so long before the task is due, and moves with
-	// it: how long, in seconds. Zero for one at a moment of its own.
+	// Whether it is so long before the task is due, and moves with it, and
+	// not at a moment of its own.
+	Relative bool
+	// For a relative one: how long before, in seconds. Zero is when the
+	// task is due.
 	Before int64
+}
+
+// Of is the reminder as one of the task with that id.
+func (r Reminder) Of(taskID int64) *models.TaskReminder {
+	reminder := &models.TaskReminder{TaskID: taskID, Reminder: r.At}
+	if r.Relative {
+		reminder.RelativePeriod = -r.Before
+		reminder.RelativeTo = models.ReminderRelationDueDate
+	}
+	return reminder
 }
 
 // Project is a shared project, as the service has it.
@@ -672,12 +685,7 @@ func (f *finishing) addTo(adding *additions, state *onTasks, taskID int64, t *Ta
 				continue
 			}
 			state.reminder(taskID, r.At.Unix())
-			reminder := &models.TaskReminder{TaskID: taskID, Reminder: r.At}
-			if r.Before > 0 {
-				reminder.RelativePeriod = -r.Before
-				reminder.RelativeTo = models.ReminderRelationDueDate
-			}
-			adding.reminders = append(adding.reminders, reminder)
+			adding.reminders = append(adding.reminders, r.Of(taskID))
 		}
 	}
 	if len(adding.labels)+len(adding.reminders) > before {

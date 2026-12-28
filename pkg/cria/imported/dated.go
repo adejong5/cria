@@ -22,7 +22,6 @@ import (
 	"code.vikunja.io/api/pkg/cria/schedule"
 	"code.vikunja.io/api/pkg/log"
 	"code.vikunja.io/api/pkg/models"
-	"code.vikunja.io/api/pkg/user"
 
 	"xorm.io/xorm"
 )
@@ -42,7 +41,8 @@ type Comment struct {
 	// The task, with its id once it is saved.
 	Task *models.Task
 	// The comment, without the task's id: its text as HTML, and when it
-	// was written as both its times. Its author is who imports.
+	// was written as both its times. Its author is who imports. No event
+	// tells of it: it is part of the task the import created.
 	Comment *models.TaskComment
 }
 
@@ -66,18 +66,28 @@ func (i *Import) saveOwn(s *xorm.Session, importerID int64, res *Result) error {
 	}
 	res.Schedules = len(schedules)
 
-	author := &user.User{ID: importerID}
+	// Written as rows, as upstream's TaskComment.CreateWithTimestamps
+	// writes one, and without what it does around each: the tasks were
+	// created a moment ago in this transaction, so they are changed as of
+	// now already, and nobody else is on them to be told. An account has
+	// thousands of comments.
+	comments := make([]*models.TaskComment, 0, len(i.Comments))
 	for _, each := range i.Comments {
 		if each.Task.ID == 0 {
 			continue
 		}
 		each.Comment.ID = 0
 		each.Comment.TaskID = each.Task.ID
-		if err := each.Comment.CreateWithTimestamps(s, author); err != nil {
-			return fmt.Errorf("saving a comment of task %d: %w", each.Task.ID, err)
-		}
-		res.Comments++
+		each.Comment.AuthorID = importerID
+		comments = append(comments, each.Comment)
 	}
+	for _, chunk := range models.CriaChunks(comments) {
+		// With the times they were written at.
+		if _, err := s.NoAutoTime().Insert(chunk); err != nil {
+			return fmt.Errorf("saving comments: %w", err)
+		}
+	}
+	res.Comments = len(comments)
 	log.Infof("[Cria import] %s, user %d: %d tasks got their schedule, %d comments", i.Source, importerID, res.Schedules, res.Comments)
 	return nil
 }

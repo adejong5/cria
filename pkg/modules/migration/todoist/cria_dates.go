@@ -108,7 +108,7 @@ func (c *criaImport) reminderOf(r *reminder, due *dueDate) (read imported.Remind
 		}
 		if timed {
 			before := time.Duration(r.MinuteOffset) * time.Minute
-			return imported.Reminder{At: at.Add(-before), Before: int64(before / time.Second)}, true, nil
+			return imported.Reminder{At: at.Add(-before), Relative: true, Before: int64(before / time.Second)}, true, nil
 		}
 	}
 	if r.Due == nil {
@@ -154,12 +154,8 @@ func (c *criaImport) takeReminders(s *sync) error {
 // its reminders.
 func (c *criaImport) dates(i *item, into *models.TaskWithComments) {
 	for _, r := range c.reminders[i.ID] {
-		reminder := &models.TaskReminder{Reminder: r.At}
-		if r.Before > 0 {
-			reminder.RelativePeriod = -r.Before
-			reminder.RelativeTo = models.ReminderRelationDueDate
-		}
-		into.Reminders = append(into.Reminders, reminder)
+		// The task has no id yet.
+		into.Reminders = append(into.Reminders, r.Of(0))
 		c.counts.reminders++
 	}
 	if i.Due == nil {

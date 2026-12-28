@@ -53,7 +53,8 @@ const criaDatedAnswer = `{
 		{"id": "r3", "item_id": "day", "type": "relative", "minute_offset": 30},
 		{"id": "r4", "item_id": "day", "type": "location"},
 		{"id": "r5", "item_id": "part", "type": "relative", "minute_offset": 5},
-		{"id": "r6", "item_id": "clock", "type": "relative", "minute_offset": 10, "notify_uid": "u2"}
+		{"id": "r6", "item_id": "clock", "type": "relative", "minute_offset": 10, "notify_uid": "u2"},
+		{"id": "r7", "item_id": "fixed", "type": "relative", "minute_offset": 0}
 	],
 	"notes": [
 		{"id": "n1", "item_id": "clock", "content": "First line\nsecond <b>line</b>\n\nNext paragraph", "posted_uid": "u1", "posted_at": "2025-12-01T10:00:00.000000Z"},
@@ -117,7 +118,7 @@ func TestCriaDates(t *testing.T) {
 		assert.Equal(t, `As it was<p>Repeated in Todoist: &#34;every 3 &lt;workdays&gt;&#34;. Cria has no rule for that, so the task doesn&#39;t repeat here.</p>`, task.Description)
 		assert.Equal(t, &schedule.Schedule{Timezone: "America/Chicago"}, schedules[task])
 		assert.Contains(t, tasks["foreign"].Description, "jeden Tag")
-		assert.Equal(t, criaCounts{timed: 4, rules: 2, unread: 2, reminders: 3, lost: 2}, answer.cria.counts)
+		assert.Equal(t, criaCounts{timed: 4, rules: 2, unread: 2, reminders: 4, lost: 2}, answer.cria.counts)
 	})
 	t.Run("reminders", func(t *testing.T) {
 		assert.Empty(t, tasks["day"].Reminders, "none so long before a day, none at a place")
@@ -129,6 +130,12 @@ func TestCriaDates(t *testing.T) {
 		assert.Equal(t, models.ReminderRelationDueDate, reminders[0].RelativeTo)
 		assert.True(t, reminders[1].Reminder.Equal(time.Date(2026, time.January, 17, 7, 0, 0, 0, chicago)))
 		assert.Zero(t, reminders[1].RelativePeriod)
+
+		// When the task is due: still the task's, and moves with it.
+		require.Len(t, tasks["fixed"].Reminders, 1)
+		assert.True(t, tasks["fixed"].Reminders[0].Reminder.Equal(tasks["fixed"].DueDate))
+		assert.Zero(t, tasks["fixed"].Reminders[0].RelativePeriod)
+		assert.Equal(t, models.ReminderRelationDueDate, tasks["fixed"].Reminders[0].RelativeTo)
 
 		// Upstream loses a subtask's.
 		require.Len(t, tasks["part"].Reminders, 1)
@@ -187,6 +194,6 @@ func TestCriaDatesHere(t *testing.T) {
 	known := answer.cria.plan.Here[0].Tasks[0]
 	require.Len(t, known.Reminders, 1)
 	assert.True(t, known.Reminders[0].At.Equal(time.Date(2026, time.January, 17, 16, 10, 0, 0, chicago)))
-	assert.Equal(t, imported.Reminder{At: known.Reminders[0].At, Before: 30 * 60}, known.Reminders[0])
+	assert.Equal(t, imported.Reminder{At: known.Reminders[0].At, Relative: true, Before: 30 * 60}, known.Reminders[0])
 	assert.Equal(t, 1, answer.cria.counts.lost)
 }
