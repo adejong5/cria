@@ -98,8 +98,15 @@ func init() {
 		// Whoever takes access to a project away has its sharing in hand:
 		// from then on no import lets anyone into it. The records don't say
 		// which account a person of the service is, so all of them go.
+		// Of the projects below as well: access to a project is access to
+		// all below it, and went with it.
 		for _, chunk := range models.CriaChunks(projectIDs) {
-			if _, err := s.Where("kind = ?", kindMember).In("project_id", chunk).Delete(&Origin{}); err != nil {
+			below := builder.Select("project_id").From("project_ancestors").Where(builder.In("ancestor_id", chunk))
+			_, err := s.Where(builder.And(
+				builder.Eq{"kind": kindMember},
+				builder.Or(builder.In("project_id", chunk), builder.In("project_id", below)),
+			)).Delete(&Origin{})
+			if err != nil {
 				return err
 			}
 		}

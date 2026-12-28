@@ -18,6 +18,7 @@ package models
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -665,15 +666,8 @@ func criaSubscribeImplicitly(s *xorm.Session, userID int64, taskIDs []int64) err
 }
 
 // CriaChunks cuts a list into pieces small enough for one statement's
-// parameters on every supported database, with room for a few more.
+// parameters on every supported database, with room for a few more: the
+// one place that says how many that is.
 func CriaChunks[T any](all []T) [][]T {
-	const size = 500
-	var chunks [][]T
-	for len(all) > size {
-		chunks, all = append(chunks, all[:size]), all[size:]
-	}
-	if len(all) > 0 {
-		chunks = append(chunks, all)
-	}
-	return chunks
+	return slices.Collect(slices.Chunk(all, 500))
 }

@@ -760,6 +760,33 @@ func TestSecondImport(t *testing.T) {
 		assert.Equal(t, map[string]bool{"p1": true}, apart)
 	})
 
+	t.Run("lets nobody into a list once a share of a list above it was taken away", func(t *testing.T) {
+		setup(t)
+		list, _ := imports(t)
+		// The owner puts the shared list under another, shares that one
+		// with someone, and takes it back.
+		s := db.NewSession()
+		defer s.Close()
+		owner, err := user.GetUserByID(s, first)
+		require.NoError(t, err)
+		above := &models.Project{Title: "Above"}
+		require.NoError(t, above.Create(s, owner))
+		child, err := models.GetProjectSimpleByID(s, list.Local.ID)
+		require.NoError(t, err)
+		child.ParentProjectID = &above.ID
+		require.NoError(t, child.Update(s, owner))
+		require.NoError(t, (&models.ProjectUser{ProjectID: above.ID, Username: "user3", Permission: models.PermissionRead}).Create(s, owner))
+		require.NoError(t, s.Commit())
+		db.AssertExists(t, "cria_import_origins", map[string]interface{}{"kind": "member", "project_id": list.Local.ID}, false)
+
+		d := db.NewSession()
+		defer d.Close()
+		require.NoError(t, (&models.ProjectUser{ProjectID: above.ID, Username: "user3"}).Delete(d, owner))
+		require.NoError(t, d.Commit())
+
+		db.AssertMissing(t, "cria_import_origins", map[string]interface{}{"kind": "member", "project_id": list.Local.ID})
+	})
+
 	t.Run("lets nobody in once a team that had the list is deleted", func(t *testing.T) {
 		setup(t)
 		list, _ := imports(t)
