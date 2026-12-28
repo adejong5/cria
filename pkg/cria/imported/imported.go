@@ -214,23 +214,29 @@ type Result struct {
 // another person's on theirs would be given that person's lists.
 func (i *Import) Finish(s *xorm.Session, importerID int64) (Result, error) {
 	var res Result
+	// An import nothing is shared in: nothing to read or write.
+	if len(i.New) == 0 && len(i.Here) == 0 {
+		return res, nil
+	}
 	importer, err := user.GetUserByID(s, importerID)
 	if err != nil {
 		return res, fmt.Errorf("reading the importing user %d: %w", importerID, err)
 	}
 	f := &finishing{Import: i, s: s, importer: importer, res: &res}
 	// Where the person stands with the projects that are here, read once
-	// and before anything is written.
-	local := make(map[string]int64, len(i.Here))
-	for _, p := range i.Here {
-		local[p.ID] = p.LocalID
-	}
-	access, err := models.CriaUserAccessOf(s, importerID)
-	if err != nil {
-		return res, fmt.Errorf("reading what user %d may do: %w", importerID, err)
-	}
-	if f.standings, err = standingsOf(s, i.Source, i.Me, access, local, time.Now()); err != nil {
-		return res, fmt.Errorf("where user %d stands with the shared projects that are here: %w", importerID, err)
+	// and before anything is written. Nothing is read when none is.
+	if len(i.Here) > 0 {
+		local := make(map[string]int64, len(i.Here))
+		for _, p := range i.Here {
+			local[p.ID] = p.LocalID
+		}
+		access, err := models.CriaUserAccessOf(s, importerID)
+		if err != nil {
+			return res, fmt.Errorf("reading what user %d may do: %w", importerID, err)
+		}
+		if f.standings, err = standingsOf(s, i.Source, i.Me, access, local, time.Now()); err != nil {
+			return res, fmt.Errorf("where user %d stands with the shared projects that are here: %w", importerID, err)
+		}
 	}
 	for _, p := range i.New {
 		if err := f.created(p); err != nil {

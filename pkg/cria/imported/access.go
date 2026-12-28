@@ -51,11 +51,8 @@ var ErrChanged = errors.New("a shared list changed while it was imported: nothin
 func SharedProjectsFor(s *xorm.Session, source string, foreignIDs []string, importerID int64, me string) (here map[string]int64, apart map[string]bool, err error) {
 	here, apart = map[string]int64{}, map[string]bool{}
 	now := time.Now()
-	// All the person may do, read once.
-	access, err := models.CriaUserAccessOf(s, importerID)
-	if err != nil {
-		return nil, nil, fmt.Errorf("reading what user %d may do: %w", importerID, err)
-	}
+	// All the person may do: read once, and only when a project is here.
+	var access *models.CriaUserAccess
 	for _, chunk := range models.CriaChunks(foreignIDs) {
 		var rows []*Origin
 		err := s.Where(builder.And(
@@ -65,6 +62,14 @@ func SharedProjectsFor(s *xorm.Session, source string, foreignIDs []string, impo
 		)).Find(&rows)
 		if err != nil {
 			return nil, nil, fmt.Errorf("finding which shared projects are here: %w", err)
+		}
+		if len(rows) == 0 {
+			continue
+		}
+		if access == nil {
+			if access, err = models.CriaUserAccessOf(s, importerID); err != nil {
+				return nil, nil, fmt.Errorf("reading what user %d may do: %w", importerID, err)
+			}
 		}
 		local := make(map[string]int64, len(rows))
 		for _, row := range rows {
