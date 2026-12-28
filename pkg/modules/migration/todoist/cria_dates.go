@@ -25,6 +25,7 @@ import (
 	"code.vikunja.io/api/pkg/config"
 	"code.vikunja.io/api/pkg/cria/imported"
 	"code.vikunja.io/api/pkg/cria/schedule"
+	"code.vikunja.io/api/pkg/db"
 	"code.vikunja.io/api/pkg/models"
 	"code.vikunja.io/api/pkg/user"
 )
@@ -47,20 +48,33 @@ type criaCounts struct {
 	timed, rules, unread, reminders, lost int
 }
 
+// criaOwnZone is the time zone the importing person has set here, or
+// empty. A variable so that a test can answer without a database.
+var criaOwnZone = func(u *user.User) (string, error) {
+	s := db.NewReadSession()
+	defer s.Close()
+	return imported.ZoneOf(s, u.ID)
+}
+
 // criaZone is the zone the account's times without a zone are in: the one
-// Todoist has for the account, or else the importing person's own here.
-func (s *sync) criaZone(u *user.User) *time.Location {
+// Todoist has for the account, or else the importing person's own here, or
+// else the server's.
+func (s *sync) criaZone(u *user.User) (*time.Location, error) {
 	if s.User != nil && s.User.TzInfo != nil && s.User.TzInfo.Timezone != "" {
 		if zone, err := time.LoadLocation(s.User.TzInfo.Timezone); err == nil {
-			return zone
+			return zone, nil
 		}
 	}
-	if u != nil && u.Timezone != "" {
-		if zone, err := time.LoadLocation(u.Timezone); err == nil {
-			return zone
+	own, err := criaOwnZone(u)
+	if err != nil {
+		return nil, err
+	}
+	if own != "" {
+		if zone, err := time.LoadLocation(own); err == nil {
+			return zone, nil
 		}
 	}
-	return config.GetTimeZone()
+	return config.GetTimeZone(), nil
 }
 
 // criaTimeLayout reads a time with or without parts of a second.

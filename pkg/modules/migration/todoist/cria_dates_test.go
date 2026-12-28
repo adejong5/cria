@@ -21,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"code.vikunja.io/api/pkg/config"
 	"code.vikunja.io/api/pkg/cria/imported"
 	"code.vikunja.io/api/pkg/cria/schedule"
 	"code.vikunja.io/api/pkg/models"
@@ -29,6 +30,12 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+// This package's tests have no database: nobody has a zone of their own
+// here, unless a test says so.
+func init() {
+	criaOwnZone = func(*user.User) (string, error) { return "", nil }
+}
 
 // criaDatedAnswer is an account in Chicago with tasks due each way Todoist
 // has, repeats, reminders and notes.
@@ -165,12 +172,31 @@ func TestCriaDates(t *testing.T) {
 	})
 }
 
-// Without a zone from Todoist, the importing person's own here.
+// Without a zone from Todoist, the importing person's own here: the one
+// their saved account has, not the user the import was handed, who comes
+// from a sign-in's token and has none.
 func TestCriaZone(t *testing.T) {
+	old := criaOwnZone
+	t.Cleanup(func() { criaOwnZone = old })
+	own := "Europe/Berlin"
+	criaOwnZone = func(u *user.User) (string, error) {
+		assert.Equal(t, int64(7), u.ID)
+		return own, nil
+	}
+
 	answer := &sync{}
 	require.NoError(t, json.Unmarshal([]byte(`{"user": {"id": "u1", "tz_info": {"timezone": "Not/AZone"}}}`), answer))
-	assert.Equal(t, "Europe/Berlin", answer.criaZone(&user.User{Timezone: "Europe/Berlin"}).String())
-	assert.NotNil(t, answer.criaZone(&user.User{Timezone: "Nor/This"}))
+	zone, err := answer.criaZone(&user.User{ID: 7})
+	require.NoError(t, err)
+	assert.Equal(t, "Europe/Berlin", zone.String())
+
+	own = "Nor/This"
+	zone, err = answer.criaZone(&user.User{ID: 7})
+	require.NoError(t, err)
+	assert.Equal(t, config.GetTimeZone(), zone)
+
+	criaOwnZone = func(*user.User) (string, error) { return "", assert.AnError }
+	require.ErrorIs(t, answer.criaBefore(&user.User{ID: 7}), assert.AnError)
 }
 
 // The next person's reminders of a task that is here are read the same way.
@@ -200,5 +226,5 @@ func TestCriaDatesHere(t *testing.T) {
 	require.Len(t, known.Reminders, 1)
 	assert.True(t, known.Reminders[0].At.Equal(time.Date(2026, time.January, 17, 16, 10, 0, 0, chicago)))
 	assert.Equal(t, imported.Reminder{At: known.Reminders[0].At, Relative: true, Before: 30 * 60}, known.Reminders[0])
-	assert.Equal(t, 1, answer.cria.counts.lost)
+	assert.Equal(t, criaCounts{reminders: 1, lost: 1}, answer.cria.counts, "counted like those of a created task")
 }
