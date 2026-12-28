@@ -159,7 +159,7 @@ var ErrChanged = errors.New("a shared list changed while it was imported: nothin
 
 // Here tells, of a service's shared projects, which are here already for
 // the person who imports: its id there to the project's id here. Those are
-// the ones the person can write to, or will be let into (see letIn). A
+// the ones the person can write to, or will be let into (see standing). A
 // project that is here for others only is in apart: the person gets a copy
 // of their own, as of a project that isn't shared. A project that was
 // deleted since is neither, nor one in the trash: the next import brings it
@@ -176,44 +176,152 @@ func Here(s *xorm.Session, source string, foreignIDs []string, importerID int64,
 		if err != nil {
 			return nil, nil, err
 		}
-		ids := make([]int64, 0, len(rows))
+		local := make(map[string]int64, len(rows))
 		for _, row := range rows {
-			ids = append(ids, row.ProjectID)
+			local[row.ForeignID] = row.ProjectID
 		}
-		accesses, err := models.CriaProjectAccesses(s, ids, importerID)
+		standings, err := standingsOf(s, source, me, importerID, local)
 		if err != nil {
 			return nil, nil, err
 		}
-		// Those the person has no access to, and may be let into: someone
-		// the owner lets only read is not let in to write.
-		var ask []string
-		for _, row := range rows {
-			if access := accesses[row.ProjectID]; access != nil && !access.Has && me != "" {
-				ask = append(ask, row.ForeignID+"/"+me)
-			}
-		}
-		let, err := rememberedIn(s, source, ask)
-		if err != nil {
-			return nil, nil, err
-		}
-		for _, row := range rows {
-			access := accesses[row.ProjectID]
-			if access == nil {
-				continue
-			}
-			can := writes(access)
-			if !access.Has && me != "" {
-				record := let[row.ForeignID+"/"+me]
-				can = record != nil && record.ProjectID == row.ProjectID
-			}
-			if can {
-				here[row.ForeignID] = row.ProjectID
+		for foreignID, standing := range standings {
+			if standing.can() {
+				here[foreignID] = standing.access.Project.ID
 			} else {
-				apart[row.ForeignID] = true
+				apart[foreignID] = true
 			}
 		}
 	}
 	return here, apart, nil
+}
+
+// standing is where a person stands with a project that is here: what they
+// may do with it in their own right, and the record that lets them in, if
+// they have no access and one does. It is the one rule for who an import
+// adds to a project, asked before the conversion and again when it saves.
+type standing struct {
+	access *models.CriaProjectAccess
+	record *Origin
+}
+
+// can tells whether the person writes to the project, or will once let in
+// (or could, if it weren't archived: an archived project takes no writing
+// from anyone). Someone the owner lets only read is not let in to write,
+// and an instance admin, who may write everywhere, is not one of a
+// project's people by that.
+func (st *standing) can() bool {
+	if st.access.Has {
+		return writes(st.access)
+	}
+	return st.record != nil
+}
+
+// standingsOf tells where a person stands with projects that are here, by
+// what the service calls each. local has their ids here. A project that is
+// gone, or in the trash, is not in the answer.
+//
+// Access to a project is access to all below it. So a record lets someone
+// into a project only if it has nothing below that they wouldn't get on
+// their own: each project below is one they write to already, or one they
+// are remembered in as well. A private list its owner moved under a shared
+// one stays private.
+func standingsOf(s *xorm.Session, source, me string, userID int64, local map[string]int64) (map[string]*standing, error) {
+	ids := make([]int64, 0, len(local))
+	for _, id := range local {
+		ids = append(ids, id)
+	}
+	accesses, err := models.CriaProjectAccesses(s, ids, userID)
+	if err != nil {
+		return nil, err
+	}
+	standings := make(map[string]*standing, len(local))
+	var ask []string
+	for foreignID, id := range local {
+		access := accesses[id]
+		if access == nil {
+			continue
+		}
+		standings[foreignID] = &standing{access: access}
+		if !access.Has && me != "" {
+			ask = append(ask, foreignID+"/"+me)
+		}
+	}
+	var roots []int64
+	for _, some := range models.CriaChunks(ask) {
+		let, err := rememberedIn(s, source, some)
+		if err != nil {
+			return nil, err
+		}
+		for key, record := range let {
+			st := standings[strings.TrimSuffix(key, "/"+me)]
+			if st != nil && st.access.Project.ID == record.ProjectID {
+				st.record = record
+				roots = append(roots, record.ProjectID)
+			}
+		}
+	}
+	closed, err := closedBelow(s, source, me, userID, roots)
+	if err != nil {
+		return nil, err
+	}
+	for _, st := range standings {
+		if st.record != nil && closed[st.access.Project.ID] {
+			st.record = nil
+		}
+	}
+	return standings, nil
+}
+
+// closedBelow tells which of the projects have a project below them that
+// the person neither writes to in their own right nor is remembered in.
+func closedBelow(s *xorm.Session, source, me string, userID int64, roots []int64) (map[int64]bool, error) {
+	closed := map[int64]bool{}
+	// Each project below, to the roots it is below. Upstream keeps every
+	// project's ancestors, itself among them at depth 0.
+	under := map[int64][]int64{}
+	for _, some := range models.CriaChunks(roots) {
+		var below []*models.ProjectAncestor
+		err := s.In("ancestor_id", some).And("depth > 0").And(builder.In("project_id", liveProjects())).Find(&below)
+		if err != nil {
+			return nil, err
+		}
+		for _, b := range below {
+			under[b.ProjectID] = append(under[b.ProjectID], b.AncestorID)
+		}
+	}
+	if len(under) == 0 {
+		return closed, nil
+	}
+	below := make([]int64, 0, len(under))
+	for id := range under {
+		below = append(below, id)
+	}
+	accesses, err := models.CriaProjectAccesses(s, below, userID)
+	if err != nil {
+		return nil, err
+	}
+	remembered := map[int64]bool{}
+	for _, some := range models.CriaChunks(below) {
+		var records []*Origin
+		err := s.Where(builder.Eq{"source": source, "kind": kindMember}).In("project_id", some).Find(&records)
+		if err != nil {
+			return nil, err
+		}
+		for _, record := range records {
+			if strings.HasSuffix(record.ForeignID, "/"+me) && time.Since(record.Created) <= LetInFor {
+				remembered[record.ProjectID] = true
+			}
+		}
+	}
+	for id, above := range under {
+		if access := accesses[id]; remembered[id] || (access != nil && writes(access)) {
+			continue
+		}
+		for _, root := range above {
+			closed[root] = true
+		}
+	}
+	return closed, nil
 }
 
 // rememberedIn finds the records that let a person into a project: the
@@ -239,10 +347,7 @@ func rememberedIn(s *xorm.Session, source string, foreignIDs []string) (map[stri
 	return records, nil
 }
 
-// writes tells whether someone may write to a project in their own right,
-// or could if it weren't archived: an archived project takes no writing from
-// anyone. An instance admin, who may write everywhere, is not one of a
-// project's people by that.
+// writes tells whether someone may write to a project in their own right.
 func writes(access *models.CriaProjectAccess) bool {
 	return access.Has && access.Permission >= models.PermissionWrite
 }
@@ -251,7 +356,7 @@ func writes(access *models.CriaProjectAccess) bool {
 // old to let anyone in. They name people, by what the service calls them,
 // and are kept no longer than they are of use.
 //
-// The ages are compared here, as in remembered: there are few such records,
+// The ages are compared here, as in rememberedIn: there are few such records,
 // one for each person of each shared project of a recent import, and kind
 // has an index of its own.
 func Forget(s *xorm.Session, now time.Time) (int64, error) {
@@ -362,31 +467,14 @@ func (i *Import) Finish(s *xorm.Session, importerID int64) (Result, error) {
 		return res, err
 	}
 	f := &finishing{Import: i, s: s, importer: importer, res: &res}
-	// What the person may do with the projects that are here, read once and
-	// before anything is written.
-	here := make([]int64, 0, len(i.Here))
+	// Where the person stands with the projects that are here, read once
+	// and before anything is written.
+	local := make(map[string]int64, len(i.Here))
 	for _, p := range i.Here {
-		here = append(here, p.LocalID)
+		local[p.ID] = p.LocalID
 	}
-	if f.accesses, err = models.CriaProjectAccesses(s, here, importerID); err != nil {
+	if f.standings, err = standingsOf(s, i.Source, i.Me, importerID, local); err != nil {
 		return res, err
-	}
-	// And what may let them into those they have no access to.
-	var ask []string
-	for _, p := range i.Here {
-		if access := f.accesses[p.LocalID]; access != nil && !access.Has && i.Me != "" {
-			ask = append(ask, p.ID+"/"+i.Me)
-		}
-	}
-	f.let = map[string]*Origin{}
-	for _, some := range models.CriaChunks(ask) {
-		let, err := rememberedIn(s, i.Source, some)
-		if err != nil {
-			return res, err
-		}
-		for id, record := range let {
-			f.let[id] = record
-		}
 	}
 	for _, p := range i.New {
 		if err := f.created(p); err != nil {
@@ -409,12 +497,10 @@ type finishing struct {
 	importer *user.User
 	// The importing person's labels by title in small letters, once read.
 	labels map[string]*models.Label
-	// What the importing person may do with the projects that are here.
-	accesses map[int64]*models.CriaProjectAccess
-	// The records that may let them in, by "<project>/<person>" as the
-	// service calls them.
-	let map[string]*Origin
-	res *Result
+	// Where the importing person stands with the projects that are here, by
+	// what the service calls each.
+	standings map[string]*standing
+	res       *Result
 }
 
 // remember writes where things came from, in place of what was written for
@@ -531,17 +617,17 @@ func (f *finishing) alreadyHere(p *Project) error {
 	// Here said the project is here for this person. If it no longer is,
 	// what the import left out of its own lists would be lost: nothing is
 	// saved, and the next try gives the person a copy of their own.
-	access := f.accesses[p.LocalID]
-	if access == nil {
+	st := f.standings[p.ID]
+	if st == nil || st.access.Project.ID != p.LocalID || !st.can() {
 		return ErrChanged
 	}
-	project := access.Project
+	project := st.access.Project
 	shares := f.res.Shares
-	can, err := f.letIn(access, p.ID)
+	let, err := f.letIn(st)
 	if err != nil {
 		return err
 	}
-	if !can {
+	if !let {
 		return ErrChanged
 	}
 	if project.IsArchived {
@@ -602,30 +688,25 @@ func (f *finishing) alreadyHere(p *Project) error {
 	return nil
 }
 
-// letIn tells whether the importing person can write to a project that is
-// here (or could, if it weren't archived), after letting them in if the first import remembered them among
-// those the project was shared with, within LetInFor. Both sides then say
-// so: that import saw them, and the service now gave the project to them.
-func (f *finishing) letIn(access *models.CriaProjectAccess, foreignID string) (bool, error) {
-	// Someone the owner lets only read is not let in to write.
-	if access.Has || f.Me == "" {
-		return writes(access), nil
-	}
-	project := access.Project
-	record := f.let[foreignID+"/"+f.Me]
-	if record == nil || record.ProjectID != project.ID {
-		return false, nil
+// letIn lets the importing person into a project that is here, if they are
+// not in it yet: the first import remembered them among those the project
+// was shared with, within LetInFor. Both sides then say so: that import saw
+// them, and the service now gave the project to them. False when another
+// import used the record meanwhile.
+func (f *finishing) letIn(st *standing) (bool, error) {
+	if st.access.Has {
+		return true, nil
 	}
 	// The record is used once, and by one import: someone whose share is
 	// taken away here since doesn't get it back by importing again. Deleted
 	// by its id, and counted: of two imports at once, one uses it.
-	used, err := f.s.ID(record.ID).Delete(&Origin{})
+	used, err := f.s.ID(st.record.ID).Delete(&Origin{})
 	if err != nil || used == 0 {
 		return false, err
 	}
 	// Once for a project the service names twice.
-	access.Permission, access.Has = models.PermissionWrite, true
-	return true, f.share(project, f.importer)
+	st.access.Permission, st.access.Has = models.PermissionWrite, true
+	return true, f.share(st.access.Project, f.importer)
 }
 
 // tasksHere finds which of the service's tasks are tasks of the project

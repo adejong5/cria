@@ -537,6 +537,43 @@ func TestSecondImport(t *testing.T) {
 		}
 	})
 
+	t.Run("doesn't open a list below that wasn't shared with the person", func(t *testing.T) {
+		setup(t)
+		list, _ := imports(t)
+		// The owner moves a list of their own under the shared one, and
+		// another under that.
+		s := db.NewSession()
+		private := &models.Project{Title: "Private", ParentProjectID: &list.Local.ID}
+		require.NoError(t, private.Create(s, &user.User{ID: first}))
+		deeper := &models.Project{Title: "Deeper", ParentProjectID: &private.ID}
+		require.NoError(t, deeper.Create(s, &user.User{ID: first}))
+		require.NoError(t, s.Commit())
+		s.Close()
+
+		found, apart := here(t, "service", second, "b", "p1")
+		assert.Empty(t, found)
+		assert.Equal(t, map[string]bool{"p1": true}, apart)
+		refused(t, again(list.Local.ID), second)
+		assert.False(t, canWrite(t, deeper.ID, second))
+
+		// Lists that were shared with them too are no obstacle, nor is one
+		// they write to already.
+		s = db.NewSession()
+		_, err := s.Insert(&imported.Origin{Source: "service", Kind: "member", ForeignID: "p8/b", ProjectID: private.ID, UserID: first})
+		require.NoError(t, err)
+		_, err = s.Insert(&models.ProjectUser{ProjectID: deeper.ID, UserID: second, Permission: models.PermissionWrite})
+		require.NoError(t, err)
+		require.NoError(t, s.Commit())
+		s.Close()
+
+		found, apart = here(t, "service", second, "b", "p1")
+		assert.Equal(t, map[string]int64{"p1": list.Local.ID}, found)
+		assert.Empty(t, apart)
+		res := add(t, again(list.Local.ID))
+		assert.Equal(t, 1, res.Shares)
+		assert.True(t, canWrite(t, list.Local.ID, second))
+	})
+
 	t.Run("doesn't take an instance admin for one of a list's people", func(t *testing.T) {
 		setup(t)
 		list, _ := imports(t)
