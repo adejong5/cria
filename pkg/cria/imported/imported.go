@@ -176,13 +176,22 @@ func Here(s *xorm.Session, source string, foreignIDs []string, importerID int64,
 		if err != nil {
 			return nil, nil, err
 		}
+		ids := make([]int64, 0, len(rows))
 		for _, row := range rows {
-			can, none, _, err := access(s, row.ProjectID, importerID)
-			if err != nil {
-				return nil, nil, err
+			ids = append(ids, row.ProjectID)
+		}
+		accesses, err := models.CriaProjectAccesses(s, ids, importerID)
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, row := range rows {
+			access := accesses[row.ProjectID]
+			if access == nil {
+				continue
 			}
+			can := writes(access)
 			// Someone the owner lets only read is not let in to write.
-			if none && me != "" {
+			if !access.Has && me != "" {
 				record, err := remembered(s, source, row.ForeignID, me, row.ProjectID)
 				if err != nil {
 					return nil, nil, err
@@ -212,17 +221,12 @@ func remembered(s *xorm.Session, source, foreignProject, person string, projectI
 	return record, nil
 }
 
-// access tells what a user may do with a project in their own right: write
-// to it, or nothing at all, and whether the project is archived. An
-// archived project takes no writing from anyone; write then says whether
-// the user could if it weren't. An instance admin, who may write everywhere,
-// is not one of a project's people by that.
-func access(s *xorm.Session, projectID, userID int64) (write, none, archived bool, err error) {
-	permission, has, archived, err := models.CriaProjectPermission(s, projectID, userID)
-	if err != nil {
-		return false, false, false, err
-	}
-	return has && permission >= models.PermissionWrite, !has, archived, nil
+// writes tells whether someone may write to a project in their own right,
+// or could if it weren't archived: an archived project takes no writing from
+// anyone. An instance admin, who may write everywhere, is not one of a
+// project's people by that.
+func writes(access *models.CriaProjectAccess) bool {
+	return access.Has && access.Permission >= models.PermissionWrite
 }
 
 // Forget deletes the records of who a project was shared with that are too
@@ -340,6 +344,15 @@ func (i *Import) Finish(s *xorm.Session, importerID int64) (Result, error) {
 		return res, err
 	}
 	f := &finishing{Import: i, s: s, importer: importer, res: &res}
+	// What the person may do with the projects that are here, read once and
+	// before anything is written.
+	here := make([]int64, 0, len(i.Here))
+	for _, p := range i.Here {
+		here = append(here, p.LocalID)
+	}
+	if f.accesses, err = models.CriaProjectAccesses(s, here, importerID); err != nil {
+		return res, err
+	}
 	for _, p := range i.New {
 		if err := f.created(p); err != nil {
 			return res, err
@@ -361,7 +374,9 @@ type finishing struct {
 	importer *user.User
 	// The importing person's labels by title in small letters, once read.
 	labels map[string]*models.Label
-	res    *Result
+	// What the importing person may do with the projects that are here.
+	accesses map[int64]*models.CriaProjectAccess
+	res      *Result
 }
 
 // remember writes where things came from, in place of what was written for
@@ -478,22 +493,20 @@ func (f *finishing) alreadyHere(p *Project) error {
 	// Here said the project is here for this person. If it no longer is,
 	// what the import left out of its own lists would be lost: nothing is
 	// saved, and the next try gives the person a copy of their own.
-	project, err := models.GetProjectSimpleByID(f.s, p.LocalID)
-	if models.IsErrProjectDoesNotExist(err) {
+	access := f.accesses[p.LocalID]
+	if access == nil {
 		return ErrChanged
 	}
-	if err != nil {
-		return err
-	}
+	project := access.Project
 	shares := f.res.Shares
-	can, archived, err := f.letIn(project, p.ID)
+	can, err := f.letIn(access, p.ID)
 	if err != nil {
 		return err
 	}
 	if !can {
 		return ErrChanged
 	}
-	if archived {
+	if project.IsArchived {
 		// The person can see the archive now. Nothing is added to it: an
 		// archived project takes no writing.
 		f.res.LeftOut += len(p.Tasks)
@@ -555,24 +568,26 @@ func (f *finishing) alreadyHere(p *Project) error {
 // here (or could, if it weren't archived), after letting them in if the first import remembered them among
 // those the project was shared with, within LetInFor. Both sides then say
 // so: that import saw them, and the service now gave the project to them.
-func (f *finishing) letIn(project *models.Project, foreignID string) (can, archived bool, err error) {
-	can, none, archived, err := access(f.s, project.ID, f.importer.ID)
+func (f *finishing) letIn(access *models.CriaProjectAccess, foreignID string) (bool, error) {
 	// Someone the owner lets only read is not let in to write.
-	if err != nil || can || !none || f.Me == "" {
-		return can, archived, err
+	if access.Has || f.Me == "" {
+		return writes(access), nil
 	}
+	project := access.Project
 	record, err := remembered(f.s, f.Source, foreignID, f.Me, project.ID)
 	if err != nil || record == nil {
-		return false, archived, err
+		return false, err
 	}
 	// The record is used once, and by one import: someone whose share is
 	// taken away here since doesn't get it back by importing again. Deleted
 	// by its id, and counted: of two imports at once, one uses it.
 	used, err := f.s.ID(record.ID).Delete(&Origin{})
 	if err != nil || used == 0 {
-		return false, archived, err
+		return false, err
 	}
-	return true, archived, f.share(project, f.importer)
+	// Once for a project the service names twice.
+	access.Permission, access.Has = models.PermissionWrite, true
+	return true, f.share(project, f.importer)
 }
 
 // tasksHere finds which of the service's tasks are tasks of the project

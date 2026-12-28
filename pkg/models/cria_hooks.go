@@ -521,27 +521,53 @@ func CriaAssignQuietly(s *xorm.Session, projectID int64, u *user.User, taskIDs [
 	return assign, nil
 }
 
-// CriaProjectPermission is what a user may do with a project in their own
-// right: as its owner, by a share of theirs or of a team of theirs, on the
-// project or one above it. has is false for no access. Unlike CanRead and
-// CanWrite it knows no instance admin, who may do everything without being
-// one of the project's people, and it doesn't refuse an archived project,
-// which archived tells.
-func CriaProjectPermission(s *xorm.Session, projectID, userID int64) (permission Permission, has, archived bool, err error) {
-	project, err := GetProjectSimpleByID(s, projectID)
+// CriaProjectAccess is what a user may do with a project in their own
+// right.
+type CriaProjectAccess struct {
+	Project *Project
+	// What they may do, when Has: false for no access at all.
+	Permission Permission
+	Has        bool
+}
+
+// CriaProjectAccesses tells what a user may do with projects in their own
+// right: as the owner, by a share of theirs or of a team of theirs, on the
+// project or one above it. Unlike CanRead and CanWrite it knows no instance
+// admin, who may do everything without being one of a project's people, and
+// it doesn't refuse an archived project: Project.IsArchived tells, also for
+// a project below an archived one. A project that is gone, or in the trash,
+// is not in the answer. The projects are read once, and the user's access
+// once.
+func CriaProjectAccesses(s *xorm.Session, projectIDs []int64, userID int64) (map[int64]*CriaProjectAccess, error) {
+	accesses := make(map[int64]*CriaProjectAccess, len(projectIDs))
+	for _, some := range CriaChunks(projectIDs) {
+		var projects []*Project
+		if err := s.In("id", some).And(builder.IsNull{"deleted_at"}).Find(&projects); err != nil {
+			return nil, err
+		}
+		for _, project := range projects {
+			accesses[project.ID] = &CriaProjectAccess{Project: project}
+		}
+	}
+	if len(accesses) == 0 {
+		return accesses, nil
+	}
+	ids := make([]int64, 0, len(accesses))
+	for id := range accesses {
+		ids = append(ids, id)
+	}
+	permissions, err := checkPermissionsForProjects(s, &user.User{ID: userID}, ids)
 	if err != nil {
-		return 0, false, false, err
+		return nil, err
 	}
-	archived = project.CheckIsArchived(s) != nil
-	if project.OwnerID == userID {
-		return PermissionAdmin, true, archived, nil
+	for id, access := range accesses {
+		if access.Project.OwnerID == userID {
+			access.Permission, access.Has = PermissionAdmin, true
+			continue
+		}
+		access.Permission, access.Has = permissions[id]
 	}
-	permissions, err := checkPermissionsForProjects(s, &user.User{ID: userID}, []int64{projectID})
-	if err != nil {
-		return 0, false, false, err
-	}
-	permission, has = permissions[projectID]
-	return permission, has, archived, nil
+	return accesses, nil
 }
 
 // CriaTasksChanged marks tasks of a project, and the project, as changed
