@@ -347,22 +347,35 @@ func (f *finishing) remember(kind string, rows []*Origin) error {
 // came from, unless they own it or have a share of their own already, as
 // upstream's ProjectUser.Create does, with its event when the import is
 // saved: the audit log and webhooks get it. Nobody is notified of a share.
-func (f *finishing) share(project *models.Project, u *user.User) error {
+// It tells whether it gave one.
+//
+// The event's doer is the person whose import shared the project, by: the
+// one who brought it, or its owner when that account is gone. The person
+// let in didn't give themselves the project.
+func (f *finishing) share(project *models.Project, u *user.User, by int64) (bool, error) {
 	if project.OwnerID == u.ID {
-		return nil
+		return false, nil
 	}
 	exists, err := f.s.Where("project_id = ? AND user_id = ?", project.ID, u.ID).Exist(&models.ProjectUser{})
 	if err != nil || exists {
-		return err
+		return false, err
 	}
 	if _, err := f.s.Insert(&models.ProjectUser{ProjectID: project.ID, UserID: u.ID, Permission: models.PermissionWrite}); err != nil {
-		return err
+		return false, err
+	}
+	doer, err := user.GetUserByID(f.s, by)
+	if user.IsErrUserDoesNotExist(err) && by != project.OwnerID {
+		by = project.OwnerID
+		doer, err = user.GetUserByID(f.s, by)
+	}
+	if err != nil {
+		return false, fmt.Errorf("reading user %d, who shared the project: %w", by, err)
 	}
 	f.res.Shares++
-	events.DispatchOnCommit(f.s, &models.ProjectSharedWithUserEvent{Project: project, User: u, Doer: u})
+	events.DispatchOnCommit(f.s, &models.ProjectSharedWithUserEvent{Project: project, User: u, Doer: doer})
 	// Who got which project: ids only, so that it can be traced.
-	log.Infof("[Cria import] %s: user %d was let into project %d of user %d, who shared it with them there", f.Source, u.ID, project.ID, project.OwnerID)
-	return nil
+	log.Infof("[Cria import] %s: user %d was let into project %d of user %d, which the import of user %d shared with them", f.Source, u.ID, project.ID, project.OwnerID, by)
+	return true, nil
 }
 
 // assign makes the importing person the assignee of tasks, and returns
@@ -426,8 +439,7 @@ func (f *finishing) alreadyHere(p *Project) error {
 		return ErrChanged
 	}
 	project := st.access.Project
-	shares := f.res.Shares
-	joined, err := f.letIn(st)
+	joined, shared, err := f.letIn(st)
 	if err != nil {
 		return fmt.Errorf("letting the person in: %w", err)
 	}
@@ -438,7 +450,7 @@ func (f *finishing) alreadyHere(p *Project) error {
 		// The person can see the archive now. Nothing is added to it: an
 		// archived project takes no writing.
 		f.res.LeftOut += len(p.Tasks)
-		if f.res.Shares > shares {
+		if shared {
 			return f.changed(project.ID, nil)
 		}
 		return nil
@@ -483,7 +495,7 @@ func (f *finishing) alreadyHere(p *Project) error {
 	// Once for the project, whatever was written.
 	touched := make([]int64, 0, len(adding.changed)+len(assigned))
 	touched = append(append(touched, adding.changed...), assigned...)
-	if len(touched) > 0 || f.res.Shares > shares {
+	if len(touched) > 0 || shared {
 		return f.changed(project.ID, touched)
 	}
 	return nil
@@ -507,22 +519,24 @@ func (f *finishing) changed(projectID int64, taskIDs []int64) error {
 // letIn lets the importing person into a project that is here, if they are
 // not in it yet: the first import remembered them among those the project
 // was shared with, within LetInFor. Both sides then say so: that import saw
-// them, and the service now gave the project to them. False when another
-// import used the record meanwhile.
-func (f *finishing) letIn(st *standing) (bool, error) {
+// them, and the service now gave the project to them. joined is false when
+// another import used the record meanwhile; shared tells whether this gave
+// a share.
+func (f *finishing) letIn(st *standing) (joined, shared bool, err error) {
 	if st.access.Has {
-		return true, nil
+		return true, false, nil
 	}
 	// The record is used once, and by one import: someone whose share is
 	// taken away here since doesn't get it back by importing again. Deleted
 	// by its id, and counted: of two imports at once, one uses it.
 	used, err := f.s.ID(st.record.ID).Delete(&Origin{})
 	if err != nil || used == 0 {
-		return false, err
+		return false, false, err
 	}
 	// Once for a project the service names twice.
 	st.access.Permission, st.access.Has = models.PermissionWrite, true
-	return true, f.share(st.access.Project, f.importer)
+	shared, err = f.share(st.access.Project, f.importer, st.record.UserID)
+	return true, shared, err
 }
 
 // tasksHere finds which of the service's tasks are tasks of the project

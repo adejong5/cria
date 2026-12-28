@@ -456,7 +456,7 @@ func TestSecondImport(t *testing.T) {
 		share := shares[0].(*models.ProjectSharedWithUserEvent)
 		assert.Equal(t, list.Local.ID, share.Project.ID)
 		assert.Equal(t, second, share.User.ID)
-		assert.Equal(t, second, share.Doer.ID)
+		assert.Equal(t, first, share.Doer.ID, "the one whose import shared it")
 
 		// The label is one label of the person's, used twice.
 		s := db.NewReadSession()
