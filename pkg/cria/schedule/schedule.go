@@ -266,8 +266,10 @@ func SaveTouching(s *xorm.Session, a web.Auth, sch *Schedule) (taskUpdated time.
 }
 
 // settle fills in what a schedule that is saved may leave out, and checks
-// where it repeats from and its time zone, which it returns.
-func (sch *Schedule) settle() (*time.Location, error) {
+// where it repeats from and its time zone, which it returns. loaded keeps
+// the zones looked up, by name (nil for a name that is no zone's), for a
+// caller that settles many schedules; nil for one that settles one.
+func (sch *Schedule) settle(loaded map[string]*time.Location) (*time.Location, error) {
 	if sch.RepeatFrom == "" {
 		sch.RepeatFrom = RepeatFromDue
 	}
@@ -279,15 +281,22 @@ func (sch *Schedule) settle() (*time.Location, error) {
 		// everyone who can read the task, and a user's time zone is private.
 		sch.Timezone = config.GetTimeZone().String()
 	}
-	loc, err := time.LoadLocation(sch.Timezone)
-	if err != nil {
+	loc, known := loaded[sch.Timezone]
+	if !known {
+		// Nil for a name that is no zone's.
+		loc, _ = time.LoadLocation(sch.Timezone)
+		if loaded != nil {
+			loaded[sch.Timezone] = loc
+		}
+	}
+	if loc == nil {
 		return nil, &ErrInvalidTimezone{Name: sch.Timezone}
 	}
 	return loc, nil
 }
 
 func save(s *xorm.Session, a web.Auth, sch *Schedule, taskUpdated *time.Time) error {
-	loc, err := sch.settle()
+	loc, err := sch.settle(nil)
 	if err != nil {
 		return err
 	}
@@ -370,8 +379,11 @@ func save(s *xorm.Session, a web.Auth, sch *Schedule, taskUpdated *time.Time) er
 // tasks' own creation tells of them when the transaction commits, and the
 // schedules are there by then.
 func InsertNew(s *xorm.Session, schedules []*Schedule) error {
+	// A zone is looked up once: an import has thousands of schedules, in
+	// a few zones.
+	loaded := map[string]*time.Location{}
 	for _, sch := range schedules {
-		if _, err := sch.settle(); err != nil {
+		if _, err := sch.settle(loaded); err != nil {
 			return err
 		}
 		if len(sch.Rule) > MaxRuleLength {

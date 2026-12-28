@@ -64,6 +64,12 @@ type criaSync struct {
 	cria *criaImport
 }
 
+// criaCollaborator is someone the account shares a project with.
+type criaCollaborator struct {
+	ID       string `json:"id"`
+	FullName string `json:"full_name"`
+}
+
 type criaCollaboratorState struct {
 	ProjectID string `json:"project_id"`
 	UserID    string `json:"user_id"`
@@ -89,6 +95,8 @@ type criaImport struct {
 	// When tasks are due, and their comments: cria_dates.go.
 	// The zone of the account's times that have none.
 	zone *time.Location
+	// The zones due dates name, by name: nil for a name that is no zone's.
+	zones map[string]*time.Location
 	// The person's own reminders, by the task's Todoist id.
 	reminders map[string][]imported.Reminder
 	// Every task upstream converts, by Todoist's id.

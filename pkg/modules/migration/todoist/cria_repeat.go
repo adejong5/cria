@@ -81,7 +81,8 @@ var (
 		"daily": "day", "weekly": "week", "monthly": "month", "quarterly": "quarter", "yearly": "year", "annually": "year",
 		"every morning": "day", "every afternoon": "day", "every evening": "day", "every night": "day",
 	}
-	criaNths = map[string]int{"fi": 1, "1s": 1, "se": 2, "2n": 2, "th": 3, "3r": 3, "fo": 4, "4t": 4, "la": -1}
+	// The words criaNth takes.
+	criaNths = map[string]int{"first": 1, "1st": 1, "second": 2, "2nd": 2, "third": 3, "3rd": 3, "fourth": 4, "4th": 4, "last": -1}
 )
 
 // criaLongestRepeat is longer than any repeat that is typed.
@@ -182,7 +183,7 @@ func criaRuleOf(said string, due time.Time) (string, bool) {
 		return "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR", true
 	}
 	if found := criaNthDay.FindStringSubmatch(said); found != nil {
-		return "FREQ=MONTHLY;BYDAY=" + strconv.Itoa(criaNths[found[1][:2]]) + criaDayOf(found[2]), true
+		return "FREQ=MONTHLY;BYDAY=" + strconv.Itoa(criaNths[found[1]]) + criaDayOf(found[2]), true
 	}
 	if criaLastDay.MatchString(said) {
 		return "FREQ=MONTHLY;BYMONTHDAY=-1", true

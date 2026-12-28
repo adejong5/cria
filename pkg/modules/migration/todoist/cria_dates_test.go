@@ -44,6 +44,7 @@ const criaDatedAnswer = `{
 		{"id": "weekly", "project_id": "p", "content": "Bins", "due": {"date": "2026-01-19", "is_recurring": true, "string": "every monday", "lang": "en"}},
 		{"id": "simple", "project_id": "p", "content": "Water", "due": {"date": "2026-01-17T08:00:00", "is_recurring": true, "string": "every! 3 days at 8am", "lang": "en"}},
 		{"id": "odd", "project_id": "p", "content": "Odd", "description": "As it was", "due": {"date": "2026-01-17", "is_recurring": true, "string": "every 3 <workdays>", "lang": "en"}},
+		{"id": "partly", "project_id": "p", "content": "Partly", "due": {"date": "2026-01-17T09:00:00", "is_recurring": true, "string": "every day at 9 until 1 May", "lang": "en"}},
 		{"id": "foreign", "project_id": "p", "content": "Fremd", "due": {"date": "2026-01-17", "is_recurring": true, "string": "jeden Tag", "lang": "de"}},
 		{"id": "part", "project_id": "p", "content": "Part", "parent_id": "clock", "due": {"date": "2026-01-18T09:00:00"}}
 	],
@@ -85,7 +86,7 @@ func TestCriaDates(t *testing.T) {
 	for _, dated := range plan.Dated {
 		schedules[dated.Task] = dated.Schedule
 	}
-	require.Len(t, hierarchy[1].Tasks, 8, "the subtask hangs under its parent")
+	require.Len(t, hierarchy[1].Tasks, 9, "the subtask hangs under its parent")
 
 	t.Run("a day is due all day, in the account's zone", func(t *testing.T) {
 		task := tasks["day"]
@@ -118,7 +119,11 @@ func TestCriaDates(t *testing.T) {
 		assert.Equal(t, `As it was<p>Repeated in Todoist: &#34;every 3 &lt;workdays&gt;&#34;. Cria has no rule for that, so the task doesn&#39;t repeat here.</p>`, task.Description)
 		assert.Equal(t, &schedule.Schedule{Timezone: "America/Chicago"}, schedules[task])
 		assert.Contains(t, tasks["foreign"].Description, "jeden Tag")
-		assert.Equal(t, criaCounts{timed: 4, rules: 2, unread: 2, reminders: 4, lost: 2}, answer.cria.counts)
+		// Upstream reads the start of these words as a repeat of its own.
+		assert.Zero(t, tasks["partly"].RepeatAfter)
+		assert.Contains(t, tasks["partly"].Description, "every day at 9 until 1 May")
+		assert.Empty(t, schedules[tasks["partly"]].Rule)
+		assert.Equal(t, criaCounts{timed: 5, rules: 2, unread: 3, reminders: 4, lost: 2}, answer.cria.counts)
 	})
 	t.Run("reminders", func(t *testing.T) {
 		assert.Empty(t, tasks["day"].Reminders, "none so long before a day, none at a place")

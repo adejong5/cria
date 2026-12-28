@@ -42,12 +42,6 @@ import (
 //   - a reminder so long before the task stays one, and moves with the task;
 //   - a comment becomes a comment, not more description.
 
-// criaCollaborator is someone the account shares a project with.
-type criaCollaborator struct {
-	ID       string `json:"id"`
-	FullName string `json:"full_name"`
-}
-
 // criaCounts is what the import read of dates, for the log.
 type criaCounts struct {
 	timed, rules, unread, reminders, lost int
@@ -69,6 +63,21 @@ func (s *sync) criaZone(u *user.User) *time.Location {
 	return config.GetTimeZone()
 }
 
+// zoneNamed is the zone of that name, or nil. Looked up once for each
+// name: an account has thousands of due dates, in a few zones.
+func (c *criaImport) zoneNamed(name string) *time.Location {
+	zone, known := c.zones[name]
+	if !known {
+		// Nil for a name that is no zone's.
+		zone, _ = time.LoadLocation(name)
+		if c.zones == nil {
+			c.zones = map[string]*time.Location{}
+		}
+		c.zones[name] = zone
+	}
+	return zone
+}
+
 // criaTimeLayout reads a time with or without parts of a second.
 const criaTimeLayout = "2006-01-02T15:04:05"
 
@@ -86,7 +95,7 @@ func (c *criaImport) moment(due *dueDate) (at time.Time, timed bool, zone *time.
 		timed = true
 		at, err = time.Parse(criaTimeLayout+"Z", due.Date)
 		if name, named := due.Timezone.(string); named && name != "" {
-			if meant, unknown := time.LoadLocation(name); unknown == nil {
+			if meant := c.zoneNamed(name); meant != nil {
 				zone = meant
 			}
 		}
@@ -177,15 +186,17 @@ func (c *criaImport) dates(i *item, into *models.TaskWithComments) {
 			sch.Rule, err = schedule.ParseRule(repeat.Rule, zone, at)
 			ok = err == nil
 		}
-		switch {
-		case ok:
+		// Upstream's interval goes either way: a rule repeats the task in
+		// its place, and where there is no rule the interval is of words
+		// upstream read in part ("every day at 9 until 1 May" as "every
+		// day").
+		into.RepeatAfter = 0
+		if ok {
 			c.counts.rules++
-			// The rule repeats the task; upstream's interval would too.
-			into.RepeatAfter = 0
 			if repeat.FromCompletion {
 				sch.RepeatFrom = schedule.RepeatFromCompletion
 			}
-		case into.RepeatAfter == 0:
+		} else {
 			c.counts.unread++
 			sch.Rule = ""
 			into.Description += criaParagraph(fmt.Sprintf("Repeated in Todoist: \"%s\". Cria has no rule for that, so the task doesn't repeat here.", i.Due.String))
