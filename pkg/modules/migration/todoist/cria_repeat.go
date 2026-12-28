@@ -108,25 +108,28 @@ func criaReadRepeat(words, lang string, due time.Time) (repeat criaRepeat, ok bo
 	said = criaClock.ReplaceAllString(said, "")
 
 	if found := criaAfterUnit.FindStringSubmatch(said); found != nil {
-		rule, ok := criaEvery(found[1], found[2], due)
+		rule, ok := criaEvery(found[1], found[2], due, true)
 		return criaRepeat{Rule: rule, FromCompletion: true}, ok
 	}
 	if unit, isWord := criaWords[said]; isWord {
-		rule, ok := criaEvery("", unit, due)
+		rule, ok := criaEvery("", unit, due, false)
 		return criaRepeat{Rule: rule}, ok
 	}
 	for _, start := range []string{"every! ", "ev! ", "every ", "ev ", "each "} {
 		if rest, has := strings.CutPrefix(said, start); has {
-			rule, ok := criaRuleOf(rest, due)
-			return criaRepeat{Rule: rule, FromCompletion: strings.Contains(start, "!")}, ok
+			fromCompletion := strings.Contains(start, "!")
+			rule, ok := criaRuleOf(rest, due, fromCompletion)
+			return criaRepeat{Rule: rule, FromCompletion: fromCompletion}, ok
 		}
 	}
 	return repeat, false
 }
 
 // criaEvery is the rule of "every <count> <unit>s", with the day the task
-// is due on as its day.
-func criaEvery(count, unit string, due time.Time) (string, bool) {
+// is due on as its day. Not for a repeat counted from when the task was
+// done: that one is so long after that day, whichever day it is, and a day
+// of its own would bring the task back on the next such day instead.
+func criaEvery(count, unit string, due time.Time, fromCompletion bool) (string, bool) {
 	every := 1
 	switch count {
 	case "":
@@ -144,6 +147,9 @@ func criaEvery(count, unit string, due time.Time) (string, bool) {
 	rule := "FREQ=" + criaUnits[unit]
 	if every > 1 {
 		rule += ";INTERVAL=" + strconv.Itoa(every)
+	}
+	if fromCompletion {
+		return rule, true
 	}
 	last := due.AddDate(0, 0, 1).Month() != due.Month()
 	switch criaUnits[unit] {
@@ -172,12 +178,12 @@ func criaEvery(count, unit string, due time.Time) (string, bool) {
 // criaRuleOf reads what follows "every". The ways that say more come
 // first: "3 days" is not the 3rd of a month, and "3rd friday" not a Friday
 // a week.
-func criaRuleOf(said string, due time.Time) (string, bool) {
+func criaRuleOf(said string, due time.Time, fromCompletion bool) (string, bool) {
 	if found := criaEveryUnit.FindStringSubmatch(said); found != nil {
-		return criaEvery(found[1], found[2], due)
+		return criaEvery(found[1], found[2], due, fromCompletion)
 	}
 	if unit, isWord := criaWords["every "+said]; isWord {
-		return criaEvery("", unit, due)
+		return criaEvery("", unit, due, fromCompletion)
 	}
 	if criaWeekdays.MatchString(said) {
 		return "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR", true

@@ -119,8 +119,8 @@ func (z Zones) Named(name string) *time.Location {
 	return loc
 }
 
-// of is a stored schedule's zone, as location gives it: the server's for
-// no name, or a name that no longer loads.
+// of is a stored schedule's zone: the server's for no name, which is what
+// a save would store for it, or for a name that no longer loads.
 func (z Zones) of(name string) *time.Location {
 	if name != "" {
 		if loc := z.Named(name); loc != nil {
@@ -196,14 +196,7 @@ func ZoneNamed(name string) (*time.Location, error) {
 // location is a stored schedule's time zone, or the server's when the name no
 // longer loads (the zone database can change under a stored name).
 func location(name string) *time.Location {
-	if name == "" {
-		return config.GetTimeZone() // what a save would store for it
-	}
-	loc, err := time.LoadLocation(name)
-	if err != nil {
-		return config.GetTimeZone()
-	}
-	return loc
+	return Zones(nil).of(name)
 }
 
 // Location is the time zone the schedule's rule and all-day date are read

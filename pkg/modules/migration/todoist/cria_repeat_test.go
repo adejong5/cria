@@ -81,14 +81,33 @@ func TestCriaReadRepeat(t *testing.T) {
 	t.Run("counted from when it was done", func(t *testing.T) {
 		for said, want := range map[string]string{
 			"every! 3 days":  "FREQ=DAILY;INTERVAL=3",
-			"every! week":    "FREQ=WEEKLY;BYDAY=SA",
+			"every! week":    "FREQ=WEEKLY",
+			"every! year":    "FREQ=YEARLY",
 			"after 10 days":  "FREQ=DAILY;INTERVAL=10",
-			"after 2 months": "FREQ=MONTHLY;INTERVAL=2;BYMONTHDAY=17",
+			"after 2 months": "FREQ=MONTHLY;INTERVAL=2",
+			// A day that was named is the day.
+			"every! monday": "FREQ=WEEKLY;BYDAY=MO",
 		} {
 			repeat, ok := criaReadRepeat(said, "en", due)
 			require.True(t, ok, said)
 			assert.Equal(t, want, repeat.Rule, said)
 			assert.True(t, repeat.FromCompletion, said)
+			_, err := schedule.ParseRule(repeat.Rule, time.UTC, due)
+			require.NoError(t, err, said)
+		}
+
+		// So long after the day the task was done, whichever day that is:
+		// not on the next day that is like the one it was due on.
+		done := time.Date(2026, time.January, 23, 10, 0, 0, 0, time.UTC) // a Friday
+		for said, want := range map[string]time.Time{
+			"every! week":   time.Date(2026, time.January, 30, 16, 40, 0, 0, time.UTC),
+			"after 1 month": time.Date(2026, time.February, 23, 16, 40, 0, 0, time.UTC),
+		} {
+			repeat, ok := criaReadRepeat(said, "en", due)
+			require.True(t, ok, said)
+			next, err := schedule.Next(repeat.Rule, schedule.RepeatFromCompletion, true, time.UTC, due, done)
+			require.NoError(t, err, said)
+			assert.True(t, next.Next.Equal(want), "%s: %s", said, next.Next)
 		}
 	})
 
