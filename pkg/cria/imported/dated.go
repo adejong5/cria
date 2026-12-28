@@ -22,7 +22,6 @@ import (
 	"code.vikunja.io/api/pkg/cria/schedule"
 	"code.vikunja.io/api/pkg/log"
 	"code.vikunja.io/api/pkg/models"
-	"code.vikunja.io/api/pkg/user"
 
 	"xorm.io/xorm"
 )
@@ -45,17 +44,6 @@ type Comment struct {
 	// was written as both its times. Its author is who imports. No event
 	// tells of it: it is part of the task the import created.
 	Comment *models.TaskComment
-}
-
-// ZoneOf is the time zone a person has set here, or empty. Read from their
-// saved account: the user an import is handed comes from a sign-in's token
-// and has none.
-func ZoneOf(s *xorm.Session, userID int64) (string, error) {
-	u, err := user.GetUserByID(s, userID)
-	if err != nil {
-		return "", fmt.Errorf("reading user %d: %w", userID, err)
-	}
-	return u.Timezone, nil
 }
 
 // saveOwn stores what the import brings for the tasks it created itself,

@@ -31,12 +31,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// This package's tests have no database: nobody has a zone of their own
-// here, unless a test says so.
-func init() {
-	criaOwnZone = func(*user.User) (string, error) { return "", nil }
-}
-
 // criaDatedAnswer is an account in Chicago with tasks due each way Todoist
 // has, repeats, reminders and notes.
 const criaDatedAnswer = `{
@@ -172,31 +166,17 @@ func TestCriaDates(t *testing.T) {
 	})
 }
 
-// Without a zone from Todoist, the importing person's own here: the one
-// their saved account has, not the user the import was handed, who comes
-// from a sign-in's token and has none.
+// Without a zone from Todoist, the server's: not the importing person's
+// own here, which is private and would be stored with every task.
 func TestCriaZone(t *testing.T) {
-	old := criaOwnZone
-	t.Cleanup(func() { criaOwnZone = old })
-	own := "Europe/Berlin"
-	criaOwnZone = func(u *user.User) (string, error) {
-		assert.Equal(t, int64(7), u.ID)
-		return own, nil
-	}
-
 	answer := &sync{}
 	require.NoError(t, json.Unmarshal([]byte(`{"user": {"id": "u1", "tz_info": {"timezone": "Not/AZone"}}}`), answer))
-	zone, err := answer.criaZone(&user.User{ID: 7})
-	require.NoError(t, err)
-	assert.Equal(t, "Europe/Berlin", zone.String())
+	require.NoError(t, answer.criaBefore(&user.User{ID: 7, Timezone: "Europe/Berlin"}))
+	assert.Equal(t, config.GetTimeZone(), answer.cria.zone)
 
-	own = "Nor/This"
-	zone, err = answer.criaZone(&user.User{ID: 7})
-	require.NoError(t, err)
-	assert.Equal(t, config.GetTimeZone(), zone)
-
-	criaOwnZone = func(*user.User) (string, error) { return "", assert.AnError }
-	require.ErrorIs(t, answer.criaBefore(&user.User{ID: 7}), assert.AnError)
+	answer = &sync{}
+	require.NoError(t, json.Unmarshal([]byte(`{"user": {"id": "u1"}}`), answer))
+	assert.Equal(t, config.GetTimeZone(), answer.criaZone())
 }
 
 // The next person's reminders of a task that is here are read the same way.

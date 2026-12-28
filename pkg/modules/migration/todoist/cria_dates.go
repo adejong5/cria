@@ -25,9 +25,7 @@ import (
 	"code.vikunja.io/api/pkg/config"
 	"code.vikunja.io/api/pkg/cria/imported"
 	"code.vikunja.io/api/pkg/cria/schedule"
-	"code.vikunja.io/api/pkg/db"
 	"code.vikunja.io/api/pkg/models"
-	"code.vikunja.io/api/pkg/user"
 )
 
 // What Cria's import does about when a task is due, and about its comments.
@@ -36,7 +34,7 @@ import (
 // reminder that is so long before the task. Here:
 //
 //   - a time without a zone is read in the zone of the Todoist account, as
-//     Todoist means it;
+//     Todoist means it (the server's, when Todoist names none);
 //   - a task says whether it is due at a time or on a day (Cria's schedule);
 //   - a repeat becomes a rule of Cria's, and is noted on the task when its
 //     words can't be read;
@@ -48,33 +46,18 @@ type criaCounts struct {
 	timed, rules, unread, reminders, lost int
 }
 
-// criaOwnZone is the time zone the importing person has set here, or
-// empty. A variable so that a test can answer without a database.
-var criaOwnZone = func(u *user.User) (string, error) {
-	s := db.NewReadSession()
-	defer s.Close()
-	return imported.ZoneOf(s, u.ID)
-}
-
 // criaZone is the zone the account's times without a zone are in: the one
-// Todoist has for the account, or else the importing person's own here, or
-// else the server's.
-func (s *sync) criaZone(u *user.User) (*time.Location, error) {
+// Todoist has for the account, or else the server's. Not the one the
+// importing person has set here: the zone is stored with each task's
+// schedule, which everyone who can read the task sees, and a person's own
+// setting is private.
+func (s *sync) criaZone() *time.Location {
 	if s.User != nil && s.User.TzInfo != nil && s.User.TzInfo.Timezone != "" {
 		if zone, err := time.LoadLocation(s.User.TzInfo.Timezone); err == nil {
-			return zone, nil
+			return zone
 		}
 	}
-	own, err := criaOwnZone(u)
-	if err != nil {
-		return nil, err
-	}
-	if own != "" {
-		if zone, err := time.LoadLocation(own); err == nil {
-			return zone, nil
-		}
-	}
-	return config.GetTimeZone(), nil
+	return config.GetTimeZone()
 }
 
 // criaTimeLayout reads a time with or without parts of a second.

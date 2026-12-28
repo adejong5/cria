@@ -133,15 +133,11 @@ var criaProjectsHere = func(todoistIDs []string, u *user.User, me string) (here 
 // person's own: Todoist lists only personal labels, and a task of a shared
 // project also carries the names of other people's.
 func (s *sync) criaBefore(u *user.User) error {
-	zone, err := s.criaZone(u)
-	if err != nil {
-		return fmt.Errorf("finding the time zone of the account's times: %w", err)
-	}
 	c := &criaImport{
 		plan:    &imported.Import{Source: criaSource},
 		created: map[string]*imported.Project{},
 		members: map[string][]string{},
-		zone:    zone,
+		zone:    s.criaZone(),
 		zones:   schedule.Zones{},
 		all:     map[string]*models.TaskWithComments{},
 		names:   map[string]string{},

@@ -111,24 +111,6 @@ func TestOwnTasks(t *testing.T) {
 	assert.Zero(t, events.CountDispatchedEvents((&models.TaskCommentCreatedEvent{}).Name()))
 }
 
-// The zone a person has set is read from their saved account.
-func TestZoneOf(t *testing.T) {
-	setup(t)
-	w := db.NewSession()
-	_, err := w.ID(first).Cols("timezone").Update(&user.User{Timezone: "Europe/Berlin"})
-	require.NoError(t, err)
-	require.NoError(t, w.Commit())
-	w.Close()
-
-	s := db.NewReadSession()
-	defer s.Close()
-	zone, err := imported.ZoneOf(s, first)
-	require.NoError(t, err)
-	assert.Equal(t, "Europe/Berlin", zone)
-	_, err = imported.ZoneOf(s, 99999)
-	require.Error(t, err)
-}
-
 // A schedule that can't be stored fails the import, and nothing is saved.
 func TestOwnTasksRefused(t *testing.T) {
 	setup(t)
