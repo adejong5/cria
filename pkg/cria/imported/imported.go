@@ -93,6 +93,17 @@ func init() {
 	})
 	name := (&models.ProjectPurgedEvent{}).Name()
 	events.RegisterListener(name, &Listener{})
+
+	// Once a day, at a quiet hour.
+	models.AddCriaCron("17 3 * * *", func() {
+		err := write(func(s *xorm.Session) error {
+			_, err := Forget(s, time.Now())
+			return err
+		})
+		if err != nil {
+			log.Errorf("[Cria import] Could not forget old records: %s", err)
+		}
+	})
 }
 
 // Listener forgets where a project came from when the project is deleted
@@ -167,7 +178,7 @@ func Here(s *xorm.Session, source string, foreignIDs []string, importerID int64,
 			return nil, nil, err
 		}
 		for _, row := range rows {
-			can, err := (&models.Project{ID: row.ProjectID}).CanWrite(s, importer)
+			can, _, err := canWrite(s, &models.Project{ID: row.ProjectID}, importer)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -199,6 +210,46 @@ func remembered(s *xorm.Session, source, foreignProject, person string, projectI
 		return nil, err
 	}
 	return record, nil
+}
+
+// canWrite tells whether a user can write to a project, and whether the
+// project is archived. An archived project takes no writing from anyone;
+// can then says whether the user could if it weren't. Upstream's CanWrite
+// says "archived" as an error.
+func canWrite(s *xorm.Session, project *models.Project, u *user.User) (can, archived bool, err error) {
+	can, err = project.CanWrite(s, u)
+	if models.IsErrProjectIsArchived(err) {
+		return can, true, nil
+	}
+	return can, false, err
+}
+
+// Forget deletes the records of who a project was shared with that are too
+// old to let anyone in. They name people, by what the service calls them,
+// and are kept no longer than they are of use.
+//
+// The ages are compared here, as in remembered: there are few such records,
+// one for each person of each shared project of a recent import.
+func Forget(s *xorm.Session, now time.Time) (int64, error) {
+	var records []*Origin
+	if err := s.Where("kind = ?", kindMember).Cols("id", "created").Find(&records); err != nil {
+		return 0, err
+	}
+	var old []int64
+	for _, record := range records {
+		if now.Sub(record.Created) > LetInFor {
+			old = append(old, record.ID)
+		}
+	}
+	var forgotten int64
+	for _, some := range models.CriaChunks(old) {
+		n, err := s.In("id", some).Delete(&Origin{})
+		if err != nil {
+			return forgotten, err
+		}
+		forgotten += n
+	}
+	return forgotten, nil
 }
 
 // liveProjects selects the ids of the projects that are not in the trash.
@@ -433,12 +484,21 @@ func (f *finishing) alreadyHere(p *Project) error {
 		return err
 	}
 	shares := f.res.Shares
-	can, err := f.letIn(project, p.ID)
+	can, archived, err := f.letIn(project, p.ID)
 	if err != nil {
 		return err
 	}
 	if !can {
 		return ErrChanged
+	}
+	if archived {
+		// The person can see the archive now. Nothing is added to it: an
+		// archived project takes no writing.
+		f.res.LeftOut += len(p.Tasks)
+		if f.res.Shares > shares {
+			return models.CriaProjectChanged(f.s, project.ID)
+		}
+		return nil
 	}
 	here, known, err := f.tasksHere(project.ID, p.Tasks)
 	if err != nil {
@@ -490,29 +550,29 @@ func (f *finishing) alreadyHere(p *Project) error {
 }
 
 // letIn tells whether the importing person can write to a project that is
-// here, after letting them in if the first import remembered them among
+// here (or could, if it weren't archived), after letting them in if the first import remembered them among
 // those the project was shared with, within LetInFor. Both sides then say
 // so: that import saw them, and the service now gave the project to them.
-func (f *finishing) letIn(project *models.Project, foreignID string) (bool, error) {
-	can, err := project.CanWrite(f.s, f.importer)
+func (f *finishing) letIn(project *models.Project, foreignID string) (can, archived bool, err error) {
+	can, archived, err = canWrite(f.s, project, f.importer)
 	if err != nil || can || f.Me == "" {
-		return can, err
+		return can, archived, err
 	}
-	// The row is used once, and by one import: someone whose share is
-	// taken away here since doesn't get it back by importing again.
 	record, err := remembered(f.s, f.Source, foreignID, f.Me, project.ID)
 	if err != nil || record == nil {
-		return false, err
+		return false, archived, err
 	}
-	// Deleted by its id, and counted: of two imports at once, one uses it.
+	// The record is used once, and by one import: someone whose share is
+	// taken away here since doesn't get it back by importing again. Deleted
+	// by its id, and counted: of two imports at once, one uses it.
 	used, err := f.s.ID(record.ID).Delete(&Origin{})
 	if err != nil || used == 0 {
-		return false, err
+		return false, archived, err
 	}
 	if err := f.share(project, f.importer); err != nil {
-		return false, err
+		return false, archived, err
 	}
-	return project.CanWrite(f.s, f.importer)
+	return canWrite(f.s, project, f.importer)
 }
 
 // tasksHere finds which of the service's tasks are tasks of the project

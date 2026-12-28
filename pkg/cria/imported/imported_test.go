@@ -454,6 +454,53 @@ func TestSecondImport(t *testing.T) {
 		assert.Equal(t, map[string]int64{"p1": newer.Local.ID}, found)
 	})
 
+	t.Run("lets the person see an archived list, and adds nothing to it", func(t *testing.T) {
+		setup(t)
+		list, _ := imports(t)
+		s := db.NewSession()
+		_, err := s.ID(list.Local.ID).Cols("is_archived").Update(&models.Project{IsArchived: true})
+		require.NoError(t, err)
+		require.NoError(t, s.Commit())
+		s.Close()
+
+		found, apart := here(t, "service", second, "b", "p1")
+		assert.Equal(t, map[string]int64{"p1": list.Local.ID}, found)
+		assert.Empty(t, apart)
+		mine, _ := here(t, "service", first, "a", "p1")
+		assert.Equal(t, map[string]int64{"p1": list.Local.ID}, mine, "also for its owner")
+
+		res := add(t, again(list.Local.ID))
+		assert.Equal(t, imported.Result{Shares: 1, LeftOut: 4}, res)
+		r := db.NewReadSession()
+		defer r.Close()
+		can, _, err := (&models.Project{ID: list.Local.ID}).CanRead(r, &user.User{ID: second})
+		require.NoError(t, err)
+		assert.True(t, can)
+		assert.Empty(t, labels(t, list.Tasks[1].Local.ID))
+		assert.Empty(t, assignees(t, list.Tasks[1].Local.ID))
+	})
+
+	t.Run("forgets who a list was shared with when that lets nobody in any more", func(t *testing.T) {
+		setup(t)
+		list, _ := imports(t)
+		forget := func(now time.Time) int64 {
+			s := db.NewSession()
+			defer s.Close()
+			n, err := imported.Forget(s, now)
+			require.NoError(t, err)
+			require.NoError(t, s.Commit())
+			return n
+		}
+
+		assert.Zero(t, forget(time.Now().Add(imported.LetInFor-time.Hour)))
+		db.AssertExists(t, "cria_import_origins", map[string]interface{}{"kind": "member", "project_id": list.Local.ID}, false)
+
+		assert.Equal(t, int64(2), forget(time.Now().Add(imported.LetInFor+time.Hour)), "the two others it was shared with")
+		db.AssertMissing(t, "cria_import_origins", map[string]interface{}{"kind": "member"})
+		db.AssertExists(t, "cria_import_origins", map[string]interface{}{"kind": "project", "project_id": list.Local.ID}, false)
+		db.AssertExists(t, "cria_import_origins", map[string]interface{}{"kind": "task", "project_id": list.Local.ID}, false)
+	})
+
 	t.Run("adds nothing twice", func(t *testing.T) {
 		setup(t)
 		list, _ := imports(t)
