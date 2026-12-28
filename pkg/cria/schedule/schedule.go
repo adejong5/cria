@@ -354,6 +354,37 @@ func save(s *xorm.Session, a web.Auth, sch *Schedule, taskUpdated *time.Time) er
 	return nil
 }
 
+// InsertNew stores the schedules of tasks that were created in this
+// transaction and have none: an import's. The rules are the caller's to
+// check with ParseRule, and so are permissions. No event is sent: the
+// tasks' own creation tells of them when the transaction commits, and the
+// schedules are there by then.
+func InsertNew(s *xorm.Session, schedules []*Schedule) error {
+	for _, sch := range schedules {
+		if sch.RepeatFrom == "" {
+			sch.RepeatFrom = RepeatFromDue
+		}
+		if sch.RepeatFrom != RepeatFromDue && sch.RepeatFrom != RepeatFromCompletion {
+			return &ErrInvalidRepeatFrom{Value: sch.RepeatFrom}
+		}
+		if sch.Timezone == "" {
+			sch.Timezone = config.GetTimeZone().String()
+		}
+		if _, err := time.LoadLocation(sch.Timezone); err != nil {
+			return &ErrInvalidTimezone{Name: sch.Timezone}
+		}
+		if len(sch.Rule) > MaxRuleLength {
+			return &ErrInvalidRule{Reason: "the rule is too long"}
+		}
+	}
+	for _, chunk := range models.CriaChunks(schedules) {
+		if _, err := s.Insert(chunk); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // Delete removes a task's schedule. Permissions are the caller's to check.
 func Delete(s *xorm.Session, taskID int64) error {
 	removed, err := s.Where("task_id = ?", taskID).Delete(&Schedule{})

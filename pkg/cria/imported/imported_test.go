@@ -411,9 +411,9 @@ func again(listID int64) *imported.Import {
 			ID:      "p1",
 			LocalID: listID,
 			Tasks: []*imported.Task{
-				{ID: "t1", Responsible: "a", Labels: []imported.Label{{Title: "errand"}}, Reminders: []time.Time{soon}},
-				{ID: "t2", Responsible: "b", Labels: []imported.Label{{Title: "errand"}, {Title: "Soon", HexColor: "ff0000"}}, Reminders: []time.Time{soon, soon}},
-				{ID: "t3", Reminders: []time.Time{soon}},
+				{ID: "t1", Responsible: "a", Labels: []imported.Label{{Title: "errand"}}, Reminders: []imported.Reminder{{At: soon}}},
+				{ID: "t2", Responsible: "b", Labels: []imported.Label{{Title: "errand"}, {Title: "Soon", HexColor: "ff0000"}}, Reminders: []imported.Reminder{{At: soon}, {At: soon}}},
+				{ID: "t3", Reminders: []imported.Reminder{{At: soon}}},
 				{ID: "t4", Responsible: "b"},
 			},
 		}},
@@ -880,7 +880,7 @@ func TestLargeList(t *testing.T) {
 		list.Tasks = append(list.Tasks, task)
 		id := fmt.Sprintf("t%d", n)
 		shared.Tasks = append(shared.Tasks, &imported.Task{ID: id, Responsible: "a", Local: &task.Task})
-		next.Tasks = append(next.Tasks, &imported.Task{ID: id, Responsible: "a", Labels: []imported.Label{{Title: "errand"}}, Reminders: []time.Time{soon}})
+		next.Tasks = append(next.Tasks, &imported.Task{ID: id, Responsible: "a", Labels: []imported.Label{{Title: "errand"}}, Reminders: []imported.Reminder{{At: soon}}})
 	}
 	// The last one is the next person's, with a reminder of theirs.
 	shared.Tasks[many-1].Responsible = "b"

@@ -104,8 +104,10 @@ func TestCriaShared(t *testing.T) {
 	require.Len(t, answer.Notes, 1)
 	assert.Equal(t, "n2", answer.Notes[0].ID)
 	assert.Empty(t, answer.ProjectNotes)
-	require.Len(t, answer.Reminders, 1, "of a new shared project, only the person's own")
-	assert.Equal(t, "r4", answer.Reminders[0].ID)
+	assert.Empty(t, answer.Reminders, "read here, not by upstream")
+	require.Len(t, answer.cria.reminders, 1, "of a new shared project, only the person's own")
+	require.Len(t, answer.cria.reminders["i2"], 1)
+	assert.Equal(t, 4, answer.cria.reminders["i2"][0].At.UTC().Day())
 
 	// A label name that isn't the person's own gets a label; one that only
 	// a left-out task carries doesn't.
@@ -133,8 +135,8 @@ func TestCriaShared(t *testing.T) {
 	assert.Equal(t, todoistColors["red"], known.Labels[0].HexColor)
 	assert.Equal(t, "other", known.Labels[1].Title)
 	require.Len(t, known.Reminders, 1, "their own reminder that has a moment")
-	assert.Equal(t, 2030, known.Reminders[0].Year())
-	assert.Equal(t, config.GetTimeZone(), known.Reminders[0].Location())
+	assert.Equal(t, 2030, known.Reminders[0].At.Year())
+	assert.Equal(t, config.GetTimeZone(), known.Reminders[0].At.Location())
 
 	// Upstream converts the rest, and tells which became which.
 	hierarchy, err := convertTodoistToVikunja(answer, map[string]*doneItem{}, nil, "")

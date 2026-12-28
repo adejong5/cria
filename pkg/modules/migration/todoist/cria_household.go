@@ -20,10 +20,12 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
+	"time"
 
-	"code.vikunja.io/api/pkg/config"
 	"code.vikunja.io/api/pkg/cria/imported"
 	"code.vikunja.io/api/pkg/db"
+	"code.vikunja.io/api/pkg/log"
 	"code.vikunja.io/api/pkg/models"
 	"code.vikunja.io/api/pkg/user"
 
@@ -45,7 +47,13 @@ type criaSync struct {
 	// The account that imports.
 	User *struct {
 		ID string `json:"id"`
+		// The zone the account's times without a zone are in.
+		TzInfo *struct {
+			Timezone string `json:"timezone"`
+		} `json:"tz_info"`
 	} `json:"user"`
+	// The people the account shares projects with, for their names.
+	Collaborators []*criaCollaborator `json:"collaborators"`
 	// Who is in which shared project. Todoist's documentation names the key
 	// both ways, the first in its example and the second in its table.
 	CollaboratorStates  []*criaCollaboratorState `json:"collaborator_states"`
@@ -77,6 +85,17 @@ type criaImport struct {
 	// imported them when this person wasn't in them yet. They get a copy of
 	// their own, as of a project that isn't shared.
 	apart map[string]bool
+
+	// When tasks are due, and their comments: cria_dates.go.
+	// The zone of the account's times that have none.
+	zone *time.Location
+	// The person's own reminders, by the task's Todoist id.
+	reminders map[string][]imported.Reminder
+	// Every task upstream converts, by Todoist's id.
+	all map[string]*models.TaskWithComments
+	// What people are called, by Todoist's id.
+	names  map[string]string
+	counts criaCounts
 }
 
 // criaMerge takes over who an archived project is shared with. Todoist
@@ -85,6 +104,7 @@ type criaImport struct {
 func (s *sync) criaMerge(archived *sync) {
 	s.CollaboratorStates = append(s.CollaboratorStates, archived.CollaboratorStates...)
 	s.CollaboratorsStates = append(s.CollaboratorsStates, archived.CollaboratorsStates...)
+	s.Collaborators = append(s.Collaborators, archived.Collaborators...)
 }
 
 // criaProjectsHere tells which shared projects an earlier import brought:
@@ -108,6 +128,14 @@ func (s *sync) criaBefore(u *user.User) error {
 		plan:    &imported.Import{Source: criaSource},
 		created: map[string]*imported.Project{},
 		members: map[string][]string{},
+		zone:    s.criaZone(u),
+		all:     map[string]*models.TaskWithComments{},
+		names:   map[string]string{},
+	}
+	for _, person := range s.Collaborators {
+		if person != nil && person.ID != "" {
+			c.names[person.ID] = strings.TrimSpace(person.FullName)
+		}
 	}
 	if s.User != nil {
 		c.plan.Me = s.User.ID
@@ -140,6 +168,9 @@ func (s *sync) criaBefore(u *user.User) error {
 		return fmt.Errorf("leaving out the shared projects that are here: %w", err)
 	}
 	s.criaOwnReminders(c.plan.Me)
+	if err := c.takeReminders(s); err != nil {
+		return fmt.Errorf("reading the reminders: %w", err)
+	}
 	s.criaNameLabels()
 	s.cria = c
 	return nil
@@ -183,9 +214,11 @@ func (c *criaImport) leaveOut(s *sync, here map[string]int64) error {
 	})
 
 	tasks := map[string]*imported.Task{}
+	dues := map[string]*dueDate{}
 	s.Items = criaKeep(s.Items, func(i *item) bool {
 		project, isHere := kept[i.ProjectID]
 		if isHere {
+			dues[i.ID] = i.Due
 			task := &imported.Task{ID: i.ID, Responsible: i.ResponsibleUID}
 			for _, name := range i.Labels {
 				task.Labels = append(task.Labels, imported.Label{Title: name, HexColor: colors[name]})
@@ -202,17 +235,19 @@ func (c *criaImport) leaveOut(s *sync, here map[string]int64) error {
 		if !isHere {
 			return true
 		}
-		// Only this person's own. Upstream reads a reminder that has a
-		// moment of its own, and so does this.
-		if r.Due == nil || !criaOwnReminder(r, c.plan.Me) {
+		// Only this person's own.
+		if !criaOwnReminder(r, c.plan.Me) {
 			return false
 		}
-		moment, err := parseDate(r.Due.Date)
-		if err != nil {
-			unread = errors.Join(unread, fmt.Errorf("the moment of reminder %s: %w", r.ID, err))
-			return false
+		read, ok, err := c.reminderOf(r, dues[r.ItemID])
+		switch {
+		case err != nil:
+			unread = errors.Join(unread, err)
+		case ok:
+			task.Reminders = append(task.Reminders, read)
+		default:
+			c.counts.lost++
 		}
-		task.Reminders = append(task.Reminders, moment.In(config.GetTimeZone()))
 		return false
 	})
 	if unread != nil {
@@ -283,6 +318,8 @@ func (c *criaImport) task(i *item, into *models.TaskWithComments) {
 	if c == nil {
 		return
 	}
+	c.all[i.ID] = into
+	c.dates(i, into)
 	project, shared := c.created[i.ProjectID]
 	if !shared {
 		return
@@ -298,6 +335,9 @@ func (s *sync) criaAfter(u *user.User) func(tx *xorm.Session) error {
 		return nil
 	}
 	return func(tx *xorm.Session) error {
+		counts := s.cria.counts
+		log.Infof("[Cria import] %s, user %d: read %d tasks due at a time, %d repeat rules and %d repeats it has no rule for, %d reminders and %d it has nothing for",
+			criaSource, u.ID, counts.timed, counts.rules, counts.unread, counts.reminders, counts.lost)
 		_, err := s.cria.plan.Finish(tx, u.ID)
 		return err
 	}
