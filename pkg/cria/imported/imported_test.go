@@ -28,6 +28,7 @@ import (
 	"code.vikunja.io/api/pkg/db"
 	"code.vikunja.io/api/pkg/events"
 	"code.vikunja.io/api/pkg/files"
+	"code.vikunja.io/api/pkg/license"
 	"code.vikunja.io/api/pkg/models"
 	"code.vikunja.io/api/pkg/modules/migration"
 	"code.vikunja.io/api/pkg/user"
@@ -501,6 +502,62 @@ func TestSecondImport(t *testing.T) {
 		db.AssertExists(t, "cria_import_origins", map[string]interface{}{"kind": "task", "project_id": list.Local.ID}, false)
 	})
 
+	t.Run("doesn't let someone write whom the owner lets only read", func(t *testing.T) {
+		for name, grant := range map[string]func(t *testing.T, s *xorm.Session, projectID int64){
+			"a share of their own": func(t *testing.T, s *xorm.Session, projectID int64) {
+				_, err := s.Insert(&models.ProjectUser{ProjectID: projectID, UserID: second, Permission: models.PermissionRead})
+				require.NoError(t, err)
+			},
+			"a share of a team of theirs": func(t *testing.T, s *xorm.Session, projectID int64) {
+				team := &models.Team{Name: "Readers", CreatedByID: first}
+				_, err := s.Insert(team)
+				require.NoError(t, err)
+				_, err = s.Insert(&models.TeamMember{TeamID: team.ID, UserID: second})
+				require.NoError(t, err)
+				_, err = s.Insert(&models.TeamProject{TeamID: team.ID, ProjectID: projectID, Permission: models.PermissionRead})
+				require.NoError(t, err)
+			},
+		} {
+			t.Run(name, func(t *testing.T) {
+				setup(t)
+				list, _ := imports(t)
+				s := db.NewSession()
+				grant(t, s, list.Local.ID)
+				require.NoError(t, s.Commit())
+				s.Close()
+
+				// Remembered among those it was shared with, and still.
+				found, apart := here(t, "service", second, "b", "p1")
+				assert.Empty(t, found)
+				assert.Equal(t, map[string]bool{"p1": true}, apart)
+				refused(t, again(list.Local.ID), second)
+				assert.False(t, canWrite(t, list.Local.ID, second))
+				db.AssertMissing(t, "users_projects", map[string]interface{}{"project_id": list.Local.ID, "user_id": second, "permission": int(models.PermissionWrite)})
+			})
+		}
+	})
+
+	t.Run("doesn't take an instance admin for one of a list's people", func(t *testing.T) {
+		setup(t)
+		list, _ := imports(t)
+		license.SetForTests([]license.Feature{license.FeatureAdminPanel})
+		t.Cleanup(license.ResetForTests)
+		s := db.NewSession()
+		_, err := s.ID(third).Cols("is_admin").Update(&user.User{IsAdmin: true})
+		require.NoError(t, err)
+		require.NoError(t, s.Commit())
+		s.Close()
+		require.True(t, canWrite(t, list.Local.ID, third), "an admin may write everywhere")
+
+		found, apart := here(t, "service", third, "c", "p1")
+		assert.Empty(t, found)
+		assert.Equal(t, map[string]bool{"p1": true}, apart)
+		stranger := again(list.Local.ID)
+		stranger.Me = "c"
+		refused(t, stranger, third)
+		assert.Empty(t, labels(t, list.Tasks[1].Local.ID))
+	})
+
 	t.Run("adds nothing twice", func(t *testing.T) {
 		setup(t)
 		list, _ := imports(t)
@@ -613,6 +670,20 @@ func TestLargeList(t *testing.T) {
 
 	res := run(t, &imported.Import{Source: "service", Me: "a", New: []*imported.Project{shared}}, []*models.ProjectWithTasksAndBuckets{list}, first)
 	assert.Equal(t, imported.Result{Assigned: many - 1}, res)
+
+	// A task named twice, far apart, is assigned once.
+	last := list.Tasks[many-1].ID
+	twice := []int64{last}
+	for _, task := range list.Tasks[:600] {
+		twice = append(twice, task.ID)
+	}
+	twice = append(twice, last)
+	s := db.NewSession()
+	assigned, err := models.CriaAssignQuietly(s, list.ID, &user.User{ID: first}, twice)
+	require.NoError(t, err)
+	assert.Equal(t, []int64{last}, assigned)
+	require.NoError(t, s.Rollback())
+	s.Close()
 
 	next.LocalID = list.ID
 	res = add(t, &imported.Import{Source: "service", Me: "b", Here: []*imported.Project{next}})

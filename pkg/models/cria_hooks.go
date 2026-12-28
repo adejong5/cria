@@ -485,6 +485,8 @@ func CriaAssignQuietly(s *xorm.Session, projectID int64, u *user.User, taskIDs [
 	}
 
 	var assign []int64
+	// Over all pieces: a task named twice is assigned once.
+	already := map[int64]bool{}
 	for _, some := range CriaChunks(taskIDs) {
 		var inProject []int64
 		if err := s.Table("tasks").Where("project_id = ? AND deleted_at IS NULL", projectID).In("id", some).Cols("id").Find(&inProject); err != nil {
@@ -494,7 +496,6 @@ func CriaAssignQuietly(s *xorm.Session, projectID int64, u *user.User, taskIDs [
 		if err := s.Table("task_assignees").Where("user_id = ?", u.ID).In("task_id", some).Cols("task_id").Find(&has); err != nil {
 			return nil, err
 		}
-		already := make(map[int64]bool, len(has))
 		for _, id := range has {
 			already[id] = true
 		}
@@ -518,6 +519,29 @@ func CriaAssignQuietly(s *xorm.Session, projectID int64, u *user.User, taskIDs [
 		return nil, err
 	}
 	return assign, nil
+}
+
+// CriaProjectPermission is what a user may do with a project in their own
+// right: as its owner, by a share of theirs or of a team of theirs, on the
+// project or one above it. has is false for no access. Unlike CanRead and
+// CanWrite it knows no instance admin, who may do everything without being
+// one of the project's people, and it doesn't refuse an archived project,
+// which archived tells.
+func CriaProjectPermission(s *xorm.Session, projectID, userID int64) (permission Permission, has, archived bool, err error) {
+	project, err := GetProjectSimpleByID(s, projectID)
+	if err != nil {
+		return 0, false, false, err
+	}
+	archived = project.CheckIsArchived(s) != nil
+	if project.OwnerID == userID {
+		return PermissionAdmin, true, archived, nil
+	}
+	permissions, err := checkPermissionsForProjects(s, &user.User{ID: userID}, []int64{projectID})
+	if err != nil {
+		return 0, false, false, err
+	}
+	permission, has = permissions[projectID]
+	return permission, has, archived, nil
 }
 
 // CriaTasksChanged marks tasks of a project, and the project, as changed

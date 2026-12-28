@@ -54,7 +54,7 @@ type Origin struct {
 	ID int64 `xorm:"bigint autoincr not null unique pk"`
 	// The service it came from, as its importer names itself.
 	Source string `xorm:"varchar(20) not null unique(origin)"`
-	Kind   string `xorm:"varchar(20) not null unique(origin)"`
+	Kind   string `xorm:"varchar(20) not null unique(origin) index"`
 	// What the service calls it.
 	ForeignID string `xorm:"varchar(190) not null unique(origin)"`
 	// The project here: the one a task was imported into, for a task.
@@ -166,7 +166,6 @@ var ErrChanged = errors.New("a shared list changed while it was imported: nothin
 // again. me is what the service calls the person.
 func Here(s *xorm.Session, source string, foreignIDs []string, importerID int64, me string) (here map[string]int64, apart map[string]bool, err error) {
 	here, apart = map[string]int64{}, map[string]bool{}
-	importer := &user.User{ID: importerID}
 	for _, some := range models.CriaChunks(foreignIDs) {
 		var rows []*Origin
 		err := s.Where(builder.And(
@@ -178,11 +177,12 @@ func Here(s *xorm.Session, source string, foreignIDs []string, importerID int64,
 			return nil, nil, err
 		}
 		for _, row := range rows {
-			can, _, err := canWrite(s, &models.Project{ID: row.ProjectID}, importer)
+			can, none, _, err := access(s, row.ProjectID, importerID)
 			if err != nil {
 				return nil, nil, err
 			}
-			if !can && me != "" {
+			// Someone the owner lets only read is not let in to write.
+			if none && me != "" {
 				record, err := remembered(s, source, row.ForeignID, me, row.ProjectID)
 				if err != nil {
 					return nil, nil, err
@@ -212,16 +212,17 @@ func remembered(s *xorm.Session, source, foreignProject, person string, projectI
 	return record, nil
 }
 
-// canWrite tells whether a user can write to a project, and whether the
-// project is archived. An archived project takes no writing from anyone;
-// can then says whether the user could if it weren't. Upstream's CanWrite
-// says "archived" as an error.
-func canWrite(s *xorm.Session, project *models.Project, u *user.User) (can, archived bool, err error) {
-	can, err = project.CanWrite(s, u)
-	if models.IsErrProjectIsArchived(err) {
-		return can, true, nil
+// access tells what a user may do with a project in their own right: write
+// to it, or nothing at all, and whether the project is archived. An
+// archived project takes no writing from anyone; write then says whether
+// the user could if it weren't. An instance admin, who may write everywhere,
+// is not one of a project's people by that.
+func access(s *xorm.Session, projectID, userID int64) (write, none, archived bool, err error) {
+	permission, has, archived, err := models.CriaProjectPermission(s, projectID, userID)
+	if err != nil {
+		return false, false, false, err
 	}
-	return can, false, err
+	return has && permission >= models.PermissionWrite, !has, archived, nil
 }
 
 // Forget deletes the records of who a project was shared with that are too
@@ -229,7 +230,8 @@ func canWrite(s *xorm.Session, project *models.Project, u *user.User) (can, arch
 // and are kept no longer than they are of use.
 //
 // The ages are compared here, as in remembered: there are few such records,
-// one for each person of each shared project of a recent import.
+// one for each person of each shared project of a recent import, and kind
+// has an index of its own.
 func Forget(s *xorm.Session, now time.Time) (int64, error) {
 	var records []*Origin
 	if err := s.Where("kind = ?", kindMember).Cols("id", "created").Find(&records); err != nil {
@@ -554,8 +556,9 @@ func (f *finishing) alreadyHere(p *Project) error {
 // those the project was shared with, within LetInFor. Both sides then say
 // so: that import saw them, and the service now gave the project to them.
 func (f *finishing) letIn(project *models.Project, foreignID string) (can, archived bool, err error) {
-	can, archived, err = canWrite(f.s, project, f.importer)
-	if err != nil || can || f.Me == "" {
+	can, none, archived, err := access(f.s, project.ID, f.importer.ID)
+	// Someone the owner lets only read is not let in to write.
+	if err != nil || can || !none || f.Me == "" {
 		return can, archived, err
 	}
 	record, err := remembered(f.s, f.Source, foreignID, f.Me, project.ID)
@@ -569,10 +572,7 @@ func (f *finishing) letIn(project *models.Project, foreignID string) (can, archi
 	if err != nil || used == 0 {
 		return false, archived, err
 	}
-	if err := f.share(project, f.importer); err != nil {
-		return false, archived, err
-	}
-	return canWrite(f.s, project, f.importer)
+	return true, archived, f.share(project, f.importer)
 }
 
 // tasksHere finds which of the service's tasks are tasks of the project
@@ -639,6 +639,8 @@ func (f *finishing) addTo(add *additions, has *onTasks, taskID int64, t *Task) e
 	// Whoever was assigned here since the first import stays.
 	if len(assignees) == 0 && f.Me != "" && t.Responsible == f.Me {
 		add.assign = append(add.assign, taskID)
+		// Also for the task named a second time.
+		has.assignees[taskID] = []int64{f.importer.ID}
 		theirs = true
 	}
 
