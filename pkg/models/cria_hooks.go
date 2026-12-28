@@ -474,6 +474,8 @@ func criaOverdueTimeFallsIn(now time.Time, tz *time.Location, at string) bool {
 // are left alone. It returns the rest; none, without an error, when the
 // user can't read the project. It asks that itself, also of a caller that
 // knows: it writes assignees, and whoever calls it next may not have asked.
+// The event's task is as it was read here, before the caller marks it as
+// changed: its "updated" is the earlier one.
 // Marking them as changed is the caller's, with CriaTasksChanged, once for
 // all it wrote.
 func CriaAssignQuietly(s *xorm.Session, projectID int64, u *user.User, taskIDs []int64) (assigned []int64, err error) {
@@ -542,15 +544,29 @@ type CriaProjectAccess struct {
 	Has        bool
 }
 
-// CriaProjectAccesses tells what a user may do with projects in their own
-// right: as the owner, by a share of theirs or of a team of theirs, on the
-// project or one above it. Unlike CanRead and CanWrite it knows no instance
-// admin, who may do everything without being one of a project's people, and
-// it doesn't refuse an archived project: Project.IsArchived tells, also for
-// a project below an archived one. A project that is gone, or in the trash,
-// is not in the answer. The projects are read once, and the user's access
-// once.
-func CriaProjectAccesses(s *xorm.Session, projectIDs []int64, userID int64) (map[int64]*CriaProjectAccess, error) {
+// CriaUserAccess is all a user may do with projects in their own right,
+// read once: as the owner, by a share of theirs or of a team of theirs, on
+// a project or one above it. Unlike CanRead and CanWrite it knows no
+// instance admin, who may do everything without being one of a project's
+// people, and it doesn't refuse an archived project: Project.IsArchived
+// tells, also for a project below an archived one.
+type CriaUserAccess struct {
+	userID int64
+	access *projectAccess
+}
+
+// CriaUserAccessOf reads it, with upstream's getProjectAccessForUser.
+func CriaUserAccessOf(s *xorm.Session, userID int64) (*CriaUserAccess, error) {
+	access, err := getProjectAccessForUser(s, userID)
+	if err != nil {
+		return nil, err
+	}
+	return &CriaUserAccess{userID: userID, access: access}, nil
+}
+
+// Projects tells what the user may do with these projects, which it reads.
+// A project that is gone, or in the trash, is not in the answer.
+func (a *CriaUserAccess) Projects(s *xorm.Session, projectIDs []int64) (map[int64]*CriaProjectAccess, error) {
 	accesses := make(map[int64]*CriaProjectAccess, len(projectIDs))
 	for _, some := range CriaChunks(projectIDs) {
 		var projects []*Project
@@ -558,26 +574,14 @@ func CriaProjectAccesses(s *xorm.Session, projectIDs []int64, userID int64) (map
 			return nil, err
 		}
 		for _, project := range projects {
-			accesses[project.ID] = &CriaProjectAccess{Project: project}
+			access := &CriaProjectAccess{Project: project}
+			if project.OwnerID == a.userID {
+				access.Permission, access.Has = PermissionAdmin, true
+			} else {
+				access.Permission, access.Has = a.access.permission(project.ID)
+			}
+			accesses[project.ID] = access
 		}
-	}
-	if len(accesses) == 0 {
-		return accesses, nil
-	}
-	ids := make([]int64, 0, len(accesses))
-	for id := range accesses {
-		ids = append(ids, id)
-	}
-	permissions, err := checkPermissionsForProjects(s, &user.User{ID: userID}, ids)
-	if err != nil {
-		return nil, err
-	}
-	for id, access := range accesses {
-		if access.Project.OwnerID == userID {
-			access.Permission, access.Has = PermissionAdmin, true
-			continue
-		}
-		access.Permission, access.Has = permissions[id]
 	}
 	return accesses, nil
 }

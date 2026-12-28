@@ -51,6 +51,11 @@ var ErrChanged = errors.New("a shared list changed while it was imported: nothin
 func SharedProjectsFor(s *xorm.Session, source string, foreignIDs []string, importerID int64, me string) (here map[string]int64, apart map[string]bool, err error) {
 	here, apart = map[string]int64{}, map[string]bool{}
 	now := time.Now()
+	// All the person may do, read once.
+	access, err := models.CriaUserAccessOf(s, importerID)
+	if err != nil {
+		return nil, nil, fmt.Errorf("reading what user %d may do: %w", importerID, err)
+	}
 	for _, chunk := range models.CriaChunks(foreignIDs) {
 		var rows []*Origin
 		err := s.Where(builder.And(
@@ -65,7 +70,7 @@ func SharedProjectsFor(s *xorm.Session, source string, foreignIDs []string, impo
 		for _, row := range rows {
 			local[row.ForeignID] = row.ProjectID
 		}
-		standings, err := standingsOf(s, source, me, importerID, local, now)
+		standings, err := standingsOf(s, source, me, access, local, now)
 		if err != nil {
 			return nil, nil, fmt.Errorf("where user %d stands with the shared projects that are here: %w", importerID, err)
 		}
@@ -110,12 +115,12 @@ func (st *standing) mayJoin() bool {
 // their own: each project below is one they write to already, or one they
 // are remembered in as well. A private list its owner moved under a shared
 // one stays private.
-func standingsOf(s *xorm.Session, source, me string, userID int64, local map[string]int64, now time.Time) (map[string]*standing, error) {
+func standingsOf(s *xorm.Session, source, me string, access *models.CriaUserAccess, local map[string]int64, now time.Time) (map[string]*standing, error) {
 	ids := make([]int64, 0, len(local))
 	for _, id := range local {
 		ids = append(ids, id)
 	}
-	accesses, err := models.CriaProjectAccesses(s, ids, userID)
+	accesses, err := access.Projects(s, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -145,7 +150,7 @@ func standingsOf(s *xorm.Session, source, me string, userID int64, local map[str
 			}
 		}
 	}
-	closed, err := closedBelow(s, source, me, userID, roots, now)
+	closed, err := closedBelow(s, source, me, access, roots, now)
 	if err != nil {
 		return nil, err
 	}
@@ -159,7 +164,7 @@ func standingsOf(s *xorm.Session, source, me string, userID int64, local map[str
 
 // closedBelow tells which of the projects have a project below them that
 // the person neither writes to in their own right nor is remembered in.
-func closedBelow(s *xorm.Session, source, me string, userID int64, roots []int64, now time.Time) (map[int64]bool, error) {
+func closedBelow(s *xorm.Session, source, me string, access *models.CriaUserAccess, roots []int64, now time.Time) (map[int64]bool, error) {
 	closed := map[int64]bool{}
 	// Each project below, to the roots it is below. Upstream keeps every
 	// project's ancestors, itself among them at depth 0.
@@ -181,7 +186,7 @@ func closedBelow(s *xorm.Session, source, me string, userID int64, roots []int64
 	for id := range under {
 		below = append(below, id)
 	}
-	accesses, err := models.CriaProjectAccesses(s, below, userID)
+	accesses, err := access.Projects(s, below)
 	if err != nil {
 		return nil, err
 	}

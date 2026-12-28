@@ -239,7 +239,11 @@ func (i *Import) Finish(s *xorm.Session, importerID int64) (Result, error) {
 	for _, p := range i.Here {
 		local[p.ID] = p.LocalID
 	}
-	if f.standings, err = standingsOf(s, i.Source, i.Me, importerID, local, time.Now()); err != nil {
+	access, err := models.CriaUserAccessOf(s, importerID)
+	if err != nil {
+		return res, fmt.Errorf("reading what user %d may do: %w", importerID, err)
+	}
+	if f.standings, err = standingsOf(s, i.Source, i.Me, access, local, time.Now()); err != nil {
 		return res, fmt.Errorf("where user %d stands with the shared projects that are here: %w", importerID, err)
 	}
 	for _, p := range i.New {

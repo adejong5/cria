@@ -201,7 +201,7 @@ func (c *criaImport) leaveOut(s *sync, here map[string]int64) error {
 		}
 		// Only this person's own. Upstream reads a reminder that has a
 		// moment of its own, and so does this.
-		if r.Due == nil || (r.NotifyUID != "" && c.plan.Me != "" && r.NotifyUID != c.plan.Me) {
+		if r.Due == nil || !criaOwnReminder(r, c.plan.Me) {
 			return false
 		}
 		moment, err := parseDate(r.Due.Date)
@@ -227,8 +227,15 @@ func (c *criaImport) leaveOut(s *sync, here map[string]int64) error {
 // it, so only the importing person's own come over.
 func (s *sync) criaOwnReminders(me string) {
 	s.Reminders = criaKeep(s.Reminders, func(r *reminder) bool {
-		return r.NotifyUID == "" || me == "" || r.NotifyUID == me
+		return criaOwnReminder(r, me)
 	})
+}
+
+// criaOwnReminder tells whether a reminder is the importing person's own:
+// Todoist names them as the one to notify, or nobody, or didn't say who
+// imports.
+func criaOwnReminder(r *reminder, me string) bool {
+	return r.NotifyUID == "" || me == "" || r.NotifyUID == me
 }
 
 // criaNameLabels adds a label for every name a task carries that the
