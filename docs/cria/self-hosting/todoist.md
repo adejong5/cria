@@ -46,7 +46,7 @@ A few things to know:
 - An archived shared list is shared with the next person too, so that they see it in the archive. Nothing is added to its tasks.
 - Access that an import gave is given once. If the list's owner takes it away again, importing again doesn't bring it back.
 - If the shared part of an import fails, nothing of that import is saved, and it can be tried again. That is also what happens when two people import at the same moment: one of the imports fails, and works when tried again.
-- The server's log has one line for each import with what it did, in numbers, and one for each list someone was let into, with the ids of the list and the people.
+- The server's log has one line for each import with what it did, in numbers, and one for each list someone was let into, with the ids of the list and the people. Being let into a list, and each task assigned, also goes to the audit log and to webhooks, like a share or an assignment made by hand. Nobody gets a notification for them.
 
 ## Doing the big switch
 

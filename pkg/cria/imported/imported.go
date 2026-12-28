@@ -318,8 +318,9 @@ func (f *finishing) remember(kind string, rows []*Origin) error {
 }
 
 // share lets a user write to a project that was shared with them where it
-// came from, unless they own it or have a share of their own already. Upstream's ProjectUser.Create does the same and
-// sends an event, which this leaves out.
+// came from, unless they own it or have a share of their own already, as
+// upstream's ProjectUser.Create does, with its event when the import is
+// saved: the audit log and webhooks get it. Nobody is notified of a share.
 func (f *finishing) share(project *models.Project, u *user.User) error {
 	if project.OwnerID == u.ID {
 		return nil
@@ -332,6 +333,7 @@ func (f *finishing) share(project *models.Project, u *user.User) error {
 		return err
 	}
 	f.res.Shares++
+	events.DispatchOnCommit(f.s, &models.ProjectSharedWithUserEvent{Project: project, User: u, Doer: u})
 	// Who got which project: ids only, so that it can be traced.
 	log.Infof("[Cria import] %s: user %d was let into project %d of user %d, who shared it with them there", f.Source, u.ID, project.ID, project.OwnerID)
 	return nil

@@ -119,6 +119,21 @@ func refused(t *testing.T, plan *imported.Import, importer int64) {
 	require.ErrorIs(t, err, imported.ErrChanged)
 }
 
+// quiet checks the events of an import's assignments: so many, each of the
+// person to themselves, and marked so that nobody is notified.
+func quiet(t *testing.T, count int, userID int64) {
+	t.Helper()
+	assigned := events.GetDispatchedEvents((&models.TaskAssigneeCreatedEvent{}).Name())
+	require.Len(t, assigned, count)
+	for _, e := range assigned {
+		event := e.(*models.TaskAssigneeCreatedEvent)
+		assert.True(t, event.CriaQuiet)
+		assert.Equal(t, userID, event.Assignee.ID)
+		assert.Equal(t, userID, event.Doer.ID)
+		assert.NotZero(t, event.Task.ID)
+	}
+}
+
 func assignees(t *testing.T, taskID int64) []int64 {
 	t.Helper()
 	s := db.NewReadSession()
@@ -171,9 +186,11 @@ func TestFirstImport(t *testing.T) {
 		assert.False(t, canWrite(t, list.Local.ID, second), "nobody is let in before they import themselves")
 		assert.Equal(t, imported.Result{Assigned: 1}, res)
 
-		// Nobody is told.
-		assert.Empty(t, events.GetDispatchedEvents((&models.TaskAssigneeCreatedEvent{}).Name()))
+		// The audit log and webhooks get the assignment; nobody is notified
+		// of it.
+		quiet(t, 1, first)
 		assert.Empty(t, events.GetDispatchedEvents((&models.TaskUpdatedEvent{}).Name()))
+		assert.Empty(t, events.GetDispatchedEvents((&models.ProjectSharedWithUserEvent{}).Name()))
 
 		s := db.NewReadSession()
 		defer s.Close()
@@ -432,7 +449,14 @@ func TestSecondImport(t *testing.T) {
 		assert.Equal(t, 1, reminders(t, nobodys))
 
 		assert.Equal(t, imported.Result{Shares: 1, Assigned: 1, Labels: 3, Reminders: 2, LeftOut: 1}, res)
-		assert.Empty(t, events.GetDispatchedEvents((&models.TaskAssigneeCreatedEvent{}).Name()))
+		// The audit log and webhooks get the share and the assignment.
+		quiet(t, 1, second)
+		shares := events.GetDispatchedEvents((&models.ProjectSharedWithUserEvent{}).Name())
+		require.Len(t, shares, 1)
+		share := shares[0].(*models.ProjectSharedWithUserEvent)
+		assert.Equal(t, list.Local.ID, share.Project.ID)
+		assert.Equal(t, second, share.User.ID)
+		assert.Equal(t, second, share.Doer.ID)
 
 		// The label is one label of the person's, used twice.
 		s := db.NewReadSession()

@@ -24,6 +24,7 @@ import (
 
 	"code.vikunja.io/api/pkg/config"
 	"code.vikunja.io/api/pkg/cron"
+	"code.vikunja.io/api/pkg/events"
 	"code.vikunja.io/api/pkg/log"
 	"code.vikunja.io/api/pkg/user"
 	"code.vikunja.io/api/pkg/utils"
@@ -463,16 +464,18 @@ func criaOverdueTimeFallsIn(now time.Time, tz *time.Location, at string) bool {
 }
 
 // CriaAssignQuietly makes a user an assignee of tasks of one project without
-// telling anyone: no event, so no notification and no invitation. For an
-// import, which assigns many tasks at once to people who already had them
-// elsewhere. It follows upstream's addNewAssigneeByID in what it checks and
-// writes: the user can read the project, and gets the rows and the implicit
-// subscriptions. Tasks that are not in the project, or that the user is an
-// assignee of already, are left alone. It returns the rest; none, without an
-// error, when the user can't read the project. It asks that itself, also of
-// a caller that knows: it writes assignees, and whoever calls it next may
-// not have asked. Marking them as changed is the caller's, with
-// CriaTasksChanged, once for all it wrote.
+// notifying anyone. For an import, which assigns many tasks at once to
+// people who already had them elsewhere. It follows upstream's
+// addNewAssigneeByID in what it checks and writes: the user can read the
+// project, and gets the rows and the implicit subscriptions. Its event goes
+// out for each task when the session commits, marked CriaQuiet: the audit
+// log and webhooks get it, SendTaskAssignedNotification skips it. Tasks
+// that are not in the project, or that the user is an assignee of already,
+// are left alone. It returns the rest; none, without an error, when the
+// user can't read the project. It asks that itself, also of a caller that
+// knows: it writes assignees, and whoever calls it next may not have asked.
+// Marking them as changed is the caller's, with CriaTasksChanged, once for
+// all it wrote.
 func CriaAssignQuietly(s *xorm.Session, projectID int64, u *user.User, taskIDs []int64) (assigned []int64, err error) {
 	if len(taskIDs) == 0 {
 		return nil, nil
@@ -515,6 +518,13 @@ func CriaAssignQuietly(s *xorm.Session, projectID int64, u *user.User, taskIDs [
 		}
 		if _, err := s.Insert(&rows); err != nil {
 			return nil, err
+		}
+		var tasks []*Task
+		if err := s.In("id", some).Find(&tasks); err != nil {
+			return nil, err
+		}
+		for _, task := range tasks {
+			events.DispatchOnCommit(s, &TaskAssigneeCreatedEvent{Task: task, Assignee: u, Doer: u, CriaQuiet: true})
 		}
 	}
 	if err := criaSubscribeImplicitly(s, u.ID, assign); err != nil {

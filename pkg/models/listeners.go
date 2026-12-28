@@ -711,6 +711,10 @@ func (s *SendTaskAssignedNotification) Handle(msg *message.Message) (err error) 
 	if err != nil {
 		return err
 	}
+	// cria: an import's assignments notify nobody.
+	if event.CriaQuiet {
+		return nil
+	}
 
 	sess := db.NewSession()
 	defer sess.Close()
