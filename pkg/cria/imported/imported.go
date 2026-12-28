@@ -94,12 +94,16 @@ func init() {
 		_, err := s.Where("user_id = ?", userID).Cols("user_id").Update(&Origin{})
 		return err
 	})
-	models.AddCriaProjectUnshared(func(s *xorm.Session, projectID int64) error {
+	models.AddCriaProjectUnshared(func(s *xorm.Session, projectIDs []int64) error {
 		// Whoever takes access to a project away has its sharing in hand:
 		// from then on no import lets anyone into it. The records don't say
 		// which account a person of the service is, so all of them go.
-		_, err := s.Where("project_id = ? AND kind = ?", projectID, kindMember).Delete(&Origin{})
-		return err
+		for _, chunk := range models.CriaChunks(projectIDs) {
+			if _, err := s.Where("kind = ?", kindMember).In("project_id", chunk).Delete(&Origin{}); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 	name := (&models.ProjectPurgedEvent{}).Name()
 	events.RegisterListener(name, &Listener{})

@@ -247,24 +247,25 @@ func criaUserIsDeleted(s *xorm.Session, userID int64) error {
 	return nil
 }
 
-var criaProjectUnshared []func(s *xorm.Session, projectID int64) error
+var criaProjectUnshared []func(s *xorm.Session, projectIDs []int64) error
 
-// AddCriaProjectUnshared registers a function that runs for each project
-// someone's access to is taken away, in that transaction: a share of the
+// AddCriaProjectUnshared registers a function that runs for the projects
+// someone's access to is taken away, all at once, in that transaction: a share of the
 // project, a person's or a team's, a team that is deleted or that someone
 // leaves or is taken out of, or a new owner. It runs from upstream's
 // cleanupAfterProjectAccessLossForUsers, which all of those call. Call it
 // only from an init() function.
-func AddCriaProjectUnshared(f func(s *xorm.Session, projectID int64) error) {
+func AddCriaProjectUnshared(f func(s *xorm.Session, projectIDs []int64) error) {
 	criaProjectUnshared = append(criaProjectUnshared, f)
 }
 
 func criaProjectsAreUnshared(s *xorm.Session, projectIDs []int64) error {
+	if len(projectIDs) == 0 {
+		return nil
+	}
 	for _, f := range criaProjectUnshared {
-		for _, projectID := range projectIDs {
-			if err := f(s, projectID); err != nil {
-				return err
-			}
+		if err := f(s, projectIDs); err != nil {
+			return err
 		}
 	}
 	return nil
