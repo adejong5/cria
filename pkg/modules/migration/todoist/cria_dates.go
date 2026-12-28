@@ -63,21 +63,6 @@ func (s *sync) criaZone(u *user.User) *time.Location {
 	return config.GetTimeZone()
 }
 
-// zoneNamed is the zone of that name, or nil. Looked up once for each
-// name: an account has thousands of due dates, in a few zones.
-func (c *criaImport) zoneNamed(name string) *time.Location {
-	zone, known := c.zones[name]
-	if !known {
-		// Nil for a name that is no zone's.
-		zone, _ = time.LoadLocation(name)
-		if c.zones == nil {
-			c.zones = map[string]*time.Location{}
-		}
-		c.zones[name] = zone
-	}
-	return zone
-}
-
 // criaTimeLayout reads a time with or without parts of a second.
 const criaTimeLayout = "2006-01-02T15:04:05"
 
@@ -95,7 +80,7 @@ func (c *criaImport) moment(due *dueDate) (at time.Time, timed bool, zone *time.
 		timed = true
 		at, err = time.Parse(criaTimeLayout+"Z", due.Date)
 		if name, named := due.Timezone.(string); named && name != "" {
-			if meant := c.zoneNamed(name); meant != nil {
+			if meant := c.zones.Named(name); meant != nil {
 				zone = meant
 			}
 		}

@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"code.vikunja.io/api/pkg/cria/imported"
+	"code.vikunja.io/api/pkg/cria/schedule"
 	"code.vikunja.io/api/pkg/db"
 	"code.vikunja.io/api/pkg/log"
 	"code.vikunja.io/api/pkg/models"
@@ -95,8 +96,8 @@ type criaImport struct {
 	// When tasks are due, and their comments: cria_dates.go.
 	// The zone of the account's times that have none.
 	zone *time.Location
-	// The zones due dates name, by name: nil for a name that is no zone's.
-	zones map[string]*time.Location
+	// The zones due dates name, each looked up once.
+	zones schedule.Zones
 	// The person's own reminders, by the task's Todoist id.
 	reminders map[string][]imported.Reminder
 	// Every task upstream converts, by Todoist's id.
@@ -137,6 +138,7 @@ func (s *sync) criaBefore(u *user.User) error {
 		created: map[string]*imported.Project{},
 		members: map[string][]string{},
 		zone:    s.criaZone(u),
+		zones:   schedule.Zones{},
 		all:     map[string]*models.TaskWithComments{},
 		names:   map[string]string{},
 	}

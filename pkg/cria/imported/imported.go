@@ -185,7 +185,8 @@ type Task struct {
 
 // Reminder is one reminder of a task, as the service has it.
 type Reminder struct {
-	// The moment it is at.
+	// The moment it is at. For a relative one of a task that is here
+	// already, the task's due date here says when, not this.
 	At time.Time
 	// Whether it is so long before the task is due, and moves with it, and
 	// not at a moment of its own.
@@ -681,6 +682,16 @@ func (f *finishing) addTo(adding *additions, state *onTasks, taskID int64, t *Ta
 	// that is theirs or nobody's.
 	if theirs || len(assignees) == 0 {
 		for _, r := range t.Reminders {
+			// So long before the task as it is due here: it may have been
+			// moved since it came. Before a task that isn't due any more,
+			// it is no reminder.
+			if r.Relative {
+				due := state.due[taskID]
+				if due.IsZero() {
+					continue
+				}
+				r.At = due.Add(-time.Duration(r.Before) * time.Second)
+			}
 			if r.At.IsZero() || state.reminders[taskID][r.At.Unix()] {
 				continue
 			}
@@ -700,6 +711,8 @@ type onTasks struct {
 	assignees map[int64][]int64
 	labels    map[int64]map[string]bool
 	reminders map[int64]map[int64]bool
+	// When each is due, for those that are.
+	due map[int64]time.Time
 }
 
 func (o *onTasks) label(taskID int64, title string) {
@@ -718,8 +731,18 @@ func (o *onTasks) reminder(taskID, unix int64) {
 
 // readTaskState reads what tasks have, a few statements for all of them.
 func (f *finishing) readTaskState(taskIDs []int64) (*onTasks, error) {
-	state := &onTasks{assignees: map[int64][]int64{}, labels: map[int64]map[string]bool{}, reminders: map[int64]map[int64]bool{}}
+	state := &onTasks{assignees: map[int64][]int64{}, labels: map[int64]map[string]bool{}, reminders: map[int64]map[int64]bool{}, due: map[int64]time.Time{}}
 	for _, chunk := range models.CriaChunks(taskIDs) {
+		var dues []*models.Task
+		if err := f.s.In("id", chunk).Cols("id", "due_date").Find(&dues); err != nil {
+			return nil, err
+		}
+		for _, task := range dues {
+			if !task.DueDate.IsZero() {
+				state.due[task.ID] = task.DueDate
+			}
+		}
+
 		var assigned []*models.TaskAssginee
 		if err := f.s.In("task_id", chunk).Find(&assigned); err != nil {
 			return nil, err

@@ -102,16 +102,32 @@ func Find(s *xorm.Session, taskID int64) (sch *Schedule, stored bool, err error)
 	return sch, true, nil
 }
 
-// zones loads each time zone once for a batch of schedules.
-type zones map[string]*time.Location
+// Zones loads each time zone once for a batch of schedules or dates: by
+// name, with nil for a name that is no zone's. A nil Zones keeps nothing.
+type Zones map[string]*time.Location
 
-func (z zones) of(name string) *time.Location {
+// Named is the zone of that name, or nil when there is none.
+func (z Zones) Named(name string) *time.Location {
 	loc, known := z[name]
 	if !known {
-		loc = location(name)
-		z[name] = loc
+		// Nil for a name that is no zone's.
+		loc, _ = time.LoadLocation(name)
+		if z != nil {
+			z[name] = loc
+		}
 	}
 	return loc
+}
+
+// of is a stored schedule's zone, as location gives it: the server's for
+// no name, or a name that no longer loads.
+func (z Zones) of(name string) *time.Location {
+	if name != "" {
+		if loc := z.Named(name); loc != nil {
+			return loc
+		}
+	}
+	return config.GetTimeZone()
 }
 
 // Attach sets CriaSchedule on tasks: nil without a stored schedule. Only
@@ -129,7 +145,7 @@ func Attach(s *xorm.Session, tasks ...*models.Task) error {
 		byID[task.ID] = task
 		ids = append(ids, task.ID)
 	}
-	locations := zones{}
+	locations := Zones{}
 	// In parts: a project's whole task list can hold more IDs than a database
 	// takes as parameters of one query.
 	for len(ids) > 0 {
@@ -211,7 +227,7 @@ const maxStalledWork = 40 * time.Millisecond
 // keep a nil flag, and get their answer on a later call.
 func MarkStalled(schedules []*Schedule, due map[int64]time.Time, now time.Time) {
 	deadline := time.Now().Add(maxStalledWork)
-	locations := zones{}
+	locations := Zones{}
 	for _, sch := range schedules {
 		if sch.Rule == "" {
 			sch.RuleStalled = new(bool)
@@ -267,9 +283,9 @@ func SaveTouching(s *xorm.Session, a web.Auth, sch *Schedule) (taskUpdated time.
 
 // settle fills in what a schedule that is saved may leave out, and checks
 // where it repeats from and its time zone, which it returns. loaded keeps
-// the zones looked up, by name (nil for a name that is no zone's), for a
-// caller that settles many schedules; nil for one that settles one.
-func (sch *Schedule) settle(loaded map[string]*time.Location) (*time.Location, error) {
+// the zones looked up, for a caller that settles many schedules; nil for
+// one that settles one.
+func (sch *Schedule) settle(loaded Zones) (*time.Location, error) {
 	if sch.RepeatFrom == "" {
 		sch.RepeatFrom = RepeatFromDue
 	}
@@ -281,14 +297,7 @@ func (sch *Schedule) settle(loaded map[string]*time.Location) (*time.Location, e
 		// everyone who can read the task, and a user's time zone is private.
 		sch.Timezone = config.GetTimeZone().String()
 	}
-	loc, known := loaded[sch.Timezone]
-	if !known {
-		// Nil for a name that is no zone's.
-		loc, _ = time.LoadLocation(sch.Timezone)
-		if loaded != nil {
-			loaded[sch.Timezone] = loc
-		}
-	}
+	loc := loaded.Named(sch.Timezone)
 	if loc == nil {
 		return nil, &ErrInvalidTimezone{Name: sch.Timezone}
 	}
@@ -381,7 +390,7 @@ func save(s *xorm.Session, a web.Auth, sch *Schedule, taskUpdated *time.Time) er
 func InsertNew(s *xorm.Session, schedules []*Schedule) error {
 	// A zone is looked up once: an import has thousands of schedules, in
 	// a few zones.
-	loaded := map[string]*time.Location{}
+	loaded := Zones{}
 	for _, sch := range schedules {
 		if _, err := sch.settle(loaded); err != nil {
 			return err
