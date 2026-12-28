@@ -23,6 +23,7 @@ package imported
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -223,12 +224,16 @@ func (i *Import) Finish(s *xorm.Session, importerID int64) (Result, error) {
 		return res, fmt.Errorf("reading the importing user %d: %w", importerID, err)
 	}
 	f := &finishing{Import: i, s: s, importer: importer, res: &res}
-	// Where the person stands with the projects that are here, read once
-	// and before anything is written. Nothing is read when none is.
+	// Where the person stands with the projects that are here, read once,
+	// when the import has its turn at them, and before anything is written
+	// to them. Nothing is read when none is.
 	if len(i.Here) > 0 {
 		local := make(map[string]int64, len(i.Here))
 		for _, p := range i.Here {
 			local[p.ID] = p.LocalID
+		}
+		if err := f.takeTurns(local); err != nil {
+			return res, err
 		}
 		access, err := models.CriaUserAccessOf(s, importerID)
 		if err != nil {
@@ -251,6 +256,31 @@ func (i *Import) Finish(s *xorm.Session, importerID int64) (Result, error) {
 	log.Infof("[Cria import] %s, user %d: let into %d projects, %d tasks assigned, %d labels and %d reminders added, %d tasks left out",
 		i.Source, importerID, res.Shares, res.Assigned, res.Labels, res.Reminders, res.LeftOut)
 	return res, nil
+}
+
+// takeTurns holds the rows of the projects that are here until the import
+// is saved. All that is read of them from here on (who may do what, whether
+// one is archived, what its tasks have) and what is written to them take
+// their turn with other changes: another person's import, at least. In the
+// order of their ids, so that two imports don't wait for each other.
+func (f *finishing) takeTurns(local map[string]int64) error {
+	ids := make([]int64, 0, len(local))
+	for _, id := range local {
+		if !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
+	}
+	slices.Sort(ids)
+	for _, id := range ids {
+		if err := cria.LockProject(f.s, id); err != nil {
+			// Gone, or in the trash, since the import began.
+			if models.IsErrProjectDoesNotExist(err) {
+				return ErrChanged
+			}
+			return fmt.Errorf("taking a turn at project %d: %w", id, err)
+		}
+	}
+	return nil
 }
 
 // localID is the id here of a project an import created, for a message.
@@ -412,14 +442,6 @@ func (f *finishing) alreadyHere(p *Project) error {
 			return f.changed(project.ID, nil)
 		}
 		return nil
-	}
-	// What is read of the tasks and what is written to them take their turn
-	// with other changes to the project: another import of it, at least.
-	if err := cria.LockProject(f.s, project.ID); err != nil {
-		if models.IsErrProjectDoesNotExist(err) {
-			return ErrChanged
-		}
-		return fmt.Errorf("taking a turn at the project: %w", err)
 	}
 	here, known, err := f.tasksHere(project.ID, p.Tasks)
 	if err != nil {
