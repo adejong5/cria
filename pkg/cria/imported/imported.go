@@ -25,6 +25,7 @@ import (
 	"strings"
 	"time"
 
+	"code.vikunja.io/api/pkg/config"
 	"code.vikunja.io/api/pkg/db"
 	"code.vikunja.io/api/pkg/events"
 	"code.vikunja.io/api/pkg/log"
@@ -44,6 +45,8 @@ const (
 	kindTask    = "task"
 	// A person who shared the project where it came from. ForeignID is the
 	// project's id there, a slash and the person's.
+	// It is written for someone the import didn't find, and is gone once it
+	// let them in.
 	kindMember = "member"
 )
 
@@ -211,46 +214,39 @@ type Result struct {
 	Assigned int
 	// Labels and reminders added to tasks that were here already.
 	Labels, Reminders int
-	// People the service named who have no account that can be found.
+	// People the service named who were not found here.
 	Unmatched int
 	// Tasks of projects here already that the import couldn't add to:
 	// they came after the first import, or the person has no access.
 	LeftOut int
 }
 
-// Finish does the shared part of an import, after the import itself saved
-// its projects and tasks. For a project the import created: it remembers
-// where the project and its tasks came from, shares it with the people it
-// was shared with, and assigns each task to the person it was for. For a
-// project that was here already: it lets the person in if the first import
-// saw them among those the project was shared with, and adds their side to
-// the tasks. Nobody is told: an import is not news.
-//
-// It is one transaction: all of it, or nothing.
-func (i *Import) Finish(importerID int64) (Result, error) {
+// Finish does the shared part of an import, in the import's own transaction,
+// when its projects and tasks are created and have their ids. For a project
+// the import created: it remembers where the project and its tasks came
+// from, shares it with the people it was shared with, and assigns each task
+// to the person it was for. For a project that was here already: it lets
+// the person in if the first import saw them among those the project was
+// shared with, and adds their side to the tasks. Nobody is told: an import
+// is not news.
+func (i *Import) Finish(s *xorm.Session, importerID int64) (Result, error) {
 	var res Result
-	err := write(func(s *xorm.Session) error {
-		importer, err := user.GetUserByID(s, importerID)
-		if err != nil {
-			return err
-		}
-		f := &finishing{Import: i, s: s, importer: importer, people: map[string]*user.User{}, res: &res}
-		for _, p := range i.New {
-			if err := f.created(p); err != nil {
-				return err
-			}
-		}
-		for _, p := range i.Here {
-			if err := f.alreadyHere(p); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
+	importer, err := user.GetUserByID(s, importerID)
 	if err != nil {
-		return Result{}, err
+		return res, err
 	}
-	log.Infof("[Cria import] %s, user %d: %d shares, %d assigned, %d labels and %d reminders added, %d people without an account to find, %d tasks left out",
+	f := &finishing{Import: i, s: s, importer: importer, people: map[string]*user.User{}, res: &res}
+	for _, p := range i.New {
+		if err := f.created(p); err != nil {
+			return res, err
+		}
+	}
+	for _, p := range i.Here {
+		if err := f.alreadyHere(p); err != nil {
+			return res, err
+		}
+	}
+	log.Infof("[Cria import] %s, user %d: %d shares, %d assigned, %d labels and %d reminders added, %d people not found, %d tasks left out",
 		i.Source, importerID, res.Shares, res.Assigned, res.Labels, res.Reminders, res.Unmatched, res.LeftOut)
 	return res, nil
 }
@@ -265,12 +261,19 @@ type finishing struct {
 }
 
 // person finds who someone the service named is here. The person who
-// imports is themselves. Anyone else is found by their email address, by
-// the rule upstream's user search (user.ListUsers) has for an address typed
-// into the share dialog: only an account that lets itself be found by
-// email. An import must not find more than its person could by hand. It
-// doesn't go through ListUsers, which would also take the address for a
-// username: someone could name themselves after another's address.
+// imports is themselves. Anyone else is found by their email address, and
+// only where an address says who someone is: on a server that confirms
+// addresses, which one with the mailer does, at sign-up and at every change.
+// Without it anyone can put any address on their account, and would be
+// given another person's lists. There, people get their lists by importing
+// themselves (alreadyHere).
+//
+// Beyond that it is the rule upstream's user search (user.ListUsers) has
+// for an address typed into the share dialog: only an account that lets
+// itself be found by email. An import must not find more than its person
+// could by hand. It doesn't go through ListUsers, which would also take the
+// address for a username: someone could name themselves after another's
+// address.
 func (f *finishing) person(foreignID string) (*user.User, error) {
 	if foreignID == "" {
 		return nil, nil
@@ -282,7 +285,7 @@ func (f *finishing) person(foreignID string) (*user.User, error) {
 		return found, nil
 	}
 	var found *user.User
-	if email := strings.TrimSpace(f.Emails[foreignID]); email != "" {
+	if email := strings.TrimSpace(f.Emails[foreignID]); email != "" && config.MailerEnabled.GetBool() {
 		var matches []*user.User
 		err := f.s.Where(builder.And(
 			builder.Expr("LOWER(email) = ?", strings.ToLower(email)),
@@ -303,15 +306,27 @@ func (f *finishing) person(foreignID string) (*user.User, error) {
 	return found, nil
 }
 
-// remember writes where something came from, in place of what was written
-// for it before: a project deleted since may have left its row.
-func (f *finishing) remember(o *Origin) error {
-	o.Source, o.UserID = f.Source, f.importer.ID
-	if _, err := f.s.Where("source = ? AND kind = ? AND foreign_id = ?", o.Source, o.Kind, o.ForeignID).Delete(&Origin{}); err != nil {
-		return err
+// remember writes where things came from, in place of what was written for
+// them before: a project deleted since may have left its rows.
+func (f *finishing) remember(kind string, rows []*Origin) error {
+	const some = 200
+	for len(rows) > 0 {
+		n := min(some, len(rows))
+		batch := rows[:n]
+		rows = rows[n:]
+		ids := make([]string, 0, n)
+		for _, o := range batch {
+			o.Source, o.Kind, o.UserID = f.Source, kind, f.importer.ID
+			ids = append(ids, o.ForeignID)
+		}
+		if _, err := f.s.Where("source = ? AND kind = ?", f.Source, kind).In("foreign_id", ids).Delete(&Origin{}); err != nil {
+			return err
+		}
+		if _, err := f.s.Insert(&batch); err != nil {
+			return err
+		}
 	}
-	_, err := f.s.Insert(o)
-	return err
+	return nil
 }
 
 // share lets a user write to a project, unless they own it or have a share
@@ -329,14 +344,12 @@ func (f *finishing) share(project *models.Project, u *user.User) error {
 		return err
 	}
 	f.res.Shares++
-	return nil
+	return models.CriaProjectChanged(f.s, project.ID)
 }
 
-func (f *finishing) assign(taskID int64, u *user.User) error {
-	added, err := models.CriaAssignQuietly(f.s, taskID, u)
-	if added {
-		f.res.Assigned++
-	}
+func (f *finishing) assign(projectID int64, u *user.User, taskIDs []int64) error {
+	added, err := models.CriaAssignQuietly(f.s, projectID, u, taskIDs)
+	f.res.Assigned += added
 	return err
 }
 
@@ -345,43 +358,65 @@ func (f *finishing) created(p *Project) error {
 	if p.Local == nil || p.Local.ID == 0 {
 		return nil
 	}
-	if err := f.remember(&Origin{Kind: kindProject, ForeignID: p.ID, ProjectID: p.Local.ID}); err != nil {
+	if err := f.remember(kindProject, []*Origin{{ForeignID: p.ID, ProjectID: p.Local.ID}}); err != nil {
 		return err
 	}
+
+	// Whoever is found now gets the project. Whoever isn't is remembered
+	// as one of those it was shared with, for when they import themselves.
+	var later []*Origin
 	for _, member := range p.Members {
-		if member == "" {
+		if member == "" || member == f.Me {
 			continue
-		}
-		if err := f.remember(&Origin{Kind: kindMember, ForeignID: p.ID + "/" + member, ProjectID: p.Local.ID}); err != nil {
-			return err
 		}
 		u, err := f.person(member)
 		if err != nil {
 			return err
 		}
-		if u != nil {
-			if err := f.share(p.Local, u); err != nil {
-				return err
-			}
+		if u == nil {
+			later = append(later, &Origin{ForeignID: p.ID + "/" + member, ProjectID: p.Local.ID})
+			continue
+		}
+		if err := f.share(p.Local, u); err != nil {
+			return err
 		}
 	}
+	if err := f.remember(kindMember, later); err != nil {
+		return err
+	}
+
+	origins := make([]*Origin, 0, len(p.Tasks))
+	// The tasks of each person, by what the service calls them.
+	theirs := map[string][]int64{}
+	var order []string
 	for _, t := range p.Tasks {
 		if t.Local == nil || t.Local.ID == 0 {
 			continue
 		}
-		if err := f.remember(&Origin{Kind: kindTask, ForeignID: t.ID, ProjectID: p.Local.ID, TaskID: t.Local.ID}); err != nil {
-			return err
+		origins = append(origins, &Origin{ForeignID: t.ID, ProjectID: p.Local.ID, TaskID: t.Local.ID})
+		if t.Responsible == "" {
+			continue
 		}
-		// Someone the project wasn't shared with can't read it, and
-		// CriaAssignQuietly then leaves them out.
-		u, err := f.person(t.Responsible)
+		if _, seen := theirs[t.Responsible]; !seen {
+			order = append(order, t.Responsible)
+		}
+		theirs[t.Responsible] = append(theirs[t.Responsible], t.Local.ID)
+	}
+	if err := f.remember(kindTask, origins); err != nil {
+		return err
+	}
+	for _, responsible := range order {
+		u, err := f.person(responsible)
 		if err != nil {
 			return err
 		}
-		if u != nil {
-			if err := f.assign(t.Local.ID, u); err != nil {
-				return err
-			}
+		if u == nil {
+			continue
+		}
+		// Someone the project wasn't shared with can't read it, and
+		// CriaAssignQuietly then assigns nothing.
+		if err := f.assign(p.Local.ID, u, theirs[responsible]); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -411,6 +446,11 @@ func (f *finishing) alreadyHere(p *Project) error {
 			return err
 		}
 		if seen {
+			// Once: someone whose share is taken away here since doesn't
+			// get it back by importing again.
+			if _, err := f.s.Where("source = ? AND kind = ? AND foreign_id = ?", f.Source, kindMember, p.ID+"/"+f.Me).Delete(&Origin{}); err != nil {
+				return err
+			}
 			if err := f.share(project, f.importer); err != nil {
 				return err
 			}
@@ -446,29 +486,34 @@ func (f *finishing) alreadyHere(p *Project) error {
 	for _, row := range rows {
 		here[row.ForeignID] = row.TaskID
 	}
+	var changed []int64
 	for _, t := range p.Tasks {
 		taskID, known := here[t.ID]
 		if !known {
 			f.res.LeftOut++
 			continue
 		}
-		if err := f.addTo(taskID, t); err != nil {
+		added, err := f.addTo(project.ID, taskID, t)
+		if err != nil {
 			return err
 		}
+		if added {
+			changed = append(changed, taskID)
+		}
 	}
-	return nil
+	return models.CriaTasksChanged(f.s, project.ID, changed)
 }
 
 // addTo adds this person's side of a task to the task that is here.
-func (f *finishing) addTo(taskID int64, t *Task) error {
-	changed, err := f.addLabels(taskID, t.Labels)
+func (f *finishing) addTo(projectID, taskID int64, t *Task) (changed bool, err error) {
+	changed, err = f.addLabels(taskID, t.Labels)
 	if err != nil {
-		return err
+		return false, err
 	}
 
 	var assignees []int64
 	if err := f.s.Table("task_assignees").Where("task_id = ?", taskID).Cols("user_id").Find(&assignees); err != nil {
-		return err
+		return false, err
 	}
 	theirs := false
 	for _, id := range assignees {
@@ -476,8 +521,8 @@ func (f *finishing) addTo(taskID int64, t *Task) error {
 	}
 	// Whoever was assigned here since the first import stays.
 	if len(assignees) == 0 && f.Me != "" && t.Responsible == f.Me {
-		if err := f.assign(taskID, f.importer); err != nil {
-			return err
+		if err := f.assign(projectID, f.importer, []int64{taskID}); err != nil {
+			return false, err
 		}
 		theirs = true
 	}
@@ -488,14 +533,11 @@ func (f *finishing) addTo(taskID int64, t *Task) error {
 	if theirs || len(assignees) == 0 {
 		added, err := f.addReminders(taskID, t.Reminders)
 		if err != nil {
-			return err
+			return false, err
 		}
 		changed = changed || added
 	}
-	if changed {
-		return models.CriaTaskChanged(f.s, taskID)
-	}
-	return nil
+	return changed, nil
 }
 
 // addLabels puts on a task the labels it has no label of the same title

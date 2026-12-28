@@ -879,13 +879,9 @@ func (m *Migration) Migrate(u *user.User) (err error) {
 	log.Debugf("[Todoist Migration] Done converting data for user %d", u.ID)
 	log.Debugf("[Todoist Migration] Start inserting data for user %d", u.ID)
 
-	err = migration.InsertFromStructureWithFileProvider(fullVikunjaHierachie, u, spool)
+	// cria: with Cria's part in the same transaction: shared projects are shared, and their tasks assigned.
+	err = migration.CriaInsertFromStructure(fullVikunjaHierachie, u, spool, syncResponse.criaAfter(u))
 	if err != nil {
-		return
-	}
-
-	// cria: shared projects are shared, and their tasks assigned.
-	if err = syncResponse.criaAfter(u); err != nil {
 		return
 	}
 

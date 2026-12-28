@@ -27,12 +27,19 @@ Whoever runs Cria needs to turn on the Todoist importer. Create an app in the [T
 
 When several people share projects in Todoist, each of them imports their own account. Shared projects come over shared, and only once.
 
-Before the first import, everyone needs their Cria account, with the same email address as in Todoist.
-
 - **The first person's import** creates each shared project as a list of theirs. Tasks that are theirs in Todoist are assigned to them.
-- **Other people are matched by email**, by the same rule as when you share a list by hand: Cria finds someone by their address only if they allow it. The setting is in the classic app (**More → Classic app**, then **Settings → General**): **Allow other users to add me as a member to teams or projects when they search for my full email**. Whoever is found gets the list shared with them, with write access, and the tasks that are theirs in Todoist assigned to them.
-- **The next person's import** finds the shared lists already there and doesn't create them again. It gives that person access, if they weren't found by email before, and adds their side to the tasks: label names a task doesn't have yet, themselves on a task that is theirs in Todoist and still has no assignee, and their own reminders.
+- **The next person's import** finds the shared lists already there and doesn't create them again. It gives that person access to them, and adds their side to the tasks: label names a task doesn't have yet, themselves on a task that is theirs in Todoist and still has no assignee, and their own reminders.
 - Their private projects come over as lists of their own, as for anyone.
+
+So once everyone has imported, every shared list is there once, shared between the people it was shared between, with each task assigned as in Todoist.
+
+### Finding people by email
+
+On a server that sends email, the first import can go further and find the other people right away, by the email address of their Todoist account. Whoever is found gets the list shared with them, with write access, and the tasks that are theirs assigned to them, before they import anything.
+
+It follows the same rule as when you share a list by hand: Cria finds someone by their address only if they allow it. The setting is in the classic app (**More → Classic app**, then **Settings → General**): **Allow other users to add me as a member to teams or projects when they search for my full email**.
+
+A server without email (`mailer.enabled` off) doesn't do this. It can't confirm that an address is someone's own, so an address there doesn't say who someone is. People get their shared lists by importing their own account.
 
 A few things to know:
 
@@ -40,6 +47,8 @@ A few things to know:
 - A reminder in Cria belongs to the task, and everyone who follows the task gets it. So the next person's reminders are only added to tasks that are theirs or nobody's.
 - A task added to a shared project in Todoist after the first import isn't brought by the next one. Import one right after the other.
 - Importing the same account twice still creates its private projects twice. Shared ones stay single.
+- Access that an import gave is given once. If the list's owner takes it away again, importing again doesn't bring it back.
+- If the shared part of an import fails, nothing of that import is saved, and it can be tried again.
 - The server's log has one line for each import with what it did, in numbers: how many lists it shared, tasks it assigned, people it couldn't find and tasks it left out.
 
 ## Doing the big switch

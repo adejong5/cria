@@ -195,5 +195,5 @@ func TestCriaSharedNothing(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(`{"projects": [{"id": "p", "name": "P", "shared": true}], "items": [{"id": "i", "project_id": "p", "content": "T"}]}`), plain))
 	_, err = convertTodoistToVikunja(plain, map[string]*doneItem{}, nil, "")
 	require.NoError(t, err)
-	require.NoError(t, plain.criaAfter(nil))
+	assert.Nil(t, plain.criaAfter(nil))
 }

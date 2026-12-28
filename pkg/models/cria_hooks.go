@@ -462,42 +462,99 @@ func criaOverdueTimeFallsIn(now time.Time, tz *time.Location, at string) bool {
 	return !due.Before(now) && due.Before(now.Add(time.Minute))
 }
 
-// CriaAssignQuietly makes a user an assignee of a task without telling
-// anyone: no event, so no notification and no invitation. For an import,
-// which assigns many tasks at once to people who already had them elsewhere.
-// It follows upstream's addNewAssigneeByID in what it checks and writes: the
-// user can read the task's project, gets the row and the implicit
-// subscription, and the task counts as changed. added is false, without an
-// error, when the user can't read the project or is an assignee already.
-func CriaAssignQuietly(s *xorm.Session, taskID int64, u *user.User) (added bool, err error) {
-	task, err := GetTaskByIDSimple(s, taskID)
-	if err != nil {
-		return false, err
+// CriaAssignQuietly makes a user an assignee of tasks of one project without
+// telling anyone: no event, so no notification and no invitation. For an
+// import, which assigns many tasks at once to people who already had them
+// elsewhere. It follows upstream's addNewAssigneeByID in what it checks and
+// writes: the user can read the project, gets the rows and the implicit
+// subscriptions, and the tasks and the project count as changed. Tasks that
+// are not in the project, or that the user is an assignee of already, are
+// left alone. added counts the rest; it is zero, without an error, when the
+// user can't read the project.
+func CriaAssignQuietly(s *xorm.Session, projectID int64, u *user.User, taskIDs []int64) (added int, err error) {
+	if len(taskIDs) == 0 {
+		return 0, nil
 	}
-	project, err := GetProjectSimpleByID(s, task.ProjectID)
+	project, err := GetProjectSimpleByID(s, projectID)
 	if err != nil {
-		return false, err
+		return 0, err
 	}
 	canRead, _, err := project.CanRead(s, u)
 	if err != nil || !canRead {
-		return false, err
+		return 0, err
 	}
-	exists, err := s.Where("task_id = ? AND user_id = ?", taskID, u.ID).Exist(&TaskAssginee{})
-	if err != nil || exists {
-		return false, err
+
+	var assign []int64
+	for _, some := range criaChunks(taskIDs) {
+		var inProject []int64
+		if err := s.Table("tasks").Where("project_id = ? AND deleted_at IS NULL", projectID).In("id", some).Cols("id").Find(&inProject); err != nil {
+			return 0, err
+		}
+		var has []int64
+		if err := s.Table("task_assignees").Where("user_id = ?", u.ID).In("task_id", some).Cols("task_id").Find(&has); err != nil {
+			return 0, err
+		}
+		already := make(map[int64]bool, len(has))
+		for _, id := range has {
+			already[id] = true
+		}
+		for _, id := range inProject {
+			if !already[id] {
+				already[id] = true
+				assign = append(assign, id)
+			}
+		}
 	}
-	if _, err := s.Insert(&TaskAssginee{TaskID: taskID, UserID: u.ID}); err != nil {
-		return false, err
+	for _, some := range criaChunks(assign) {
+		rows := make([]*TaskAssginee, 0, len(some))
+		for _, id := range some {
+			rows = append(rows, &TaskAssginee{TaskID: id, UserID: u.ID})
+		}
+		if _, err := s.Insert(&rows); err != nil {
+			return 0, err
+		}
 	}
-	if err := subscribeUserImplicitly(s, SubscriptionEntityTask, taskID, u); err != nil {
-		return false, err
+	for _, id := range assign {
+		if err := subscribeUserImplicitly(s, SubscriptionEntityTask, id, u); err != nil {
+			return 0, err
+		}
 	}
-	return true, updateTaskLastUpdated(s, &task)
+	return len(assign), CriaTasksChanged(s, projectID, assign)
 }
 
-// CriaTaskChanged marks a task as changed now, for code that wrote rows of
-// the task itself (a label, a reminder) without an event: what reads tasks
-// by when they changed, like CalDAV, then sees it.
-func CriaTaskChanged(s *xorm.Session, taskID int64) error {
-	return updateTaskLastUpdated(s, &Task{ID: taskID})
+// CriaTasksChanged marks tasks of a project, and the project, as changed
+// now, as upstream's touchTaskAndProject does for one task. For code that
+// wrote rows of the tasks themselves (an assignee, a label, a reminder)
+// without an event: what reads by when things changed, like CalDAV, then
+// sees it.
+func CriaTasksChanged(s *xorm.Session, projectID int64, taskIDs []int64) error {
+	if len(taskIDs) == 0 {
+		return nil
+	}
+	for _, some := range criaChunks(taskIDs) {
+		if _, err := s.In("id", some).Cols("updated").Update(&Task{}); err != nil {
+			return err
+		}
+	}
+	return CriaProjectChanged(s, projectID)
+}
+
+// CriaProjectChanged marks a project as changed now, as upstream does when
+// it is shared with someone.
+func CriaProjectChanged(s *xorm.Session, projectID int64) error {
+	return updateProjectLastUpdated(s, &Project{ID: projectID})
+}
+
+// criaChunks cuts ids into pieces small enough for one statement's
+// parameters on every supported database.
+func criaChunks(ids []int64) [][]int64 {
+	const size = 500
+	var chunks [][]int64
+	for len(ids) > size {
+		chunks, ids = append(chunks, ids[:size]), ids[size:]
+	}
+	if len(ids) > 0 {
+		chunks = append(chunks, ids)
+	}
+	return chunks
 }

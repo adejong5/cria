@@ -22,6 +22,8 @@ import (
 	"code.vikunja.io/api/pkg/db"
 	"code.vikunja.io/api/pkg/models"
 	"code.vikunja.io/api/pkg/user"
+
+	"xorm.io/xorm"
 )
 
 // Cria's part of the Todoist import: a household's shared projects come
@@ -275,12 +277,15 @@ func (c *criaImport) task(i *item, into *models.TaskWithComments) {
 	project.Tasks = append(project.Tasks, &imported.Task{ID: i.ID, Responsible: i.ResponsibleUID, Local: &into.Task})
 }
 
-// criaAfter runs when upstream has saved what it converted: the created
-// projects and tasks have their ids.
-func (s *sync) criaAfter(u *user.User) error {
+// criaAfter is what runs in the import's transaction when upstream has
+// created what it converted: the projects and tasks have their ids. Nil
+// when Cria does nothing with this import.
+func (s *sync) criaAfter(u *user.User) func(tx *xorm.Session) error {
 	if s.cria == nil {
 		return nil
 	}
-	_, err := s.cria.plan.Finish(u.ID)
-	return err
+	return func(tx *xorm.Session) error {
+		_, err := s.cria.plan.Finish(tx, u.ID)
+		return err
+	}
 }

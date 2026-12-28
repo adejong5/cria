@@ -17,9 +17,11 @@
 package imported_test
 
 import (
+	"sort"
 	"testing"
 	"time"
 
+	"code.vikunja.io/api/pkg/config"
 	"code.vikunja.io/api/pkg/cria/criatest"
 	"code.vikunja.io/api/pkg/cria/imported"
 	"code.vikunja.io/api/pkg/db"
@@ -31,6 +33,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"xorm.io/xorm"
 )
 
 func TestMain(m *testing.M) { criatest.Main(m) }
@@ -48,21 +51,27 @@ func setup(t *testing.T) {
 	events.ClearDispatchedEvents()
 }
 
-// findable lets users be found by their email address, or not.
-func findable(t *testing.T, on bool, userIDs ...int64) {
+// findable lets users be found by their email address.
+func findable(t *testing.T, userIDs ...int64) {
 	t.Helper()
 	s := db.NewSession()
 	defer s.Close()
-	_, err := s.In("id", userIDs).Cols("discoverable_by_email").Update(&user.User{DiscoverableByEmail: on})
+	_, err := s.In("id", userIDs).Cols("discoverable_by_email").Update(&user.User{DiscoverableByEmail: true})
 	require.NoError(t, err)
 	require.NoError(t, s.Commit())
 }
 
-// household is what the first person imports: a shared list of three tasks,
-// one for each of two people and one for nobody, as upstream's importer
-// would have created it.
-func household(t *testing.T) *imported.Import {
+// confirmed makes the server one that confirms email addresses.
+func confirmed(t *testing.T) {
 	t.Helper()
+	old := config.MailerEnabled.GetBool()
+	config.MailerEnabled.Set(true)
+	t.Cleanup(func() { config.MailerEnabled.Set(old) })
+}
+
+// household is what the first person imports: a shared list of three tasks,
+// one for each of two people and one for nobody.
+func household() (*imported.Import, []*models.ProjectWithTasksAndBuckets) {
 	list := &models.ProjectWithTasksAndBuckets{
 		Project: models.Project{Title: "Household"},
 		Tasks: []*models.TaskWithComments{
@@ -71,9 +80,6 @@ func household(t *testing.T) *imported.Import {
 			{Task: models.Task{Title: "Nobody's"}},
 		},
 	}
-	require.NoError(t, migration.InsertFromStructure([]*models.ProjectWithTasksAndBuckets{list}, &user.User{ID: first}))
-	require.NotZero(t, list.Tasks[1].ID, "the import puts the new ids into what it was given")
-
 	return &imported.Import{
 		Source: "service",
 		Me:     "a",
@@ -88,7 +94,31 @@ func household(t *testing.T) *imported.Import {
 				{ID: "t3", Local: &list.Tasks[2].Task},
 			},
 		}},
+	}, []*models.ProjectWithTasksAndBuckets{list}
+}
+
+// run imports as upstream's importer does, with the shared part in the
+// import's transaction.
+func run(t *testing.T, plan *imported.Import, created []*models.ProjectWithTasksAndBuckets, importer int64) imported.Result {
+	t.Helper()
+	var res imported.Result
+	require.NoError(t, migration.CriaInsertFromStructure(created, &user.User{ID: importer}, nil, func(s *xorm.Session) (err error) {
+		res, err = plan.Finish(s, importer)
+		return err
+	}))
+	return res
+}
+
+// imports is the first person's import, done.
+func imports(t *testing.T, change ...func(plan *imported.Import)) (*imported.Project, imported.Result) {
+	t.Helper()
+	plan, created := household()
+	for _, c := range change {
+		c(plan)
 	}
+	res := run(t, plan, created, first)
+	require.NotZero(t, plan.New[0].Tasks[1].Local.ID, "the import puts the new ids into what it was given")
+	return plan.New[0], res
 }
 
 func assignees(t *testing.T, taskID int64) []int64 {
@@ -106,7 +136,9 @@ func labels(t *testing.T, taskID int64) []string {
 	defer s.Close()
 	titles := []string{}
 	require.NoError(t, s.Table("labels").Join("INNER", "label_tasks", "label_tasks.label_id = labels.id").
-		Where("label_tasks.task_id = ?", taskID).Cols("labels.title").OrderBy("labels.title").Find(&titles))
+		Where("label_tasks.task_id = ?", taskID).Cols("labels.title").Find(&titles))
+	// Sorted here: databases order letters of two sizes differently.
+	sort.Strings(titles)
 	return titles
 }
 
@@ -131,14 +163,12 @@ func canWrite(t *testing.T, projectID, userID int64) bool {
 func TestFirstImport(t *testing.T) {
 	t.Run("shares the list and assigns its tasks, by email", func(t *testing.T) {
 		setup(t)
-		findable(t, true, second)
-		plan := household(t)
-		events.ClearDispatchedEvents()
+		confirmed(t)
+		findable(t, second)
+		before := time.Now().Add(-time.Second)
 
-		res, err := plan.Finish(first)
-		require.NoError(t, err)
+		list, res := imports(t)
 
-		list := plan.New[0]
 		assert.True(t, canWrite(t, list.Local.ID, second), "found by an address written in other letters")
 		assert.Equal(t, []int64{first}, assignees(t, list.Tasks[0].Local.ID))
 		assert.Equal(t, []int64{second}, assignees(t, list.Tasks[1].Local.ID))
@@ -158,55 +188,66 @@ func TestFirstImport(t *testing.T) {
 		elsewhere, err := imported.Here(s, "another", []string{"p1"})
 		require.NoError(t, err)
 		assert.Empty(t, elsewhere)
+
+		// Who follows a task they are assigned, as when assigned by hand.
+		follows, err := s.Where("entity_type = ? AND entity_id = ? AND user_id = ?", models.SubscriptionEntityTask, list.Tasks[1].Local.ID, second).Exist(&models.Subscription{})
+		require.NoError(t, err)
+		assert.True(t, follows)
+		project, err := models.GetProjectSimpleByID(s, list.Local.ID)
+		require.NoError(t, err)
+		assert.True(t, project.Updated.After(before), "the list counts as changed")
 	})
 
-	t.Run("finds nobody who doesn't let themselves be found by email", func(t *testing.T) {
+	t.Run("finds nobody by email on a server that doesn't confirm addresses", func(t *testing.T) {
 		setup(t)
-		plan := household(t)
+		findable(t, second)
 
-		res, err := plan.Finish(first)
-		require.NoError(t, err)
+		list, res := imports(t)
 
-		list := plan.New[0]
 		assert.False(t, canWrite(t, list.Local.ID, second))
 		assert.Empty(t, assignees(t, list.Tasks[1].Local.ID))
 		assert.Equal(t, []int64{first}, assignees(t, list.Tasks[0].Local.ID), "the person who imports needs no finding")
 		assert.Equal(t, imported.Result{Assigned: 1, Unmatched: 2}, res)
 	})
 
+	t.Run("finds nobody who doesn't let themselves be found by email", func(t *testing.T) {
+		setup(t)
+		confirmed(t)
+
+		list, res := imports(t)
+
+		assert.False(t, canWrite(t, list.Local.ID, second))
+		assert.Empty(t, assignees(t, list.Tasks[1].Local.ID))
+		assert.Equal(t, imported.Result{Assigned: 1, Unmatched: 2}, res)
+	})
+
 	t.Run("doesn't take an address for a username", func(t *testing.T) {
 		setup(t)
+		confirmed(t)
 		s := db.NewSession()
 		_, err := s.ID(third).Cols("username").Update(&user.User{Username: "user2@example.com"})
 		require.NoError(t, err)
 		require.NoError(t, s.Commit())
 		s.Close()
-		plan := household(t)
 
-		_, err = plan.Finish(first)
-		require.NoError(t, err)
-		assert.False(t, canWrite(t, plan.New[0].Local.ID, third))
-		assert.Empty(t, assignees(t, plan.New[0].Tasks[1].Local.ID))
+		list, _ := imports(t)
+		assert.False(t, canWrite(t, list.Local.ID, third))
+		assert.Empty(t, assignees(t, list.Tasks[1].Local.ID))
 	})
 
 	t.Run("doesn't assign someone the list isn't shared with", func(t *testing.T) {
 		setup(t)
-		findable(t, true, second, third)
-		plan := household(t)
-		plan.New[0].Tasks[2].Responsible = "c"
+		confirmed(t)
+		findable(t, second, third)
 
-		_, err := plan.Finish(first)
-		require.NoError(t, err)
-		assert.False(t, canWrite(t, plan.New[0].Local.ID, third))
-		assert.Empty(t, assignees(t, plan.New[0].Tasks[2].Local.ID))
+		list, _ := imports(t, func(plan *imported.Import) { plan.New[0].Tasks[2].Responsible = "c" })
+		assert.False(t, canWrite(t, list.Local.ID, third))
+		assert.Empty(t, assignees(t, list.Tasks[2].Local.ID))
 	})
 
 	t.Run("takes a list in the trash for gone", func(t *testing.T) {
 		setup(t)
-		plan := household(t)
-		_, err := plan.Finish(first)
-		require.NoError(t, err)
-		list := plan.New[0]
+		list, _ := imports(t)
 
 		s := db.NewSession()
 		require.NoError(t, (&models.Project{ID: list.Local.ID}).Delete(s, &user.User{ID: first}))
@@ -219,6 +260,38 @@ func TestFirstImport(t *testing.T) {
 		require.NoError(t, err)
 		assert.Empty(t, here)
 	})
+
+	t.Run("saves nothing of an import whose shared part fails", func(t *testing.T) {
+		setup(t)
+		count := func() int64 {
+			s := db.NewReadSession()
+			defer s.Close()
+			n, err := s.Where("title = ?", "Household").Count(&models.Project{})
+			require.NoError(t, err)
+			return n
+		}
+		plan, created := household()
+		err := migration.CriaInsertFromStructure(created, &user.User{ID: first}, nil, func(s *xorm.Session) error {
+			if _, err := plan.Finish(s, first); err != nil {
+				return err
+			}
+			return assert.AnError
+		})
+		require.ErrorIs(t, err, assert.AnError)
+		assert.Zero(t, count(), "so that trying again doesn't make the list twice")
+
+		s := db.NewReadSession()
+		defer s.Close()
+		here, err := imported.Here(s, "service", []string{"p1"})
+		require.NoError(t, err)
+		assert.Empty(t, here)
+	})
+}
+
+// add is the next person's import of what is here already.
+func add(t *testing.T, plan *imported.Import, importer int64) imported.Result {
+	t.Helper()
+	return run(t, plan, nil, importer)
 }
 
 // again is what the second person's import finds of the same list: their
@@ -245,16 +318,12 @@ func again(listID int64) *imported.Import {
 func TestSecondImport(t *testing.T) {
 	t.Run("lets the person in and adds their side", func(t *testing.T) {
 		setup(t)
-		first1 := household(t)
-		_, err := first1.Finish(first)
-		require.NoError(t, err)
-		list := first1.New[0]
+		list, _ := imports(t)
 		mine, theirs, nobodys := list.Tasks[0].Local.ID, list.Tasks[1].Local.ID, list.Tasks[2].Local.ID
 		require.False(t, canWrite(t, list.Local.ID, second), "not found by email the first time")
 		events.ClearDispatchedEvents()
 
-		res, err := again(list.Local.ID).Finish(second)
-		require.NoError(t, err)
+		res := add(t, again(list.Local.ID), second)
 
 		assert.True(t, canWrite(t, list.Local.ID, second))
 		assert.Equal(t, []int64{first}, assignees(t, mine))
@@ -281,50 +350,68 @@ func TestSecondImport(t *testing.T) {
 
 	t.Run("adds nothing twice", func(t *testing.T) {
 		setup(t)
-		plan := household(t)
-		_, err := plan.Finish(first)
-		require.NoError(t, err)
-		listID := plan.New[0].Local.ID
-		_, err = again(listID).Finish(second)
-		require.NoError(t, err)
+		list, _ := imports(t)
+		add(t, again(list.Local.ID), second)
 
-		res, err := again(listID).Finish(second)
-		require.NoError(t, err)
+		res := add(t, again(list.Local.ID), second)
 		assert.Equal(t, imported.Result{LeftOut: 1}, res)
 	})
 
-	t.Run("keeps who was assigned here since", func(t *testing.T) {
+	t.Run("doesn't give back a share that was taken away", func(t *testing.T) {
 		setup(t)
-		plan := household(t)
-		plan.Me = "" // the first import assigns nobody
-		plan.New[0].Members = []string{"b", "c"}
-		_, err := plan.Finish(first)
-		require.NoError(t, err)
-		list := plan.New[0]
-		theirs := list.Tasks[1].Local.ID
+		list, _ := imports(t)
+		add(t, again(list.Local.ID), second)
 		s := db.NewSession()
-		_, err = models.CriaAssignQuietly(s, theirs, &user.User{ID: first})
+		_, err := s.Where("project_id = ? AND user_id = ?", list.Local.ID, second).Delete(&models.ProjectUser{})
+		require.NoError(t, err)
+		require.NoError(t, s.Commit())
+		s.Close()
+		require.False(t, canWrite(t, list.Local.ID, second))
+
+		res := add(t, again(list.Local.ID), second)
+		assert.False(t, canWrite(t, list.Local.ID, second))
+		assert.Equal(t, imported.Result{LeftOut: 4}, res)
+	})
+
+	t.Run("doesn't let in someone the first import gave the list by email, when that was taken away", func(t *testing.T) {
+		setup(t)
+		confirmed(t)
+		findable(t, second)
+		list, _ := imports(t)
+		require.True(t, canWrite(t, list.Local.ID, second))
+		s := db.NewSession()
+		_, err := s.Where("project_id = ? AND user_id = ?", list.Local.ID, second).Delete(&models.ProjectUser{})
 		require.NoError(t, err)
 		require.NoError(t, s.Commit())
 		s.Close()
 
-		_, err = again(list.Local.ID).Finish(second)
+		add(t, again(list.Local.ID), second)
+		assert.False(t, canWrite(t, list.Local.ID, second))
+	})
+
+	t.Run("keeps who was assigned here since", func(t *testing.T) {
+		setup(t)
+		list, _ := imports(t)
+		theirs := list.Tasks[1].Local.ID
+		s := db.NewSession()
+		added, err := models.CriaAssignQuietly(s, list.Local.ID, &user.User{ID: first}, []int64{theirs})
 		require.NoError(t, err)
+		require.Equal(t, 1, added)
+		require.NoError(t, s.Commit())
+		s.Close()
+
+		add(t, again(list.Local.ID), second)
 		assert.Equal(t, []int64{first}, assignees(t, theirs))
 		assert.Zero(t, reminders(t, theirs))
 	})
 
 	t.Run("lets in nobody the first import didn't see", func(t *testing.T) {
 		setup(t)
-		plan := household(t)
-		_, err := plan.Finish(first)
-		require.NoError(t, err)
-		list := plan.New[0]
+		list, _ := imports(t)
 
 		stranger := again(list.Local.ID)
 		stranger.Me = "c"
-		res, err := stranger.Finish(third)
-		require.NoError(t, err)
+		res := add(t, stranger, third)
 
 		assert.False(t, canWrite(t, list.Local.ID, third))
 		assert.Empty(t, labels(t, list.Tasks[1].Local.ID))
@@ -333,19 +420,15 @@ func TestSecondImport(t *testing.T) {
 
 	t.Run("leaves a task alone that was moved to another list", func(t *testing.T) {
 		setup(t)
-		plan := household(t)
-		_, err := plan.Finish(first)
-		require.NoError(t, err)
-		list := plan.New[0]
+		list, _ := imports(t)
 		theirs := list.Tasks[1].Local.ID
 		s := db.NewSession()
-		_, err = s.ID(theirs).Cols("project_id", "index").Update(&models.Task{ProjectID: 1, Index: 9000})
+		_, err := s.ID(theirs).Cols("project_id", "index").Update(&models.Task{ProjectID: 1, Index: 9000})
 		require.NoError(t, err)
 		require.NoError(t, s.Commit())
 		s.Close()
 
-		_, err = again(list.Local.ID).Finish(second)
-		require.NoError(t, err)
+		add(t, again(list.Local.ID), second)
 		assert.Empty(t, labels(t, theirs))
 		assert.Empty(t, assignees(t, theirs))
 	})

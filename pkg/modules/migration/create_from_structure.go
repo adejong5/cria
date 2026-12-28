@@ -60,7 +60,8 @@ func InsertFromStructureWithFileProvider(str []*models.ProjectWithTasksAndBucket
 	return insertFromStructureWithFileProvider(str, u, provider)
 }
 
-func insertFromStructureWithFileProvider(str []*models.ProjectWithTasksAndBuckets, u *user.User, provider FileProvider) (err error) {
+// cria: criaThen is what Cria adds in the import's transaction (cria_then.go).
+func insertFromStructureWithFileProvider(str []*models.ProjectWithTasksAndBuckets, u *user.User, provider FileProvider, criaThen ...func(s *xorm.Session) error) (err error) {
 	if err := CheckItemLimit(str); err != nil {
 		return err
 	}
@@ -90,6 +91,11 @@ func insertFromStructureWithFileProvider(str []*models.ProjectWithTasksAndBucket
 	err = insertFromStructure(s, str, importer, provider, createdFiles)
 	if err != nil {
 		log.Errorf("[creating structure] Error while creating structure: %s", err.Error())
+		return err
+	}
+
+	// cria: before the commit, so that the import is saved with it or not at all.
+	if err = criaRunThen(s, criaThen); err != nil {
 		return err
 	}
 
