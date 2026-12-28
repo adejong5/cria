@@ -489,6 +489,23 @@ func TestSecondImport(t *testing.T) {
 		assert.Equal(t, int64(2), n, "another colour is another label")
 	})
 
+	t.Run("lets the person in when the first person's account is disabled since", func(t *testing.T) {
+		setup(t)
+		list, _ := imports(t)
+		s := db.NewSession()
+		_, err := s.ID(first).Cols("status").Update(&user.User{Status: user.StatusDisabled})
+		require.NoError(t, err)
+		require.NoError(t, s.Commit())
+		s.Close()
+		events.ClearDispatchedEvents()
+
+		res := add(t, again(list.Local.ID))
+		assert.Equal(t, 1, res.Shares)
+		shares := events.GetDispatchedEvents((&models.ProjectSharedWithUserEvent{}).Name())
+		require.Len(t, shares, 1)
+		assert.Equal(t, first, shares[0].(*models.ProjectSharedWithUserEvent).Doer.ID)
+	})
+
 	t.Run("brings a list again that went to the trash, and remembers the new one", func(t *testing.T) {
 		setup(t)
 		list, _ := imports(t)
@@ -603,22 +620,34 @@ func TestSecondImport(t *testing.T) {
 		refused(t, again(list.Local.ID), second)
 		assert.False(t, canWrite(t, deeper.ID, second))
 
-		// Lists that were shared with them too are no obstacle, nor is one
-		// they write to already.
+		// The list below was shared with them too, and the one under it is
+		// one they write to already. That is no obstacle, if the service
+		// still names the list below to them.
 		s = db.NewSession()
-		_, err := s.Insert(&imported.Origin{Source: "service", Kind: "member", ForeignID: "p8/b", ProjectID: private.ID, UserID: first})
+		_, err := s.Insert(&imported.Origin{Source: "service", Kind: "project", ForeignID: "p8", ProjectID: private.ID, UserID: first})
+		require.NoError(t, err)
+		_, err = s.Insert(&imported.Origin{Source: "service", Kind: "member", ForeignID: "p8/b", ProjectID: private.ID, UserID: first})
 		require.NoError(t, err)
 		_, err = s.Insert(&models.ProjectUser{ProjectID: deeper.ID, UserID: second, Permission: models.PermissionWrite})
 		require.NoError(t, err)
 		require.NoError(t, s.Commit())
 		s.Close()
 
+		// Taken out of it there since: the record alone doesn't count.
 		found, apart = here(t, "service", second, "b", "p1")
-		assert.Equal(t, map[string]int64{"p1": list.Local.ID}, found)
+		assert.Empty(t, found)
+		assert.Equal(t, map[string]bool{"p1": true}, apart)
+		refused(t, again(list.Local.ID), second)
+
+		found, apart = here(t, "service", second, "b", "p1", "p8")
+		assert.Equal(t, map[string]int64{"p1": list.Local.ID, "p8": private.ID}, found)
 		assert.Empty(t, apart)
-		res := add(t, again(list.Local.ID))
-		assert.Equal(t, 1, res.Shares)
+		both := again(list.Local.ID)
+		both.Here = append(both.Here, &imported.Project{ID: "p8", LocalID: private.ID})
+		res := add(t, both)
+		assert.Equal(t, 2, res.Shares, "each by a record of its own")
 		assert.True(t, canWrite(t, list.Local.ID, second))
+		db.AssertMissing(t, "cria_import_origins", map[string]interface{}{"kind": "member", "foreign_id": "p8/b"})
 	})
 
 	t.Run("doesn't open a list below that is in the trash", func(t *testing.T) {

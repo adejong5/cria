@@ -50,9 +50,7 @@ var ErrChanged = errors.New("a shared list changed while it was imported: nothin
 // again. me is what the service calls the person.
 func SharedProjectsFor(s *xorm.Session, source string, foreignIDs []string, importerID int64, me string) (here map[string]int64, apart map[string]bool, err error) {
 	here, apart = map[string]int64{}, map[string]bool{}
-	now := time.Now()
-	// All the person may do: read once, and only when a project is here.
-	var access *models.CriaUserAccess
+	local := map[string]int64{}
 	for _, chunk := range models.CriaChunks(foreignIDs) {
 		var rows []*Origin
 		err := s.Where(builder.And(
@@ -63,28 +61,27 @@ func SharedProjectsFor(s *xorm.Session, source string, foreignIDs []string, impo
 		if err != nil {
 			return nil, nil, fmt.Errorf("finding which shared projects are here: %w", err)
 		}
-		if len(rows) == 0 {
-			continue
-		}
-		if access == nil {
-			if access, err = models.CriaUserAccessOf(s, importerID); err != nil {
-				return nil, nil, fmt.Errorf("reading what user %d may do: %w", importerID, err)
-			}
-		}
-		local := make(map[string]int64, len(rows))
 		for _, row := range rows {
 			local[row.ForeignID] = row.ProjectID
 		}
-		standings, err := standingsOf(s, source, me, access, local, now)
-		if err != nil {
-			return nil, nil, fmt.Errorf("where user %d stands with the shared projects that are here: %w", importerID, err)
-		}
-		for foreignID, standing := range standings {
-			if standing.mayJoin() {
-				here[foreignID] = standing.access.Project.ID
-			} else {
-				apart[foreignID] = true
-			}
+	}
+	// Nothing more is read when none is here.
+	if len(local) == 0 {
+		return here, apart, nil
+	}
+	access, err := models.CriaUserAccessOf(s, importerID)
+	if err != nil {
+		return nil, nil, fmt.Errorf("reading what user %d may do: %w", importerID, err)
+	}
+	standings, err := standingsOf(s, source, me, access, local, time.Now())
+	if err != nil {
+		return nil, nil, fmt.Errorf("where user %d stands with the shared projects that are here: %w", importerID, err)
+	}
+	for foreignID, standing := range standings {
+		if standing.mayJoin() {
+			here[foreignID] = standing.access.Project.ID
+		} else {
+			apart[foreignID] = true
 		}
 	}
 	return here, apart, nil
@@ -117,8 +114,8 @@ func (st *standing) mayJoin() bool {
 //
 // Access to a project is access to all below it. So a record lets someone
 // into a project only if it has nothing below that they wouldn't get on
-// their own: each project below is one they write to already, or one they
-// are remembered in as well. A private list its owner moved under a shared
+// their own: each project below is one they write to already, or one this
+// import lets them into as well, by a record of its own that it uses up. A private list its owner moved under a shared
 // one stays private.
 func standingsOf(s *xorm.Session, source, me string, access *models.CriaUserAccess, local map[string]int64, now time.Time) (map[string]*standing, error) {
 	ids := make([]int64, 0, len(local))
@@ -155,7 +152,7 @@ func standingsOf(s *xorm.Session, source, me string, access *models.CriaUserAcce
 			}
 		}
 	}
-	closed, err := closedBelow(s, source, me, access, roots, now)
+	closed, err := closedBelow(s, source, me, access, roots, local, now)
 	if err != nil {
 		return nil, err
 	}
@@ -168,8 +165,10 @@ func standingsOf(s *xorm.Session, source, me string, access *models.CriaUserAcce
 }
 
 // closedBelow tells which of the projects have a project below them that
-// the person neither writes to in their own right nor is remembered in.
-func closedBelow(s *xorm.Session, source, me string, access *models.CriaUserAccess, roots []int64, now time.Time) (map[int64]bool, error) {
+// the import doesn't join as well: one the person neither writes to in
+// their own right nor is let into by this import. local has the shared
+// projects the service names to the person now, with their ids here.
+func closedBelow(s *xorm.Session, source, me string, access *models.CriaUserAccess, roots []int64, local map[string]int64, now time.Time) (map[int64]bool, error) {
 	closed := map[int64]bool{}
 	// Each project below, to the roots it is below. Upstream keeps every
 	// project's ancestors, itself among them at depth 0.
@@ -204,16 +203,27 @@ func closedBelow(s *xorm.Session, source, me string, access *models.CriaUserAcce
 			return nil, err
 		}
 		for _, record := range records {
-			if strings.HasSuffix(record.ForeignID, "/"+me) && record.fresh(now) {
+			// Both sides say so, as for the project itself: the first
+			// import saw the person in it, and the service names it to
+			// them now, as this project.
+			foreignID, theirs := strings.CutSuffix(record.ForeignID, "/"+me)
+			if theirs && record.fresh(now) && local[foreignID] == record.ProjectID {
 				remembered[record.ProjectID] = true
 			}
 		}
 	}
 	for id, above := range under {
-		// A project in the trash has no access to read, and counts as one
-		// the person doesn't write to.
-		if projectAccess := accesses[id]; remembered[id] || (projectAccess != nil && hasWriteAccess(projectAccess)) {
-			continue
+		// The rule of standing.mayJoin, so that a project below is open
+		// exactly when the import joins it too, and uses its record up. A
+		// project in the trash has no access to read, and is closed.
+		if projectAccess := accesses[id]; projectAccess != nil {
+			open := hasWriteAccess(projectAccess)
+			if !projectAccess.Has {
+				open = remembered[id]
+			}
+			if open {
+				continue
+			}
 		}
 		for _, root := range above {
 			closed[root] = true

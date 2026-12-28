@@ -272,11 +272,10 @@ func (i *Import) Finish(s *xorm.Session, importerID int64) (Result, error) {
 func (f *finishing) takeTurns(local map[string]int64) error {
 	ids := make([]int64, 0, len(local))
 	for _, id := range local {
-		if !slices.Contains(ids, id) {
-			ids = append(ids, id)
-		}
+		ids = append(ids, id)
 	}
 	slices.Sort(ids)
+	ids = slices.Compact(ids)
 	for _, id := range ids {
 		if err := cria.LockProject(f.s, id); err != nil {
 			// Gone, or in the trash, since the import began.
@@ -369,13 +368,19 @@ func (f *finishing) share(project *models.Project, u *user.User, by int64) (bool
 	if _, err := f.s.Insert(&models.ProjectUser{ProjectID: project.ID, UserID: u.ID, Permission: models.PermissionWrite}); err != nil {
 		return false, err
 	}
-	doer, err := user.GetUserByID(f.s, by)
-	if user.IsErrUserDoesNotExist(err) && by != project.OwnerID {
-		by = project.OwnerID
-		doer, err = user.GetUserByID(f.s, by)
-	}
-	if err != nil {
-		return false, fmt.Errorf("reading user %d, who shared the project: %w", by, err)
+	// Read as it is: an account that is disabled or locked since still
+	// shared the project.
+	doer := &user.User{}
+	for _, id := range []int64{by, project.OwnerID} {
+		found, err := f.s.ID(id).Get(doer)
+		if err != nil {
+			return false, fmt.Errorf("reading user %d, who shared the project: %w", id, err)
+		}
+		if found {
+			by = id
+			break
+		}
+		doer = &user.User{}
 	}
 	f.res.Shares++
 	events.DispatchOnCommit(f.s, &models.ProjectSharedWithUserEvent{Project: project, User: u, Doer: doer})
