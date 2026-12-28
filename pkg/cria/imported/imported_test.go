@@ -598,6 +598,23 @@ func TestSecondImport(t *testing.T) {
 		assert.True(t, canWrite(t, list.Local.ID, second))
 	})
 
+	t.Run("doesn't open a list below that is in the trash", func(t *testing.T) {
+		setup(t)
+		list, _ := imports(t)
+		s := db.NewSession()
+		private := &models.Project{Title: "Private", ParentProjectID: &list.Local.ID}
+		require.NoError(t, private.Create(s, &user.User{ID: first}))
+		require.NoError(t, (&models.Project{ID: private.ID}).Delete(s, &user.User{ID: first}))
+		require.NoError(t, s.Commit())
+		s.Close()
+
+		// Restored, it would be below the shared list again.
+		found, apart := here(t, "service", second, "b", "p1")
+		assert.Empty(t, found)
+		assert.Equal(t, map[string]bool{"p1": true}, apart)
+		refused(t, again(list.Local.ID), second)
+	})
+
 	t.Run("doesn't take an instance admin for one of a list's people", func(t *testing.T) {
 		setup(t)
 		list, _ := imports(t)

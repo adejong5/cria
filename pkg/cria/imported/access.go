@@ -132,12 +132,12 @@ func standingsOf(s *xorm.Session, source, me string, access *models.CriaUserAcce
 	standings := make(map[string]*standing, len(local))
 	var ask []string
 	for foreignID, id := range local {
-		access := accesses[id]
-		if access == nil {
+		projectAccess := accesses[id]
+		if projectAccess == nil {
 			continue
 		}
-		standings[foreignID] = &standing{access: access}
-		if !access.Has && me != "" {
+		standings[foreignID] = &standing{access: projectAccess}
+		if !projectAccess.Has && me != "" {
 			ask = append(ask, foreignID+"/"+me)
 		}
 	}
@@ -176,7 +176,8 @@ func closedBelow(s *xorm.Session, source, me string, access *models.CriaUserAcce
 	under := map[int64][]int64{}
 	for _, chunk := range models.CriaChunks(roots) {
 		var below []*models.ProjectAncestor
-		err := s.In("ancestor_id", chunk).And("depth > 0").And(builder.In("project_id", liveProjects())).Find(&below)
+		// Those in the trash too: restored, one is below its project again.
+		err := s.In("ancestor_id", chunk).And("depth > 0").Find(&below)
 		if err != nil {
 			return nil, err
 		}
@@ -209,7 +210,9 @@ func closedBelow(s *xorm.Session, source, me string, access *models.CriaUserAcce
 		}
 	}
 	for id, above := range under {
-		if access := accesses[id]; remembered[id] || (access != nil && hasWriteAccess(access)) {
+		// A project in the trash has no access to read, and counts as one
+		// the person doesn't write to.
+		if projectAccess := accesses[id]; remembered[id] || (projectAccess != nil && hasWriteAccess(projectAccess)) {
 			continue
 		}
 		for _, root := range above {
