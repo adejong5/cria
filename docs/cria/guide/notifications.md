@@ -2,7 +2,7 @@
 
 <Status />
 
-Cria sends its own notifications, straight to your browser and, later, your phone. Nothing else needs to sit in between.
+Cria sends its own notifications, straight to your browser and to the Android app. Nothing else needs to sit in between.
 
 ## What you'll get
 

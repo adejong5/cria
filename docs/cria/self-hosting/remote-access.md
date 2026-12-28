@@ -2,7 +2,7 @@
 
 <Status />
 
-To use Cria away from home, and for browser notifications (and, once there is one, the Android app) to work at all, it needs to be reachable over HTTPS.
+To use Cria away from home, and for browser notifications and the Android app to work at all, it needs to be reachable over HTTPS.
 
 ## What you need
 
