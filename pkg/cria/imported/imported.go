@@ -446,135 +446,158 @@ func (f *finishing) alreadyHere(p *Project) error {
 	if err != nil {
 		return err
 	}
-	can, err := project.CanWrite(f.s, f.importer)
+	can, err := f.letIn(project, p.ID)
 	if err != nil {
 		return err
-	}
-	if !can && f.Me != "" {
-		// Both sides say so: the first import saw this person among those
-		// the project was shared with, and the service now gave the
-		// project to them.
-		// The row is used once, and by one import: someone whose share is
-		// taken away here since doesn't get it back by importing again.
-		used, err := f.s.Where("source = ? AND kind = ? AND foreign_id = ? AND project_id = ?",
-			f.Source, kindMember, p.ID+"/"+f.Me, project.ID).Delete(&Origin{})
-		if err != nil {
-			return err
-		}
-		if used > 0 {
-			if err := f.share(project, f.importer); err != nil {
-				return err
-			}
-			can, err = project.CanWrite(f.s, f.importer)
-			if err != nil {
-				return err
-			}
-		}
 	}
 	if !can {
 		f.res.LeftOut += len(p.Tasks)
 		return nil
 	}
-
-	ids := make([]string, 0, len(p.Tasks))
-	for _, t := range p.Tasks {
-		ids = append(ids, t.ID)
-	}
-	here := make(map[string]int64, len(ids))
-	known := make([]int64, 0, len(ids))
-	for _, some := range models.CriaChunks(ids) {
-		var rows []*Origin
-		// Only tasks that still are in the project, and not in the trash:
-		// one moved since to where this person may not write is left alone.
-		err = f.s.Where(builder.And(
-			builder.Eq{"source": f.Source, "kind": kindTask},
-			builder.In("foreign_id", some),
-			builder.In("task_id", builder.Select("id").From("tasks").Where(builder.Eq{"project_id": project.ID}.And(builder.IsNull{"deleted_at"}))),
-		)).Find(&rows)
-		if err != nil {
-			return err
-		}
-		for _, row := range rows {
-			here[row.ForeignID] = row.TaskID
-			known = append(known, row.TaskID)
-		}
+	here, known, err := f.tasksHere(project.ID, p.Tasks)
+	if err != nil {
+		return err
 	}
 	has, err := f.read(known)
 	if err != nil {
 		return err
 	}
 
-	var (
-		labels    []*models.LabelTask
-		reminders []*models.TaskReminder
-		assign    []int64
-		changed   []int64
-	)
+	add := &additions{}
 	for _, t := range p.Tasks {
 		taskID, isHere := here[t.ID]
 		if !isHere {
 			f.res.LeftOut++
 			continue
 		}
-		before := len(labels) + len(reminders)
-
-		for _, l := range t.Labels {
-			key := strings.ToLower(strings.TrimSpace(l.Title))
-			if key == "" || has.labels[taskID][key] {
-				continue
-			}
-			label, err := f.label(l)
-			if err != nil {
-				return err
-			}
-			has.label(taskID, key)
-			labels = append(labels, &models.LabelTask{LabelID: label.ID, TaskID: taskID})
-		}
-
-		assignees := has.assignees[taskID]
-		theirs := false
-		for _, id := range assignees {
-			theirs = theirs || id == f.importer.ID
-		}
-		// Whoever was assigned here since the first import stays.
-		if len(assignees) == 0 && f.Me != "" && t.Responsible == f.Me {
-			assign = append(assign, taskID)
-			theirs = true
-		}
-
-		// A reminder here is the task's, not one person's: everyone who
-		// follows the task gets it. So this person's reminders are only
-		// added to a task that is theirs or nobody's.
-		if theirs || len(assignees) == 0 {
-			for _, moment := range t.Reminders {
-				if moment.IsZero() || has.reminders[taskID][moment.Unix()] {
-					continue
-				}
-				has.reminder(taskID, moment.Unix())
-				reminders = append(reminders, &models.TaskReminder{TaskID: taskID, Reminder: moment})
-			}
-		}
-		if len(labels)+len(reminders) > before {
-			changed = append(changed, taskID)
+		if err := f.addTo(add, has, taskID, t); err != nil {
+			return err
 		}
 	}
 
-	for _, some := range models.CriaChunks(labels) {
+	for _, some := range models.CriaChunks(add.labels) {
 		if _, err := f.s.Insert(&some); err != nil {
 			return err
 		}
 	}
-	for _, some := range models.CriaChunks(reminders) {
+	for _, some := range models.CriaChunks(add.reminders) {
 		if _, err := f.s.Insert(&some); err != nil {
 			return err
 		}
 	}
-	f.res.Labels += len(labels)
-	f.res.Reminders += len(reminders)
-	if err := f.assign(project.ID, f.importer, assign); err != nil {
+	f.res.Labels += len(add.labels)
+	f.res.Reminders += len(add.reminders)
+	if err := f.assign(project.ID, f.importer, add.assign); err != nil {
 		return err
 	}
-	return models.CriaTasksChanged(f.s, project.ID, changed)
+	return models.CriaTasksChanged(f.s, project.ID, add.changed)
+}
+
+// letIn tells whether the importing person can write to a project that is
+// here, after letting them in if the first import remembered them among
+// those the project was shared with. Both sides then say so: that import
+// saw them, and the service now gave the project to them.
+func (f *finishing) letIn(project *models.Project, foreignID string) (bool, error) {
+	can, err := project.CanWrite(f.s, f.importer)
+	if err != nil || can || f.Me == "" {
+		return can, err
+	}
+	// The row is used once, and by one import: someone whose share is
+	// taken away here since doesn't get it back by importing again.
+	used, err := f.s.Where("source = ? AND kind = ? AND foreign_id = ? AND project_id = ?",
+		f.Source, kindMember, foreignID+"/"+f.Me, project.ID).Delete(&Origin{})
+	if err != nil || used == 0 {
+		return false, err
+	}
+	if err := f.share(project, f.importer); err != nil {
+		return false, err
+	}
+	return project.CanWrite(f.s, f.importer)
+}
+
+// tasksHere finds which of the service's tasks are tasks of the project
+// here: what the service calls each to its id here, and those ids. Only
+// tasks that still are in the project, and not in the trash: one moved
+// since to where this person may not write is left alone.
+func (f *finishing) tasksHere(projectID int64, tasks []*Task) (here map[string]int64, known []int64, err error) {
+	ids := make([]string, 0, len(tasks))
+	for _, t := range tasks {
+		ids = append(ids, t.ID)
+	}
+	here = make(map[string]int64, len(ids))
+	inProject := builder.Select("id").From("tasks").Where(builder.Eq{"project_id": projectID}.And(builder.IsNull{"deleted_at"}))
+	for _, some := range models.CriaChunks(ids) {
+		var rows []*Origin
+		err := f.s.Where(builder.And(
+			builder.Eq{"source": f.Source, "kind": kindTask},
+			builder.In("foreign_id", some),
+			builder.In("task_id", inProject),
+		)).Find(&rows)
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, row := range rows {
+			here[row.ForeignID] = row.TaskID
+			known = append(known, row.TaskID)
+		}
+	}
+	return here, known, nil
+}
+
+// additions is what a later import adds to the tasks of one project.
+type additions struct {
+	labels    []*models.LabelTask
+	reminders []*models.TaskReminder
+	// The tasks the importing person becomes the assignee of.
+	assign []int64
+	// The tasks that got a label or a reminder.
+	changed []int64
+}
+
+// addTo collects what this person's side of a task adds to the task here.
+func (f *finishing) addTo(add *additions, has *onTasks, taskID int64, t *Task) error {
+	before := len(add.labels) + len(add.reminders)
+
+	for _, l := range t.Labels {
+		key := strings.ToLower(strings.TrimSpace(l.Title))
+		if key == "" || has.labels[taskID][key] {
+			continue
+		}
+		label, err := f.label(l)
+		if err != nil {
+			return err
+		}
+		has.label(taskID, key)
+		add.labels = append(add.labels, &models.LabelTask{LabelID: label.ID, TaskID: taskID})
+	}
+
+	assignees := has.assignees[taskID]
+	theirs := false
+	for _, id := range assignees {
+		theirs = theirs || id == f.importer.ID
+	}
+	// Whoever was assigned here since the first import stays.
+	if len(assignees) == 0 && f.Me != "" && t.Responsible == f.Me {
+		add.assign = append(add.assign, taskID)
+		theirs = true
+	}
+
+	// A reminder here is the task's, not one person's: everyone who follows
+	// the task gets it. So this person's reminders are only added to a task
+	// that is theirs or nobody's.
+	if theirs || len(assignees) == 0 {
+		for _, moment := range t.Reminders {
+			if moment.IsZero() || has.reminders[taskID][moment.Unix()] {
+				continue
+			}
+			has.reminder(taskID, moment.Unix())
+			add.reminders = append(add.reminders, &models.TaskReminder{TaskID: taskID, Reminder: moment})
+		}
+	}
+	if len(add.labels)+len(add.reminders) > before {
+		add.changed = append(add.changed, taskID)
+	}
+	return nil
 }
 
 // onTasks is what tasks here have already: who is assigned, which label
