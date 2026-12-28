@@ -161,6 +161,8 @@ type reminder struct {
 	Type     string   `json:"type"`
 	Due      *dueDate `json:"due"`
 	MmOffset int64    `json:"mm_offset"`
+	// cria: whose reminder it is.
+	NotifyUID string `json:"notify_uid"`
 }
 
 type section struct {
@@ -180,6 +182,8 @@ type sync struct {
 	ProjectNotes []*projectNote `json:"project_notes"`
 	Reminders    []*reminder    `json:"reminders"`
 	Sections     []*section     `json:"sections"`
+	// cria: who the account shares projects with, and what Cria does with the import.
+	criaSync
 }
 
 func (s *sync) itemCount() int64 {
@@ -407,6 +411,8 @@ func convertTodoistToVikunja(sync *sync, doneItems map[string]*doneItem, spool *
 		}
 
 		lists[p.ID] = project
+		// cria: which shared project became which.
+		sync.cria.project(p, project)
 
 		fullVikunjaHierachie = append(fullVikunjaHierachie, project)
 	}
@@ -487,6 +493,8 @@ func convertTodoistToVikunja(sync *sync, doneItems map[string]*doneItem, spool *
 		}
 
 		tasks[i.ID] = task
+		// cria: which task became which.
+		sync.cria.task(i, task)
 
 		if _, exists := lists[i.ProjectID]; !exists {
 			log.Debugf("[Todoist Migration] Tried to put item %s in project %s but the project does not exist", i.ID, i.ProjectID)
@@ -843,10 +851,17 @@ func (m *Migration) Migrate(u *user.User) (err error) {
 		syncResponse.ProjectNotes = append(syncResponse.ProjectNotes, archivedProjectData.ProjectNotes...)
 		syncResponse.Reminders = append(syncResponse.Reminders, archivedProjectData.Reminders...)
 		syncResponse.Sections = append(syncResponse.Sections, archivedProjectData.Sections...)
+		// cria: who an archived project is shared with.
+		syncResponse.criaMerge(archivedProjectData)
 	}
 
 	log.Debugf("[Todoist Migration] Got all todoist user data for user %d", u.ID)
 	log.Debugf("[Todoist Migration] Start converting data for user %d", u.ID)
+
+	// cria: shared projects that are here already are left out.
+	if err = syncResponse.criaBefore(u); err != nil {
+		return
+	}
 
 	spool, err := migration.NewSpooledFiles()
 	if err != nil {
@@ -866,7 +881,8 @@ func (m *Migration) Migrate(u *user.User) (err error) {
 	log.Debugf("[Todoist Migration] Done converting data for user %d", u.ID)
 	log.Debugf("[Todoist Migration] Start inserting data for user %d", u.ID)
 
-	err = migration.InsertFromStructureWithFileProvider(fullVikunjaHierachie, u, spool)
+	// cria: with Cria's part in the same transaction: shared projects are shared, and their tasks assigned.
+	err = migration.CriaInsertFromStructure(fullVikunjaHierachie, u, spool, syncResponse.criaAfter(u))
 	if err != nil {
 		return
 	}

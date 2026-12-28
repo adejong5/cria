@@ -18,12 +18,14 @@ package models
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"sync"
 	"time"
 
 	"code.vikunja.io/api/pkg/config"
 	"code.vikunja.io/api/pkg/cron"
+	"code.vikunja.io/api/pkg/events"
 	"code.vikunja.io/api/pkg/log"
 	"code.vikunja.io/api/pkg/user"
 	"code.vikunja.io/api/pkg/utils"
@@ -246,6 +248,30 @@ func criaUserIsDeleted(s *xorm.Session, userID int64) error {
 	return nil
 }
 
+var criaProjectUnshared []func(s *xorm.Session, projectIDs []int64) error
+
+// AddCriaProjectUnshared registers a function that runs for the projects
+// someone's access to is taken away, all at once, in that transaction: a share of the
+// project, a person's or a team's, a team that is deleted or that someone
+// leaves or is taken out of, or a new owner. It runs from upstream's
+// cleanupAfterProjectAccessLossForUsers, which all of those call. Call it
+// only from an init() function.
+func AddCriaProjectUnshared(f func(s *xorm.Session, projectIDs []int64) error) {
+	criaProjectUnshared = append(criaProjectUnshared, f)
+}
+
+func criaProjectsAreUnshared(s *xorm.Session, projectIDs []int64) error {
+	if len(projectIDs) == 0 {
+		return nil
+	}
+	for _, f := range criaProjectUnshared {
+		if err := f(s, projectIDs); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // CriaProjectTitles are the titles of the projects a user can read that
 // aren't archived, in the order the app lists them, limit at the most. It
 // asks who may read what the way the project list does, and reads nothing
@@ -460,4 +486,188 @@ func criaOverdueTimeFallsIn(now time.Time, tz *time.Location, at string) bool {
 	nowInTz := now.In(tz)
 	due := time.Date(nowInTz.Year(), nowInTz.Month(), nowInTz.Day(), tm.Hour(), tm.Minute(), 0, 0, tz)
 	return !due.Before(now) && due.Before(now.Add(time.Minute))
+}
+
+// CriaAssignQuietly makes a user an assignee of tasks of one project without
+// notifying anyone. For an import, which assigns many tasks at once to
+// people who already had them elsewhere. It follows upstream's
+// addNewAssigneeByID in what it checks and writes: the user can read the
+// project, and gets the rows and the implicit subscriptions. Its event goes
+// out for each task when the session commits, marked CriaQuiet: the audit
+// log and webhooks get it, SendTaskAssignedNotification skips it. Tasks
+// that are not in the project, or that the user is an assignee of already,
+// are left alone. It returns the rest; none, without an error, when the
+// user can't read the project. It asks that itself, also of a caller that
+// knows: it writes assignees, and whoever calls it next may not have asked.
+// The event's task is as it was read here, before the caller marks it as
+// changed: its "updated" is the earlier one.
+// Marking them as changed is the caller's, with CriaTasksChanged, once for
+// all it wrote.
+func CriaAssignQuietly(s *xorm.Session, projectID int64, u *user.User, taskIDs []int64) (assigned []int64, err error) {
+	if len(taskIDs) == 0 {
+		return nil, nil
+	}
+	project, err := GetProjectSimpleByID(s, projectID)
+	if err != nil {
+		return nil, err
+	}
+	canRead, _, err := project.CanRead(s, u)
+	if err != nil || !canRead {
+		return nil, err
+	}
+
+	var assign []int64
+	// Over all pieces: a task named twice is assigned once.
+	already := map[int64]bool{}
+	for _, some := range CriaChunks(taskIDs) {
+		var inProject []int64
+		if err := s.Table("tasks").Where("project_id = ? AND deleted_at IS NULL", projectID).In("id", some).Cols("id").Find(&inProject); err != nil {
+			return nil, err
+		}
+		var has []int64
+		if err := s.Table("task_assignees").Where("user_id = ?", u.ID).In("task_id", some).Cols("task_id").Find(&has); err != nil {
+			return nil, err
+		}
+		for _, id := range has {
+			already[id] = true
+		}
+		for _, id := range inProject {
+			if !already[id] {
+				already[id] = true
+				assign = append(assign, id)
+			}
+		}
+	}
+	for _, some := range CriaChunks(assign) {
+		rows := make([]*TaskAssginee, 0, len(some))
+		for _, id := range some {
+			rows = append(rows, &TaskAssginee{TaskID: id, UserID: u.ID})
+		}
+		if _, err := s.Insert(&rows); err != nil {
+			return nil, err
+		}
+		var tasks []*Task
+		if err := s.In("id", some).Find(&tasks); err != nil {
+			return nil, err
+		}
+		for _, task := range tasks {
+			events.DispatchOnCommit(s, &TaskAssigneeCreatedEvent{Task: task, Assignee: u, Doer: u, CriaQuiet: true})
+		}
+	}
+	if err := criaSubscribeImplicitly(s, u.ID, assign); err != nil {
+		return nil, err
+	}
+	return assign, nil
+}
+
+// CriaProjectAccess is what a user may do with a project in their own
+// right.
+type CriaProjectAccess struct {
+	Project *Project
+	// What they may do, when Has: false for no access at all.
+	Permission Permission
+	Has        bool
+}
+
+// CriaUserAccess is all a user may do with projects in their own right,
+// read once: as the owner, by a share of theirs or of a team of theirs, on
+// a project or one above it. Unlike CanRead and CanWrite it knows no
+// instance admin, who may do everything without being one of a project's
+// people, and it doesn't refuse an archived project: Project.IsArchived
+// tells, also for a project below an archived one.
+type CriaUserAccess struct {
+	userID int64
+	access *projectAccess
+}
+
+// CriaUserAccessOf reads it, with upstream's getProjectAccessForUser.
+func CriaUserAccessOf(s *xorm.Session, userID int64) (*CriaUserAccess, error) {
+	access, err := getProjectAccessForUser(s, userID)
+	if err != nil {
+		return nil, err
+	}
+	return &CriaUserAccess{userID: userID, access: access}, nil
+}
+
+// Projects tells what the user may do with these projects, which it reads.
+// A project that is gone, or in the trash, is not in the answer.
+func (a *CriaUserAccess) Projects(s *xorm.Session, projectIDs []int64) (map[int64]*CriaProjectAccess, error) {
+	accesses := make(map[int64]*CriaProjectAccess, len(projectIDs))
+	for _, some := range CriaChunks(projectIDs) {
+		var projects []*Project
+		if err := s.In("id", some).And(builder.IsNull{"deleted_at"}).Find(&projects); err != nil {
+			return nil, err
+		}
+		for _, project := range projects {
+			access := &CriaProjectAccess{Project: project}
+			if project.OwnerID == a.userID {
+				access.Permission, access.Has = PermissionAdmin, true
+			} else {
+				access.Permission, access.Has = a.access.permission(project.ID)
+			}
+			accesses[project.ID] = access
+		}
+	}
+	return accesses, nil
+}
+
+// CriaTasksChanged marks tasks of a project, and the project, as changed
+// now, as upstream's touchTaskAndProject does for one task. For code that
+// wrote rows of the tasks themselves (an assignee, a label, a reminder)
+// without an event: what reads by when things changed, like CalDAV, then
+// sees it.
+func CriaTasksChanged(s *xorm.Session, projectID int64, taskIDs []int64) error {
+	if len(taskIDs) == 0 {
+		return nil
+	}
+	for _, some := range CriaChunks(taskIDs) {
+		if _, err := s.In("id", some).Cols("updated").Update(&Task{}); err != nil {
+			return err
+		}
+	}
+	return CriaProjectChanged(s, projectID)
+}
+
+// CriaProjectChanged marks a project as changed now, as upstream does when
+// it is shared with someone.
+func CriaProjectChanged(s *xorm.Session, projectID int64) error {
+	return updateProjectLastUpdated(s, &Project{ID: projectID})
+}
+
+// criaSubscribeImplicitly is upstream's subscribeUserImplicitly for many
+// tasks: a user follows each task they have no subscription of their own
+// to, muted or not.
+func criaSubscribeImplicitly(s *xorm.Session, userID int64, taskIDs []int64) error {
+	for _, some := range CriaChunks(taskIDs) {
+		var has []int64
+		err := s.Table("subscriptions").Where("entity_type = ? AND user_id = ?", SubscriptionEntityTask, userID).
+			In("entity_id", some).Cols("entity_id").Find(&has)
+		if err != nil {
+			return err
+		}
+		own := make(map[int64]bool, len(has))
+		for _, id := range has {
+			own[id] = true
+		}
+		rows := make([]*Subscription, 0, len(some))
+		for _, id := range some {
+			if !own[id] {
+				rows = append(rows, &Subscription{EntityType: SubscriptionEntityTask, EntityID: id, UserID: userID})
+			}
+		}
+		if len(rows) == 0 {
+			continue
+		}
+		if _, err := s.Insert(&rows); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// CriaChunks cuts a list into pieces small enough for one statement's
+// parameters on every supported database, with room for a few more: the
+// one place that says how many that is.
+func CriaChunks[T any](all []T) [][]T {
+	return slices.Collect(slices.Chunk(all, 500))
 }

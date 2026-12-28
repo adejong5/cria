@@ -1,0 +1,280 @@
+// Cria: Built on Vikunja.
+// Copyright 2026-present Cria contributors. All rights reserved.
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU Affero General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+package todoist
+
+import (
+	"encoding/json"
+	"testing"
+
+	"code.vikunja.io/api/pkg/config"
+	"code.vikunja.io/api/pkg/user"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// criaAnswer is what Todoist gives the second person of a household: a
+// private project, a shared one that is new, and a shared one the first
+// person imported before.
+const criaAnswer = `{
+	"user": {"id": "u2"},
+	"collaborator_states": [
+		{"project_id": "new", "user_id": "u1", "state": "active"},
+		{"project_id": "new", "user_id": "u2", "state": "active"},
+		{"project_id": "new", "user_id": "u3", "state": "invited"},
+		{"project_id": "new", "user_id": "u9", "state": "active", "is_deleted": true}
+	],
+	"collaborators_states": [
+		{"project_id": "here", "user_id": "u1", "state": "active"},
+		{"project_id": "new", "user_id": "u1", "state": "active"}
+	],
+	"projects": [
+		{"id": "own", "name": "Own"},
+		{"id": "new", "name": "New", "shared": true},
+		{"id": "here", "name": "Here", "shared": true},
+		{"id": "apart", "name": "Apart", "shared": true}
+	],
+	"labels": [{"id": "l1", "name": "mine", "color": "red"}],
+	"items": [
+		{"id": "i1", "project_id": "own", "content": "Private", "responsible_uid": "u2"},
+		{"id": "i2", "project_id": "new", "content": "Shared", "responsible_uid": "u1", "labels": ["mine", "theirs"]},
+		{"id": "i3", "project_id": "new", "content": "Part", "parent_id": "i2"},
+		{"id": "i4", "project_id": "here", "content": "Known", "responsible_uid": "u2", "labels": ["mine", "other"]},
+		{"id": "i5", "project_id": "apart", "content": "Copied", "responsible_uid": "u2"}
+	],
+	"sections": [
+		{"id": "s1", "project_id": "here", "name": "Gone"},
+		{"id": "s2", "project_id": "new", "name": "Kept"}
+	],
+	"notes": [
+		{"id": "n1", "item_id": "i4", "content": "Left out"},
+		{"id": "n2", "item_id": "i2", "content": "Stays"}
+	],
+	"project_notes": [
+		{"id": "pn1", "project_id": "here", "content": "Left out"}
+	],
+	"reminders": [
+		{"id": "r1", "item_id": "i4", "notify_uid": "u2", "due": {"date": "2030-01-02T09:00:00Z"}},
+		{"id": "r2", "item_id": "i4", "notify_uid": "u1", "due": {"date": "2030-01-03T09:00:00Z"}},
+		{"id": "r3", "item_id": "i4", "notify_uid": "u2"},
+		{"id": "r4", "item_id": "i2", "notify_uid": "u2", "due": {"date": "2030-01-04T09:00:00Z"}},
+		{"id": "r5", "item_id": "i2", "notify_uid": "u1", "due": {"date": "2030-01-05T09:00:00Z"}}
+	]
+}`
+
+func TestCriaShared(t *testing.T) {
+	asked := []string(nil)
+	old := criaProjectsHere
+	criaProjectsHere = func(ids []string, u *user.User, me string) (map[string]int64, map[string]bool, error) {
+		asked = ids
+		assert.Equal(t, int64(7), u.ID)
+		assert.Equal(t, "u2", me)
+		return map[string]int64{"here": 42}, map[string]bool{"apart": true}, nil
+	}
+	t.Cleanup(func() { criaProjectsHere = old })
+
+	answer := &sync{}
+	require.NoError(t, json.Unmarshal([]byte(criaAnswer), answer))
+	require.NoError(t, answer.criaBefore(&user.User{ID: 7}))
+
+	assert.Equal(t, []string{"new", "here", "apart"}, asked, "only shared projects are looked up")
+
+	// What upstream still converts: nothing of the project that is here.
+	require.Len(t, answer.Projects, 3)
+	assert.Equal(t, "own", answer.Projects[0].ID)
+	assert.Equal(t, "new", answer.Projects[1].ID)
+	assert.Equal(t, "apart", answer.Projects[2].ID)
+	require.Len(t, answer.Items, 4)
+	require.Len(t, answer.Sections, 1)
+	assert.Equal(t, "s2", answer.Sections[0].ID)
+	require.Len(t, answer.Notes, 1)
+	assert.Equal(t, "n2", answer.Notes[0].ID)
+	assert.Empty(t, answer.ProjectNotes)
+	require.Len(t, answer.Reminders, 1, "of a new shared project, only the person's own")
+	assert.Equal(t, "r4", answer.Reminders[0].ID)
+
+	// A label name that isn't the person's own gets a label; one that only
+	// a left-out task carries doesn't.
+	names := []string{}
+	for _, l := range answer.Labels {
+		names = append(names, l.Name)
+	}
+	assert.Equal(t, []string{"mine", "theirs"}, names)
+
+	plan := answer.cria.plan
+	assert.Equal(t, "todoist", plan.Source)
+	assert.Equal(t, "u2", plan.Me)
+
+	// The project that is here: this person's side of its tasks.
+	require.Len(t, plan.Here, 1)
+	here := plan.Here[0]
+	assert.Equal(t, "here", here.ID)
+	assert.Equal(t, int64(42), here.LocalID)
+	require.Len(t, here.Tasks, 1)
+	known := here.Tasks[0]
+	assert.Equal(t, "i4", known.ID)
+	assert.Equal(t, "u2", known.Responsible)
+	require.Len(t, known.Labels, 2)
+	assert.Equal(t, "mine", known.Labels[0].Title)
+	assert.Equal(t, todoistColors["red"], known.Labels[0].HexColor)
+	assert.Equal(t, "other", known.Labels[1].Title)
+	require.Len(t, known.Reminders, 1, "their own reminder that has a moment")
+	assert.Equal(t, 2030, known.Reminders[0].Year())
+	assert.Equal(t, config.GetTimeZone(), known.Reminders[0].Location())
+
+	// Upstream converts the rest, and tells which became which.
+	hierarchy, err := convertTodoistToVikunja(answer, map[string]*doneItem{}, nil, "")
+	require.NoError(t, err)
+	require.Len(t, hierarchy, 4)
+	assert.Equal(t, "New", hierarchy[2].Title)
+	// A shared project that is here apart from this person: a copy of their
+	// own, which nothing is remembered of.
+	assert.Equal(t, "Apart", hierarchy[3].Title)
+	require.Len(t, hierarchy[3].Tasks, 1)
+
+	require.Len(t, plan.New, 1, "the private project and the copy are upstream's alone")
+	created := plan.New[0]
+	assert.Equal(t, "new", created.ID)
+	assert.Equal(t, []string{"u1", "u2"}, created.Members, "not who was only invited, nor who left, and nobody twice")
+	assert.Same(t, &hierarchy[2].Project, created.Local)
+
+	require.Len(t, created.Tasks, 2)
+	assert.Equal(t, "i2", created.Tasks[0].ID)
+	assert.Equal(t, "u1", created.Tasks[0].Responsible)
+	require.Len(t, hierarchy[2].Tasks, 1)
+	parent := &hierarchy[2].Tasks[0].Task
+	assert.Same(t, parent, created.Tasks[0].Local)
+	// A subtask is created through its parent, as the same task.
+	assert.Equal(t, "i3", created.Tasks[1].ID)
+	assert.Equal(t, "Part", created.Tasks[1].Local.Title)
+	found := false
+	for _, related := range parent.RelatedTasks {
+		for _, task := range related {
+			found = found || task == created.Tasks[1].Local
+		}
+	}
+	assert.True(t, found)
+
+	// The label of someone else's is on the task upstream creates.
+	titles := []string{}
+	for _, l := range parent.Labels {
+		require.NotNil(t, l)
+		titles = append(titles, l.Title)
+	}
+	assert.Equal(t, []string{"mine", "theirs"}, titles)
+}
+
+// A project that is archived in Todoist comes in an answer of its own, with
+// the people it is shared with.
+func TestCriaSharedArchived(t *testing.T) {
+	old := criaProjectsHere
+	criaProjectsHere = func(_ []string, _ *user.User, _ string) (map[string]int64, map[string]bool, error) {
+		return map[string]int64{}, map[string]bool{}, nil
+	}
+	t.Cleanup(func() { criaProjectsHere = old })
+
+	answer := &sync{}
+	require.NoError(t, json.Unmarshal([]byte(`{"user": {"id": "u1"}, "projects": []}`), answer))
+	answer.Projects = append(answer.Projects, &project{ID: "old", Name: "Old", Shared: true, IsArchived: true})
+	for _, full := range []string{
+		`{"items": [{"id": "i1", "project_id": "old", "content": "Kept", "responsible_uid": "u1"}],
+		  "collaborator_states": [{"project_id": "old", "user_id": "u1", "state": "active"}, {"project_id": "old", "user_id": "u2", "state": "active"}]}`,
+		// The other spelling, and someone named a second time.
+		`{"collaborators_states": [{"project_id": "old", "user_id": "u2", "state": "active"}, {"project_id": "old", "user_id": "u3", "state": "active"}]}`,
+	} {
+		archived := &sync{}
+		require.NoError(t, json.Unmarshal([]byte(full), archived))
+		answer.Items = append(answer.Items, archived.Items...)
+		answer.criaMerge(archived)
+	}
+
+	require.NoError(t, answer.criaBefore(&user.User{ID: 7}))
+	hierarchy, err := convertTodoistToVikunja(answer, map[string]*doneItem{}, nil, "")
+	require.NoError(t, err)
+	plan := answer.cria.plan
+	require.Len(t, plan.New, 1)
+	assert.Equal(t, "old", plan.New[0].ID)
+	assert.Equal(t, []string{"u1", "u2", "u3"}, plan.New[0].Members)
+	require.Len(t, plan.New[0].Tasks, 1)
+	var found bool
+	for _, p := range hierarchy {
+		if p.Title == "Old" {
+			found = true
+			assert.True(t, p.IsArchived)
+			assert.Same(t, &p.Project, plan.New[0].Local)
+		}
+	}
+	assert.True(t, found)
+}
+
+// What Todoist names twice is taken once, and a reminder that can't be read
+// fails the import.
+func TestCriaSharedTwice(t *testing.T) {
+	old := criaProjectsHere
+	here := map[string]int64{}
+	criaProjectsHere = func(_ []string, _ *user.User, _ string) (map[string]int64, map[string]bool, error) {
+		return here, map[string]bool{}, nil
+	}
+	t.Cleanup(func() { criaProjectsHere = old })
+	const twice = `{"user": {"id": "u1"},
+		"projects": [{"id": "p", "name": "P", "shared": true}, {"id": "p", "name": "P", "shared": true}],
+		"items": [{"id": "i", "project_id": "p", "content": "T", "responsible_uid": "u1"}],
+		"reminders": [{"id": "r", "item_id": "i", "notify_uid": "u1", "due": {"date": "not a date"}}],
+		"collaborator_states": [{"project_id": "p", "user_id": "u1", "state": "active"}]}`
+
+	answer := &sync{}
+	require.NoError(t, json.Unmarshal([]byte(twice), answer))
+	answer.Reminders = nil
+	require.NoError(t, answer.criaBefore(&user.User{ID: 7}))
+	_, err := convertTodoistToVikunja(answer, map[string]*doneItem{}, nil, "")
+	require.NoError(t, err)
+	require.Len(t, answer.cria.plan.New, 1, "one project to remember")
+	assert.Len(t, answer.cria.plan.New[0].Tasks, 1)
+
+	// The project is here: the reminder is this import's to read.
+	here["p"] = 42
+	answer = &sync{}
+	require.NoError(t, json.Unmarshal([]byte(twice), answer))
+	err = answer.criaBefore(&user.User{ID: 7})
+	require.ErrorContains(t, err, "reminder r")
+}
+
+// Upstream's own conversion, and an import nothing is shared in, go on as
+// before.
+func TestCriaSharedNothing(t *testing.T) {
+	old := criaProjectsHere
+	criaProjectsHere = func(_ []string, _ *user.User, _ string) (map[string]int64, map[string]bool, error) {
+		t.Error("nothing is looked up for an import nothing is shared in")
+		return map[string]int64{}, map[string]bool{}, nil
+	}
+	t.Cleanup(func() { criaProjectsHere = old })
+
+	answer := &sync{}
+	require.NoError(t, json.Unmarshal([]byte(`{"projects": [{"id": "own", "name": "Own"}], "items": [{"id": "i1", "project_id": "own", "content": "Private"}]}`), answer))
+	require.NoError(t, answer.criaBefore(&user.User{ID: 7}))
+	_, err := convertTodoistToVikunja(answer, map[string]*doneItem{}, nil, "")
+	require.NoError(t, err)
+	assert.Empty(t, answer.cria.plan.New)
+	assert.Empty(t, answer.cria.plan.Here)
+
+	// Without Cria's part, as in upstream's tests.
+	plain := &sync{}
+	require.NoError(t, json.Unmarshal([]byte(`{"projects": [{"id": "p", "name": "P", "shared": true}], "items": [{"id": "i", "project_id": "p", "content": "T"}]}`), plain))
+	_, err = convertTodoistToVikunja(plain, map[string]*doneItem{}, nil, "")
+	require.NoError(t, err)
+	assert.Nil(t, plain.criaAfter(nil))
+}

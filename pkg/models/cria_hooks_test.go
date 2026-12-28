@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"code.vikunja.io/api/pkg/db"
+	"code.vikunja.io/api/pkg/events"
 	"code.vikunja.io/api/pkg/user"
 
 	"github.com/stretchr/testify/assert"
@@ -272,4 +273,11 @@ func TestCriaOverdueTimeWithATimeZoneThatDoesNotLoad(t *testing.T) {
 		now := day.Add(time.Duration(minute) * time.Minute)
 		require.False(t, criaOverdueTimeFalls(now, "Nowhere/Land", "09:00"), "at %s", now)
 	}
+}
+
+// An import's assignment notifies nobody: the listener is done before it
+// reads anything, also of a task that isn't there.
+func TestCriaQuietAssignmentNotifiesNobody(t *testing.T) {
+	doer := &user.User{ID: 1}
+	events.TestListener(t, &TaskAssigneeCreatedEvent{Task: &Task{ID: 999999}, Assignee: doer, Doer: doer, CriaQuiet: true}, &SendTaskAssignedNotification{})
 }

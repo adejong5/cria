@@ -30,6 +30,11 @@ func cleanupAfterProjectAccessLoss(s *xorm.Session, userID int64, projectIDs []i
 }
 
 func cleanupAfterProjectAccessLossForUsers(s *xorm.Session, userIDs []int64, projectIDs []int64) error {
+	// cria: someone's access to these projects was taken away.
+	if err := criaProjectsAreUnshared(s, projectIDs); err != nil {
+		return err
+	}
+
 	if len(userIDs) == 0 || len(projectIDs) == 0 {
 		return nil
 	}

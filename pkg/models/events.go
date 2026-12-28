@@ -95,6 +95,9 @@ type TaskAssigneeCreatedEvent struct {
 	Task     *Task      `json:"task"`
 	Assignee *user.User `json:"assignee"`
 	Doer     *user.User `json:"doer"`
+	// cria: an assignment nobody is notified of, as one of an import. The
+	// audit log and webhooks get it like any other.
+	CriaQuiet bool `json:"cria_quiet,omitempty"`
 }
 
 // Name defines the name for TaskAssigneeCreatedEvent

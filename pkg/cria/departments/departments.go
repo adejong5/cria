@@ -146,26 +146,11 @@ func (l *Listener) Handle(msg *message.Message) error {
 	}
 	switch {
 	case l.On == (&models.ProjectPurgedEvent{}).Name() && event.Project != nil:
-		return inWriteSession(func(s *xorm.Session) error { return purgeProject(s, event.Project.ID) })
+		return cria.InWriteSession(func(s *xorm.Session) error { return purgeProject(s, event.Project.ID) })
 	case l.On == (&models.TaskUpdatedEvent{}).Name() && event.Task != nil:
 		return dropMoved(event.Task.ID)
 	}
 	return nil
-}
-
-// inWriteSession runs a change in a transaction that takes its turn at
-// writing before it reads.
-func inWriteSession(change func(s *xorm.Session) error) error {
-	s, err := db.NewWriteSession()
-	if err != nil {
-		return err
-	}
-	defer s.Close()
-	if err := change(s); err != nil {
-		_ = s.Rollback()
-		return err
-	}
-	return s.Commit()
 }
 
 // dropMoved removes a task's department when it is not one of the project
@@ -178,7 +163,7 @@ func dropMoved(taskID int64) error {
 	if err != nil || stale == 0 {
 		return err
 	}
-	return inWriteSession(func(s *xorm.Session) error {
+	return cria.InWriteSession(func(s *xorm.Session) error {
 		// Read again, now that no one else writes: the task may be back.
 		stale, err := movedFrom(s, taskID)
 		if err != nil || stale == 0 {

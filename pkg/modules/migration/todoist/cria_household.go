@@ -1,0 +1,304 @@
+// Cria: Built on Vikunja.
+// Copyright 2026-present Cria contributors. All rights reserved.
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU Affero General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+package todoist
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+
+	"code.vikunja.io/api/pkg/config"
+	"code.vikunja.io/api/pkg/cria/imported"
+	"code.vikunja.io/api/pkg/db"
+	"code.vikunja.io/api/pkg/models"
+	"code.vikunja.io/api/pkg/user"
+
+	"xorm.io/xorm"
+)
+
+// Cria's part of the Todoist import: a household's shared projects come
+// over shared, with their assignees, and once however many people import.
+// The work is in pkg/cria/imported; this file reads what it needs from
+// Todoist's answer and tells it which of the created projects and tasks is
+// which. The hooks in todoist.go are marked // cria: and listed in CRIA.md.
+
+// criaSource is what Cria's records call this importer.
+const criaSource = "todoist"
+
+// criaSync is the part of Todoist's sync answer that upstream doesn't read.
+// It is embedded in sync, so it is filled by the same decoding.
+type criaSync struct {
+	// The account that imports.
+	User *struct {
+		ID string `json:"id"`
+	} `json:"user"`
+	// Who is in which shared project. Todoist's documentation names the key
+	// both ways, the first in its example and the second in its table.
+	CollaboratorStates  []*criaCollaboratorState `json:"collaborator_states"`
+	CollaboratorsStates []*criaCollaboratorState `json:"collaborators_states"`
+
+	// What Cria does with this import. Nil when it does nothing, as in
+	// upstream's own tests.
+	cria *criaImport
+}
+
+type criaCollaboratorState struct {
+	ProjectID string `json:"project_id"`
+	UserID    string `json:"user_id"`
+	// "active" for someone who is in the project; "invited" for someone
+	// who hasn't answered.
+	State     string `json:"state"`
+	IsDeleted bool   `json:"is_deleted"`
+}
+
+// criaImport collects, while upstream converts, which shared project and
+// task of Todoist became which of Cria's.
+type criaImport struct {
+	plan *imported.Import
+	// The shared projects this import creates, by Todoist's id.
+	created map[string]*imported.Project
+	// Who is in which project, by Todoist's ids.
+	members map[string][]string
+	// Shared projects that are here, but not for this person: someone
+	// imported them when this person wasn't in them yet. They get a copy of
+	// their own, as of a project that isn't shared.
+	apart map[string]bool
+}
+
+// criaMerge takes over who an archived project is shared with. Todoist
+// answers for each archived project on its own, and the answer for the
+// account may leave their people out.
+func (s *sync) criaMerge(archived *sync) {
+	s.CollaboratorStates = append(s.CollaboratorStates, archived.CollaboratorStates...)
+	s.CollaboratorsStates = append(s.CollaboratorsStates, archived.CollaboratorsStates...)
+}
+
+// criaProjectsHere tells which shared projects an earlier import brought:
+// those that are here for this person too, and those that are here apart
+// from them. A variable so that a test can answer without a database.
+var criaProjectsHere = func(todoistIDs []string, u *user.User, me string) (here map[string]int64, apart map[string]bool, err error) {
+	s := db.NewReadSession()
+	defer s.Close()
+	return imported.SharedProjectsFor(s, criaSource, todoistIDs, u.ID, me)
+}
+
+// criaBefore runs when everything is fetched from Todoist and nothing is
+// converted yet. It takes the shared projects that are here already out of
+// what upstream will create, with all that belongs to them, and keeps the
+// importing person's side of their tasks for criaAfter. And it gives
+// upstream a label for every label name on a task that is not one of the
+// person's own: Todoist lists only personal labels, and a task of a shared
+// project also carries the names of other people's.
+func (s *sync) criaBefore(u *user.User) error {
+	c := &criaImport{
+		plan:    &imported.Import{Source: criaSource},
+		created: map[string]*imported.Project{},
+		members: map[string][]string{},
+	}
+	if s.User != nil {
+		c.plan.Me = s.User.ID
+	}
+	for _, state := range append(append([]*criaCollaboratorState{}, s.CollaboratorStates...), s.CollaboratorsStates...) {
+		if state == nil || state.IsDeleted || state.State != "active" || state.UserID == "" {
+			continue
+		}
+		// Named once, also when both keys of the answer name them.
+		if !slices.Contains(c.members[state.ProjectID], state.UserID) {
+			c.members[state.ProjectID] = append(c.members[state.ProjectID], state.UserID)
+		}
+	}
+
+	var shared []string
+	for _, p := range s.Projects {
+		if p != nil && p.Shared && !p.IsDeleted {
+			shared = append(shared, p.ID)
+		}
+	}
+	// Nothing is looked up for an import nothing is shared in.
+	var here map[string]int64
+	if len(shared) > 0 {
+		var err error
+		if here, c.apart, err = criaProjectsHere(shared, u, c.plan.Me); err != nil {
+			return fmt.Errorf("looking up the shared projects an earlier import brought: %w", err)
+		}
+	}
+	if err := c.leaveOut(s, here); err != nil {
+		return fmt.Errorf("leaving out the shared projects that are here: %w", err)
+	}
+	s.criaOwnReminders(c.plan.Me)
+	s.criaNameLabels()
+	s.cria = c
+	return nil
+}
+
+// criaKeep is a list without what is nil and without what keep refuses, in
+// a list of its own.
+func criaKeep[T any](all []*T, keep func(*T) bool) []*T {
+	kept := all[:0:0]
+	for _, one := range all {
+		if one != nil && keep(one) {
+			kept = append(kept, one)
+		}
+	}
+	return kept
+}
+
+// leaveOut takes the projects that are here already, and what is in them,
+// out of what upstream converts. A reminder whose moment can't be read
+// fails the import, as it does in upstream's conversion.
+func (c *criaImport) leaveOut(s *sync, here map[string]int64) error {
+	if len(here) == 0 {
+		return nil
+	}
+	colors := map[string]string{}
+	for _, l := range s.Labels {
+		if l != nil {
+			colors[l.Name] = todoistColors[l.Color]
+		}
+	}
+
+	kept := map[string]*imported.Project{}
+	s.Projects = criaKeep(s.Projects, func(p *project) bool {
+		localID, isHere := here[p.ID]
+		if isHere {
+			project := &imported.Project{ID: p.ID, LocalID: localID}
+			kept[p.ID] = project
+			c.plan.Here = append(c.plan.Here, project)
+		}
+		return !isHere
+	})
+
+	tasks := map[string]*imported.Task{}
+	s.Items = criaKeep(s.Items, func(i *item) bool {
+		project, isHere := kept[i.ProjectID]
+		if isHere {
+			task := &imported.Task{ID: i.ID, Responsible: i.ResponsibleUID}
+			for _, name := range i.Labels {
+				task.Labels = append(task.Labels, imported.Label{Title: name, HexColor: colors[name]})
+			}
+			tasks[i.ID] = task
+			project.Tasks = append(project.Tasks, task)
+		}
+		return !isHere
+	})
+
+	var unread error
+	s.Reminders = criaKeep(s.Reminders, func(r *reminder) bool {
+		task, isHere := tasks[r.ItemID]
+		if !isHere {
+			return true
+		}
+		// Only this person's own. Upstream reads a reminder that has a
+		// moment of its own, and so does this.
+		if r.Due == nil || !criaOwnReminder(r, c.plan.Me) {
+			return false
+		}
+		moment, err := parseDate(r.Due.Date)
+		if err != nil {
+			unread = errors.Join(unread, fmt.Errorf("the moment of reminder %s: %w", r.ID, err))
+			return false
+		}
+		task.Reminders = append(task.Reminders, moment.In(config.GetTimeZone()))
+		return false
+	})
+	if unread != nil {
+		return unread
+	}
+
+	s.Notes = criaKeep(s.Notes, func(n *note) bool { return tasks[n.ItemID] == nil })
+	s.ProjectNotes = criaKeep(s.ProjectNotes, func(n *projectNote) bool { return kept[n.ProjectID] == nil })
+	s.Sections = criaKeep(s.Sections, func(section *section) bool { return kept[section.ProjectID] == nil })
+	return nil
+}
+
+// criaOwnReminders takes other people's reminders out of what upstream
+// converts. A reminder here is the task's and reaches everyone who follows
+// it, so only the importing person's own come over.
+func (s *sync) criaOwnReminders(me string) {
+	s.Reminders = criaKeep(s.Reminders, func(r *reminder) bool {
+		return criaOwnReminder(r, me)
+	})
+}
+
+// criaOwnReminder tells whether a reminder is the importing person's own:
+// Todoist names them as the one to notify, or nobody, or didn't say who
+// imports.
+func criaOwnReminder(r *reminder, me string) bool {
+	return r.NotifyUID == "" || me == "" || r.NotifyUID == me
+}
+
+// criaNameLabels adds a label for every name a task carries that the
+// person has no label of.
+func (s *sync) criaNameLabels() {
+	named := map[string]bool{}
+	for _, l := range s.Labels {
+		if l != nil {
+			named[l.Name] = true
+		}
+	}
+	for _, i := range s.Items {
+		if i == nil {
+			continue
+		}
+		for _, name := range i.Labels {
+			if name == "" || named[name] {
+				continue
+			}
+			named[name] = true
+			s.Labels = append(s.Labels, &label{Name: name})
+		}
+	}
+}
+
+// project runs for each project upstream converts.
+func (c *criaImport) project(p *project, into *models.ProjectWithTasksAndBuckets) {
+	if c == nil || !p.Shared || p.IsDeleted || c.apart[p.ID] {
+		return
+	}
+	// Named twice by the service: the first one counts, and has the tasks.
+	if _, twice := c.created[p.ID]; twice {
+		return
+	}
+	created := &imported.Project{ID: p.ID, Members: c.members[p.ID], Local: &into.Project}
+	c.created[p.ID] = created
+	c.plan.New = append(c.plan.New, created)
+}
+
+// task runs for each task upstream converts.
+func (c *criaImport) task(i *item, into *models.TaskWithComments) {
+	if c == nil {
+		return
+	}
+	project, shared := c.created[i.ProjectID]
+	if !shared {
+		return
+	}
+	project.Tasks = append(project.Tasks, &imported.Task{ID: i.ID, Responsible: i.ResponsibleUID, Local: &into.Task})
+}
+
+// criaAfter is what runs in the import's transaction when upstream has
+// created what it converted: the projects and tasks have their ids. Nil
+// when Cria does nothing with this import.
+func (s *sync) criaAfter(u *user.User) func(tx *xorm.Session) error {
+	if s.cria == nil {
+		return nil
+	}
+	return func(tx *xorm.Session) error {
+		_, err := s.cria.plan.Finish(tx, u.ID)
+		return err
+	}
+}
