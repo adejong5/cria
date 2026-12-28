@@ -175,6 +175,11 @@ func (tl *TeamProject) Delete(s *xorm.Session, _ web.Auth) (err error) {
 		return err
 	}
 
+	// cria: a share was taken away.
+	if err = criaProjectIsUnshared(s, tl.ProjectID); err != nil {
+		return err
+	}
+
 	memberIDs, err := teamMemberIDs(s, tl.TeamID)
 	if err != nil {
 		return err

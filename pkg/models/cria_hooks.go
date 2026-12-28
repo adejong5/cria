@@ -247,6 +247,24 @@ func criaUserIsDeleted(s *xorm.Session, userID int64) error {
 	return nil
 }
 
+var criaProjectUnshared []func(s *xorm.Session, projectID int64) error
+
+// AddCriaProjectUnshared registers a function that runs when a share of a
+// project, a user's or a team's, is taken away, in that transaction. Call
+// it only from an init() function.
+func AddCriaProjectUnshared(f func(s *xorm.Session, projectID int64) error) {
+	criaProjectUnshared = append(criaProjectUnshared, f)
+}
+
+func criaProjectIsUnshared(s *xorm.Session, projectID int64) error {
+	for _, f := range criaProjectUnshared {
+		if err := f(s, projectID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // CriaProjectTitles are the titles of the projects a user can read that
 // aren't archived, in the order the app lists them, limit at the most. It
 // asks who may read what the way the project list does, and reads nothing

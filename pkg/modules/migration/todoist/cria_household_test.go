@@ -257,8 +257,8 @@ func TestCriaSharedTwice(t *testing.T) {
 // before.
 func TestCriaSharedNothing(t *testing.T) {
 	old := criaProjectsHere
-	criaProjectsHere = func(ids []string, _ *user.User, _ string) (map[string]int64, map[string]bool, error) {
-		assert.Empty(t, ids)
+	criaProjectsHere = func(_ []string, _ *user.User, _ string) (map[string]int64, map[string]bool, error) {
+		t.Error("nothing is looked up for an import nothing is shared in")
 		return map[string]int64{}, map[string]bool{}, nil
 	}
 	t.Cleanup(func() { criaProjectsHere = old })

@@ -94,6 +94,13 @@ func init() {
 		_, err := s.Where("user_id = ?", userID).Cols("user_id").Update(&Origin{})
 		return err
 	})
+	models.AddCriaProjectUnshared(func(s *xorm.Session, projectID int64) error {
+		// Whoever takes a share of a project away has its sharing in hand:
+		// from then on no import lets anyone into it. The records don't say
+		// which account a person of the service is, so all of them go.
+		_, err := s.Where("project_id = ? AND kind = ?", projectID, kindMember).Delete(&Origin{})
+		return err
+	})
 	name := (&models.ProjectPurgedEvent{}).Name()
 	events.RegisterListener(name, &Listener{})
 
@@ -199,8 +206,9 @@ type Result struct {
 	Assigned int
 	// Labels and reminders added to tasks that were here already.
 	Labels, Reminders int
-	// Tasks of projects here already that the import couldn't add to: they
-	// are not among the tasks the first import brought.
+	// Tasks of projects here already that the import didn't add to: they
+	// are not among the tasks the first import brought, or the project is
+	// archived.
 	LeftOut int
 }
 

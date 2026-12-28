@@ -738,6 +738,28 @@ func TestSecondImport(t *testing.T) {
 		assert.False(t, canWrite(t, list.Local.ID, second))
 	})
 
+	t.Run("lets nobody in once a share of the list was taken away by hand", func(t *testing.T) {
+		setup(t)
+		list, _ := imports(t)
+		// The owner shares it with someone, and takes that back.
+		s := db.NewSession()
+		share := &models.ProjectUser{ProjectID: list.Local.ID, Username: "user3", Permission: models.PermissionRead}
+		require.NoError(t, share.Create(s, &user.User{ID: first}))
+		require.NoError(t, s.Commit())
+		s.Close()
+		db.AssertExists(t, "cria_import_origins", map[string]interface{}{"kind": "member", "project_id": list.Local.ID}, false)
+		s = db.NewSession()
+		require.NoError(t, (&models.ProjectUser{ProjectID: list.Local.ID, Username: "user3"}).Delete(s, &user.User{ID: first}))
+		require.NoError(t, s.Commit())
+		s.Close()
+
+		db.AssertMissing(t, "cria_import_origins", map[string]interface{}{"kind": "member", "project_id": list.Local.ID})
+		db.AssertExists(t, "cria_import_origins", map[string]interface{}{"kind": "task", "project_id": list.Local.ID}, false)
+		found, apart := here(t, "service", second, "b", "p1")
+		assert.Empty(t, found)
+		assert.Equal(t, map[string]bool{"p1": true}, apart)
+	})
+
 	t.Run("lets nobody in long after the first import", func(t *testing.T) {
 		setup(t)
 		list, _ := imports(t)

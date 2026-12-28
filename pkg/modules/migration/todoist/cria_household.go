@@ -128,11 +128,14 @@ func (s *sync) criaBefore(u *user.User) error {
 			shared = append(shared, p.ID)
 		}
 	}
-	here, apart, err := criaProjectsHere(shared, u, c.plan.Me)
-	if err != nil {
-		return fmt.Errorf("looking up the shared projects an earlier import brought: %w", err)
+	// Nothing is looked up for an import nothing is shared in.
+	var here map[string]int64
+	if len(shared) > 0 {
+		var err error
+		if here, c.apart, err = criaProjectsHere(shared, u, c.plan.Me); err != nil {
+			return fmt.Errorf("looking up the shared projects an earlier import brought: %w", err)
+		}
 	}
-	c.apart = apart
 	if err := c.leaveOut(s, here); err != nil {
 		return fmt.Errorf("leaving out the shared projects that are here: %w", err)
 	}
