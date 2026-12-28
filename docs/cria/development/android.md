@@ -4,7 +4,7 @@
 
 The Android app wraps the new web app (`web-next/`) with [Capacitor](https://capacitorjs.com), so there's one codebase for web and phone.
 
-What the first version has: push notifications through Firebase Cloud Messaging, with *Done* and *Snooze* on them, and Android's own microphone permission for voice input. A share target, the phone's own speech recognizer as a fallback, and a home-screen widget are left for later.
+What the first version has: push notifications through Firebase Cloud Messaging, with *Done* and *Snooze* on them, and Android's own microphone permission for voice input. A share target and a home-screen widget are left for later.
 
 ## Building the app
 
