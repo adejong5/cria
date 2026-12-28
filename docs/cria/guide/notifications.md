@@ -2,7 +2,7 @@
 
 <Status />
 
-Cria sends its own notifications, straight to your browser and, later, your phone. Nothing else needs to sit in between.
+Cria sends its own notifications, straight to your browser and to the Android app. Nothing else needs to sit in between.
 
 ## What you'll get
 
@@ -50,7 +50,5 @@ If a button can't do its work, a second notification says so: for example when y
 **Notifications** lists what Cria told you about, newest first, with a mark on what you haven't read. A number beside **Notifications** counts the unread ones among your newest 50; with a **+** after it, there may be more further down. Open what a notification is about and it counts as read, or use **Mark read** and **Mark all as read**.
 
 ## On Android
-
-<Status milestone="android" />
 
 The Android app gets the same notifications through Firebase Cloud Messaging. See [Android app](/guide/android).
