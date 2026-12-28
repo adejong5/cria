@@ -851,6 +851,8 @@ func (m *Migration) Migrate(u *user.User) (err error) {
 		syncResponse.ProjectNotes = append(syncResponse.ProjectNotes, archivedProjectData.ProjectNotes...)
 		syncResponse.Reminders = append(syncResponse.Reminders, archivedProjectData.Reminders...)
 		syncResponse.Sections = append(syncResponse.Sections, archivedProjectData.Sections...)
+		// cria: who an archived project is shared with.
+		syncResponse.criaMerge(archivedProjectData)
 	}
 
 	log.Debugf("[Todoist Migration] Got all todoist user data for user %d", u.ID)

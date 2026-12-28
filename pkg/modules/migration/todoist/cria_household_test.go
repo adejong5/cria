@@ -180,6 +180,49 @@ func TestCriaShared(t *testing.T) {
 
 // Upstream's own conversion, and an import nothing is shared in, go on as
 // before.
+// A project that is archived in Todoist comes in an answer of its own, with
+// the people it is shared with.
+func TestCriaSharedArchived(t *testing.T) {
+	old := criaProjectsHere
+	criaProjectsHere = func(_ []string, _ *user.User, _ string) (map[string]int64, map[string]bool, error) {
+		return map[string]int64{}, map[string]bool{}, nil
+	}
+	t.Cleanup(func() { criaProjectsHere = old })
+
+	answer := &sync{}
+	require.NoError(t, json.Unmarshal([]byte(`{"user": {"id": "u1"}, "projects": []}`), answer))
+	answer.Projects = append(answer.Projects, &project{ID: "old", Name: "Old", Shared: true, IsArchived: true})
+	for _, full := range []string{
+		`{"items": [{"id": "i1", "project_id": "old", "content": "Kept", "responsible_uid": "u1"}],
+		  "collaborator_states": [{"project_id": "old", "user_id": "u1", "state": "active"}, {"project_id": "old", "user_id": "u2", "state": "active"}]}`,
+		// The other spelling, and someone named a second time.
+		`{"collaborators_states": [{"project_id": "old", "user_id": "u2", "state": "active"}, {"project_id": "old", "user_id": "u3", "state": "active"}]}`,
+	} {
+		archived := &sync{}
+		require.NoError(t, json.Unmarshal([]byte(full), archived))
+		answer.Items = append(answer.Items, archived.Items...)
+		answer.criaMerge(archived)
+	}
+
+	require.NoError(t, answer.criaBefore(&user.User{ID: 7}))
+	hierarchy, err := convertTodoistToVikunja(answer, map[string]*doneItem{}, nil, "")
+	require.NoError(t, err)
+	plan := answer.cria.plan
+	require.Len(t, plan.New, 1)
+	assert.Equal(t, "old", plan.New[0].ID)
+	assert.Equal(t, []string{"u1", "u2", "u3"}, plan.New[0].Members)
+	require.Len(t, plan.New[0].Tasks, 1)
+	var found bool
+	for _, p := range hierarchy {
+		if p.Title == "Old" {
+			found = true
+			assert.True(t, p.IsArchived)
+			assert.Same(t, &p.Project, plan.New[0].Local)
+		}
+	}
+	assert.True(t, found)
+}
+
 func TestCriaSharedNothing(t *testing.T) {
 	old := criaProjectsHere
 	criaProjectsHere = func(ids []string, _ *user.User, _ string) (map[string]int64, map[string]bool, error) {

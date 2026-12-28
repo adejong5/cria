@@ -184,19 +184,27 @@ func Here(s *xorm.Session, source string, foreignIDs []string, importerID int64,
 		if err != nil {
 			return nil, nil, err
 		}
+		// Those the person has no access to, and may be let into: someone
+		// the owner lets only read is not let in to write.
+		var ask []string
+		for _, row := range rows {
+			if access := accesses[row.ProjectID]; access != nil && !access.Has && me != "" {
+				ask = append(ask, row.ForeignID+"/"+me)
+			}
+		}
+		let, err := rememberedIn(s, source, ask)
+		if err != nil {
+			return nil, nil, err
+		}
 		for _, row := range rows {
 			access := accesses[row.ProjectID]
 			if access == nil {
 				continue
 			}
 			can := writes(access)
-			// Someone the owner lets only read is not let in to write.
 			if !access.Has && me != "" {
-				record, err := remembered(s, source, row.ForeignID, me, row.ProjectID)
-				if err != nil {
-					return nil, nil, err
-				}
-				can = record != nil
+				record := let[row.ForeignID+"/"+me]
+				can = record != nil && record.ProjectID == row.ProjectID
 			}
 			if can {
 				here[row.ForeignID] = row.ProjectID
@@ -213,12 +221,34 @@ func Here(s *xorm.Session, source string, foreignIDs []string, importerID int64,
 // when there is none. The age is compared here, not by the database, which
 // each keep and compare times their own way.
 func remembered(s *xorm.Session, source, foreignProject, person string, projectID int64) (*Origin, error) {
-	record := &Origin{}
-	found, err := s.Where(builder.Eq{"source": source, "kind": kindMember, "foreign_id": foreignProject + "/" + person, "project_id": projectID}).Get(record)
-	if err != nil || !found || time.Since(record.Created) > LetInFor {
+	records, err := rememberedIn(s, source, []string{foreignProject + "/" + person})
+	if err != nil {
 		return nil, err
 	}
-	return record, nil
+	if record := records[foreignProject+"/"+person]; record != nil && record.ProjectID == projectID {
+		return record, nil
+	}
+	return nil, nil
+}
+
+// rememberedIn finds such records for many at once, by "<project>/<person>"
+// as the service calls them. No more than 500, a piece of CriaChunks.
+func rememberedIn(s *xorm.Session, source string, foreignIDs []string) (map[string]*Origin, error) {
+	records := map[string]*Origin{}
+	if len(foreignIDs) == 0 {
+		return records, nil
+	}
+	var found []*Origin
+	err := s.Where(builder.Eq{"source": source, "kind": kindMember}).In("foreign_id", foreignIDs).Find(&found)
+	if err != nil {
+		return nil, err
+	}
+	for _, record := range found {
+		if time.Since(record.Created) <= LetInFor {
+			records[record.ForeignID] = record
+		}
+	}
+	return records, nil
 }
 
 // writes tells whether someone may write to a project in their own right,

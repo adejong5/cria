@@ -77,6 +77,14 @@ type criaImport struct {
 	apart map[string]bool
 }
 
+// criaMerge takes over who an archived project is shared with. Todoist
+// answers for each archived project on its own, and the answer for the
+// account may leave their people out.
+func (s *sync) criaMerge(archived *sync) {
+	s.CollaboratorStates = append(s.CollaboratorStates, archived.CollaboratorStates...)
+	s.CollaboratorsStates = append(s.CollaboratorsStates, archived.CollaboratorsStates...)
+}
+
 // criaProjectsHere tells which shared projects an earlier import brought:
 // those that are here for this person too, and those that are here apart
 // from them. A variable so that a test can answer without a database.
