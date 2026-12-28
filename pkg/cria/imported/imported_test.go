@@ -254,7 +254,7 @@ func TestFirstImport(t *testing.T) {
 		res := add(t, &imported.Import{Source: "service", Me: "b", Here: []*imported.Project{{
 			ID: "p2", LocalID: moved.ID,
 			Tasks: []*imported.Task{{ID: "t2", Responsible: "b"}},
-		}}}, second)
+		}}})
 		assert.Equal(t, imported.Result{Shares: 1, Assigned: 1}, res)
 		assert.Equal(t, []int64{second}, assignees(t, moved.Tasks[0].ID))
 	})
