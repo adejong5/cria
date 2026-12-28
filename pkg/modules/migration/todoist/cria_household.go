@@ -17,6 +17,7 @@
 package todoist
 
 import (
+	"fmt"
 	"slices"
 
 	"code.vikunja.io/api/pkg/config"
@@ -91,7 +92,7 @@ func (s *sync) criaMerge(archived *sync) {
 var criaProjectsHere = func(todoistIDs []string, u *user.User, me string) (here map[string]int64, apart map[string]bool, err error) {
 	s := db.NewReadSession()
 	defer s.Close()
-	return imported.Here(s, criaSource, todoistIDs, u.ID, me)
+	return imported.SharedProjectsFor(s, criaSource, todoistIDs, u.ID, me)
 }
 
 // criaBefore runs when everything is fetched from Todoist and nothing is
@@ -128,7 +129,7 @@ func (s *sync) criaBefore(u *user.User) error {
 	}
 	here, apart, err := criaProjectsHere(shared, u, c.plan.Me)
 	if err != nil {
-		return err
+		return fmt.Errorf("looking up the shared projects an earlier import brought: %w", err)
 	}
 	c.apart = apart
 	c.leaveOut(s, here)

@@ -22,7 +22,7 @@ package imported
 
 import (
 	"encoding/json"
-	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -147,240 +147,6 @@ func write(change func(s *xorm.Session) error) error {
 	return s.Commit()
 }
 
-// LetInFor is how long after an import the others a project was shared
-// with can still be let in by importing themselves. The owner can't see who
-// is remembered, so it doesn't last: later, a share is the owner's to give.
-const LetInFor = 30 * 24 * time.Hour
-
-// ErrChanged is an import that found the shared lists different, when it
-// saved, from what it saw when it started: someone else's import, or a
-// change of sharing, came between. Nothing of it is saved.
-var ErrChanged = errors.New("a shared list changed while it was imported: nothing was imported, import again")
-
-// Here tells, of a service's shared projects, which are here already for
-// the person who imports: its id there to the project's id here. Those are
-// the ones the person can write to, or will be let into (see standing). A
-// project that is here for others only is in apart: the person gets a copy
-// of their own, as of a project that isn't shared. A project that was
-// deleted since is neither, nor one in the trash: the next import brings it
-// again. me is what the service calls the person.
-func Here(s *xorm.Session, source string, foreignIDs []string, importerID int64, me string) (here map[string]int64, apart map[string]bool, err error) {
-	here, apart = map[string]int64{}, map[string]bool{}
-	for _, some := range models.CriaChunks(foreignIDs) {
-		var rows []*Origin
-		err := s.Where(builder.And(
-			builder.Eq{"source": source, "kind": kindProject},
-			builder.In("foreign_id", some),
-			builder.In("project_id", liveProjects()),
-		)).Find(&rows)
-		if err != nil {
-			return nil, nil, err
-		}
-		local := make(map[string]int64, len(rows))
-		for _, row := range rows {
-			local[row.ForeignID] = row.ProjectID
-		}
-		standings, err := standingsOf(s, source, me, importerID, local)
-		if err != nil {
-			return nil, nil, err
-		}
-		for foreignID, standing := range standings {
-			if standing.can() {
-				here[foreignID] = standing.access.Project.ID
-			} else {
-				apart[foreignID] = true
-			}
-		}
-	}
-	return here, apart, nil
-}
-
-// standing is where a person stands with a project that is here: what they
-// may do with it in their own right, and the record that lets them in, if
-// they have no access and one does. It is the one rule for who an import
-// adds to a project, asked before the conversion and again when it saves.
-type standing struct {
-	access *models.CriaProjectAccess
-	record *Origin
-}
-
-// can tells whether the person writes to the project, or will once let in
-// (or could, if it weren't archived: an archived project takes no writing
-// from anyone). Someone the owner lets only read is not let in to write,
-// and an instance admin, who may write everywhere, is not one of a
-// project's people by that.
-func (st *standing) can() bool {
-	if st.access.Has {
-		return writes(st.access)
-	}
-	return st.record != nil
-}
-
-// standingsOf tells where a person stands with projects that are here, by
-// what the service calls each. local has their ids here. A project that is
-// gone, or in the trash, is not in the answer.
-//
-// Access to a project is access to all below it. So a record lets someone
-// into a project only if it has nothing below that they wouldn't get on
-// their own: each project below is one they write to already, or one they
-// are remembered in as well. A private list its owner moved under a shared
-// one stays private.
-func standingsOf(s *xorm.Session, source, me string, userID int64, local map[string]int64) (map[string]*standing, error) {
-	ids := make([]int64, 0, len(local))
-	for _, id := range local {
-		ids = append(ids, id)
-	}
-	accesses, err := models.CriaProjectAccesses(s, ids, userID)
-	if err != nil {
-		return nil, err
-	}
-	standings := make(map[string]*standing, len(local))
-	var ask []string
-	for foreignID, id := range local {
-		access := accesses[id]
-		if access == nil {
-			continue
-		}
-		standings[foreignID] = &standing{access: access}
-		if !access.Has && me != "" {
-			ask = append(ask, foreignID+"/"+me)
-		}
-	}
-	var roots []int64
-	for _, some := range models.CriaChunks(ask) {
-		let, err := rememberedIn(s, source, some)
-		if err != nil {
-			return nil, err
-		}
-		for key, record := range let {
-			st := standings[strings.TrimSuffix(key, "/"+me)]
-			if st != nil && st.access.Project.ID == record.ProjectID {
-				st.record = record
-				roots = append(roots, record.ProjectID)
-			}
-		}
-	}
-	closed, err := closedBelow(s, source, me, userID, roots)
-	if err != nil {
-		return nil, err
-	}
-	for _, st := range standings {
-		if st.record != nil && closed[st.access.Project.ID] {
-			st.record = nil
-		}
-	}
-	return standings, nil
-}
-
-// closedBelow tells which of the projects have a project below them that
-// the person neither writes to in their own right nor is remembered in.
-func closedBelow(s *xorm.Session, source, me string, userID int64, roots []int64) (map[int64]bool, error) {
-	closed := map[int64]bool{}
-	// Each project below, to the roots it is below. Upstream keeps every
-	// project's ancestors, itself among them at depth 0.
-	under := map[int64][]int64{}
-	for _, some := range models.CriaChunks(roots) {
-		var below []*models.ProjectAncestor
-		err := s.In("ancestor_id", some).And("depth > 0").And(builder.In("project_id", liveProjects())).Find(&below)
-		if err != nil {
-			return nil, err
-		}
-		for _, b := range below {
-			under[b.ProjectID] = append(under[b.ProjectID], b.AncestorID)
-		}
-	}
-	if len(under) == 0 {
-		return closed, nil
-	}
-	below := make([]int64, 0, len(under))
-	for id := range under {
-		below = append(below, id)
-	}
-	accesses, err := models.CriaProjectAccesses(s, below, userID)
-	if err != nil {
-		return nil, err
-	}
-	remembered := map[int64]bool{}
-	for _, some := range models.CriaChunks(below) {
-		var records []*Origin
-		err := s.Where(builder.Eq{"source": source, "kind": kindMember}).In("project_id", some).Find(&records)
-		if err != nil {
-			return nil, err
-		}
-		for _, record := range records {
-			if strings.HasSuffix(record.ForeignID, "/"+me) && time.Since(record.Created) <= LetInFor {
-				remembered[record.ProjectID] = true
-			}
-		}
-	}
-	for id, above := range under {
-		if access := accesses[id]; remembered[id] || (access != nil && writes(access)) {
-			continue
-		}
-		for _, root := range above {
-			closed[root] = true
-		}
-	}
-	return closed, nil
-}
-
-// rememberedIn finds the records that let a person into a project: the
-// first import saw them among those it was shared with, not too long ago.
-// The age is compared here, not by the database, which each keep and compare
-// times their own way. They are asked for many at once, by "<project>/<person>"
-// as the service calls them. No more than 500, a piece of CriaChunks.
-func rememberedIn(s *xorm.Session, source string, foreignIDs []string) (map[string]*Origin, error) {
-	records := map[string]*Origin{}
-	if len(foreignIDs) == 0 {
-		return records, nil
-	}
-	var found []*Origin
-	err := s.Where(builder.Eq{"source": source, "kind": kindMember}).In("foreign_id", foreignIDs).Find(&found)
-	if err != nil {
-		return nil, err
-	}
-	for _, record := range found {
-		if time.Since(record.Created) <= LetInFor {
-			records[record.ForeignID] = record
-		}
-	}
-	return records, nil
-}
-
-// writes tells whether someone may write to a project in their own right.
-func writes(access *models.CriaProjectAccess) bool {
-	return access.Has && access.Permission >= models.PermissionWrite
-}
-
-// Forget deletes the records of who a project was shared with that are too
-// old to let anyone in. They name people, by what the service calls them,
-// and are kept no longer than they are of use.
-//
-// The ages are compared here, as in rememberedIn: there are few such records,
-// one for each person of each shared project of a recent import, and kind
-// has an index of its own.
-func Forget(s *xorm.Session, now time.Time) (int64, error) {
-	var records []*Origin
-	if err := s.Where("kind = ?", kindMember).Cols("id", "created").Find(&records); err != nil {
-		return 0, err
-	}
-	var old []int64
-	for _, record := range records {
-		if now.Sub(record.Created) > LetInFor {
-			old = append(old, record.ID)
-		}
-	}
-	var forgotten int64
-	for _, some := range models.CriaChunks(old) {
-		n, err := s.In("id", some).Delete(&Origin{})
-		if err != nil {
-			return forgotten, err
-		}
-		forgotten += n
-	}
-	return forgotten, nil
-}
-
 // liveProjects selects the ids of the projects that are not in the trash.
 func liveProjects() *builder.Builder {
 	return builder.Select("id").From("projects").Where(builder.IsNull{"deleted_at"})
@@ -464,7 +230,7 @@ func (i *Import) Finish(s *xorm.Session, importerID int64) (Result, error) {
 	var res Result
 	importer, err := user.GetUserByID(s, importerID)
 	if err != nil {
-		return res, err
+		return res, fmt.Errorf("reading the importing user %d: %w", importerID, err)
 	}
 	f := &finishing{Import: i, s: s, importer: importer, res: &res}
 	// Where the person stands with the projects that are here, read once
@@ -473,22 +239,30 @@ func (i *Import) Finish(s *xorm.Session, importerID int64) (Result, error) {
 	for _, p := range i.Here {
 		local[p.ID] = p.LocalID
 	}
-	if f.standings, err = standingsOf(s, i.Source, i.Me, importerID, local); err != nil {
-		return res, err
+	if f.standings, err = standingsOf(s, i.Source, i.Me, importerID, local, time.Now()); err != nil {
+		return res, fmt.Errorf("where user %d stands with the shared projects that are here: %w", importerID, err)
 	}
 	for _, p := range i.New {
 		if err := f.created(p); err != nil {
-			return res, err
+			return res, fmt.Errorf("remembering the new shared project %d: %w", localID(p), err)
 		}
 	}
 	for _, p := range i.Here {
 		if err := f.alreadyHere(p); err != nil {
-			return res, err
+			return res, fmt.Errorf("adding to the shared project %d that is here: %w", p.LocalID, err)
 		}
 	}
 	log.Infof("[Cria import] %s, user %d: let into %d projects, %d tasks assigned, %d labels and %d reminders added, %d tasks left out",
 		i.Source, importerID, res.Shares, res.Assigned, res.Labels, res.Reminders, res.LeftOut)
 	return res, nil
+}
+
+// localID is the id here of a project an import created, for a message.
+func localID(p *Project) int64 {
+	if p.Local == nil {
+		return 0
+	}
+	return p.Local.ID
 }
 
 type finishing struct {
@@ -577,7 +351,7 @@ func (f *finishing) created(p *Project) error {
 		return nil
 	}
 	if err := f.remember(kindProject, []*Origin{{ForeignID: p.ID, ProjectID: p.Local.ID}}); err != nil {
-		return err
+		return fmt.Errorf("the project: %w", err)
 	}
 
 	// The others it was shared with are remembered, for when they import
@@ -589,7 +363,7 @@ func (f *finishing) created(p *Project) error {
 		}
 	}
 	if err := f.remember(kindMember, others); err != nil {
-		return err
+		return fmt.Errorf("who it was shared with: %w", err)
 	}
 
 	origins := make([]*Origin, 0, len(p.Tasks))
@@ -604,30 +378,32 @@ func (f *finishing) created(p *Project) error {
 		}
 	}
 	if err := f.remember(kindTask, origins); err != nil {
-		return err
+		return fmt.Errorf("its tasks: %w", err)
 	}
 	// The tasks are new: nothing has read them yet, so nothing is marked
 	// as changed.
-	_, err := f.assign(p.Local.ID, mine)
-	return err
+	if _, err := f.assign(p.Local.ID, mine); err != nil {
+		return fmt.Errorf("assigning the person's tasks: %w", err)
+	}
+	return nil
 }
 
 // alreadyHere adds this person's side to a project someone imported before.
 func (f *finishing) alreadyHere(p *Project) error {
-	// Here said the project is here for this person. If it no longer is,
+	// SharedProjectsFor said the project is here for this person. If it no longer is,
 	// what the import left out of its own lists would be lost: nothing is
 	// saved, and the next try gives the person a copy of their own.
 	st := f.standings[p.ID]
-	if st == nil || st.access.Project.ID != p.LocalID || !st.can() {
+	if st == nil || st.access.Project.ID != p.LocalID || !st.mayJoin() {
 		return ErrChanged
 	}
 	project := st.access.Project
 	shares := f.res.Shares
-	let, err := f.letIn(st)
+	joined, err := f.letIn(st)
 	if err != nil {
-		return err
+		return fmt.Errorf("letting the person in: %w", err)
 	}
-	if !let {
+	if !joined {
 		return ErrChanged
 	}
 	if project.IsArchived {
@@ -635,55 +411,67 @@ func (f *finishing) alreadyHere(p *Project) error {
 		// archived project takes no writing.
 		f.res.LeftOut += len(p.Tasks)
 		if f.res.Shares > shares {
-			return models.CriaProjectChanged(f.s, project.ID)
+			return f.changed(project.ID, nil)
 		}
 		return nil
 	}
 	here, known, err := f.tasksHere(project.ID, p.Tasks)
 	if err != nil {
-		return err
+		return fmt.Errorf("finding its tasks: %w", err)
 	}
-	has, err := f.read(known)
+	state, err := f.readTaskState(known)
 	if err != nil {
-		return err
+		return fmt.Errorf("reading what its tasks have: %w", err)
 	}
 
-	add := &additions{}
+	adding := &additions{}
 	for _, t := range p.Tasks {
 		taskID, isHere := here[t.ID]
 		if !isHere {
 			f.res.LeftOut++
 			continue
 		}
-		if err := f.addTo(add, has, taskID, t); err != nil {
-			return err
+		if err := f.addTo(adding, state, taskID, t); err != nil {
+			return fmt.Errorf("task %d: %w", taskID, err)
 		}
 	}
 
-	for _, some := range models.CriaChunks(add.labels) {
-		if _, err := f.s.Insert(&some); err != nil {
-			return err
+	for _, chunk := range models.CriaChunks(adding.labels) {
+		if _, err := f.s.Insert(&chunk); err != nil {
+			return fmt.Errorf("adding labels: %w", err)
 		}
 	}
-	for _, some := range models.CriaChunks(add.reminders) {
-		if _, err := f.s.Insert(&some); err != nil {
-			return err
+	for _, chunk := range models.CriaChunks(adding.reminders) {
+		if _, err := f.s.Insert(&chunk); err != nil {
+			return fmt.Errorf("adding reminders: %w", err)
 		}
 	}
-	f.res.Labels += len(add.labels)
-	f.res.Reminders += len(add.reminders)
-	assigned, err := f.assign(project.ID, add.assign)
+	f.res.Labels += len(adding.labels)
+	f.res.Reminders += len(adding.reminders)
+	assigned, err := f.assign(project.ID, adding.assign)
 	if err != nil {
-		return err
+		return fmt.Errorf("assigning the person's tasks: %w", err)
 	}
 	// Once for the project, whatever was written.
-	touched := make([]int64, 0, len(add.changed)+len(assigned))
-	touched = append(append(touched, add.changed...), assigned...)
-	if len(touched) > 0 {
-		return models.CriaTasksChanged(f.s, project.ID, touched)
+	touched := make([]int64, 0, len(adding.changed)+len(assigned))
+	touched = append(append(touched, adding.changed...), assigned...)
+	if len(touched) > 0 || f.res.Shares > shares {
+		return f.changed(project.ID, touched)
 	}
-	if f.res.Shares > shares {
-		return models.CriaProjectChanged(f.s, project.ID)
+	return nil
+}
+
+// changed marks tasks of a project as changed, and the project with them;
+// the project alone when there are none.
+func (f *finishing) changed(projectID int64, taskIDs []int64) error {
+	var err error
+	if len(taskIDs) > 0 {
+		err = models.CriaTasksChanged(f.s, projectID, taskIDs)
+	} else {
+		err = models.CriaProjectChanged(f.s, projectID)
+	}
+	if err != nil {
+		return fmt.Errorf("marking as changed: %w", err)
 	}
 	return nil
 }
@@ -720,11 +508,11 @@ func (f *finishing) tasksHere(projectID int64, tasks []*Task) (here map[string]i
 	}
 	here = make(map[string]int64, len(ids))
 	inProject := builder.Select("id").From("tasks").Where(builder.Eq{"project_id": projectID}.And(builder.IsNull{"deleted_at"}))
-	for _, some := range models.CriaChunks(ids) {
+	for _, chunk := range models.CriaChunks(ids) {
 		var rows []*Origin
 		err := f.s.Where(builder.And(
 			builder.Eq{"source": f.Source, "kind": kindTask},
-			builder.In("foreign_id", some),
+			builder.In("foreign_id", chunk),
 			builder.In("task_id", inProject),
 		)).Find(&rows)
 		if err != nil {
@@ -749,32 +537,32 @@ type additions struct {
 }
 
 // addTo collects what this person's side of a task adds to the task here.
-func (f *finishing) addTo(add *additions, has *onTasks, taskID int64, t *Task) error {
-	before := len(add.labels) + len(add.reminders)
+func (f *finishing) addTo(adding *additions, state *onTasks, taskID int64, t *Task) error {
+	before := len(adding.labels) + len(adding.reminders)
 
 	for _, l := range t.Labels {
 		key := sameTitle(l.Title)
-		if key == "" || has.labels[taskID][key] {
+		if key == "" || state.labels[taskID][key] {
 			continue
 		}
 		label, err := f.label(l)
 		if err != nil {
 			return err
 		}
-		has.label(taskID, key)
-		add.labels = append(add.labels, &models.LabelTask{LabelID: label.ID, TaskID: taskID})
+		state.label(taskID, key)
+		adding.labels = append(adding.labels, &models.LabelTask{LabelID: label.ID, TaskID: taskID})
 	}
 
-	assignees := has.assignees[taskID]
+	assignees := state.assignees[taskID]
 	theirs := false
 	for _, id := range assignees {
 		theirs = theirs || id == f.importer.ID
 	}
 	// Whoever was assigned here since the first import stays.
 	if len(assignees) == 0 && f.Me != "" && t.Responsible == f.Me {
-		add.assign = append(add.assign, taskID)
+		adding.assign = append(adding.assign, taskID)
 		// Also for the task named a second time.
-		has.assignees[taskID] = []int64{f.importer.ID}
+		state.assignees[taskID] = []int64{f.importer.ID}
 		theirs = true
 	}
 
@@ -783,15 +571,15 @@ func (f *finishing) addTo(add *additions, has *onTasks, taskID int64, t *Task) e
 	// that is theirs or nobody's.
 	if theirs || len(assignees) == 0 {
 		for _, moment := range t.Reminders {
-			if moment.IsZero() || has.reminders[taskID][moment.Unix()] {
+			if moment.IsZero() || state.reminders[taskID][moment.Unix()] {
 				continue
 			}
-			has.reminder(taskID, moment.Unix())
-			add.reminders = append(add.reminders, &models.TaskReminder{TaskID: taskID, Reminder: moment})
+			state.reminder(taskID, moment.Unix())
+			adding.reminders = append(adding.reminders, &models.TaskReminder{TaskID: taskID, Reminder: moment})
 		}
 	}
-	if len(add.labels)+len(add.reminders) > before {
-		add.changed = append(add.changed, taskID)
+	if len(adding.labels)+len(adding.reminders) > before {
+		adding.changed = append(adding.changed, taskID)
 	}
 	return nil
 }
@@ -818,16 +606,16 @@ func (o *onTasks) reminder(taskID, unix int64) {
 	o.reminders[taskID][unix] = true
 }
 
-// read reads what tasks have, a few statements for all of them.
-func (f *finishing) read(taskIDs []int64) (*onTasks, error) {
-	has := &onTasks{assignees: map[int64][]int64{}, labels: map[int64]map[string]bool{}, reminders: map[int64]map[int64]bool{}}
-	for _, some := range models.CriaChunks(taskIDs) {
+// readTaskState reads what tasks have, a few statements for all of them.
+func (f *finishing) readTaskState(taskIDs []int64) (*onTasks, error) {
+	state := &onTasks{assignees: map[int64][]int64{}, labels: map[int64]map[string]bool{}, reminders: map[int64]map[int64]bool{}}
+	for _, chunk := range models.CriaChunks(taskIDs) {
 		var assigned []*models.TaskAssginee
-		if err := f.s.In("task_id", some).Find(&assigned); err != nil {
+		if err := f.s.In("task_id", chunk).Find(&assigned); err != nil {
 			return nil, err
 		}
 		for _, a := range assigned {
-			has.assignees[a.TaskID] = append(has.assignees[a.TaskID], a.UserID)
+			state.assignees[a.TaskID] = append(state.assignees[a.TaskID], a.UserID)
 		}
 
 		var titles []struct {
@@ -835,23 +623,23 @@ func (f *finishing) read(taskIDs []int64) (*onTasks, error) {
 			Title  string `xorm:"title"`
 		}
 		err := f.s.Table("label_tasks").Join("INNER", "labels", "labels.id = label_tasks.label_id").
-			In("label_tasks.task_id", some).Cols("label_tasks.task_id", "labels.title").Find(&titles)
+			In("label_tasks.task_id", chunk).Cols("label_tasks.task_id", "labels.title").Find(&titles)
 		if err != nil {
 			return nil, err
 		}
 		for _, row := range titles {
-			has.label(row.TaskID, sameTitle(row.Title))
+			state.label(row.TaskID, sameTitle(row.Title))
 		}
 
 		var reminders []*models.TaskReminder
-		if err := f.s.In("task_id", some).Find(&reminders); err != nil {
+		if err := f.s.In("task_id", chunk).Find(&reminders); err != nil {
 			return nil, err
 		}
 		for _, r := range reminders {
-			has.reminder(r.TaskID, r.Reminder.Unix())
+			state.reminder(r.TaskID, r.Reminder.Unix())
 		}
 	}
-	return has, nil
+	return state, nil
 }
 
 // sameTitle is what two label titles that count as the same have in common:

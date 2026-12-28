@@ -104,7 +104,7 @@ func here(t *testing.T, source string, importer int64, me string, ids ...string)
 	t.Helper()
 	s := db.NewReadSession()
 	defer s.Close()
-	found, apart, err := imported.Here(s, source, ids, importer, me)
+	found, apart, err := imported.SharedProjectsFor(s, source, ids, importer, me)
 	require.NoError(t, err)
 	return found, apart
 }
