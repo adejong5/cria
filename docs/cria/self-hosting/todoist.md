@@ -39,7 +39,7 @@ On a server that sends email, the first import can go further and find the other
 
 It follows the same rule as when you share a list by hand: Cria finds someone by their address only if they allow it. The setting is in the classic app (**More → Classic app**, then **Settings → General**): **Allow other users to add me as a member to teams or projects when they search for my full email**.
 
-A server without email (`mailer.enabled` off) doesn't do this. It can't confirm that an address is someone's own, so an address there doesn't say who someone is. People get their shared lists by importing their own account.
+This only finds accounts whose address the server itself confirmed: accounts with a password of Cria's own, on a server that sends email (`mailer.enabled`). An account that signs in through OpenID or a directory isn't found by email, and neither is anyone on a server without email: there an address doesn't say who someone is. Those people get their shared lists by importing their own account.
 
 A few things to know:
 

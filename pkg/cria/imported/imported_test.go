@@ -17,6 +17,7 @@
 package imported_test
 
 import (
+	"fmt"
 	"sort"
 	"testing"
 	"time"
@@ -221,6 +222,41 @@ func TestFirstImport(t *testing.T) {
 		assert.Equal(t, imported.Result{Assigned: 1, Unmatched: 2}, res)
 	})
 
+	t.Run("finds no account of a single sign-on, whose address the server never confirmed", func(t *testing.T) {
+		setup(t)
+		confirmed(t)
+		findable(t, second)
+		s := db.NewSession()
+		_, err := s.ID(second).Cols("issuer", "subject").Update(&user.User{Issuer: "https://sso.example.com", Subject: "someone"})
+		require.NoError(t, err)
+		require.NoError(t, s.Commit())
+		s.Close()
+
+		list, _ := imports(t)
+		assert.False(t, canWrite(t, list.Local.ID, second))
+		assert.Empty(t, assignees(t, list.Tasks[1].Local.ID))
+	})
+
+	t.Run("refuses an import that takes for new a shared list that is here", func(t *testing.T) {
+		setup(t)
+		imports(t)
+
+		// As when two people import at once, and both looked before either saved.
+		plan, created := household()
+		plan.Me = "b"
+		err := migration.CriaInsertFromStructure(created, &user.User{ID: second}, nil, func(s *xorm.Session) error {
+			_, err := plan.Finish(s, second)
+			return err
+		})
+		require.Error(t, err)
+
+		s := db.NewReadSession()
+		defer s.Close()
+		n, err := s.Where("title = ?", "Household").Count(&models.Project{})
+		require.NoError(t, err)
+		assert.Equal(t, int64(1), n, "the list is there once")
+	})
+
 	t.Run("doesn't take an address for a username", func(t *testing.T) {
 		setup(t)
 		confirmed(t)
@@ -348,6 +384,22 @@ func TestSecondImport(t *testing.T) {
 		assert.Equal(t, int64(1), n)
 	})
 
+	t.Run("brings a list again that went to the trash, and remembers the new one", func(t *testing.T) {
+		setup(t)
+		list, _ := imports(t)
+		s := db.NewSession()
+		require.NoError(t, (&models.Project{ID: list.Local.ID}).Delete(s, &user.User{ID: first}))
+		require.NoError(t, s.Commit())
+		s.Close()
+
+		newer, _ := imports(t)
+		r := db.NewReadSession()
+		defer r.Close()
+		here, err := imported.Here(r, "service", []string{"p1"})
+		require.NoError(t, err)
+		assert.Equal(t, map[string]int64{"p1": newer.Local.ID}, here)
+	})
+
 	t.Run("adds nothing twice", func(t *testing.T) {
 		setup(t)
 		list, _ := imports(t)
@@ -432,4 +484,33 @@ func TestSecondImport(t *testing.T) {
 		assert.Empty(t, labels(t, theirs))
 		assert.Empty(t, assignees(t, theirs))
 	})
+}
+
+// More tasks than one statement takes ids for.
+func TestLargeList(t *testing.T) {
+	setup(t)
+	const many = 1100
+	list := &models.ProjectWithTasksAndBuckets{Project: models.Project{Title: "Large"}}
+	shared := &imported.Project{ID: "large", Members: []string{"a", "b"}, Local: &list.Project}
+	next := &imported.Project{ID: "large"}
+	soon := time.Date(2030, 1, 2, 9, 0, 0, 0, time.UTC)
+	for n := range many {
+		task := &models.TaskWithComments{Task: models.Task{Title: fmt.Sprintf("Task %d", n)}}
+		list.Tasks = append(list.Tasks, task)
+		id := fmt.Sprintf("t%d", n)
+		shared.Tasks = append(shared.Tasks, &imported.Task{ID: id, Responsible: "a", Local: &task.Task})
+		next.Tasks = append(next.Tasks, &imported.Task{ID: id, Responsible: "a", Labels: []imported.Label{{Title: "errand"}}, Reminders: []time.Time{soon}})
+	}
+	// The last one is the next person's, with a reminder of theirs.
+	shared.Tasks[many-1].Responsible = "b"
+	next.Tasks[many-1].Responsible = "b"
+
+	res := run(t, &imported.Import{Source: "service", Me: "a", New: []*imported.Project{shared}}, []*models.ProjectWithTasksAndBuckets{list}, first)
+	assert.Equal(t, imported.Result{Assigned: many - 1, Unmatched: 1}, res)
+
+	next.LocalID = list.ID
+	res = add(t, &imported.Import{Source: "service", Me: "b", Here: []*imported.Project{next}}, second)
+	assert.Equal(t, imported.Result{Shares: 1, Assigned: 1, Labels: many, Reminders: 1}, res)
+	assert.Equal(t, []int64{second}, assignees(t, list.Tasks[many-1].ID))
+	assert.Equal(t, []string{"errand"}, labels(t, list.Tasks[0].ID))
 }

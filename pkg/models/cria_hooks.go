@@ -485,7 +485,7 @@ func CriaAssignQuietly(s *xorm.Session, projectID int64, u *user.User, taskIDs [
 	}
 
 	var assign []int64
-	for _, some := range criaChunks(taskIDs) {
+	for _, some := range CriaChunks(taskIDs) {
 		var inProject []int64
 		if err := s.Table("tasks").Where("project_id = ? AND deleted_at IS NULL", projectID).In("id", some).Cols("id").Find(&inProject); err != nil {
 			return 0, err
@@ -505,7 +505,7 @@ func CriaAssignQuietly(s *xorm.Session, projectID int64, u *user.User, taskIDs [
 			}
 		}
 	}
-	for _, some := range criaChunks(assign) {
+	for _, some := range CriaChunks(assign) {
 		rows := make([]*TaskAssginee, 0, len(some))
 		for _, id := range some {
 			rows = append(rows, &TaskAssginee{TaskID: id, UserID: u.ID})
@@ -514,10 +514,8 @@ func CriaAssignQuietly(s *xorm.Session, projectID int64, u *user.User, taskIDs [
 			return 0, err
 		}
 	}
-	for _, id := range assign {
-		if err := subscribeUserImplicitly(s, SubscriptionEntityTask, id, u); err != nil {
-			return 0, err
-		}
+	if err := criaSubscribeImplicitly(s, u.ID, assign); err != nil {
+		return 0, err
 	}
 	return len(assign), CriaTasksChanged(s, projectID, assign)
 }
@@ -531,7 +529,7 @@ func CriaTasksChanged(s *xorm.Session, projectID int64, taskIDs []int64) error {
 	if len(taskIDs) == 0 {
 		return nil
 	}
-	for _, some := range criaChunks(taskIDs) {
+	for _, some := range CriaChunks(taskIDs) {
 		if _, err := s.In("id", some).Cols("updated").Update(&Task{}); err != nil {
 			return err
 		}
@@ -545,16 +543,47 @@ func CriaProjectChanged(s *xorm.Session, projectID int64) error {
 	return updateProjectLastUpdated(s, &Project{ID: projectID})
 }
 
-// criaChunks cuts ids into pieces small enough for one statement's
-// parameters on every supported database.
-func criaChunks(ids []int64) [][]int64 {
-	const size = 500
-	var chunks [][]int64
-	for len(ids) > size {
-		chunks, ids = append(chunks, ids[:size]), ids[size:]
+// criaSubscribeImplicitly is upstream's subscribeUserImplicitly for many
+// tasks: a user follows each task they have no subscription of their own
+// to, muted or not.
+func criaSubscribeImplicitly(s *xorm.Session, userID int64, taskIDs []int64) error {
+	for _, some := range CriaChunks(taskIDs) {
+		var has []int64
+		err := s.Table("subscriptions").Where("entity_type = ? AND user_id = ?", SubscriptionEntityTask, userID).
+			In("entity_id", some).Cols("entity_id").Find(&has)
+		if err != nil {
+			return err
+		}
+		own := make(map[int64]bool, len(has))
+		for _, id := range has {
+			own[id] = true
+		}
+		rows := make([]*Subscription, 0, len(some))
+		for _, id := range some {
+			if !own[id] {
+				rows = append(rows, &Subscription{EntityType: SubscriptionEntityTask, EntityID: id, UserID: userID})
+			}
+		}
+		if len(rows) == 0 {
+			continue
+		}
+		if _, err := s.Insert(&rows); err != nil {
+			return err
+		}
 	}
-	if len(ids) > 0 {
-		chunks = append(chunks, ids)
+	return nil
+}
+
+// CriaChunks cuts a list into pieces small enough for one statement's
+// parameters on every supported database, with room for a few more.
+func CriaChunks[T any](all []T) [][]T {
+	const size = 500
+	var chunks [][]T
+	for len(all) > size {
+		chunks, all = append(chunks, all[:size]), all[size:]
+	}
+	if len(all) > 0 {
+		chunks = append(chunks, all)
 	}
 	return chunks
 }

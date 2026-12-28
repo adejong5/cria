@@ -140,19 +140,26 @@ func write(change func(s *xorm.Session) error) error {
 // one in the trash: the next import brings it again.
 func Here(s *xorm.Session, source string, foreignIDs []string) (map[string]int64, error) {
 	here := map[string]int64{}
-	if len(foreignIDs) == 0 {
-		return here, nil
+	for _, some := range models.CriaChunks(foreignIDs) {
+		var rows []*Origin
+		err := s.Where(builder.And(
+			builder.Eq{"source": source, "kind": kindProject},
+			builder.In("foreign_id", some),
+			builder.In("project_id", liveProjects()),
+		)).Find(&rows)
+		if err != nil {
+			return nil, err
+		}
+		for _, row := range rows {
+			here[row.ForeignID] = row.ProjectID
+		}
 	}
-	var rows []*Origin
-	err := s.Where(builder.And(
-		builder.Eq{"source": source, "kind": kindProject},
-		builder.In("foreign_id", foreignIDs),
-		builder.In("project_id", builder.Select("id").From("projects").Where(builder.IsNull{"deleted_at"})),
-	)).Find(&rows)
-	for _, row := range rows {
-		here[row.ForeignID] = row.ProjectID
-	}
-	return here, err
+	return here, nil
+}
+
+// liveProjects selects the ids of the projects that are not in the trash.
+func liveProjects() *builder.Builder {
+	return builder.Select("id").From("projects").Where(builder.IsNull{"deleted_at"})
 }
 
 // Label is a label by what it says: an import knows no more of it.
@@ -257,16 +264,20 @@ type finishing struct {
 	importer *user.User
 	// Who the people the service named are here. Nil for nobody.
 	people map[string]*user.User
+	// The importing person's labels by title in small letters, once read.
+	labels map[string]*models.Label
 	res    *Result
 }
 
 // person finds who someone the service named is here. The person who
 // imports is themselves. Anyone else is found by their email address, and
-// only where an address says who someone is: on a server that confirms
-// addresses, which one with the mailer does, at sign-up and at every change.
-// Without it anyone can put any address on their account, and would be
-// given another person's lists. There, people get their lists by importing
-// themselves (alreadyHere).
+// only where an address says who someone is: an account of the server's own
+// (not one of a single sign-on or a directory, whose address is whatever
+// that says), on a server that confirms addresses, which one with the
+// mailer does, at sign-up and at every change. Otherwise anyone could put
+// any address on their account, and would be given another person's lists.
+// Whoever isn't found gets their lists by importing themselves
+// (alreadyHere).
 //
 // Beyond that it is the rule upstream's user search (user.ListUsers) has
 // for an address typed into the share dialog: only an account that lets
@@ -289,7 +300,7 @@ func (f *finishing) person(foreignID string) (*user.User, error) {
 		var matches []*user.User
 		err := f.s.Where(builder.And(
 			builder.Expr("LOWER(email) = ?", strings.ToLower(email)),
-			builder.Eq{"discoverable_by_email": true, "status": user.StatusActive},
+			builder.Eq{"discoverable_by_email": true, "status": user.StatusActive, "issuer": user.IssuerLocal},
 		)).Limit(2).Find(&matches)
 		if err != nil {
 			return nil, err
@@ -306,20 +317,23 @@ func (f *finishing) person(foreignID string) (*user.User, error) {
 	return found, nil
 }
 
-// remember writes where things came from, in place of what was written for
-// them before: a project deleted since may have left its rows.
+// remember writes where things came from. What was written before for a
+// project that is gone, or in the trash, makes room. For one that is still
+// here the unique index refuses, and with it the whole import: two imports
+// at once that both took a shared project for new don't both keep it.
 func (f *finishing) remember(kind string, rows []*Origin) error {
-	const some = 200
-	for len(rows) > 0 {
-		n := min(some, len(rows))
-		batch := rows[:n]
-		rows = rows[n:]
-		ids := make([]string, 0, n)
+	for _, batch := range models.CriaChunks(rows) {
+		ids := make([]string, 0, len(batch))
 		for _, o := range batch {
 			o.Source, o.Kind, o.UserID = f.Source, kind, f.importer.ID
 			ids = append(ids, o.ForeignID)
 		}
-		if _, err := f.s.Where("source = ? AND kind = ?", f.Source, kind).In("foreign_id", ids).Delete(&Origin{}); err != nil {
+		_, err := f.s.Where(builder.And(
+			builder.Eq{"source": f.Source, "kind": kind},
+			builder.In("foreign_id", ids),
+			builder.NotIn("project_id", liveProjects()),
+		)).Delete(&Origin{})
+		if err != nil {
 			return err
 		}
 		if _, err := f.s.Insert(&batch); err != nil {
@@ -440,17 +454,14 @@ func (f *finishing) alreadyHere(p *Project) error {
 		// Both sides say so: the first import saw this person among those
 		// the project was shared with, and the service now gave the
 		// project to them.
-		seen, err := f.s.Where("source = ? AND kind = ? AND foreign_id = ? AND project_id = ?",
-			f.Source, kindMember, p.ID+"/"+f.Me, project.ID).Exist(&Origin{})
+		// The row is used once, and by one import: someone whose share is
+		// taken away here since doesn't get it back by importing again.
+		used, err := f.s.Where("source = ? AND kind = ? AND foreign_id = ? AND project_id = ?",
+			f.Source, kindMember, p.ID+"/"+f.Me, project.ID).Delete(&Origin{})
 		if err != nil {
 			return err
 		}
-		if seen {
-			// Once: someone whose share is taken away here since doesn't
-			// get it back by importing again.
-			if _, err := f.s.Where("source = ? AND kind = ? AND foreign_id = ?", f.Source, kindMember, p.ID+"/"+f.Me).Delete(&Origin{}); err != nil {
-				return err
-			}
+		if used > 0 {
 			if err := f.share(project, f.importer); err != nil {
 				return err
 			}
@@ -469,151 +480,184 @@ func (f *finishing) alreadyHere(p *Project) error {
 	for _, t := range p.Tasks {
 		ids = append(ids, t.ID)
 	}
-	var rows []*Origin
-	if len(ids) > 0 {
+	here := make(map[string]int64, len(ids))
+	known := make([]int64, 0, len(ids))
+	for _, some := range models.CriaChunks(ids) {
+		var rows []*Origin
 		// Only tasks that still are in the project, and not in the trash:
 		// one moved since to where this person may not write is left alone.
 		err = f.s.Where(builder.And(
 			builder.Eq{"source": f.Source, "kind": kindTask},
-			builder.In("foreign_id", ids),
+			builder.In("foreign_id", some),
 			builder.In("task_id", builder.Select("id").From("tasks").Where(builder.Eq{"project_id": project.ID}.And(builder.IsNull{"deleted_at"}))),
 		)).Find(&rows)
 		if err != nil {
 			return err
 		}
+		for _, row := range rows {
+			here[row.ForeignID] = row.TaskID
+			known = append(known, row.TaskID)
+		}
 	}
-	here := make(map[string]int64, len(rows))
-	for _, row := range rows {
-		here[row.ForeignID] = row.TaskID
+	has, err := f.read(known)
+	if err != nil {
+		return err
 	}
-	var changed []int64
+
+	var (
+		labels    []*models.LabelTask
+		reminders []*models.TaskReminder
+		assign    []int64
+		changed   []int64
+	)
 	for _, t := range p.Tasks {
-		taskID, known := here[t.ID]
-		if !known {
+		taskID, isHere := here[t.ID]
+		if !isHere {
 			f.res.LeftOut++
 			continue
 		}
-		added, err := f.addTo(project.ID, taskID, t)
-		if err != nil {
-			return err
+		before := len(labels) + len(reminders)
+
+		for _, l := range t.Labels {
+			key := strings.ToLower(strings.TrimSpace(l.Title))
+			if key == "" || has.labels[taskID][key] {
+				continue
+			}
+			label, err := f.label(l)
+			if err != nil {
+				return err
+			}
+			has.label(taskID, key)
+			labels = append(labels, &models.LabelTask{LabelID: label.ID, TaskID: taskID})
 		}
-		if added {
+
+		assignees := has.assignees[taskID]
+		theirs := false
+		for _, id := range assignees {
+			theirs = theirs || id == f.importer.ID
+		}
+		// Whoever was assigned here since the first import stays.
+		if len(assignees) == 0 && f.Me != "" && t.Responsible == f.Me {
+			assign = append(assign, taskID)
+			theirs = true
+		}
+
+		// A reminder here is the task's, not one person's: everyone who
+		// follows the task gets it. So this person's reminders are only
+		// added to a task that is theirs or nobody's.
+		if theirs || len(assignees) == 0 {
+			for _, moment := range t.Reminders {
+				if moment.IsZero() || has.reminders[taskID][moment.Unix()] {
+					continue
+				}
+				has.reminder(taskID, moment.Unix())
+				reminders = append(reminders, &models.TaskReminder{TaskID: taskID, Reminder: moment})
+			}
+		}
+		if len(labels)+len(reminders) > before {
 			changed = append(changed, taskID)
 		}
+	}
+
+	for _, some := range models.CriaChunks(labels) {
+		if _, err := f.s.Insert(&some); err != nil {
+			return err
+		}
+	}
+	for _, some := range models.CriaChunks(reminders) {
+		if _, err := f.s.Insert(&some); err != nil {
+			return err
+		}
+	}
+	f.res.Labels += len(labels)
+	f.res.Reminders += len(reminders)
+	if err := f.assign(project.ID, f.importer, assign); err != nil {
+		return err
 	}
 	return models.CriaTasksChanged(f.s, project.ID, changed)
 }
 
-// addTo adds this person's side of a task to the task that is here.
-func (f *finishing) addTo(projectID, taskID int64, t *Task) (changed bool, err error) {
-	changed, err = f.addLabels(taskID, t.Labels)
-	if err != nil {
-		return false, err
-	}
-
-	var assignees []int64
-	if err := f.s.Table("task_assignees").Where("task_id = ?", taskID).Cols("user_id").Find(&assignees); err != nil {
-		return false, err
-	}
-	theirs := false
-	for _, id := range assignees {
-		theirs = theirs || id == f.importer.ID
-	}
-	// Whoever was assigned here since the first import stays.
-	if len(assignees) == 0 && f.Me != "" && t.Responsible == f.Me {
-		if err := f.assign(projectID, f.importer, []int64{taskID}); err != nil {
-			return false, err
-		}
-		theirs = true
-	}
-
-	// A reminder here is the task's, not one person's: everyone who follows
-	// the task gets it. So this person's reminders are only added to a task
-	// that is theirs or nobody's.
-	if theirs || len(assignees) == 0 {
-		added, err := f.addReminders(taskID, t.Reminders)
-		if err != nil {
-			return false, err
-		}
-		changed = changed || added
-	}
-	return changed, nil
+// onTasks is what tasks here have already: who is assigned, which label
+// titles in small letters, and at which moments a reminder.
+type onTasks struct {
+	assignees map[int64][]int64
+	labels    map[int64]map[string]bool
+	reminders map[int64]map[int64]bool
 }
 
-// addLabels puts on a task the labels it has no label of the same title
-// for, as labels of the person who imports.
-func (f *finishing) addLabels(taskID int64, labels []Label) (changed bool, err error) {
-	if len(labels) == 0 {
-		return false, nil
+func (o *onTasks) label(taskID int64, title string) {
+	if o.labels[taskID] == nil {
+		o.labels[taskID] = map[string]bool{}
 	}
-	var has []string
-	err = f.s.Table("labels").
-		Join("INNER", "label_tasks", "label_tasks.label_id = labels.id").
-		Where("label_tasks.task_id = ?", taskID).
-		Cols("labels.title").Find(&has)
-	if err != nil {
-		return false, err
+	o.labels[taskID][title] = true
+}
+
+func (o *onTasks) reminder(taskID, unix int64) {
+	if o.reminders[taskID] == nil {
+		o.reminders[taskID] = map[int64]bool{}
 	}
-	on := make(map[string]bool, len(has))
-	for _, title := range has {
-		on[strings.ToLower(title)] = true
-	}
-	for _, l := range labels {
-		key := strings.ToLower(strings.TrimSpace(l.Title))
-		if key == "" || on[key] {
-			continue
+	o.reminders[taskID][unix] = true
+}
+
+// read reads what tasks have, a few statements for all of them.
+func (f *finishing) read(taskIDs []int64) (*onTasks, error) {
+	has := &onTasks{assignees: map[int64][]int64{}, labels: map[int64]map[string]bool{}, reminders: map[int64]map[int64]bool{}}
+	for _, some := range models.CriaChunks(taskIDs) {
+		var assigned []*models.TaskAssginee
+		if err := f.s.In("task_id", some).Find(&assigned); err != nil {
+			return nil, err
 		}
-		on[key] = true
-		label, err := f.label(l)
+		for _, a := range assigned {
+			has.assignees[a.TaskID] = append(has.assignees[a.TaskID], a.UserID)
+		}
+
+		var titles []struct {
+			TaskID int64  `xorm:"task_id"`
+			Title  string `xorm:"title"`
+		}
+		err := f.s.Table("label_tasks").Join("INNER", "labels", "labels.id = label_tasks.label_id").
+			In("label_tasks.task_id", some).Cols("label_tasks.task_id", "labels.title").Find(&titles)
 		if err != nil {
-			return false, err
+			return nil, err
 		}
-		if _, err := f.s.Insert(&models.LabelTask{LabelID: label.ID, TaskID: taskID}); err != nil {
-			return false, err
+		for _, row := range titles {
+			has.label(row.TaskID, strings.ToLower(row.Title))
 		}
-		f.res.Labels++
-		changed = true
+
+		var reminders []*models.TaskReminder
+		if err := f.s.In("task_id", some).Find(&reminders); err != nil {
+			return nil, err
+		}
+		for _, r := range reminders {
+			has.reminder(r.TaskID, r.Reminder.Unix())
+		}
 	}
-	return changed, nil
+	return has, nil
 }
 
 // label finds the importing person's label of a title, or creates it.
 func (f *finishing) label(l Label) (*models.Label, error) {
-	title := strings.TrimSpace(l.Title)
-	var mine []*models.Label
-	if err := f.s.Where("created_by_id = ?", f.importer.ID).And(builder.Expr("LOWER(title) = ?", strings.ToLower(title))).Limit(1).Find(&mine); err != nil {
-		return nil, err
+	if f.labels == nil {
+		var mine []*models.Label
+		if err := f.s.Where("created_by_id = ?", f.importer.ID).OrderBy("id").Find(&mine); err != nil {
+			return nil, err
+		}
+		f.labels = make(map[string]*models.Label, len(mine))
+		for _, label := range mine {
+			if key := strings.ToLower(label.Title); f.labels[key] == nil {
+				f.labels[key] = label
+			}
+		}
 	}
-	if len(mine) > 0 {
-		return mine[0], nil
+	title := strings.TrimSpace(l.Title)
+	key := strings.ToLower(title)
+	if label, mine := f.labels[key]; mine {
+		return label, nil
 	}
 	label := &models.Label{Title: title, HexColor: l.HexColor}
-	return label, label.Create(f.s, f.importer)
-}
-
-// addReminders adds the reminders a task has none at the same moment for.
-func (f *finishing) addReminders(taskID int64, at []time.Time) (changed bool, err error) {
-	if len(at) == 0 {
-		return false, nil
+	if err := label.Create(f.s, f.importer); err != nil {
+		return nil, err
 	}
-	var has []*models.TaskReminder
-	if err := f.s.Where("task_id = ?", taskID).Find(&has); err != nil {
-		return false, err
-	}
-	set := make(map[int64]bool, len(has))
-	for _, r := range has {
-		set[r.Reminder.Unix()] = true
-	}
-	for _, moment := range at {
-		if moment.IsZero() || set[moment.Unix()] {
-			continue
-		}
-		set[moment.Unix()] = true
-		if _, err := f.s.Insert(&models.TaskReminder{TaskID: taskID, Reminder: moment}); err != nil {
-			return false, err
-		}
-		f.res.Reminders++
-		changed = true
-	}
-	return changed, nil
+	f.labels[key] = label
+	return label, nil
 }
