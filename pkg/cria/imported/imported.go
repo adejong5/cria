@@ -26,6 +26,7 @@ import (
 	"strings"
 	"time"
 
+	"code.vikunja.io/api/pkg/cria"
 	"code.vikunja.io/api/pkg/db"
 	"code.vikunja.io/api/pkg/events"
 	"code.vikunja.io/api/pkg/log"
@@ -96,7 +97,7 @@ func init() {
 
 	// Once a day, at a quiet hour.
 	models.AddCriaCron("17 3 * * *", func() {
-		err := write(func(s *xorm.Session) error {
+		err := cria.InWriteSession(func(s *xorm.Session) error {
 			_, err := Forget(s, time.Now())
 			return err
 		})
@@ -126,25 +127,10 @@ func (*Listener) Handle(msg *message.Message) error {
 	if event.Project == nil {
 		return nil
 	}
-	return write(func(s *xorm.Session) error {
+	return cria.InWriteSession(func(s *xorm.Session) error {
 		_, err := s.Where("project_id = ?", event.Project.ID).Delete(&Origin{})
 		return err
 	})
-}
-
-// write runs a change in a transaction that takes its turn at writing
-// before it reads.
-func write(change func(s *xorm.Session) error) error {
-	s, err := db.NewWriteSession()
-	if err != nil {
-		return err
-	}
-	defer s.Close()
-	if err := change(s); err != nil {
-		_ = s.Rollback()
-		return err
-	}
-	return s.Commit()
 }
 
 // liveProjects selects the ids of the projects that are not in the trash.
@@ -420,6 +406,14 @@ func (f *finishing) alreadyHere(p *Project) error {
 			return f.changed(project.ID, nil)
 		}
 		return nil
+	}
+	// What is read of the tasks and what is written to them take their turn
+	// with other changes to the project: another import of it, at least.
+	if err := cria.LockProject(f.s, project.ID); err != nil {
+		if models.IsErrProjectDoesNotExist(err) {
+			return ErrChanged
+		}
+		return fmt.Errorf("taking a turn at the project: %w", err)
 	}
 	here, known, err := f.tasksHere(project.ID, p.Tasks)
 	if err != nil {

@@ -42,6 +42,21 @@ func LockTask(s *xorm.Session, taskID int64) (*models.Task, error) {
 	return task, nil
 }
 
+// InWriteSession runs a change in a transaction that takes its turn at
+// writing before it reads.
+func InWriteSession(change func(s *xorm.Session) error) error {
+	s, err := db.NewWriteSession()
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	if err := change(s); err != nil {
+		_ = s.Rollback()
+		return err
+	}
+	return s.Commit()
+}
+
 // LockProject holds a project's row until the transaction ends, so that two
 // changes to what hangs off one project (its departments) run one after the
 // other. It fails for a project that doesn't exist or is in the trash.
