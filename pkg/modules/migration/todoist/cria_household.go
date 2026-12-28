@@ -42,8 +42,6 @@ type criaSync struct {
 	User *struct {
 		ID string `json:"id"`
 	} `json:"user"`
-	// Everyone the account shares a project with.
-	Collaborators []*criaCollaborator `json:"collaborators"`
 	// Who is in which shared project. Todoist's documentation names the key
 	// both ways, the first in its example and the second in its table.
 	CollaboratorStates  []*criaCollaboratorState `json:"collaborator_states"`
@@ -52,11 +50,6 @@ type criaSync struct {
 	// What Cria does with this import. Nil when it does nothing, as in
 	// upstream's own tests.
 	cria *criaImport
-}
-
-type criaCollaborator struct {
-	ID    string `json:"id"`
-	Email string `json:"email"`
 }
 
 type criaCollaboratorState struct {
@@ -95,17 +88,12 @@ var criaProjectsHere = func(todoistIDs []string) (map[string]int64, error) {
 // project also carries the names of other people's.
 func (s *sync) criaBefore() error {
 	c := &criaImport{
-		plan:    &imported.Import{Source: criaSource, Emails: map[string]string{}},
+		plan:    &imported.Import{Source: criaSource},
 		created: map[string]*imported.Project{},
 		members: map[string][]string{},
 	}
 	if s.User != nil {
 		c.plan.Me = s.User.ID
-	}
-	for _, person := range s.Collaborators {
-		if person != nil && person.ID != "" {
-			c.plan.Emails[person.ID] = person.Email
-		}
 	}
 	for _, state := range append(append([]*criaCollaboratorState{}, s.CollaboratorStates...), s.CollaboratorsStates...) {
 		if state == nil || state.IsDeleted || state.State != "active" || state.UserID == "" {

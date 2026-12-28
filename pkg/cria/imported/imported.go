@@ -25,7 +25,6 @@ import (
 	"strings"
 	"time"
 
-	"code.vikunja.io/api/pkg/config"
 	"code.vikunja.io/api/pkg/db"
 	"code.vikunja.io/api/pkg/events"
 	"code.vikunja.io/api/pkg/log"
@@ -45,8 +44,7 @@ const (
 	kindTask    = "task"
 	// A person who shared the project where it came from. ForeignID is the
 	// project's id there, a slash and the person's.
-	// It is written for someone the import didn't find, and is gone once it
-	// let them in.
+	// It is gone once it let them in.
 	kindMember = "member"
 )
 
@@ -62,7 +60,7 @@ type Origin struct {
 	ProjectID int64 `xorm:"bigint not null index"`
 	// The task here; zero for the other kinds.
 	TaskID int64 `xorm:"bigint not null default 0 index"`
-	// Who imported it.
+	// Who imported it. Zero when that account is deleted.
 	UserID  int64     `xorm:"bigint not null index"`
 	Created time.Time `xorm:"created not null"`
 }
@@ -87,7 +85,9 @@ func init() {
 		},
 	})
 	models.AddCriaUserDeleted(func(s *xorm.Session, userID int64) error {
-		_, err := s.Where("user_id = ?", userID).Delete(&Origin{})
+		// The rows stay: a shared project of a deleted user goes to someone
+		// else, and is still where it came from.
+		_, err := s.Where("user_id = ?", userID).Cols("user_id").Update(&Origin{})
 		return err
 	})
 	name := (&models.ProjectPurgedEvent{}).Name()
@@ -204,9 +204,6 @@ type Import struct {
 	Source string
 	// What the service calls the person who imports. Empty when it didn't say.
 	Me string
-	// The email addresses of the people the service named, by what it
-	// calls them.
-	Emails map[string]string
 	// The shared projects this import created.
 	New []*Project
 	// The shared projects that were here already, which it left alone.
@@ -215,14 +212,12 @@ type Import struct {
 
 // Result counts what Finish did. It holds numbers only: it is logged.
 type Result struct {
-	// Projects shared with someone, counted once for each person.
+	// People let into a project that was here already.
 	Shares int
 	// Tasks that got their assignee.
 	Assigned int
 	// Labels and reminders added to tasks that were here already.
 	Labels, Reminders int
-	// People the service named who were not found here.
-	Unmatched int
 	// Tasks of projects here already that the import couldn't add to:
 	// they came after the first import, or the person has no access.
 	LeftOut int
@@ -231,18 +226,23 @@ type Result struct {
 // Finish does the shared part of an import, in the import's own transaction,
 // when its projects and tasks are created and have their ids. For a project
 // the import created: it remembers where the project and its tasks came
-// from, shares it with the people it was shared with, and assigns each task
-// to the person it was for. For a project that was here already: it lets
-// the person in if the first import saw them among those the project was
-// shared with, and adds their side to the tasks. Nobody is told: an import
-// is not news.
+// from and who it was shared with, and assigns the importing person the
+// tasks that were theirs. For a project that was here already: it lets the
+// person in if the first import saw them among those the project was shared
+// with, and adds their side to the tasks. Nobody is told: an import is not
+// news.
+//
+// Who someone is, is what the service says of the person who imports: they
+// signed in to it. Nobody is found by an email address. An address on an
+// account here is not always one the server confirmed, and whoever put
+// another person's on theirs would be given that person's lists.
 func (i *Import) Finish(s *xorm.Session, importerID int64) (Result, error) {
 	var res Result
 	importer, err := user.GetUserByID(s, importerID)
 	if err != nil {
 		return res, err
 	}
-	f := &finishing{Import: i, s: s, importer: importer, people: map[string]*user.User{}, res: &res}
+	f := &finishing{Import: i, s: s, importer: importer, res: &res}
 	for _, p := range i.New {
 		if err := f.created(p); err != nil {
 			return res, err
@@ -253,8 +253,8 @@ func (i *Import) Finish(s *xorm.Session, importerID int64) (Result, error) {
 			return res, err
 		}
 	}
-	log.Infof("[Cria import] %s, user %d: %d shares, %d assigned, %d labels and %d reminders added, %d people not found, %d tasks left out",
-		i.Source, importerID, res.Shares, res.Assigned, res.Labels, res.Reminders, res.Unmatched, res.LeftOut)
+	log.Infof("[Cria import] %s, user %d: let into %d projects, %d tasks assigned, %d labels and %d reminders added, %d tasks left out",
+		i.Source, importerID, res.Shares, res.Assigned, res.Labels, res.Reminders, res.LeftOut)
 	return res, nil
 }
 
@@ -262,65 +262,18 @@ type finishing struct {
 	*Import
 	s        *xorm.Session
 	importer *user.User
-	// Who the people the service named are here. Nil for nobody.
-	people map[string]*user.User
 	// The importing person's labels by title in small letters, once read.
 	labels map[string]*models.Label
 	res    *Result
 }
 
-// person finds who someone the service named is here. The person who
-// imports is themselves. Anyone else is found by their email address, and
-// only where an address says who someone is: an account of the server's own
-// (not one of a single sign-on or a directory, whose address is whatever
-// that says), on a server that confirms addresses, which one with the
-// mailer does, at sign-up and at every change. Otherwise anyone could put
-// any address on their account, and would be given another person's lists.
-// Whoever isn't found gets their lists by importing themselves
-// (alreadyHere).
-//
-// Beyond that it is the rule upstream's user search (user.ListUsers) has
-// for an address typed into the share dialog: only an account that lets
-// itself be found by email. An import must not find more than its person
-// could by hand. It doesn't go through ListUsers, which would also take the
-// address for a username: someone could name themselves after another's
-// address.
-func (f *finishing) person(foreignID string) (*user.User, error) {
-	if foreignID == "" {
-		return nil, nil
-	}
-	if foreignID == f.Me {
-		return f.importer, nil
-	}
-	if found, known := f.people[foreignID]; known {
-		return found, nil
-	}
-	var found *user.User
-	if email := strings.TrimSpace(f.Emails[foreignID]); email != "" && config.MailerEnabled.GetBool() {
-		var matches []*user.User
-		err := f.s.Where(builder.And(
-			builder.Expr("LOWER(email) = ?", strings.ToLower(email)),
-			builder.Eq{"discoverable_by_email": true, "status": user.StatusActive, "issuer": user.IssuerLocal},
-		)).Limit(2).Find(&matches)
-		if err != nil {
-			return nil, err
-		}
-		// Two accounts with one address: nobody can say which is meant.
-		if len(matches) == 1 {
-			found = matches[0]
-		}
-	}
-	if found == nil {
-		f.res.Unmatched++
-	}
-	f.people[foreignID] = found
-	return found, nil
-}
-
-// remember writes where things came from. What was written before for a
-// project that is gone, or in the trash, makes room. For one that is still
-// here the unique index refuses, and with it the whole import: two imports
-// at once that both took a shared project for new don't both keep it.
+// remember writes where things came from, in place of what was written for
+// them before. A task may have been written before: one moved, where it came
+// from, from a shared project that is here to one this import creates. A
+// project is different. What was written for one that is gone, or in the
+// trash, makes room; for one that is still here the unique index refuses,
+// and with it the whole import: two imports at once that both took a shared
+// project for new don't both keep it.
 func (f *finishing) remember(kind string, rows []*Origin) error {
 	for _, batch := range models.CriaChunks(rows) {
 		ids := make([]string, 0, len(batch))
@@ -328,12 +281,11 @@ func (f *finishing) remember(kind string, rows []*Origin) error {
 			o.Source, o.Kind, o.UserID = f.Source, kind, f.importer.ID
 			ids = append(ids, o.ForeignID)
 		}
-		_, err := f.s.Where(builder.And(
-			builder.Eq{"source": f.Source, "kind": kind},
-			builder.In("foreign_id", ids),
-			builder.NotIn("project_id", liveProjects()),
-		)).Delete(&Origin{})
-		if err != nil {
+		stale := builder.And(builder.Eq{"source": f.Source, "kind": kind}, builder.In("foreign_id", ids))
+		if kind == kindProject {
+			stale = stale.And(builder.NotIn("project_id", liveProjects()))
+		}
+		if _, err := f.s.Where(stale).Delete(&Origin{}); err != nil {
 			return err
 		}
 		if _, err := f.s.Insert(&batch); err != nil {
@@ -343,8 +295,8 @@ func (f *finishing) remember(kind string, rows []*Origin) error {
 	return nil
 }
 
-// share lets a user write to a project, unless they own it or have a share
-// of their own already. Upstream's ProjectUser.Create does the same and
+// share lets a user write to a project that was shared with them where it
+// came from, unless they own it or have a share of their own already. Upstream's ProjectUser.Create does the same and
 // sends an event, which this leaves out.
 func (f *finishing) share(project *models.Project, u *user.User) error {
 	if project.OwnerID == u.ID {
@@ -358,6 +310,8 @@ func (f *finishing) share(project *models.Project, u *user.User) error {
 		return err
 	}
 	f.res.Shares++
+	// Who got which project: ids only, so that it can be traced.
+	log.Infof("[Cria import] %s: user %d was let into project %d, which user %d imported and shared with them there", f.Source, u.ID, project.ID, project.OwnerID)
 	return models.CriaProjectChanged(f.s, project.ID)
 }
 
@@ -376,64 +330,33 @@ func (f *finishing) created(p *Project) error {
 		return err
 	}
 
-	// Whoever is found now gets the project. Whoever isn't is remembered
-	// as one of those it was shared with, for when they import themselves.
-	var later []*Origin
+	// The others it was shared with are remembered, for when they import
+	// themselves.
+	var others []*Origin
 	for _, member := range p.Members {
-		if member == "" || member == f.Me {
-			continue
-		}
-		u, err := f.person(member)
-		if err != nil {
-			return err
-		}
-		if u == nil {
-			later = append(later, &Origin{ForeignID: p.ID + "/" + member, ProjectID: p.Local.ID})
-			continue
-		}
-		if err := f.share(p.Local, u); err != nil {
-			return err
+		if member != "" && member != f.Me {
+			others = append(others, &Origin{ForeignID: p.ID + "/" + member, ProjectID: p.Local.ID})
 		}
 	}
-	if err := f.remember(kindMember, later); err != nil {
+	if err := f.remember(kindMember, others); err != nil {
 		return err
 	}
 
 	origins := make([]*Origin, 0, len(p.Tasks))
-	// The tasks of each person, by what the service calls them.
-	theirs := map[string][]int64{}
-	var order []string
+	var mine []int64
 	for _, t := range p.Tasks {
 		if t.Local == nil || t.Local.ID == 0 {
 			continue
 		}
 		origins = append(origins, &Origin{ForeignID: t.ID, ProjectID: p.Local.ID, TaskID: t.Local.ID})
-		if t.Responsible == "" {
-			continue
+		if f.Me != "" && t.Responsible == f.Me {
+			mine = append(mine, t.Local.ID)
 		}
-		if _, seen := theirs[t.Responsible]; !seen {
-			order = append(order, t.Responsible)
-		}
-		theirs[t.Responsible] = append(theirs[t.Responsible], t.Local.ID)
 	}
 	if err := f.remember(kindTask, origins); err != nil {
 		return err
 	}
-	for _, responsible := range order {
-		u, err := f.person(responsible)
-		if err != nil {
-			return err
-		}
-		if u == nil {
-			continue
-		}
-		// Someone the project wasn't shared with can't read it, and
-		// CriaAssignQuietly then assigns nothing.
-		if err := f.assign(p.Local.ID, u, theirs[responsible]); err != nil {
-			return err
-		}
-	}
-	return nil
+	return f.assign(p.Local.ID, f.importer, mine)
 }
 
 // alreadyHere adds this person's side to a project someone imported before.

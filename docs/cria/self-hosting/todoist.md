@@ -33,13 +33,7 @@ When several people share projects in Todoist, each of them imports their own ac
 
 So once everyone has imported, every shared list is there once, shared between the people it was shared between, with each task assigned as in Todoist.
 
-### Finding people by email
-
-On a server that sends email, the first import can go further and find the other people right away, by the email address of their Todoist account. Whoever is found gets the list shared with them, with write access, and the tasks that are theirs assigned to them, before they import anything.
-
-It follows the same rule as when you share a list by hand: Cria finds someone by their address only if they allow it. The setting is in the classic app (**More → Classic app**, then **Settings → General**): **Allow other users to add me as a member to teams or projects when they search for my full email**.
-
-This only finds accounts whose address the server itself confirmed: accounts with a password of Cria's own, on a server that sends email (`mailer.enabled`). An account that signs in through OpenID or a directory isn't found by email, and neither is anyone on a server without email: there an address doesn't say who someone is. Those people get their shared lists by importing their own account.
+Until someone has imported their own account, they can't see the shared lists, and the tasks that are theirs have no assignee. Cria doesn't find people by the email address of their Todoist account: an address on a Cria account isn't always one the server confirmed, so it doesn't say for certain who someone is. Signing in to Todoist does.
 
 A few things to know:
 
@@ -49,7 +43,7 @@ A few things to know:
 - Importing the same account twice still creates its private projects twice. Shared ones stay single.
 - Access that an import gave is given once. If the list's owner takes it away again, importing again doesn't bring it back.
 - If the shared part of an import fails, nothing of that import is saved, and it can be tried again.
-- The server's log has one line for each import with what it did, in numbers: how many lists it shared, tasks it assigned, people it couldn't find and tasks it left out.
+- The server's log has one line for each import with what it did, in numbers, and one for each list someone was let into, with the ids of the list and the people.
 
 ## Doing the big switch
 

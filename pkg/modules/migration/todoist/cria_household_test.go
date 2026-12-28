@@ -31,11 +31,6 @@ import (
 // person imported before.
 const criaAnswer = `{
 	"user": {"id": "u2"},
-	"collaborators": [
-		{"id": "u1", "email": "first@example.com"},
-		{"id": "u2", "email": "second@example.com"},
-		{"id": "u3", "email": "third@example.com"}
-	],
 	"collaborator_states": [
 		{"project_id": "new", "user_id": "u1", "state": "active"},
 		{"project_id": "new", "user_id": "u2", "state": "active"},
@@ -115,7 +110,6 @@ func TestCriaShared(t *testing.T) {
 	plan := answer.cria.plan
 	assert.Equal(t, "todoist", plan.Source)
 	assert.Equal(t, "u2", plan.Me)
-	assert.Equal(t, "first@example.com", plan.Emails["u1"])
 
 	// The project that is here: this person's side of its tasks.
 	require.Len(t, plan.Here, 1)
