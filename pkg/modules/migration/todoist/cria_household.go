@@ -17,6 +17,7 @@
 package todoist
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 
@@ -132,18 +133,33 @@ func (s *sync) criaBefore(u *user.User) error {
 		return fmt.Errorf("looking up the shared projects an earlier import brought: %w", err)
 	}
 	c.apart = apart
-	c.leaveOut(s, here)
+	if err := c.leaveOut(s, here); err != nil {
+		return fmt.Errorf("leaving out the shared projects that are here: %w", err)
+	}
 	s.criaOwnReminders(c.plan.Me)
 	s.criaNameLabels()
 	s.cria = c
 	return nil
 }
 
+// criaKeep is a list without what is nil and without what keep refuses, in
+// a list of its own.
+func criaKeep[T any](all []*T, keep func(*T) bool) []*T {
+	kept := all[:0:0]
+	for _, one := range all {
+		if one != nil && keep(one) {
+			kept = append(kept, one)
+		}
+	}
+	return kept
+}
+
 // leaveOut takes the projects that are here already, and what is in them,
-// out of what upstream converts.
-func (c *criaImport) leaveOut(s *sync, here map[string]int64) {
+// out of what upstream converts. A reminder whose moment can't be read
+// fails the import, as it does in upstream's conversion.
+func (c *criaImport) leaveOut(s *sync, here map[string]int64) error {
 	if len(here) == 0 {
-		return
+		return nil
 	}
 	colors := map[string]string{}
 	for _, l := range s.Labels {
@@ -153,105 +169,66 @@ func (c *criaImport) leaveOut(s *sync, here map[string]int64) {
 	}
 
 	kept := map[string]*imported.Project{}
-	projects := s.Projects[:0:0]
-	for _, p := range s.Projects {
+	s.Projects = criaKeep(s.Projects, func(p *project) bool {
 		localID, isHere := here[p.ID]
-		if !isHere {
-			projects = append(projects, p)
-			continue
+		if isHere {
+			project := &imported.Project{ID: p.ID, LocalID: localID}
+			kept[p.ID] = project
+			c.plan.Here = append(c.plan.Here, project)
 		}
-		project := &imported.Project{ID: p.ID, LocalID: localID}
-		kept[p.ID] = project
-		c.plan.Here = append(c.plan.Here, project)
-	}
-	s.Projects = projects
+		return !isHere
+	})
 
 	tasks := map[string]*imported.Task{}
-	items := s.Items[:0:0]
-	for _, i := range s.Items {
-		if i == nil {
-			continue
-		}
+	s.Items = criaKeep(s.Items, func(i *item) bool {
 		project, isHere := kept[i.ProjectID]
-		if !isHere {
-			items = append(items, i)
-			continue
+		if isHere {
+			task := &imported.Task{ID: i.ID, Responsible: i.ResponsibleUID}
+			for _, name := range i.Labels {
+				task.Labels = append(task.Labels, imported.Label{Title: name, HexColor: colors[name]})
+			}
+			tasks[i.ID] = task
+			project.Tasks = append(project.Tasks, task)
 		}
-		task := &imported.Task{ID: i.ID, Responsible: i.ResponsibleUID}
-		for _, name := range i.Labels {
-			task.Labels = append(task.Labels, imported.Label{Title: name, HexColor: colors[name]})
-		}
-		tasks[i.ID] = task
-		project.Tasks = append(project.Tasks, task)
-	}
-	s.Items = items
+		return !isHere
+	})
 
-	reminders := s.Reminders[:0:0]
-	for _, r := range s.Reminders {
-		if r == nil {
-			continue
-		}
+	var unread error
+	s.Reminders = criaKeep(s.Reminders, func(r *reminder) bool {
 		task, isHere := tasks[r.ItemID]
 		if !isHere {
-			reminders = append(reminders, r)
-			continue
+			return true
 		}
 		// Only this person's own. Upstream reads a reminder that has a
 		// moment of its own, and so does this.
 		if r.Due == nil || (r.NotifyUID != "" && c.plan.Me != "" && r.NotifyUID != c.plan.Me) {
-			continue
+			return false
 		}
-		if moment, err := parseDate(r.Due.Date); err == nil {
-			task.Reminders = append(task.Reminders, moment.In(config.GetTimeZone()))
+		moment, err := parseDate(r.Due.Date)
+		if err != nil {
+			unread = errors.Join(unread, fmt.Errorf("the moment of reminder %s: %w", r.ID, err))
+			return false
 		}
+		task.Reminders = append(task.Reminders, moment.In(config.GetTimeZone()))
+		return false
+	})
+	if unread != nil {
+		return unread
 	}
-	s.Reminders = reminders
 
-	notes := s.Notes[:0:0]
-	for _, n := range s.Notes {
-		if n == nil {
-			continue
-		}
-		if _, isHere := tasks[n.ItemID]; !isHere {
-			notes = append(notes, n)
-		}
-	}
-	s.Notes = notes
-
-	projectNotes := s.ProjectNotes[:0:0]
-	for _, n := range s.ProjectNotes {
-		if n == nil {
-			continue
-		}
-		if _, isHere := kept[n.ProjectID]; !isHere {
-			projectNotes = append(projectNotes, n)
-		}
-	}
-	s.ProjectNotes = projectNotes
-
-	sections := s.Sections[:0:0]
-	for _, section := range s.Sections {
-		if section == nil {
-			continue
-		}
-		if _, isHere := kept[section.ProjectID]; !isHere {
-			sections = append(sections, section)
-		}
-	}
-	s.Sections = sections
+	s.Notes = criaKeep(s.Notes, func(n *note) bool { return tasks[n.ItemID] == nil })
+	s.ProjectNotes = criaKeep(s.ProjectNotes, func(n *projectNote) bool { return kept[n.ProjectID] == nil })
+	s.Sections = criaKeep(s.Sections, func(section *section) bool { return kept[section.ProjectID] == nil })
+	return nil
 }
 
 // criaOwnReminders takes other people's reminders out of what upstream
 // converts. A reminder here is the task's and reaches everyone who follows
 // it, so only the importing person's own come over.
 func (s *sync) criaOwnReminders(me string) {
-	reminders := s.Reminders[:0:0]
-	for _, r := range s.Reminders {
-		if r != nil && (r.NotifyUID == "" || me == "" || r.NotifyUID == me) {
-			reminders = append(reminders, r)
-		}
-	}
-	s.Reminders = reminders
+	s.Reminders = criaKeep(s.Reminders, func(r *reminder) bool {
+		return r.NotifyUID == "" || me == "" || r.NotifyUID == me
+	})
 }
 
 // criaNameLabels adds a label for every name a task carries that the
@@ -280,6 +257,10 @@ func (s *sync) criaNameLabels() {
 // project runs for each project upstream converts.
 func (c *criaImport) project(p *project, into *models.ProjectWithTasksAndBuckets) {
 	if c == nil || !p.Shared || p.IsDeleted || c.apart[p.ID] {
+		return
+	}
+	// Named twice by the service: the first one counts, and has the tasks.
+	if _, twice := c.created[p.ID]; twice {
 		return
 	}
 	created := &imported.Project{ID: p.ID, Members: c.members[p.ID], Local: &into.Project}

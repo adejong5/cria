@@ -221,6 +221,38 @@ func TestCriaSharedArchived(t *testing.T) {
 	assert.True(t, found)
 }
 
+// What Todoist names twice is taken once, and a reminder that can't be read
+// fails the import.
+func TestCriaSharedTwice(t *testing.T) {
+	old := criaProjectsHere
+	here := map[string]int64{}
+	criaProjectsHere = func(_ []string, _ *user.User, _ string) (map[string]int64, map[string]bool, error) {
+		return here, map[string]bool{}, nil
+	}
+	t.Cleanup(func() { criaProjectsHere = old })
+	const twice = `{"user": {"id": "u1"},
+		"projects": [{"id": "p", "name": "P", "shared": true}, {"id": "p", "name": "P", "shared": true}],
+		"items": [{"id": "i", "project_id": "p", "content": "T", "responsible_uid": "u1"}],
+		"reminders": [{"id": "r", "item_id": "i", "notify_uid": "u1", "due": {"date": "not a date"}}],
+		"collaborator_states": [{"project_id": "p", "user_id": "u1", "state": "active"}]}`
+
+	answer := &sync{}
+	require.NoError(t, json.Unmarshal([]byte(twice), answer))
+	answer.Reminders = nil
+	require.NoError(t, answer.criaBefore(&user.User{ID: 7}))
+	_, err := convertTodoistToVikunja(answer, map[string]*doneItem{}, nil, "")
+	require.NoError(t, err)
+	require.Len(t, answer.cria.plan.New, 1, "one project to remember")
+	assert.Len(t, answer.cria.plan.New[0].Tasks, 1)
+
+	// The project is here: the reminder is this import's to read.
+	here["p"] = 42
+	answer = &sync{}
+	require.NoError(t, json.Unmarshal([]byte(twice), answer))
+	err = answer.criaBefore(&user.User{ID: 7})
+	require.ErrorContains(t, err, "reminder r")
+}
+
 // Upstream's own conversion, and an import nothing is shared in, go on as
 // before.
 func TestCriaSharedNothing(t *testing.T) {
