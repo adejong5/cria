@@ -51,6 +51,4 @@ If a button can't do its work, a second notification says so: for example when y
 
 ## On Android
 
-<Status milestone="android" />
-
 The Android app gets the same notifications through Firebase Cloud Messaging. See [Android app](/guide/android).

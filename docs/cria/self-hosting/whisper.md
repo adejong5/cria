@@ -60,7 +60,3 @@ A browser only lets a page use the microphone over HTTPS (or on `localhost`), so
 ## When it's out of reach
 
 Cria says so in the add bar, and the task can be typed instead.
-
-<Status milestone="android" />
-
-On Android, the phone's own speech recognizer can stand in if your server can't be reached.

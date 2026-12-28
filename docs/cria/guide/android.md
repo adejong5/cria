@@ -1,6 +1,6 @@
 # Android app
 
-<Status milestone="android" />
+<Status />
 
 The Android app is the same Cria you use in the browser, wrapped as a real app with [Capacitor](https://capacitorjs.com). That means one look and one set of features everywhere, plus the things a phone is good at:
 

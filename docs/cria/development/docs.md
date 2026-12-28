@@ -39,7 +39,7 @@ Start each page, or section, with a status tag so readers know what works today:
 
 ```md
 <Status />                     <!-- works today -->
-<Status milestone="android" /> <!-- planned for Step 5 -->
+<Status milestone="cutover" /> <!-- planned for Step 6 -->
 ```
 
 Milestone ids are in `.vitepress/milestones.ts`, named after the GitHub milestones. When a feature ships, remove the `milestone`, and update the step on the [roadmap](/getting-started/roadmap) when all of it has shipped. A section needs its own tag only when it differs from its page's.

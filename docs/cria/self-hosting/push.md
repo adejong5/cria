@@ -41,8 +41,6 @@ While the server has no keys, that page says that push isn't set up, and the lis
 
 ## Android
 
-<Status milestone="android" />
-
 The Android app gets notifications through Firebase Cloud Messaging (FCM): Android wakes an app that isn't running only for a message that comes through it. Firebase is used only to deliver them, and its free tier is plenty. It needs a Firebase project of your own, in two places: the server signs in to it to send, and the app is built for it to receive.
 
 This is apart from web push: a server can have either, or both.

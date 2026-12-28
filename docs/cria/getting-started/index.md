@@ -20,7 +20,7 @@ Cria is built on [Vikunja](https://vikunja.io), an open source task app with a G
 - AI endpoints that talk to [Ollama](https://ollama.com)
 - voice input through [Whisper](https://github.com/SYSTRAN/faster-whisper)
 - repeating rules, push notifications and Google Calendar events
-- an Android app (planned, see the [roadmap](/getting-started/roadmap))
+- an Android app
 
 The code still says "vikunja" in most places. That's on purpose: it keeps Cria easy to update when Vikunja releases something new. See [Keeping up with Vikunja](/development/upstream).
 
@@ -32,6 +32,6 @@ Cria is being built in stages. Most pages in these docs start with a small tag:
 
 means you can use it today.
 
-<Status milestone="android" />
+<Status milestone="cutover" />
 
 means it's on the way, and names the [roadmap](/getting-started/roadmap) stage it arrives in.

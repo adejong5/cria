@@ -1,6 +1,6 @@
 # Building the Android app
 
-<Status milestone="android" />
+<Status />
 
 The Android app wraps the new web app (`web-next/`) with [Capacitor](https://capacitorjs.com), so there's one codebase for web and phone.
 
