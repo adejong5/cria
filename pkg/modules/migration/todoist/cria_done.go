@@ -130,6 +130,7 @@ func (s *sync) criaCompleted(headers map[string]string, count *int64) (read bool
 			"until": []string{since.Add(criaWindow).UTC().Format(time.RFC3339)},
 			"limit": []string{strconv.Itoa(paginationLimit)},
 		}
+		cursors := criaCursors{}
 		for {
 			page := &criaCompletedPage{}
 			if err := s.criaGetJSON(apiPrefix+"tasks/completed/by_completion_date?"+query.Encode(), headers, page); err != nil {
@@ -154,6 +155,9 @@ func (s *sync) criaCompleted(headers map[string]string, count *int64) (read bool
 			}
 			if page.NextCursor == "" {
 				break
+			}
+			if cursors.again(page.NextCursor) {
+				return false, fmt.Errorf("reading the completed tasks: todoist named the same page twice")
 			}
 			query.Set("cursor", page.NextCursor)
 		}
@@ -289,6 +293,16 @@ func (s *sync) criaRestCompleted(headers map[string]string, count *int64, have m
 	return added, unasked, nil
 }
 
+// criaCursors are the cursors Todoist named for one list. One it names
+// again is of a list that would have no end.
+type criaCursors map[string]bool
+
+func (c criaCursors) again(cursor string) bool {
+	seen := c[cursor]
+	c[cursor] = true
+	return seen
+}
+
 // criaEntriesMost is how many completions of an account are read at most.
 const criaEntriesMost = 1_000_000
 
@@ -302,12 +316,21 @@ type criaCommentsPage struct {
 // answer's, to its notes: the sync answer has those of open tasks only. A
 // task says how many it has.
 func (s *sync) criaCompletedComments(headers map[string]string, count *int64) error {
+	// A completed task can be in an archived project's answer as well,
+	// with its comments: those are here, and are not asked for again.
+	has := make(map[string]bool, len(s.Notes))
+	for _, n := range s.Notes {
+		if n != nil {
+			has[n.ItemID] = true
+		}
+	}
 	added := 0
 	for _, i := range s.Items {
-		if i == nil || !s.fromLists[i.ID] || i.CriaNoteCount <= 0 {
+		if i == nil || !s.fromLists[i.ID] || i.CriaNoteCount <= 0 || has[i.ID] {
 			continue
 		}
 		query := url.Values{"task_id": []string{i.ID}, "limit": []string{strconv.Itoa(paginationLimit)}}
+		cursors := criaCursors{}
 		for {
 			page := &criaCommentsPage{}
 			if err := s.criaGetJSON(apiPrefix+"comments?"+query.Encode(), headers, page); err != nil {
@@ -328,6 +351,9 @@ func (s *sync) criaCompletedComments(headers map[string]string, count *int64) er
 			}
 			if page.NextCursor == "" {
 				break
+			}
+			if cursors.again(page.NextCursor) {
+				return fmt.Errorf("reading the comments of completed task %s: todoist named the same page twice", i.ID)
 			}
 			query.Set("cursor", page.NextCursor)
 		}

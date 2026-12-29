@@ -262,6 +262,16 @@ func TestCriaCompleted(t *testing.T) {
 	})
 }
 
+func TestCriaCompletedCursorTwice(t *testing.T) {
+	asked := criaTodoist(t, func(w http.ResponseWriter, _, _ time.Time, _ string) {
+		_, _ = w.Write([]byte(`{"items": [], "next_cursor": "again"}`))
+	})
+	count := int64(0)
+	_, err := criaJoined(t, time.Now().Add(-48*time.Hour)).criaCompleted(criaToken, &count)
+	require.ErrorContains(t, err, "the same page twice")
+	assert.Len(t, *asked, 2)
+}
+
 func TestCriaRestCompleted(t *testing.T) {
 	when := time.Date(2029, time.March, 4, 5, 6, 7, 0, time.UTC)
 
@@ -409,4 +419,34 @@ func TestCriaCompletedComments(t *testing.T) {
 	assert.Equal(t, "First", answer.Notes[1].Content)
 	assert.Equal(t, "u2", answer.Notes[1].PostedUID)
 	assert.Equal(t, "talked", answer.Notes[2].ItemID, "of the task it was asked for by")
+}
+
+func TestCriaCompletedCommentsOnce(t *testing.T) {
+	t.Run("a task whose comments the answer has is not asked for them", func(t *testing.T) {
+		criaAnswers(t, func(http.ResponseWriter, *http.Request) {
+			t.Error("asked for comments that are here")
+		})
+		count := int64(0)
+		// As when an archived project's answer has a completed task with its comments.
+		answer := &sync{
+			Notes:     []*note{nil, {ID: "c1", ItemID: "talked", Content: "First"}},
+			Items:     []*item{{ID: "talked", CriaNoteCount: 1}},
+			fromLists: map[string]bool{"talked": true},
+		}
+		require.NoError(t, answer.criaCompletedComments(criaToken, &count))
+		assert.Len(t, answer.Notes, 2)
+		assert.Zero(t, count)
+	})
+
+	t.Run("fails when Todoist names the same page of comments twice", func(t *testing.T) {
+		asked := 0
+		criaAnswers(t, func(w http.ResponseWriter, _ *http.Request) {
+			asked++
+			_, _ = w.Write([]byte(`{"results": [], "next_cursor": "again"}`))
+		})
+		count := int64(0)
+		answer := &sync{Items: []*item{{ID: "talked", CriaNoteCount: 1}}, fromLists: map[string]bool{"talked": true}}
+		require.ErrorContains(t, answer.criaCompletedComments(criaToken, &count), "the same page twice")
+		assert.Equal(t, 2, asked)
+	})
 }
