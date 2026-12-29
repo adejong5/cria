@@ -19,14 +19,12 @@ package todoist
 import (
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
-	"code.vikunja.io/api/pkg/config"
 	"code.vikunja.io/api/pkg/db"
 	"code.vikunja.io/api/pkg/events"
 	"code.vikunja.io/api/pkg/files"
@@ -130,6 +128,12 @@ func criaHousehold(shared, sharedDone, ownDone int) (accounts map[string]*criaAc
 				entry(rest, day)
 			}
 		}
+		// And one of a shared project. The first import brings it. The
+		// second, for which the project is here, doesn't ask for it.
+		if shared > 0 {
+			a.rest["shared-r"] = map[string]any{"id": "shared-r", "project_id": sharedIDs[0], "content": "Done shared-r", "checked": true, "completed_at": nil}
+			a.entries = append(a.entries, map[string]any{"id": "e-shared-r", "task_id": "shared-r", "project_id": sharedIDs[0], "completed_at": now.Format(time.RFC3339)})
+		}
 		accounts[id] = a
 	}
 	return accounts, sharedIDs
@@ -137,15 +141,13 @@ func criaHousehold(shared, sharedDone, ownDone int) (accounts map[string]*criaAc
 
 // criaServe is a Todoist with those accounts: the code a person signs in
 // with is their account's id, and so is their token.
-func criaServe(t *testing.T, accounts map[string]*criaAccount, sharedIDs []string) (requests, fetched *int) {
+func criaServe(t *testing.T, accounts map[string]*criaAccount, sharedIDs []string) (requests, fetched, commentsOf *int) {
 	t.Helper()
-	allowed := config.OutgoingRequestsAllowNonRoutableIPs.GetBool()
-	config.OutgoingRequestsAllowNonRoutableIPs.Set("true")
-	requests, fetched = new(int), new(int)
+	requests, fetched, commentsOf = new(int), new(int), new(int)
 	write := func(w http.ResponseWriter, body any) {
 		assert.NoError(t, json.NewEncoder(w).Encode(body))
 	}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	at := criaAnswers(t, func(w http.ResponseWriter, r *http.Request) {
 		*requests++
 		if r.URL.Path == "/oauth/access_token" {
 			write(w, map[string]string{"access_token": r.FormValue("code")})
@@ -205,6 +207,7 @@ func criaServe(t *testing.T, accounts map[string]*criaAccount, sharedIDs []strin
 			assert.NoError(t, err)
 			write(w, map[string]any{"items": account.entries[min(from, len(account.entries)):min(from+200, len(account.entries))]})
 		case "/api/v1/comments":
+			*commentsOf++
 			write(w, map[string]any{"results": account.comments[r.URL.Query().Get("task_id")]})
 		default:
 			// A task by itself: only those the lists don't have whole are asked for.
@@ -216,15 +219,11 @@ func criaServe(t *testing.T, accounts map[string]*criaAccount, sharedIDs []strin
 			*fetched++
 			write(w, task)
 		}
-	}))
-	token, api := oauthTokenURL, apiPrefix
-	oauthTokenURL, apiPrefix = srv.URL+"/oauth/access_token", srv.URL+"/api/v1/"
-	t.Cleanup(func() {
-		srv.Close()
-		oauthTokenURL, apiPrefix = token, api
-		config.OutgoingRequestsAllowNonRoutableIPs.Set(allowed)
 	})
-	return requests, fetched
+	token := oauthTokenURL
+	oauthTokenURL = at + "/oauth/access_token"
+	t.Cleanup(func() { oauthTokenURL = token })
+	return requests, fetched, commentsOf
 }
 
 func TestCriaWholeImport(t *testing.T) {
@@ -239,8 +238,9 @@ func TestCriaWholeImport(t *testing.T) {
 	db.LoadAndAssertFixtures(t)
 	files.InitTestFileFixtures(t)
 	accounts, sharedIDs := criaHousehold(shared, sharedDone, ownDone)
-	requests, fetched := criaServe(t, accounts, sharedIDs)
-	rest := len(accounts["u1"].rest)
+	requests, fetched, commentsOf := criaServe(t, accounts, sharedIDs)
+	// Each one's own, without the one of a shared project.
+	rest := len(accounts["u1"].rest) - 1
 
 	count := func(t *testing.T, where string, args ...any) int64 {
 		t.Helper()
@@ -259,9 +259,10 @@ func TestCriaWholeImport(t *testing.T) {
 	}
 
 	// Everything once: the shared projects' tasks from the first import, each one's own from theirs.
-	assert.Equal(t, int64(shared+sharedDone+2*(1+ownDone+rest)), count(t, "1 = 1")-before)
-	assert.Equal(t, int64(sharedDone+2*(ownDone+rest)), count(t, "done = ? AND title LIKE ?", true, "Done %"), "every completed task, done")
-	assert.Equal(t, 2*rest, *fetched, "only what no list has whole is fetched by itself")
+	assert.Equal(t, int64(shared+sharedDone+1+2*(1+ownDone+rest)), count(t, "1 = 1")-before)
+	assert.Equal(t, int64(sharedDone+1+2*(ownDone+rest)), count(t, "done = ? AND title LIKE ?", true, "Done %"), "every completed task, done")
+	assert.Equal(t, 2*rest+1, *fetched, "only what no list has whole is fetched by itself, and nothing of a shared project that is here")
+	assert.Equal(t, (sharedDone+9)/10, *commentsOf, "the comments of a shared project's tasks are asked for by the import that brings them")
 	assert.Zero(t, count(t, "title LIKE ? AND (done_at IS NULL OR done_at < ?)", "Done %", time.Date(2000, time.January, 1, 0, 0, 0, 0, time.UTC)), "each with when it was done")
 	assert.Equal(t, int64(shared+2), count(t, "done = ? AND title LIKE ?", false, "Open in %"), "every open task, open")
 	assert.Zero(t, count(t, "done = ? AND title LIKE ?", true, "Open in %"))

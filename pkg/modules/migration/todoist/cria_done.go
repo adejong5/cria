@@ -80,16 +80,23 @@ type criaCompletedPage struct {
 	NextCursor string  `json:"next_cursor"`
 }
 
-// criaCompleted adds every completed task to the tasks of the sync answer,
-// done as Todoist has it. It returns true to end upstream's loop over its
-// own list of completed tasks: that loop is kept unchanged, so that a sync
-// of upstream merges into it, and no longer runs. (An error alone and a
-// break without a condition would leave the loop's body unreachable, which
-// go vet reports.) Any request that fails, fails the import: a part of the
-// completed tasks is never taken for all of them.
+// criaCompleted adds every completed task of the list Todoist documents to
+// the tasks of the sync answer, done as Todoist has it. It returns true to
+// end upstream's loop over its own list of completed tasks: that loop is
+// kept unchanged, so that a sync of upstream merges into it, and no longer
+// runs. (An error alone and a break without a condition would leave the
+// loop's body unreachable, which go vet reports.) Any request that fails,
+// fails the import: a part of the completed tasks is never taken for all
+// of them.
 //
 // A task the sync answer has is left as that has it: open, if it is.
+//
+// What Todoist gives for one task at a time, the tasks that list leaves out
+// and the comments of completed tasks, is read later, by criaOneByOne: when
+// it is known which shared projects are here, whose tasks are not asked
+// for. headers and count are kept for it.
 func (s *sync) criaCompleted(headers map[string]string, count *int64) (read bool, err error) {
+	s.ask, s.count, s.fromLists = headers, count, map[string]bool{}
 	have := make(map[string]bool, len(s.Items))
 	for _, i := range s.Items {
 		if i != nil {
@@ -126,6 +133,7 @@ func (s *sync) criaCompleted(headers map[string]string, count *int64) (read bool
 				// It is in this list: it is done, whatever else it says.
 				i.Checked = true
 				s.Items = append(s.Items, i)
+				s.fromLists[i.ID] = true
 				added++
 				*count++
 				if err := migration.CheckItemCount(*count); err != nil {
@@ -140,43 +148,74 @@ func (s *sync) criaCompleted(headers map[string]string, count *int64) (read bool
 	}
 	log.Debugf("[Cria import] %s: %d completed tasks in %d requests", criaSource, added, requests)
 
-	first := len(s.Items) - added
-	rest, err := s.criaRestCompleted(headers, have, count)
-	if err != nil {
-		return false, err
-	}
-	s.completed = added + rest
-	if err := s.criaCompletedComments(headers, s.Items[first:], count); err != nil {
-		return false, err
-	}
+	s.completed = added
 	return true, nil
+}
+
+// criaOneByOne reads what Todoist gives for one completed task at a time:
+// the completed tasks its documented list leaves out, and the comments of
+// completed tasks. criaBefore calls it when the projects that are here are
+// taken out of the answer: held are the tasks the answer had before that,
+// by id, and here those projects. Nothing is asked for a task of theirs,
+// which this import does not bring: Todoist takes only so many requests in
+// a quarter of an hour. It returns how many completed tasks that were, of
+// those the documented list leaves out. It does nothing for an answer
+// criaCompleted didn't read the completed tasks of.
+func (s *sync) criaOneByOne(held map[string]bool, here map[string]int64) (unasked int, err error) {
+	if s.ask == nil {
+		return 0, nil
+	}
+	rest, unasked, err := s.criaRestCompleted(held, here)
+	if err != nil {
+		return 0, err
+	}
+	s.completed += rest
+	if err := s.criaCompletedComments(); err != nil {
+		return 0, err
+	}
+	return unasked, nil
 }
 
 // criaRestCompleted adds the completed tasks that Todoist's documented
 // list leaves out, from upstream's: the account's own completions, newest
-// first, a page at a time by how many to pass over, until a page is empty.
-// Most are of tasks that are here by now and are passed over. The rest are
-// fetched one by one. One that Todoist no longer has (its project was
-// deleted) is passed over as well, as upstream does.
-func (s *sync) criaRestCompleted(headers map[string]string, have map[string]bool, count *int64) (added int, err error) {
-	gone, before := 0, ""
+// first, a page at a time, until a page is empty. Most are of tasks that
+// are held by now and are passed over. One of a project that is here is
+// counted and not asked for, and one of a project Todoist says is deleted
+// is passed over, as upstream does. The rest are fetched one by one. One
+// that Todoist no longer has is passed over as well.
+//
+// The list is paged by how many entries to pass over: that is what Todoist
+// takes for it, and it names no cursor. Should it name one, that is
+// followed, as upstream's loop does.
+func (s *sync) criaRestCompleted(have map[string]bool, here map[string]int64) (added, unasked int, err error) {
+	gone, before, cursor := 0, "", ""
 	for offset := 0; ; offset += paginationLimit {
 		// Entries are not counted against the limit of an import, tasks are: this ends a list that doesn't.
 		if int64(offset) > criaEntriesMost {
-			return 0, fmt.Errorf("reading the completed tasks: todoist lists more than %d completions", criaEntriesMost)
+			return 0, 0, fmt.Errorf("reading the completed tasks: todoist lists more than %d completions", criaEntriesMost)
+		}
+		query := url.Values{"limit": []string{strconv.Itoa(paginationLimit)}}
+		if cursor != "" {
+			query.Set("cursor", cursor)
+		} else {
+			query.Set("offset", strconv.Itoa(offset))
 		}
 		page := &paginatedCompletedTasks{}
-		if err := s.criaGetJSON(apiPrefix+"tasks/completed?limit="+strconv.Itoa(paginationLimit)+"&offset="+strconv.Itoa(offset), headers, page); err != nil {
-			return 0, fmt.Errorf("reading the account's own completed tasks: %w", err)
+		if err := s.criaGetJSON(apiPrefix+"tasks/completed?"+query.Encode(), s.ask, page); err != nil {
+			return 0, 0, fmt.Errorf("reading the account's own completed tasks: %w", err)
 		}
 		entries := criaKeep(page.Items, func(entry *doneItem) bool { return entry.TaskID != "" })
 		if len(entries) == 0 {
 			break
 		}
-		// The same page again: the list doesn't take how many to pass over, and has no end this way.
+		// The same page again: the list doesn't take how many to pass over.
+		// A page that isn't full was all of it. A full one has no end this way.
 		starts := entries[0].TaskID + " " + entries[0].CompletedDate.String() + " " + entries[len(entries)-1].ID
 		if starts == before {
-			return 0, fmt.Errorf("reading the account's own completed tasks: todoist answered with the same page twice")
+			if len(page.Items) < paginationLimit {
+				break
+			}
+			return 0, 0, fmt.Errorf("reading the account's own completed tasks: todoist answered with the same page twice")
 		}
 		before = starts
 
@@ -185,18 +224,31 @@ func (s *sync) criaRestCompleted(headers map[string]string, have map[string]bool
 				continue
 			}
 			have[entry.TaskID] = true
+			if project := page.Projects[entry.ProjectID]; project != nil && project.IsDeleted {
+				gone++
+				continue
+			}
+			if _, isHere := here[entry.ProjectID]; isHere {
+				unasked++
+				continue
+			}
 			i := &item{}
-			err := s.criaGetJSON(apiPrefix+"tasks/"+url.PathEscape(entry.TaskID), headers, i)
+			err := s.criaGetJSON(apiPrefix+"tasks/"+url.PathEscape(entry.TaskID), s.ask, i)
 			var failed *migration.ErrUpstreamRequestFailed
 			if errors.As(err, &failed) && failed.StatusCode == http.StatusNotFound {
 				gone++
 				continue
 			}
 			if err != nil {
-				return 0, fmt.Errorf("reading completed task %s: %w", entry.TaskID, err)
+				return 0, 0, fmt.Errorf("reading completed task %s: %w", entry.TaskID, err)
 			}
 			if i.ID != entry.TaskID {
 				gone++
+				continue
+			}
+			// In a project that is here after all, where the list named another: not brought either.
+			if _, isHere := here[i.ProjectID]; isHere {
+				unasked++
 				continue
 			}
 			// It was completed: so the list says, and when, which the task may not.
@@ -205,15 +257,21 @@ func (s *sync) criaRestCompleted(headers map[string]string, have map[string]bool
 				i.DateCompleted = entry.CompletedDate
 			}
 			s.Items = append(s.Items, i)
+			s.fromLists[i.ID] = true
 			added++
-			*count++
-			if err := migration.CheckItemCount(*count); err != nil {
-				return 0, err
+			*s.count++
+			if err := migration.CheckItemCount(*s.count); err != nil {
+				return 0, 0, err
 			}
 		}
+		// Where Todoist names a cursor, the list ends with the page that names none.
+		if cursor != "" && page.NextCursor == "" {
+			break
+		}
+		cursor = page.NextCursor
 	}
-	log.Debugf("[Cria import] %s: %d more completed tasks from the account's own list, %d that Todoist no longer has", criaSource, added, gone)
-	return added, nil
+	log.Debugf("[Cria import] %s: %d more completed tasks from the account's own list, %d that Todoist no longer has, %d of projects that are here", criaSource, added, gone, unasked)
+	return added, unasked, nil
 }
 
 // criaEntriesMost is how many completions of an account are read at most.
@@ -224,19 +282,20 @@ type criaCommentsPage struct {
 	NextCursor string  `json:"next_cursor"`
 }
 
-// criaCompletedComments adds the comments of the completed tasks to the
-// notes of the sync answer, which has those of open tasks only. A task
-// says how many it has.
-func (s *sync) criaCompletedComments(headers map[string]string, completed []*item, count *int64) error {
+// criaCompletedComments adds the comments of the completed tasks that
+// criaCompleted and criaRestCompleted read, and that are still among the
+// answer's, to its notes: the sync answer has those of open tasks only. A
+// task says how many it has.
+func (s *sync) criaCompletedComments() error {
 	added := 0
-	for _, i := range completed {
-		if i.CriaNoteCount <= 0 {
+	for _, i := range s.Items {
+		if i == nil || !s.fromLists[i.ID] || i.CriaNoteCount <= 0 {
 			continue
 		}
 		query := url.Values{"task_id": []string{i.ID}, "limit": []string{strconv.Itoa(paginationLimit)}}
 		for {
 			page := &criaCommentsPage{}
-			if err := s.criaGetJSON(apiPrefix+"comments?"+query.Encode(), headers, page); err != nil {
+			if err := s.criaGetJSON(apiPrefix+"comments?"+query.Encode(), s.ask, page); err != nil {
 				return fmt.Errorf("reading the comments of completed task %s: %w", i.ID, err)
 			}
 			for _, n := range page.Results {
@@ -247,8 +306,8 @@ func (s *sync) criaCompletedComments(headers map[string]string, completed []*ite
 				n.ItemID = i.ID
 				s.Notes = append(s.Notes, n)
 				added++
-				*count++
-				if err := migration.CheckItemCount(*count); err != nil {
+				*s.count++
+				if err := migration.CheckItemCount(*s.count); err != nil {
 					return err
 				}
 			}

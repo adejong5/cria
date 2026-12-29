@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -31,19 +32,29 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// criaAnswers is a Todoist that answers each request as answer says. It
+// returns where it is.
+func criaAnswers(t *testing.T, answer func(w http.ResponseWriter, r *http.Request)) string {
+	t.Helper()
+	allowed := config.OutgoingRequestsAllowNonRoutableIPs.GetBool()
+	config.OutgoingRequestsAllowNonRoutableIPs.Set("true")
+	srv := httptest.NewServer(http.HandlerFunc(answer))
+	api := apiPrefix
+	apiPrefix = srv.URL + "/api/v1/"
+	t.Cleanup(func() {
+		srv.Close()
+		apiPrefix = api
+		config.OutgoingRequestsAllowNonRoutableIPs.Set(allowed)
+	})
+	return srv.URL
+}
+
 // criaTodoist is a Todoist that answers for its completed tasks as answer
 // says, and tells which windows it was asked for.
 func criaTodoist(t *testing.T, answer func(w http.ResponseWriter, since, until time.Time, cursor string)) *[]string {
 	t.Helper()
-	allowed := config.OutgoingRequestsAllowNonRoutableIPs.GetBool()
-	config.OutgoingRequestsAllowNonRoutableIPs.Set("true")
 	asked := &[]string{}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// The account's own list has nothing more, unless the test says otherwise.
-		if r.URL.Path == "/api/v1/tasks/completed" {
-			_, _ = w.Write([]byte(`{"items": []}`))
-			return
-		}
+	criaAnswers(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/v1/tasks/completed/by_completion_date" || r.Header.Get("Authorization") != "Bearer token" || r.URL.Query().Get("limit") != "200" {
 			w.WriteHeader(http.StatusBadRequest)
 			return
@@ -58,14 +69,10 @@ func criaTodoist(t *testing.T, answer func(w http.ResponseWriter, since, until t
 		}
 		*asked = append(*asked, since.Format(time.DateOnly)+" "+r.URL.Query().Get("cursor"))
 		answer(w, since, until, r.URL.Query().Get("cursor"))
-	}))
-	api, wait := apiPrefix, criaBusyWait
-	apiPrefix, criaBusyWait = srv.URL+"/api/v1/", time.Millisecond
-	t.Cleanup(func() {
-		srv.Close()
-		apiPrefix, criaBusyWait = api, wait
-		config.OutgoingRequestsAllowNonRoutableIPs.Set(allowed)
 	})
+	wait := criaBusyWait
+	criaBusyWait = time.Millisecond
+	t.Cleanup(func() { criaBusyWait = wait })
 	return asked
 }
 
@@ -237,26 +244,10 @@ func TestCriaCompleted(t *testing.T) {
 	})
 }
 
-// criaAnswers is a Todoist that answers each path as answer says, with
-// the query it was asked with.
-func criaAnswers(t *testing.T, answer func(w http.ResponseWriter, r *http.Request)) {
-	t.Helper()
-	allowed := config.OutgoingRequestsAllowNonRoutableIPs.GetBool()
-	config.OutgoingRequestsAllowNonRoutableIPs.Set("true")
-	srv := httptest.NewServer(http.HandlerFunc(answer))
-	api := apiPrefix
-	apiPrefix = srv.URL + "/api/v1/"
-	t.Cleanup(func() {
-		srv.Close()
-		apiPrefix = api
-		config.OutgoingRequestsAllowNonRoutableIPs.Set(allowed)
-	})
-}
-
 func TestCriaRestCompleted(t *testing.T) {
 	when := time.Date(2029, time.March, 4, 5, 6, 7, 0, time.UTC)
 
-	t.Run("fetches what is not here by then, once, and passes over what Todoist no longer has", func(t *testing.T) {
+	t.Run("fetches what is not held, once, and nothing of a project that is here or deleted", func(t *testing.T) {
 		var fetched []string
 		criaAnswers(t, func(w http.ResponseWriter, r *http.Request) {
 			switch r.URL.Path {
@@ -265,14 +256,18 @@ func TestCriaRestCompleted(t *testing.T) {
 				switch r.URL.Query().Get("offset") {
 				case "0":
 					_, _ = fmt.Fprintf(w, `{"items": [
-						{"id": "e1", "task_id": "here", "completed_at": %[1]q},
+						{"id": "e1", "task_id": "held", "completed_at": %[1]q},
 						{"id": "e2", "task_id": "left", "completed_at": %[1]q},
 						{"id": "e3", "task_id": "left", "completed_at": "2028-01-01T00:00:00Z"},
 						null, {"id": "e4"},
 						{"id": "e5", "task_id": "gone", "completed_at": %[1]q},
 						{"id": "e6", "task_id": "other", "completed_at": %[1]q},
-						{"id": "e7", "task_id": "dated", "completed_at": %[1]q}
-					]}`, when.Format(time.RFC3339))
+						{"id": "e7", "task_id": "dated", "completed_at": %[1]q},
+						{"id": "e8", "task_id": "theirs", "project_id": "shared", "completed_at": %[1]q},
+						{"id": "e9", "task_id": "theirs", "project_id": "shared", "completed_at": "2028-01-01T00:00:00Z"},
+						{"id": "e10", "task_id": "dead", "project_id": "deleted", "completed_at": %[1]q},
+						{"id": "e11", "task_id": "moved", "project_id": "p", "completed_at": %[1]q}
+					], "projects": {"deleted": {"id": "deleted", "is_deleted": true}, "p": {"id": "p"}}}`, when.Format(time.RFC3339))
 				case "200":
 					_, _ = w.Write([]byte(`{"items": []}`))
 				default:
@@ -287,39 +282,81 @@ func TestCriaRestCompleted(t *testing.T) {
 			case "/api/v1/tasks/other":
 				fetched = append(fetched, "other")
 				_, _ = w.Write([]byte(`{"id": "another", "content": "Not what was asked for"}`))
+			case "/api/v1/tasks/moved":
+				fetched = append(fetched, "moved")
+				_, _ = w.Write([]byte(`{"id": "moved", "project_id": "shared", "content": "In a project that is here after all"}`))
 			default:
 				fetched = append(fetched, r.URL.Path)
 				w.WriteHeader(http.StatusNotFound)
 			}
 		})
-		answer := &sync{}
 		count := int64(10)
-		added, err := answer.criaRestCompleted(criaToken, map[string]bool{"here": true}, &count)
+		answer := &sync{ask: criaToken, count: &count, fromLists: map[string]bool{}}
+		added, unasked, err := answer.criaRestCompleted(map[string]bool{"held": true}, map[string]int64{"shared": 7})
 		require.NoError(t, err)
 		assert.Equal(t, 2, added)
+		assert.Equal(t, 2, unasked, "of a project that is here: one the list says so of, one the task does")
 		assert.Equal(t, int64(12), count)
-		assert.Equal(t, []string{"left", "/api/v1/tasks/gone", "other", "dated"}, fetched)
+		assert.Equal(t, []string{"left", "/api/v1/tasks/gone", "other", "dated", "moved"}, fetched)
 		require.Len(t, answer.Items, 2)
 		assert.Equal(t, "left", answer.Items[0].ID)
 		assert.True(t, answer.Items[0].Checked, "it was completed: the list says so")
 		assert.True(t, answer.Items[0].DateCompleted.Equal(when), "when the list says, the newest time")
 		assert.True(t, answer.Items[1].DateCompleted.Equal(time.Date(2027, time.February, 3, 4, 5, 6, 0, time.UTC)), "when the task says, where it does")
+		assert.Equal(t, map[string]bool{"left": true, "dated": true}, answer.fromLists)
+	})
+
+	t.Run("follows a cursor where Todoist names one", func(t *testing.T) {
+		var asked []string
+		criaAnswers(t, func(w http.ResponseWriter, r *http.Request) {
+			asked = append(asked, r.URL.Query().Get("offset")+" "+r.URL.Query().Get("cursor"))
+			switch r.URL.Query().Get("cursor") {
+			case "":
+				_, _ = w.Write([]byte(`{"items": [{"id": "e1", "task_id": "a", "completed_at": "2029-01-03T00:00:00Z"}], "next_cursor": "second"}`))
+			case "second":
+				_, _ = w.Write([]byte(`{"items": [{"id": "e2", "task_id": "b", "completed_at": "2029-01-02T00:00:00Z"}], "next_cursor": "third"}`))
+			default:
+				_, _ = w.Write([]byte(`{"items": [{"id": "e3", "task_id": "c", "completed_at": "2029-01-01T00:00:00Z"}]}`))
+			}
+		})
+		count := int64(0)
+		_, _, err := (&sync{ask: criaToken, count: &count}).criaRestCompleted(map[string]bool{"a": true, "b": true, "c": true}, nil)
+		require.NoError(t, err)
+		assert.Equal(t, []string{"0 ", " second", " third"}, asked)
+	})
+
+	t.Run("a list that takes neither and isn't a page long is read once", func(t *testing.T) {
+		asked := 0
+		criaAnswers(t, func(w http.ResponseWriter, _ *http.Request) {
+			asked++
+			_, _ = w.Write([]byte(`{"items": [{"id": "e1", "task_id": "a", "completed_at": "2029-01-03T00:00:00Z"}]}`))
+		})
+		count := int64(0)
+		_, _, err := (&sync{ask: criaToken, count: &count}).criaRestCompleted(map[string]bool{"a": true}, nil)
+		require.NoError(t, err)
+		assert.Equal(t, 2, asked)
 	})
 
 	t.Run("fails when a task can't be read, and when the list has no end", func(t *testing.T) {
+		full := false
 		criaAnswers(t, func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path == "/api/v1/tasks/completed" {
-				_, _ = w.Write([]byte(`{"items": [{"id": "e1", "task_id": "broken", "completed_at": "2029-01-01T00:00:00Z"}]}`))
+			if r.URL.Path != "/api/v1/tasks/completed" {
+				w.WriteHeader(http.StatusForbidden)
 				return
 			}
-			w.WriteHeader(http.StatusForbidden)
+			entries := []string{`{"id": "e1", "task_id": "broken", "completed_at": "2029-01-01T00:00:00Z"}`}
+			for n := 1; full && n < 200; n++ {
+				entries = append(entries, fmt.Sprintf(`{"id": "f%d", "task_id": "broken", "completed_at": "2029-01-01T00:00:00Z"}`, n))
+			}
+			_, _ = w.Write([]byte(`{"items": [` + strings.Join(entries, ",") + `]}`))
 		})
 		count := int64(0)
-		_, err := (&sync{}).criaRestCompleted(criaToken, map[string]bool{}, &count)
+		_, _, err := (&sync{ask: criaToken, count: &count, fromLists: map[string]bool{}}).criaRestCompleted(map[string]bool{}, nil)
 		require.ErrorContains(t, err, "completed task broken")
 
-		// Whatever is passed over, the same page comes back.
-		_, err = (&sync{}).criaRestCompleted(criaToken, map[string]bool{"broken": true}, &count)
+		// Whatever is passed over, the same full page comes back.
+		full = true
+		_, _, err = (&sync{ask: criaToken, count: &count}).criaRestCompleted(map[string]bool{"broken": true}, nil)
 		require.ErrorContains(t, err, "the same page twice")
 	})
 }
@@ -337,11 +374,17 @@ func TestCriaCompletedComments(t *testing.T) {
 		}
 		_, _ = w.Write([]byte(`{"results": [{"id": "c2", "content": "Second"}]}`))
 	})
-	answer := &sync{Notes: []*note{{ID: "n", ItemID: "open", Content: "Of an open task"}}}
 	count := int64(0)
-	require.NoError(t, answer.criaCompletedComments(criaToken, []*item{{ID: "quiet"}, {ID: "talked", CriaNoteCount: 2}}, &count))
+	answer := &sync{
+		ask: criaToken, count: &count,
+		Notes: []*note{{ID: "n", ItemID: "open", Content: "Of an open task"}},
+		// The sync answer has an open task's comments: it is not asked for them again.
+		Items:     []*item{{ID: "open", CriaNoteCount: 1}, nil, {ID: "quiet"}, {ID: "talked", CriaNoteCount: 2}},
+		fromLists: map[string]bool{"quiet": true, "talked": true},
+	}
+	require.NoError(t, answer.criaCompletedComments())
 
-	assert.Equal(t, []string{"talked ", "talked more.here"}, asked, "only of a task that says it has comments, every page")
+	assert.Equal(t, []string{"talked ", "talked more.here"}, asked, "only of a completed task that says it has comments, every page")
 	assert.Equal(t, int64(2), count)
 	require.Len(t, answer.Notes, 3)
 	assert.Equal(t, "First", answer.Notes[1].Content)
