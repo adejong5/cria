@@ -1,0 +1,90 @@
+// Cria: Built on Vikunja.
+// Copyright 2026-present Cria contributors. All rights reserved.
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU Affero General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+package todoist
+
+import (
+	"encoding/json"
+	"testing"
+
+	"code.vikunja.io/api/pkg/models"
+	"code.vikunja.io/api/pkg/user"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// The lists come where they were in Todoist, in its order, and not under
+// a project of the import's own.
+func TestCriaTopLevel(t *testing.T) {
+	criaQuiet(t)
+	answer := &sync{}
+	require.NoError(t, json.Unmarshal([]byte(`{
+		"user": {"id": "top-level"},
+		"projects": [
+			{"id": "c", "name": "Third", "child_order": 3},
+			{"id": "b2", "name": "Second, under", "parent_id": "b", "child_order": 2},
+			{"id": "inbox", "name": "Inbox", "child_order": 0, "inbox_project": true},
+			{"id": "b", "name": "Second", "child_order": 2},
+			{"id": "b1", "name": "First, under", "parent_id": "b", "child_order": 1},
+			{"id": "b1a", "name": "Under that", "parent_id": "b1", "child_order": 1},
+			{"id": "lost", "name": "Under one that is not here", "parent_id": "nowhere", "child_order": 4},
+			{"id": "x", "name": "Round", "parent_id": "y", "child_order": 5},
+			{"id": "y", "name": "And round", "parent_id": "x", "child_order": 1},
+			{"id": "c", "name": "Third again", "child_order": 0}
+		],
+		"items": [{"id": "i", "project_id": "inbox", "content": "In the inbox"}]
+	}`), answer))
+	require.NoError(t, answer.criaBefore(&user.User{ID: 7}, criaToken, new(int64)))
+	converted, err := convertTodoistToVikunja(answer, map[string]*doneItem{}, nil, "")
+	require.NoError(t, err)
+	// As upstream leaves them: all under its own project.
+	require.Equal(t, "Migrated from todoist", converted[0].Title)
+
+	placed := answer.criaTopLevel(converted)
+	byID := map[int64]*models.ProjectWithTasksAndBuckets{}
+	for _, list := range converted {
+		byID[list.ID] = list
+	}
+	var got []string
+	for _, list := range placed {
+		line := list.Title
+		if list.ParentProjectID != nil {
+			line += " < " + byID[*list.ParentProjectID].Title
+		}
+		got = append(got, line)
+	}
+	assert.Equal(t, []string{
+		"Inbox",
+		"Second",
+		"First, under < Second",
+		"Under that < First, under",
+		"Second, under < Second",
+		"Third",
+		"Under one that is not here",
+		// One of two that are under each other is at the top, with the other under it.
+		"Round",
+		"And round < Round",
+		// What Todoist names twice is upstream's to convert twice: the second comes after the others.
+		"Third again",
+	}, got)
+	require.NotNil(t, answer.cria.plan.Inbox)
+	assert.Equal(t, "Inbox", answer.cria.plan.Inbox.Title)
+
+	// An import Cria does nothing with is left as upstream made it.
+	plain := &sync{}
+	assert.Equal(t, converted, plain.criaTopLevel(converted))
+}

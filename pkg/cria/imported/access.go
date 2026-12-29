@@ -22,7 +22,10 @@ import (
 	"strings"
 	"time"
 
+	"code.vikunja.io/api/pkg/db"
+	"code.vikunja.io/api/pkg/log"
 	"code.vikunja.io/api/pkg/models"
+	"code.vikunja.io/api/pkg/user"
 
 	"xorm.io/builder"
 	"xorm.io/xorm"
@@ -40,6 +43,113 @@ const LetInFor = 30 * 24 * time.Hour
 // saved, from what it saw when it started: someone else's import, or a
 // change of sharing, came between. Nothing of it is saved.
 var ErrChanged = errors.New("a shared list changed while it was imported: nothing was imported, import again")
+
+// ErrAgain is what an import ends with when the account it reads was
+// imported before: its lists would all come a second time. Nothing of it
+// is saved.
+var ErrAgain = errors.New("this account was imported before: nothing was imported (the server's setting cria.todoist.again allows it again)")
+
+// AccountBrought tells whether an account of a service was imported
+// before, by a person who is still here: me is what the service calls the
+// person.
+func AccountBrought(s *xorm.Session, source, me string) (bool, error) {
+	return s.Where(builder.And(
+		builder.Eq{"source": source, "kind": kindAccount, "foreign_id": me},
+		builder.Neq{"user_id": 0},
+	)).Exist(&Origin{})
+}
+
+// account remembers that the account was imported, in the import's
+// transaction, and ends the import with ErrAgain where it was before and
+// that is not allowed. Of two imports of one account at once, the second
+// fails on the record of the first.
+func (i *Import) account(s *xorm.Session, importerID int64) error {
+	if i.Me == "" {
+		return nil
+	}
+	if !i.Again {
+		brought, err := AccountBrought(s, i.Source, i.Me)
+		if err != nil {
+			return fmt.Errorf("looking up whether the account was imported before: %w", err)
+		}
+		if brought {
+			return ErrAgain
+		}
+	}
+	record := builder.Eq{"source": i.Source, "kind": kindAccount, "foreign_id": i.Me}
+	if _, err := s.Where(record).Delete(&Origin{}); err != nil {
+		return err
+	}
+	if _, err := s.Insert(&Origin{Source: i.Source, Kind: kindAccount, ForeignID: i.Me, UserID: importerID}); err != nil {
+		if db.IsUniqueConstraintError(err, "cria_import_origins") {
+			return ErrChanged
+		}
+		return err
+	}
+	return nil
+}
+
+// takeInbox makes the project the import created for the account's inbox
+// the person's inbox here, in place of the one they have, which is
+// deleted (to the trash, like any list). Only an inbox nothing would be
+// lost with is replaced: the person's own, not archived, with no task in
+// it (none in the trash either), no list under it and shared with nobody.
+// Any other stays the inbox, and the imported one is a list like the
+// others, called what the service calls it. A person who has no inbox
+// gets the imported one.
+func (i *Import) takeInbox(s *xorm.Session, importerID int64, res *Result) error {
+	if i.Inbox == nil || i.Inbox.ID == 0 {
+		return nil
+	}
+	importer, err := user.GetUserByID(s, importerID)
+	if err != nil {
+		return err
+	}
+	if old := importer.DefaultProjectID; old != 0 && old != i.Inbox.ID {
+		project, err := models.GetProjectSimpleByID(s, old)
+		switch {
+		case models.IsErrProjectDoesNotExist(err):
+			// Gone: the person has no inbox.
+		case err != nil:
+			return err
+		default:
+			spare, err := spareInbox(s, project, importerID)
+			if err != nil || !spare {
+				return err
+			}
+			if err := project.Delete(s, importer); err != nil {
+				return fmt.Errorf("deleting the empty inbox %d: %w", old, err)
+			}
+		}
+	}
+	if _, err := s.ID(importerID).Cols("default_project_id").Update(&user.User{DefaultProjectID: i.Inbox.ID}); err != nil {
+		return err
+	}
+	res.Inbox = true
+	log.Infof("[Cria import] %s, user %d: the imported inbox, project %d, is their inbox now", i.Source, importerID, i.Inbox.ID)
+	return nil
+}
+
+// spareInbox tells whether nothing is lost with a person's inbox: see takeInbox.
+func spareInbox(s *xorm.Session, project *models.Project, ownerID int64) (bool, error) {
+	if project.OwnerID != ownerID || project.IsArchived {
+		return false, nil
+	}
+	for _, in := range []struct{ table, column string }{
+		// Counted in the table: a task in the trash counts.
+		{"tasks", "project_id"},
+		{"projects", "parent_project_id"},
+		{"users_projects", "project_id"},
+		{"team_projects", "project_id"},
+		{"link_shares", "project_id"},
+	} {
+		n, err := s.Table(in.table).Where(builder.Eq{in.column: project.ID}).Count()
+		if err != nil || n > 0 {
+			return false, err
+		}
+	}
+	return true, nil
+}
 
 // SharedProjectsFor tells, of a service's shared projects, which are here already for
 // the person who imports: its id there to the project's id here. Those are
