@@ -73,6 +73,7 @@ const panelTitle = (wrapper: ReturnType<typeof mount>) => (wrapper.find('[data-t
 
 beforeEach(() => {
 	localStorage.clear()
+	rereadSidebarWidth()
 	resetSession()
 	setupClient()
 	localStorage.setItem(TOKEN_KEY, makeToken({exp: Math.floor(Date.now() / 1000) + 600}))
@@ -315,7 +316,6 @@ describe('the sidebar\'s edge', () => {
 	const sidebarWidth = (wrapper: ReturnType<typeof mount>) => (wrapper.find('nav#sidebar').element as HTMLElement).style.width
 
 	it('makes the sidebar as wide as it is dragged, and keeps that when it is let go', async () => {
-		rereadSidebarWidth()
 		const {wrapper} = await open('/today')
 		const edge = wrapper.find('[data-sidebar-edge]')
 		expect(sidebarWidth(wrapper)).toBe(`${SIDEBAR_DEFAULT}px`)
@@ -323,15 +323,25 @@ describe('the sidebar\'s edge', () => {
 
 		// jsdom lays nothing out: the edge is at 0, so the sidebar starts 240 to its left.
 		await edge.trigger('pointerdown', {button: 0, clientX: 0})
-		await edge.trigger('pointermove', {clientX: 60})
+		await edge.trigger('pointermove', {buttons: 1, clientX: 60})
 		expect(sidebarWidth(wrapper)).toBe('300px')
 		expect(localStorage.getItem(SIDEBAR_KEY)).toBeNull()
 
 		await edge.trigger('pointerup')
 		expect(localStorage.getItem(SIDEBAR_KEY)).toBe('300')
 		// Let go, it follows the pointer no more.
-		await edge.trigger('pointermove', {clientX: 200})
+		await edge.trigger('pointermove', {buttons: 1, clientX: 200})
 		expect(sidebarWidth(wrapper)).toBe('300px')
+
+		// Let go where the edge didn't hear of it: the next move ends the drag, and keeps where it was.
+		await edge.trigger('pointerdown', {button: 0, clientX: 0})
+		await edge.trigger('pointermove', {buttons: 1, clientX: 20})
+		expect(sidebarWidth(wrapper)).toBe('320px')
+		await edge.trigger('pointermove', {buttons: 0, clientX: 150})
+		expect(sidebarWidth(wrapper)).toBe('320px')
+		expect(localStorage.getItem(SIDEBAR_KEY)).toBe('320')
+		await edge.trigger('pointermove', {buttons: 1, clientX: 150})
+		expect(sidebarWidth(wrapper)).toBe('320px')
 	})
 
 	it('keeps nothing for a press on the edge that moves nowhere', async () => {
@@ -350,13 +360,10 @@ describe('the sidebar\'s edge', () => {
 			expect(localStorage.getItem(SIDEBAR_KEY)).toBe('460')
 		} finally {
 			Object.defineProperty(window, 'innerWidth', {value: inner, configurable: true})
-			localStorage.removeItem(SIDEBAR_KEY)
-			rereadSidebarWidth()
 		}
 	})
 
 	it('moves with the arrow keys, within its limits, and a double click gives the usual width back', async () => {
-		rereadSidebarWidth()
 		const {wrapper} = await open('/today')
 		const edge = wrapper.find('[data-sidebar-edge]')
 

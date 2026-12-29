@@ -111,6 +111,7 @@
 			@pointermove="drag"
 			@pointerup="endDrag"
 			@pointercancel="endDrag"
+			@lostpointercapture="endDrag"
 			@dblclick="resetSidebar"
 			@keydown="edgeKey"
 		>
@@ -251,10 +252,16 @@ function startDrag(event: PointerEvent): void {
 }
 
 function drag(event: PointerEvent): void {
-	if (dragging.value) {
-		dragged = true
-		showSidebar(event.clientX - sidebarLeft)
+	if (!dragging.value) {
+		return
 	}
+	// Let go where the edge didn't hear of it: the drag is over.
+	if ((event.buttons & 1) === 0) {
+		endDrag()
+		return
+	}
+	dragged = true
+	showSidebar(event.clientX - sidebarLeft)
 }
 
 function endDrag(): void {
