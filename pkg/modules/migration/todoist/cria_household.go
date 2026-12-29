@@ -169,7 +169,7 @@ var criaArchivedHere = func(projectIDs []int64) (map[int64]bool, error) {
 // project that no import brought stay in what upstream converts, with
 // their comments and reminders (see leaveOut): that is relied on. Then
 // it reads what Todoist gives for one completed task at a time
-// (criaOneByOne), of the projects that are left: headers are what Todoist
+// (criaOneByOne), but for the tasks an earlier import brought: headers are what Todoist
 // is asked with, and count is the import's count of items. And it gives
 // upstream a label for every label name on a task that is not one of the
 // person's own: Todoist lists only personal labels, and a task of a shared

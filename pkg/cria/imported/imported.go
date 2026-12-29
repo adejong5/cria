@@ -281,7 +281,8 @@ func (i *Import) Finish(s *xorm.Session, importerID int64) (Result, error) {
 	var res Result
 	// An import nothing is shared in: nothing more to read or write.
 	if len(i.New) == 0 && len(i.Here) == 0 {
-		return res, i.saveOwn(s, importerID, &res)
+		err := i.saveOwn(s, importerID, &res)
+		return res, err
 	}
 	importer, err := user.GetUserByID(s, importerID)
 	if err != nil {
@@ -320,7 +321,8 @@ func (i *Import) Finish(s *xorm.Session, importerID int64) (Result, error) {
 	log.Infof("[Cria import] %s, user %d: let into %d projects, %d tasks assigned, %d labels and %d reminders added, %d tasks created in projects that were here, %d tasks left out",
 		i.Source, importerID, res.Shares, res.Assigned, res.Labels, res.Reminders, res.Created, res.LeftOut)
 	// Last: the tasks created in projects that were here have their ids by now.
-	return res, i.saveOwn(s, importerID, &res)
+	err = i.saveOwn(s, importerID, &res)
+	return res, err
 }
 
 // takeTurns holds the rows of the projects that are here until the import

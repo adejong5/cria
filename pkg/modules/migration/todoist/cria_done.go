@@ -169,10 +169,11 @@ func (s *sync) criaCompleted(headers map[string]string, count *int64) (read bool
 // the completed tasks its documented list leaves out, and the comments of
 // completed tasks. criaBefore calls it when the projects that are here are
 // taken out of the answer: held are the tasks the answer had before that,
-// by id, and here those projects. Nothing is asked for a task of theirs,
-// which this import does not bring: Todoist takes only so many requests in
-// a quarter of an hour. It returns how many completed tasks that were, of
-// those the documented list leaves out. headers are what Todoist is asked
+// by id, and here those projects. Nothing is asked for a task of theirs
+// that an earlier import brought: Todoist takes only so many requests in
+// a quarter of an hour. One that no import brought is read like any
+// other. It returns how many completed tasks were passed over as brought,
+// of those the documented list leaves out. headers are what Todoist is asked
 // with, and count is the import's count of items, as for criaCompleted.
 // Every task it looks at is added to held.
 func (s *sync) criaOneByOne(headers map[string]string, count *int64, held map[string]bool, here map[string]int64) (unasked int, err error) {
