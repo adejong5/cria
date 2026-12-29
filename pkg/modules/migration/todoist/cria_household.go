@@ -110,6 +110,9 @@ type criaImport struct {
 	reminders map[string][]imported.Reminder
 	// Every task upstream converts, by Todoist's id.
 	all map[string]*models.TaskWithComments
+	// The shared projects that are here already, by Todoist's id. A task
+	// of one that upstream still converts is one no import brought.
+	here map[string]*imported.Project
 	// What people are called, by Todoist's id.
 	names  map[string]string
 	counts criaCounts
@@ -131,6 +134,18 @@ var criaProjectsHere = func(todoistIDs []string, u *user.User, me string) (here 
 	s := db.NewReadSession()
 	defer s.Close()
 	return imported.SharedProjectsFor(s, criaSource, todoistIDs, u.ID, me)
+}
+
+// criaTasksBrought tells which of Todoist's tasks an earlier import
+// brought, of those named. A variable so that a test can answer without a
+// database.
+var criaTasksBrought = func(todoistIDs []string) (map[string]bool, error) {
+	if len(todoistIDs) == 0 {
+		return nil, nil
+	}
+	s := db.NewReadSession()
+	defer s.Close()
+	return imported.TasksBrought(s, criaSource, todoistIDs)
 }
 
 // criaBefore runs when upstream has fetched all it does from Todoist and
@@ -245,7 +260,23 @@ func (c *criaImport) leaveOut(s *sync, here map[string]int64) error {
 		}
 	}
 
+	// Which of their tasks an earlier import brought. The others stay in
+	// what upstream converts, with their comments and reminders: its
+	// conversion puts a task of a project it doesn't have in no project,
+	// and criaImport.task gives it to the one that is here.
+	var ids []string
+	for _, i := range s.Items {
+		if _, isHere := here[i.ProjectID]; isHere {
+			ids = append(ids, i.ID)
+		}
+	}
+	brought, err := criaTasksBrought(ids)
+	if err != nil {
+		return err
+	}
+
 	kept := map[string]*imported.Project{}
+	c.here = kept
 	s.Projects = criaKeep(s.Projects, func(p *project) bool {
 		localID, isHere := here[p.ID]
 		if isHere {
@@ -260,6 +291,7 @@ func (c *criaImport) leaveOut(s *sync, here map[string]int64) error {
 	dues := map[string]*dueDate{}
 	s.Items = criaKeep(s.Items, func(i *item) bool {
 		project, isHere := kept[i.ProjectID]
+		isHere = isHere && brought[i.ID]
 		if isHere {
 			dues[i.ID] = i.Due
 			task := &imported.Task{ID: i.ID, Responsible: i.ResponsibleUID}
@@ -364,6 +396,13 @@ func (c *criaImport) task(i *item, into *models.TaskWithComments) {
 	}
 	c.all[i.ID] = into
 	c.dates(i, into)
+	// Of a shared project that is here, and still converted: no import
+	// brought it, and it is created there.
+	if project, isHere := c.here[i.ProjectID]; isHere {
+		c.counts.created++
+		project.Tasks = append(project.Tasks, &imported.Task{ID: i.ID, Responsible: i.ResponsibleUID, New: &into.Task})
+		return
+	}
 	project, shared := c.created[i.ProjectID]
 	if !shared {
 		return
@@ -380,8 +419,8 @@ func (s *sync) criaAfter(u *user.User) func(tx *xorm.Session) error {
 	}
 	return func(tx *xorm.Session) error {
 		counts := s.cria.counts
-		log.Infof("[Cria import] %s, user %d: read %d completed tasks and passed over %d of shared projects that are here, %d shared projects, %d tasks due at a time, %d repeat rules and %d repeats it has no rule for, %d reminders and %d it has nothing for",
-			criaSource, u.ID, s.completed, counts.unasked, counts.shared, counts.timed, counts.rules, counts.unread, counts.reminders, counts.lost)
+		log.Infof("[Cria import] %s, user %d: read %d completed tasks, passed over %d that an earlier import brought to shared projects that are here and has %d tasks for those projects that none brought, %d shared projects, %d tasks due at a time, %d repeat rules and %d repeats it has no rule for, %d reminders and %d it has nothing for",
+			criaSource, u.ID, s.completed, counts.unasked, counts.created, counts.shared, counts.timed, counts.rules, counts.unread, counts.reminders, counts.lost)
 		_, err := s.cria.plan.Finish(tx, u.ID)
 		return err
 	}

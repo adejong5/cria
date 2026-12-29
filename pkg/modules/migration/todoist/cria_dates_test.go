@@ -184,6 +184,7 @@ func TestCriaZone(t *testing.T) {
 // The next person's reminders of a task that is here are read the same way.
 func TestCriaDatesHere(t *testing.T) {
 	criaQuiet(t)
+	criaBrought(t)
 	old := criaProjectsHere
 	criaProjectsHere = func([]string, *user.User, string) (map[string]int64, map[string]bool, error) {
 		return map[string]int64{"p": 42}, nil, nil

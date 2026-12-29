@@ -648,6 +648,24 @@ func CriaDeleteTaskQuietly(s *xorm.Session, a web.Auth, taskID int64) error {
 	return (&Task{ID: taskID, criaQuiet: true}).Delete(s, a)
 }
 
+// CriaCreateTasksQuietly creates tasks in a project that exists, as
+// upstream's import creates those of a project it made
+// (CreateTasksForImport), with each TaskCreatedEvent marked CriaQuiet: the
+// audit log and webhooks get it, and nobody who follows the list, or is
+// named in a description, is notified. For an import that adds many tasks
+// at once to a list other people are in already. The tasks get their ids.
+// Nobody is assigned: that is the caller's, with CriaAssignQuietly.
+//
+// It asks nothing of who a is: the caller knows that they may write to the
+// project. Like upstream's import, it also writes to an archived one.
+func CriaCreateTasksQuietly(s *xorm.Session, projectID int64, tasks []*Task, a web.Auth) error {
+	for _, t := range tasks {
+		t.criaQuiet = true
+		t.Assignees = nil
+	}
+	return CreateTasksForImport(s, projectID, tasks, a)
+}
+
 // CriaProjectChanged marks a project as changed now, as upstream does when
 // it is shared with someone.
 func CriaProjectChanged(s *xorm.Session, projectID int64) error {

@@ -192,7 +192,8 @@ func (s *sync) criaOneByOne(headers map[string]string, count *int64, held map[st
 type criaRest struct {
 	// Fetched and added to the answer.
 	added int
-	// Of a shared project that is here: not asked for, and not brought.
+	// Of a shared project that is here, and brought by an earlier import:
+	// not asked for.
 	unasked int
 	// Of a project Todoist says is deleted.
 	deleted int
@@ -298,6 +299,21 @@ func (s *sync) criaRestCompleted(headers map[string]string, count *int64, have m
 	}
 	rest.notes, rest.noteCount = map[string][]*note{}, map[string]int{}
 	pages, entries, last, err := s.criaRestPages(headers, func(page *criaRestPage) error {
+		// Which of the page's tasks an earlier import brought: asked only
+		// where a shared project is here, and of the tasks that aren't held.
+		var brought map[string]bool
+		if len(here) > 0 {
+			var ask []string
+			for _, entry := range page.Items {
+				if entry != nil && entry.TaskID != "" && !have[entry.TaskID] {
+					ask = append(ask, entry.TaskID)
+				}
+			}
+			var err error
+			if brought, err = criaTasksBrought(ask); err != nil {
+				return err
+			}
+		}
 		for _, entry := range page.Items {
 			if entry == nil || entry.TaskID == "" {
 				continue
@@ -312,7 +328,7 @@ func (s *sync) criaRestCompleted(headers map[string]string, count *int64, have m
 				continue
 			}
 			have[entry.TaskID] = true
-			i, err := s.criaRestTask(headers, entry, page.Projects, known, here, &rest)
+			i, err := s.criaRestTask(headers, entry, page.Projects, known, here, brought[entry.TaskID], &rest)
 			if err != nil {
 				return err
 			}
@@ -333,7 +349,7 @@ func (s *sync) criaRestCompleted(headers map[string]string, count *int64, have m
 	if err != nil {
 		return rest, err
 	}
-	log.Infof("[Cria import] %s: the account's own list had %d completions on %d pages, the last of them on page %d; %d more completed tasks from it, %d of them told whole by it and the others asked for one by one; passed over %d of projects that are here, %d of deleted projects, %d of projects the answer has not, %d that Todoist no longer has",
+	log.Infof("[Cria import] %s: the account's own list had %d completions on %d pages, the last of them on page %d; %d more completed tasks from it, %d of them told whole by it and the others asked for one by one; passed over %d that an earlier import brought to projects that are here, %d of deleted projects, %d of projects the answer has not, %d that Todoist no longer has",
 		criaSource, entries, pages, last, rest.added, rest.told, rest.unasked, rest.deleted, rest.homeless, rest.gone)
 	return rest, nil
 }
@@ -437,10 +453,13 @@ func (p *criaRestPage) fingerprint() string {
 // one that is passed over, with why counted in rest. Nothing is asked for
 // a task the entry already tells is not brought: one of a project Todoist
 // says is deleted (as upstream passes it over), of a shared project that
-// is here, or of a project the answer has not. projects are those the
-// entry's page tells of, known the answer's, here the shared ones that
-// are here.
-func (s *sync) criaRestTask(headers map[string]string, entry *criaRestEntry, projects map[string]*project, known map[string]bool, here map[string]int64, rest *criaRest) (*item, error) {
+// is here which an earlier import brought, or of a project the answer has
+// not. projects are those the entry's page tells of, known the answer's,
+// here the shared ones that are here; brought tells whether an earlier
+// import brought the task. A task of a shared project that is here which
+// none brought is read like any other: it is created in that project
+// (criaImport.task).
+func (s *sync) criaRestTask(headers map[string]string, entry *criaRestEntry, projects map[string]*project, known map[string]bool, here map[string]int64, brought bool, rest *criaRest) (*item, error) {
 	// Why a task of that project is not brought: the counter for it, or nil
 	// for a project it is brought to, or one that isn't told.
 	why := func(projectID string) *int {
@@ -448,8 +467,10 @@ func (s *sync) criaRestTask(headers map[string]string, entry *criaRestEntry, pro
 		switch {
 		case projectID == "":
 			return nil
-		case isHere:
+		case isHere && brought:
 			return &rest.unasked
+		case isHere:
+			return nil
 		case !known[projectID]:
 			return &rest.homeless
 		}

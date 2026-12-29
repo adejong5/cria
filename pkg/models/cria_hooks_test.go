@@ -320,3 +320,48 @@ func TestCriaQuietDeleteNotifiesNobody(t *testing.T) {
 		assert.Equal(t, quiet, deleted[0].(*TaskDeletedEvent).CriaQuiet)
 	}
 }
+
+func TestCriaQuietCreateNotifiesNobody(t *testing.T) {
+	told := func(t *testing.T) int64 {
+		t.Helper()
+		s := db.NewSession()
+		defer s.Close()
+		n, err := s.Table("notifications").Count()
+		require.NoError(t, err)
+		return n
+	}
+	doer := &user.User{ID: 2, Username: "user2"}
+	// User 1 is named in it.
+	task := func() *Task {
+		return &Task{ID: 2, ProjectID: 1, Title: "New", Description: `<p><mention-user data-id="user1">@user1</mention-user> look</p>`}
+	}
+
+	db.LoadAndAssertFixtures(t)
+	before := told(t)
+	events.TestListener(t, &TaskCreatedEvent{Task: task(), Doer: doer, CriaQuiet: true}, &SendTaskCreatedNotification{})
+	events.TestListener(t, &TaskCreatedEvent{Task: task(), Doer: doer, CriaQuiet: true}, &HandleTaskCreateMentions{})
+	assert.Equal(t, before, told(t), "a quiet creation tells nobody")
+	events.TestListener(t, &TaskCreatedEvent{Task: task(), Doer: doer}, &HandleTaskCreateMentions{})
+	assert.Greater(t, told(t), before, "any other tells who is named in it")
+
+	db.LoadAndAssertFixtures(t)
+	events.ClearDispatchedEvents()
+	s := db.NewSession()
+	defer s.Close()
+	tasks := []*Task{{Title: "One", Done: true, Assignees: []*user.User{{ID: 2}}}, {Title: "Two"}}
+	require.NoError(t, CriaCreateTasksQuietly(s, 1, tasks, &user.User{ID: 1}))
+	require.NoError(t, s.Commit())
+	events.DispatchPending(context.Background(), s)
+	created := events.GetDispatchedEvents((&TaskCreatedEvent{}).Name())
+	require.Len(t, created, 2)
+	for _, e := range created {
+		assert.True(t, e.(*TaskCreatedEvent).CriaQuiet)
+	}
+	for _, task := range tasks {
+		assert.NotZero(t, task.ID)
+		assert.Equal(t, int64(1), task.ProjectID)
+		assigned, err := s.Where("task_id = ?", task.ID).Count(&TaskAssginee{})
+		require.NoError(t, err)
+		assert.Zero(t, assigned, "nobody is assigned")
+	}
+}

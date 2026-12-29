@@ -785,6 +785,10 @@ func (s *SendTaskCreatedNotification) Handle(msg *message.Message) (err error) {
 	if err != nil {
 		return err
 	}
+	// cria: the tasks an import adds to a list that is here notify nobody.
+	if event.CriaQuiet {
+		return nil
+	}
 
 	if event.Task == nil {
 		return nil
@@ -918,6 +922,10 @@ func (s *HandleTaskCreateMentions) Handle(msg *message.Message) (err error) {
 	err = json.Unmarshal(msg.Payload, event)
 	if err != nil {
 		return err
+	}
+	// cria: the tasks an import adds to a list that is here notify nobody.
+	if event.CriaQuiet {
+		return nil
 	}
 
 	if event.Task == nil {

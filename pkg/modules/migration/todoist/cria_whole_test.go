@@ -134,6 +134,16 @@ func criaHousehold(shared, sharedDone, ownDone int) (accounts map[string]*criaAc
 			a.rest["shared-r"] = map[string]any{"id": "shared-r", "project_id": sharedIDs[0], "content": "Done shared-r", "checked": true, "completed_at": nil}
 			a.entries = append(a.entries, map[string]any{"id": "e-shared-r", "task_id": "shared-r", "project_id": sharedIDs[0], "completed_at": now.Format(time.RFC3339)})
 		}
+		// And, for the second person, two of a shared project that the
+		// first person's Todoist doesn't tell: one they finished, which
+		// only their own list has, with a comment, and one added after the
+		// first import. The project is here by then, and they are created in it.
+		if shared > 0 && id == "u2" {
+			a.rest["late-done"] = map[string]any{"id": "late-done", "project_id": sharedIDs[0], "content": "Done late-done", "checked": true, "completed_at": nil, "labels": []string{"late"}}
+			a.entries = append(a.entries, map[string]any{"id": "e-late-done", "task_id": "late-done", "project_id": sharedIDs[0], "completed_at": now.Format(time.RFC3339), "note_count": 1})
+			a.comments["late-done"] = []map[string]any{{"id": "c-late", "item_id": "late-done", "content": "Late word", "posted_at": now.Format(time.RFC3339), "posted_uid": "u2"}}
+			a.open = append(a.open, map[string]any{"id": "late-open", "project_id": sharedIDs[0], "content": "Late and open", "responsible_uid": "u2"})
+		}
 		accounts[id] = a
 	}
 	return accounts, sharedIDs
@@ -241,6 +251,8 @@ func TestCriaWholeImport(t *testing.T) {
 	requests, fetched, commentsOf := criaServe(t, accounts, sharedIDs)
 	// Each one's own, without the one of a shared project.
 	rest := len(accounts["u1"].rest) - 1
+	// What only the second person's Todoist has of a shared project: a finished task and an open one.
+	const late = 2
 
 	count := func(t *testing.T, where string, args ...any) int64 {
 		t.Helper()
@@ -259,10 +271,10 @@ func TestCriaWholeImport(t *testing.T) {
 	}
 
 	// Everything once: the shared projects' tasks from the first import, each one's own from theirs.
-	assert.Equal(t, int64(shared+sharedDone+1+2*(1+ownDone+rest)), count(t, "1 = 1")-before)
-	assert.Equal(t, int64(sharedDone+1+2*(ownDone+rest)), count(t, "done = ? AND title LIKE ?", true, "Done %"), "every completed task, done")
-	assert.Equal(t, 2*rest+1, *fetched, "only what no list has whole is fetched by itself, and nothing of a shared project that is here")
-	assert.Equal(t, (sharedDone+9)/10, *commentsOf, "the comments of a shared project's tasks are asked for by the import that brings them")
+	assert.Equal(t, int64(shared+sharedDone+1+2*(1+ownDone+rest)+late), count(t, "1 = 1")-before)
+	assert.Equal(t, int64(sharedDone+1+2*(ownDone+rest)+1), count(t, "done = ? AND title LIKE ?", true, "Done %"), "every completed task, done")
+	assert.Equal(t, 2*rest+1+1, *fetched, "only what no list has whole is fetched by itself, and of a shared project that is here only what no import brought")
+	assert.Equal(t, (sharedDone+9)/10+1, *commentsOf, "the comments of a shared project's tasks are asked for by the import that brings them")
 	assert.Zero(t, count(t, "title LIKE ? AND (done_at IS NULL OR done_at < ?)", "Done %", time.Date(2000, time.January, 1, 0, 0, 0, 0, time.UTC)), "each with when it was done")
 	assert.Equal(t, int64(shared+2), count(t, "done = ? AND title LIKE ?", false, "Open in %"), "every open task, open")
 	assert.Zero(t, count(t, "done = ? AND title LIKE ?", true, "Open in %"))
@@ -276,6 +288,34 @@ func TestCriaWholeImport(t *testing.T) {
 	comments, err := s.Where("comment LIKE ? OR comment LIKE ?", "%First%", "%Second%").Count(&models.TaskComment{})
 	require.NoError(t, err)
 	assert.Equal(t, int64(2*((sharedDone+9)/10)), comments, "the comments of completed tasks, once")
+	// What only the second person had of a shared project is in that
+	// project, which the first person's import created.
+	brought := &models.Task{}
+	has, err := s.Where("title = ?", "Done shared-r").Get(brought)
+	require.NoError(t, err)
+	require.True(t, has)
+	for _, title := range []string{"Done late-done", "Late and open"} {
+		task := &models.Task{}
+		has, err := s.Where("title = ?", title).Get(task)
+		require.NoError(t, err)
+		require.True(t, has, title)
+		assert.Equal(t, brought.ProjectID, task.ProjectID, title)
+		assert.Equal(t, int64(2), task.CreatedByID, title)
+		assert.Equal(t, title == "Done late-done", task.Done, title)
+		if task.Done {
+			assert.False(t, task.DoneAt.IsZero())
+			words, err := s.Where("task_id = ? AND comment LIKE ?", task.ID, "%Late word%").Count(&models.TaskComment{})
+			require.NoError(t, err)
+			assert.Equal(t, int64(1), words, "with its comment")
+			labels, err := s.Where("task_id = ?", task.ID).Count(&models.LabelTask{})
+			require.NoError(t, err)
+			assert.Equal(t, int64(1), labels, "and its label")
+		} else {
+			assigned, err := s.Where("task_id = ? AND user_id = ?", task.ID, 2).Count(&models.TaskAssginee{})
+			require.NoError(t, err)
+			assert.Equal(t, int64(1), assigned, "assigned to the person it is for")
+		}
+	}
 	shares, err := s.Where("user_id = ?", 2).Count(&models.ProjectUser{})
 	require.NoError(t, err)
 	assert.GreaterOrEqual(t, shares, int64(shared), "the second person was let into each")

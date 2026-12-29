@@ -277,6 +277,7 @@ func TestCriaRestCompleted(t *testing.T) {
 	when := time.Date(2029, time.March, 4, 5, 6, 7, 0, time.UTC)
 
 	t.Run("fetches what is not held, once, and nothing of a project that is here or deleted", func(t *testing.T) {
+		criaBrought(t)
 		var fetched []string
 		criaAnswers(t, func(w http.ResponseWriter, r *http.Request) {
 			switch r.URL.Path {

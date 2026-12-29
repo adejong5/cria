@@ -28,6 +28,11 @@ import (
 type TaskCreatedEvent struct {
 	Task *Task      `json:"task"`
 	Doer *user.User `json:"doer"`
+
+	// cria: a creation nobody is notified of, as one of many an import adds
+	// to a list that is here (CriaCreateTasksQuietly). The audit log and
+	// webhooks get it like any other.
+	CriaQuiet bool `json:"cria_quiet,omitempty"`
 }
 
 // Name defines the name for TaskCreatedEvent

@@ -18,10 +18,13 @@ package todoist
 
 import (
 	"encoding/json"
+	"net/http"
+	"slices"
 	"testing"
 	"time"
 
 	"code.vikunja.io/api/pkg/config"
+	"code.vikunja.io/api/pkg/models"
 	"code.vikunja.io/api/pkg/user"
 
 	"github.com/stretchr/testify/assert"
@@ -80,8 +83,26 @@ const criaAnswer = `{
 	]
 }`
 
+// criaBrought has an earlier import have brought those tasks, or every
+// task where none is named, for a test without a database.
+func criaBrought(t *testing.T, tasks ...string) {
+	t.Helper()
+	old := criaTasksBrought
+	criaTasksBrought = func(ids []string) (map[string]bool, error) {
+		brought := map[string]bool{}
+		for _, id := range ids {
+			if len(tasks) == 0 || slices.Contains(tasks, id) {
+				brought[id] = true
+			}
+		}
+		return brought, nil
+	}
+	t.Cleanup(func() { criaTasksBrought = old })
+}
+
 func TestCriaShared(t *testing.T) {
 	criaQuiet(t)
+	criaBrought(t)
 	asked := []string(nil)
 	old := criaProjectsHere
 	criaProjectsHere = func(ids []string, u *user.User, me string) (map[string]int64, map[string]bool, error) {
@@ -262,6 +283,7 @@ func TestCriaTaskTwice(t *testing.T) {
 // fails the import.
 func TestCriaSharedTwice(t *testing.T) {
 	criaQuiet(t)
+	criaBrought(t)
 	old := criaProjectsHere
 	here := map[string]int64{}
 	criaProjectsHere = func(_ []string, _ *user.User, _ string) (map[string]int64, map[string]bool, error) {
@@ -317,4 +339,93 @@ func TestCriaSharedNothing(t *testing.T) {
 	_, err = convertTodoistToVikunja(plain, map[string]*doneItem{}, nil, "")
 	require.NoError(t, err)
 	assert.Nil(t, plain.criaAfter(nil))
+}
+
+// A task of a shared project that is here which no import brought stays
+// in what upstream converts, with its comments and its reminders, and is
+// given to the project that is here to be created in it.
+func TestCriaSharedLate(t *testing.T) {
+	criaQuiet(t)
+	criaBrought(t, "known", "done-known")
+	old := criaProjectsHere
+	criaProjectsHere = func([]string, *user.User, string) (map[string]int64, map[string]bool, error) {
+		return map[string]int64{"p": 42}, nil, nil
+	}
+	t.Cleanup(func() { criaProjectsHere = old })
+	var fetched []string
+	criaAnswers(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/api/v1/tasks/completed" && r.URL.Query().Get("offset") == "0":
+			_, _ = w.Write([]byte(`{"items": [
+				{"id": "e1", "task_id": "done-known", "project_id": "p", "completed_at": "2029-01-03T00:00:00Z"},
+				{"id": "e2", "task_id": "done-late", "project_id": "p", "completed_at": "2029-01-02T00:00:00Z"}
+			]}`))
+		case r.URL.Path == "/api/v1/tasks/completed":
+			_, _ = w.Write([]byte(`{"items": []}`))
+		case r.URL.Path == "/api/v1/tasks/done-late":
+			fetched = append(fetched, "done-late")
+			_, _ = w.Write([]byte(`{"id": "done-late", "project_id": "p", "content": "Finished by this person", "checked": true, "parent_id": "late"}`))
+		default:
+			t.Errorf("asked for %s", r.URL.Path)
+		}
+	})
+
+	answer := &sync{}
+	require.NoError(t, json.Unmarshal([]byte(`{
+		"user": {"id": "u2"},
+		"projects": [{"id": "p", "name": "List", "shared": true}],
+		"sections": [{"id": "s", "project_id": "p", "name": "Section"}],
+		"items": [
+			{"id": "known", "project_id": "p", "content": "Known", "labels": ["mine"]},
+			{"id": "late", "project_id": "p", "section_id": "s", "content": "Added since", "responsible_uid": "u2", "labels": ["mine"], "due": {"date": "2030-01-17T16:40:00"}}
+		],
+		"notes": [{"id": "n1", "item_id": "known", "content": "Of the known one"}, {"id": "n2", "item_id": "late", "content": "Of the late one"}],
+		"reminders": [
+			{"id": "r1", "item_id": "known", "type": "relative", "minute_offset": 30},
+			{"id": "r2", "item_id": "late", "type": "relative", "minute_offset": 30}
+		]
+	}`), answer))
+	count := int64(0)
+	require.NoError(t, answer.criaBefore(&user.User{ID: 7}, criaToken, &count))
+
+	assert.Equal(t, []string{"done-late"}, fetched, "what an import brought is not asked for")
+	assert.Empty(t, answer.Projects, "the project is here")
+	require.Len(t, answer.Items, 2)
+	assert.Equal(t, "late", answer.Items[0].ID)
+	assert.Equal(t, "done-late", answer.Items[1].ID)
+	require.Len(t, answer.Notes, 1)
+	assert.Equal(t, "late", answer.Notes[0].ItemID)
+	assert.Equal(t, 1, answer.cria.counts.unasked)
+
+	converted, err := convertTodoistToVikunja(answer, map[string]*doneItem{}, nil, "")
+	require.NoError(t, err)
+	for _, list := range converted {
+		assert.Empty(t, list.Tasks, "upstream puts them in no project")
+	}
+	require.Len(t, answer.cria.plan.Here, 1)
+	list := answer.cria.plan.Here[0]
+	assert.Equal(t, int64(42), list.LocalID)
+	require.Len(t, list.Tasks, 3)
+	assert.Equal(t, "known", list.Tasks[0].ID)
+	assert.Nil(t, list.Tasks[0].New)
+	assert.Len(t, list.Tasks[0].Labels, 1, "the known task's side is added as before")
+
+	late, done := list.Tasks[1], list.Tasks[2]
+	assert.Equal(t, "late", late.ID)
+	assert.Equal(t, "u2", late.Responsible)
+	require.NotNil(t, late.New)
+	assert.Equal(t, "Added since", late.New.Title)
+	assert.Zero(t, late.New.BucketID, "the project's sections are not brought again")
+	require.Len(t, late.New.Labels, 1)
+	assert.Equal(t, "mine", late.New.Labels[0].Title)
+	assert.Len(t, late.New.Reminders, 1, "with its reminder")
+	require.NotNil(t, done.New)
+	assert.True(t, done.New.Done)
+	assert.Same(t, done.New, late.New.RelatedTasks[models.RelationKindSubtask][0], "and its subtask")
+	assert.Equal(t, 2, answer.cria.counts.created)
+	// Its schedule and its comment are saved with the tasks the import creates.
+	require.Len(t, answer.cria.plan.Dated, 1)
+	assert.Same(t, late.New, answer.cria.plan.Dated[0].Task)
+	require.Len(t, answer.cria.plan.Comments, 1)
+	assert.Same(t, late.New, answer.cria.plan.Comments[0].Task)
 }
