@@ -33,7 +33,9 @@ type criaCompletedInput struct {
 
 type criaCompletedDeleteInput struct {
 	ProjectID int64 `path:"project" doc:"The numeric id of the list."`
-	Limit     int   `query:"limit" minimum:"1" maximum:"100" default:"100" doc:"The most tasks to delete in this request."`
+	// The maximum and the default are completed.MaxAtOnce, which a tag
+	// can't name: TestCriaCompletedTasks holds the two together.
+	Limit int `query:"limit" minimum:"1" maximum:"100" default:"100" doc:"The most tasks to delete in this request."`
 }
 
 type criaCompletedCount struct {

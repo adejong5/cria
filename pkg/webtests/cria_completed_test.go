@@ -19,8 +19,10 @@ package webtests
 import (
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"testing"
 
+	"code.vikunja.io/api/pkg/cria/completed"
 	"code.vikunja.io/api/pkg/db"
 	"code.vikunja.io/api/pkg/events"
 	"code.vikunja.io/api/pkg/models"
@@ -91,7 +93,8 @@ func TestCriaCompletedTasks(t *testing.T) {
 	})
 
 	t.Run("refuses a limit past the most at once", func(t *testing.T) {
-		rec := humaRequest(t, e, http.MethodDelete, path+"?limit=101", "", owner, "")
+		// The route's own limit is the package's: one past it is refused, and it is taken (below).
+		rec := humaRequest(t, e, http.MethodDelete, path+"?limit="+strconv.Itoa(completed.MaxAtOnce+1), "", owner, "")
 		assert.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
 		rec = humaRequest(t, e, http.MethodDelete, path+"?limit=0", "", owner, "")
 		assert.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
@@ -110,7 +113,7 @@ func TestCriaCompletedTasks(t *testing.T) {
 		assert.Zero(t, count(t))
 
 		// What is in the trash is not counted, and not deleted again.
-		deleted, left = remove(t, "")
+		deleted, left = remove(t, "?limit="+strconv.Itoa(completed.MaxAtOnce))
 		assert.Zero(t, deleted, "nothing left to delete")
 		assert.Zero(t, left)
 

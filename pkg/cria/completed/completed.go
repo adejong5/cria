@@ -34,6 +34,8 @@ import (
 // locks for it, in one transaction: so few that it is short, and a list of
 // thousands takes many calls. No request runs for minutes, and whoever
 // asks sees how far it is.
+//
+// The route's limit says the same number in its tags (cria_completed.go).
 const MaxAtOnce = 100
 
 // done narrows to the list's completed tasks that are not in the trash.
