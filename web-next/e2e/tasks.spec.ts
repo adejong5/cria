@@ -1,6 +1,6 @@
-import {expect, test} from '@playwright/test'
+import {expect, type Locator, test} from '@playwright/test'
 import {criaTaskScheduleRead, projectTasksList, tasksRead} from '../src/client/generated'
-import {checkOff, days, fillSignIn, inboxOf, newPerson, newTask, saved, signIn} from './support'
+import {checkOff, days, fillSignIn, inboxOf, isPhone, newPerson, newTask, saved, signIn} from './support'
 
 test('a task typed into the add bar is understood, shown, and gone once checked off', async ({page}) => {
 	const {today} = days()
@@ -163,4 +163,51 @@ test('checking off a task far down a long list leaves the page where it is', asy
 	expect(await pageAt()).toEqual([0, 0])
 	// A row shorter, so at most a row further up.
 	expect(Math.abs(await main.evaluate(part => part.scrollTop) - before)).toBeLessThanOrEqual(Math.ceil(height))
+})
+
+test('the box that adds a task has the full width on a phone, and shares its row on a computer', async ({page}) => {
+	// As on a server with a language model and speech-to-text: all the buttons there can be.
+	await page.route('**/api/v2/ai', route => route.fulfill({json: {ready: true, speech: true}}))
+	const person = await newPerson()
+	await signIn(page, person)
+
+	const form = page.locator('main form')
+	const field = form.getByRole('textbox')
+	const mic = form.getByRole('button', {name: 'Say it'})
+	const add = form.getByRole('button', {name: 'Add', exact: true})
+	const ai = form.getByRole('button', {name: 'Read it with AI'})
+	const boxOf = async (of: Locator) => (await of.boundingBox())!
+	await expect(mic).toBeVisible()
+	const empty = await boxOf(field)
+	const whole = await boxOf(form)
+
+	if (!isPhone(page)) {
+		await expect(ai).toBeVisible()
+		await field.fill('Call the plumber about the kitchen sink and the bathroom tap and the garden hose tomorrow at 5pm')
+		expect((await boxOf(field)).height).toBe(empty.height)
+		expect((await boxOf(add)).y).toBe(empty.y)
+		expect((await boxOf(mic)).x).toBeGreaterThan(empty.x + empty.width)
+		return
+	}
+
+	// Empty, it is one row: the box, with the microphone in it.
+	expect(empty.width).toBe(whole.width)
+	expect(whole.height).toBe(empty.height)
+	await expect(add).toBeHidden()
+
+	await field.fill('Call the plumber about the kitchen sink tomorrow at 5pm')
+	const typed = await boxOf(field)
+	expect(typed.width).toBe(whole.width)
+	expect(typed.height).toBeGreaterThan(empty.height)
+	for (const button of [mic, ai, add]) {
+		expect((await boxOf(button)).height).toBeGreaterThanOrEqual(44)
+	}
+	const inside = await boxOf(mic)
+	expect(inside.x + inside.width).toBeLessThanOrEqual(typed.x + typed.width)
+	expect(inside.y + inside.height).toBeLessThanOrEqual(typed.y + typed.height)
+	expect((await boxOf(add)).y).toBeGreaterThanOrEqual(typed.y + typed.height)
+
+	await field.press('Enter')
+	await expect(field).toHaveValue('')
+	await expect(add).toBeHidden()
 })

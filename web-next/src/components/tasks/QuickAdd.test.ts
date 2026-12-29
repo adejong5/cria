@@ -36,7 +36,7 @@ async function line(world: World, props: {list?: number, due?: string, says?: bo
 }
 
 async function type(wrapper: VueWrapper, text: string): Promise<void> {
-	await wrapper.find('form input').setValue(text)
+	await wrapper.find('form textarea').setValue(text)
 	await flushPromises()
 }
 
@@ -80,10 +80,23 @@ describe('the quick-add line', () => {
 			{method: 'POST', path: '/labels', body: {title: 'new'}},
 			{method: 'PUT', path: '/tasks/1/labels/bulk', body: {labels: [{id: 7}, {id: 8}]}},
 		])
-		expect((wrapper.find('input').element as HTMLInputElement).value).toBe('')
+		expect((wrapper.find('textarea').element as HTMLTextAreaElement).value).toBe('')
 		expect(chips(wrapper)).toEqual([])
 		// It went to another list than the one the line is for.
 		expect(toasts()).toEqual(['Task added to House'])
+	})
+
+	it('adds the task where Enter would break the line, and keeps pasted lines on one', async () => {
+		const {wrapper, sent} = await line(home())
+		await type(wrapper, 'Milk\n  and eggs')
+		const field = wrapper.find('textarea')
+		expect((field.element as HTMLTextAreaElement).value).toBe('Milk and eggs')
+
+		const enter = new InputEvent('beforeinput', {inputType: 'insertLineBreak', cancelable: true})
+		field.element.dispatchEvent(enter)
+		await flushPromises()
+		expect(enter.defaultPrevented).toBe(true)
+		expect(sent).toEqual([{method: 'POST', path: '/projects/2/tasks', body: {title: 'Milk and eggs'}}])
 	})
 
 	it('saves a date alone as a day, without a time', async () => {
@@ -149,7 +162,7 @@ describe('the quick-add line', () => {
 		expect(chips(wrapper)).toEqual(['priority: P3', 'label: Errands'])
 		await wrapper.find('[data-chip="label"] button').trigger('click')
 		expect(chips(wrapper)).toEqual(['priority: P3'])
-		expect(document.activeElement).toBe(wrapper.find('input').element)
+		expect(document.activeElement).toBe(wrapper.find('textarea').element)
 		await add(wrapper)
 		expect(sent).toEqual([{method: 'POST', path: '/projects/2/tasks', body: {title: 'Read Tomorrow tomorrow @errands', priority: 2}}])
 
@@ -212,7 +225,7 @@ describe('the quick-add line', () => {
 		await type(wrapper, 'Milk @errands')
 		await add(wrapper)
 		expect(sent.map(each => `${each.method} ${each.path}`)).toEqual(['POST /projects/2/tasks', 'PUT /tasks/1/labels/bulk'])
-		expect((wrapper.find('input').element as HTMLInputElement).value).toBe('')
+		expect((wrapper.find('textarea').element as HTMLTextAreaElement).value).toBe('')
 		expect(toasts()).toEqual(['The task was added, but not all of its labels.'])
 	})
 
@@ -252,7 +265,7 @@ describe('the quick-add line', () => {
 		await add(wrapper)
 		expect(sent).toEqual([])
 		expect(wrapper.find('[role="alert"]').text()).toBe('Your labels couldn\'t be loaded, so the task wasn\'t added. Try again, or take the labels out.')
-		expect((wrapper.find('form input').element as HTMLInputElement).value).toBe('Milk @errands')
+		expect((wrapper.find('form textarea').element as HTMLTextAreaElement).value).toBe('Milk @errands')
 		await type(wrapper, 'Milk')
 		await add(wrapper)
 		expect(sent.map(each => each.path)).toEqual(['/projects/2/tasks'])
@@ -337,13 +350,13 @@ describe('the quick-add line', () => {
 		await type(wrapper, 'Milk tomorrow @errands')
 		await wrapper.find('form').trigger('submit')
 		await flushPromises()
-		expect(wrapper.find('form input').attributes('readonly')).toBeDefined()
+		expect(wrapper.find('form textarea').attributes('readonly')).toBeDefined()
 		await wrapper.find('[data-chip="due"] button').trigger('click')
 		expect(chips(wrapper)).toContain('due: Tomorrow')
 		let_go()
 		await flushPromises()
 		expect((sent[0]!.body as {title: string}).title).toBe('Milk')
-		expect(wrapper.find('form input').attributes('readonly')).toBeUndefined()
+		expect(wrapper.find('form textarea').attributes('readonly')).toBeUndefined()
 	})
 
 	it('knows a label it has just made, for the next task', async () => {
@@ -445,7 +458,7 @@ describe('the quick-add line, read by the server\'s language model', () => {
 		await wrapper.find('[data-ai="ask"]').trigger('click')
 		await flushPromises()
 	}
-	const value = (wrapper: VueWrapper) => (wrapper.find('form input').element as HTMLInputElement).value
+	const value = (wrapper: VueWrapper) => (wrapper.find('form textarea').element as HTMLTextAreaElement).value
 
 	it('is offered only where the server has a model that answers', async () => {
 		const without = await line(home())
@@ -701,14 +714,14 @@ describe('the quick-add line, read by the server\'s language model', () => {
 		await type(wrapper, 'bins')
 		await wrapper.find('[data-ai="ask"]').trigger('click')
 		await flushPromises()
-		expect(wrapper.find('form input').attributes('readonly')).toBeDefined()
+		expect(wrapper.find('form textarea').attributes('readonly')).toBeDefined()
 		expect(wrapper.find('button[type="submit"]').attributes('disabled')).toBeDefined()
 		await add(wrapper)
 		expect(sent).toEqual([])
 		letGo()
 		await flushPromises()
 		expect(value(wrapper)).toBe('Take the bins out')
-		expect(wrapper.find('form input').attributes('readonly')).toBeUndefined()
+		expect(wrapper.find('form textarea').attributes('readonly')).toBeUndefined()
 	})
 })
 
@@ -718,7 +731,7 @@ describe('the quick-add line, said aloud', () => {
 		await wrapper.find('[data-ai="mic"]').trigger('click')
 		await flushPromises()
 	}
-	const value = (wrapper: VueWrapper) => (wrapper.find('form input').element as HTMLInputElement).value
+	const value = (wrapper: VueWrapper) => (wrapper.find('form textarea').element as HTMLTextAreaElement).value
 
 	it('has a microphone only where the server writes down what is said and the browser can record', async () => {
 		// A browser that can't record.
@@ -928,7 +941,7 @@ describe('quick add from every screen', () => {
 		expect(wrapper.find('form').exists()).toBe(false)
 		await press('q')
 		expect(wrapper.find('dialog').attributes('open')).toBeDefined()
-		expect(wrapper.find('form input').attributes('aria-label')).toBe('Add a task to House')
+		expect(wrapper.find('form textarea').attributes('aria-label')).toBe('Add a task to House')
 
 		await type(wrapper, 'Change the bulb')
 		await add(wrapper)
@@ -943,7 +956,7 @@ describe('quick add from every screen', () => {
 		const today = await bar('/today')
 		await today.wrapper.find('[data-quick-add]').trigger('click')
 		await flushPromises()
-		expect(today.wrapper.find('form input').attributes('aria-label')).toBe('Add a task to your inbox')
+		expect(today.wrapper.find('form textarea').attributes('aria-label')).toBe('Add a task to your inbox')
 		await type(today.wrapper, 'Milk')
 		await add(today.wrapper)
 		expect(today.sent.map(each => each.path)).toEqual(['/projects/1/tasks'])
@@ -953,7 +966,7 @@ describe('quick add from every screen', () => {
 		resetSession()
 		const readOnly = await bar('/lists/4')
 		await press('Q')
-		expect(readOnly.wrapper.find('form input').attributes('aria-label')).toBe('Add a task to your inbox')
+		expect(readOnly.wrapper.find('form textarea').attributes('aria-label')).toBe('Add a task to your inbox')
 	})
 
 	it('says so when a task wasn\'t added and the bar was closed meanwhile', async () => {

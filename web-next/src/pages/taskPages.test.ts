@@ -127,7 +127,7 @@ describe('a list\'s tasks', () => {
 		const {wrapper} = await open('/inbox', {...groceries(), tasks: [task(9, 'Sort this', {project_id: 1})]})
 		expect(wrapper.find('h1').text()).toBe('Inbox')
 		expect(shown(wrapper)).toEqual(['Sort this'])
-		expect(wrapper.find('form input').attributes('aria-label')).toBe('Add a task to your inbox')
+		expect(wrapper.find('form textarea').attributes('aria-label')).toBe('Add a task to your inbox')
 	})
 
 	it('says so when the list isn\'t there, or has nothing', async () => {
@@ -262,7 +262,7 @@ describe('a list\'s tasks', () => {
 		it('stays where the person went meanwhile', async () => {
 			let field: HTMLElement | null = null
 			await moved(() => {
-				field = document.querySelector<HTMLElement>('input[aria-label^="Add a task"]')
+				field = document.querySelector<HTMLElement>('textarea[aria-label^="Add a task"]')
 				field?.focus()
 			})
 			expect(field).not.toBeNull()
@@ -272,7 +272,7 @@ describe('a list\'s tasks', () => {
 		it('isn\'t taken back when what the person went to is left', async () => {
 			let field: HTMLElement | null = null
 			await moved(() => {
-				field = document.querySelector<HTMLElement>('input[aria-label^="Add a task"]')
+				field = document.querySelector<HTMLElement>('textarea[aria-label^="Add a task"]')
 				field?.focus()
 				field?.blur()
 			})
@@ -444,20 +444,20 @@ describe('a list\'s tasks', () => {
 
 	it('adds a task, and keeps what was typed when the server won\'t take it', async () => {
 		const {wrapper, sent} = await open('/lists/2', groceries())
-		await wrapper.find('form input').setValue('  Eggs ')
+		await wrapper.find('form textarea').setValue('  Eggs ')
 		await wrapper.find('form').trigger('submit')
 		await flushPromises()
 		expect(sent).toEqual([{method: 'POST', path: '/projects/2/tasks', body: {title: 'Eggs'}}])
 		expect(shown(wrapper)[0]).toBe('Eggs')
-		expect((wrapper.find('form input').element as HTMLInputElement).value).toBe('')
+		expect((wrapper.find('form textarea').element as HTMLTextAreaElement).value).toBe('')
 		wrapper.unmount()
 
 		const refused = await open('/lists/2', {...groceries(), refuses: () => true})
-		await refused.wrapper.find('form input').setValue('Eggs')
+		await refused.wrapper.find('form textarea').setValue('Eggs')
 		await refused.wrapper.find('form').trigger('submit')
 		await flushPromises()
 		expect(refused.wrapper.find('form [role="alert"]').text()).toBe('Forbidden')
-		expect((refused.wrapper.find('form input').element as HTMLInputElement).value).toBe('Eggs')
+		expect((refused.wrapper.find('form textarea').element as HTMLTextAreaElement).value).toBe('Eggs')
 	})
 
 	it('has no line to add to a list that is archived', async () => {
@@ -614,7 +614,7 @@ describe('Today', () => {
 
 	it('adds a task that is due today, as a day and not a time, in the inbox', async () => {
 		const {wrapper, sent} = await open('/today', honolulu())
-		await wrapper.find('form input').setValue('Call the plumber')
+		await wrapper.find('form textarea').setValue('Call the plumber')
 		await wrapper.find('form').trigger('submit')
 		await flushPromises()
 		expect(sent).toEqual([
@@ -626,13 +626,13 @@ describe('Today', () => {
 
 	it('doesn\'t make the task twice when only its day couldn\'t be saved', async () => {
 		const {wrapper, sent} = await open('/today', {...honolulu(), refuses: path => path.endsWith('/schedule')})
-		await wrapper.find('form input').setValue('Call the plumber')
+		await wrapper.find('form textarea').setValue('Call the plumber')
 		await wrapper.find('form').trigger('submit')
 		await flushPromises()
 		// It is there, the line is empty for the next one, and what went wrong is said.
 		expect(sent.map(each => `${each.method} ${each.path}`)).toEqual(['POST /projects/1/tasks', 'PUT /tasks/11/schedule'])
 		expect(shown(wrapper)).toContain('Call the plumber')
-		expect((wrapper.find('form input').element as HTMLInputElement).value).toBe('')
+		expect((wrapper.find('form textarea').element as HTMLTextAreaElement).value).toBe('')
 		expect(wrapper.find('form [role="alert"]').exists()).toBe(false)
 		expect(toasts()).toEqual(['The task was added, but its day couldn\'t be saved for your time zone. It may show a day off somewhere else.'])
 	})
