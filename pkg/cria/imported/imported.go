@@ -370,6 +370,8 @@ type finishing struct {
 	importer *user.User
 	// The importing person's labels by title in small letters, once read.
 	labels map[string]*models.Label
+	// What the import says of each converted task, once asked for.
+	named map[*models.Task]*Task
 	// Where the importing person stands with the projects that are here, by
 	// what the service calls each.
 	standings map[string]*standing
@@ -515,6 +517,73 @@ func (f *finishing) keep(projectID int64, tasks []*Task, local func(*Task) *mode
 		return fmt.Errorf("assigning the person's tasks: %w", err)
 	}
 	return nil
+}
+
+// onlyUnder finds the tasks that only the new ones lead to. Upstream's
+// conversion takes a subtask out of its own list and leaves it to its
+// parent, and upstream's import doesn't create a parent that goes into a
+// project that was here: its subtask of another project would be created
+// by nobody. It comes with its parent, into the parent's project, and so
+// does what is under it. Not one an import brought before, nor what is
+// under that one.
+func (f *finishing) onlyUnder(news []*models.Task, isNew map[*models.Task]bool) ([]*models.Task, error) {
+	follow := func(not map[*models.Task]bool) []*models.Task {
+		var found []*models.Task
+		seen := map[*models.Task]bool{}
+		from := append([]*models.Task(nil), news...)
+		for n := 0; n < len(from); n++ {
+			for _, related := range from[n].RelatedTasks {
+				for _, other := range related {
+					if other == nil || isNew[other] || seen[other] || not[other] || other.ID != 0 || other.Title == "" {
+						continue
+					}
+					seen[other] = true
+					found = append(found, other)
+					from = append(from, other)
+				}
+			}
+		}
+		return found
+	}
+	all := follow(nil)
+	if len(all) == 0 {
+		return nil, nil
+	}
+	// What the service calls each, where the import says so.
+	if f.named == nil {
+		f.named = map[*models.Task]*Task{}
+		for _, projects := range [][]*Project{f.New, f.Here} {
+			for _, p := range projects {
+				for _, t := range p.Tasks {
+					if t.New != nil {
+						f.named[t.New] = t
+					} else if t.Local != nil {
+						f.named[t.Local] = t
+					}
+				}
+			}
+		}
+	}
+	var ids []string
+	for _, other := range all {
+		if named := f.named[other]; named != nil {
+			ids = append(ids, named.ID)
+		}
+	}
+	brought, err := TasksBrought(f.s, f.Source, ids)
+	if err != nil {
+		return nil, err
+	}
+	if len(brought) == 0 {
+		return all, nil
+	}
+	not := map[*models.Task]bool{}
+	for _, other := range all {
+		if named := f.named[other]; named != nil && brought[named.ID] {
+			not[other] = true
+		}
+	}
+	return follow(not), nil
 }
 
 // toCreate tells whether the task is one to create in a project that was
@@ -663,6 +732,17 @@ func (f *finishing) createMissing(projectID int64, tasks []*Task, here map[strin
 	if len(news) == 0 {
 		return 0, nil
 	}
+	under, err := f.onlyUnder(news, isNew)
+	if err != nil {
+		return 0, err
+	}
+	for _, other := range under {
+		isNew[other] = true
+		news = append(news, other)
+		if named := f.named[other]; named != nil {
+			made = append(made, named)
+		}
+	}
 	relatedAmong(news, func(other *models.Task) bool { return isNew[other] })
 	if err := models.CriaCreateTasksQuietly(f.s, projectID, news, f.importer); err != nil {
 		return 0, err
@@ -673,7 +753,14 @@ func (f *finishing) createMissing(projectID int64, tasks []*Task, here map[strin
 	if err := f.labelNew(news); err != nil {
 		return 0, fmt.Errorf("their labels: %w", err)
 	}
-	if err := f.keep(projectID, made, func(t *Task) *models.Task { return t.New }); err != nil {
+	err = f.keep(projectID, made, func(t *Task) *models.Task {
+		if t.New != nil {
+			return t.New
+		}
+		// One that came with its parent from a project this import created.
+		return t.Local
+	})
+	if err != nil {
 		return 0, err
 	}
 	f.res.Created += len(news)

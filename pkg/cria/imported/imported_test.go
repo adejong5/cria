@@ -951,10 +951,21 @@ func TestLargeList(t *testing.T) {
 func late(listID int64) (*imported.Import, []*models.Task) {
 	done := time.Date(2029, 5, 6, 7, 8, 9, 0, time.UTC)
 	child := &models.Task{Title: "Its part", Done: true, DoneAt: done}
+	alone := &models.Task{
+		Title:        "Only under its parent",
+		RelatedTasks: models.RelatedTaskMap{models.RelationKindSubtask: {{Title: "And under that"}}},
+	}
+	known := &models.Task{
+		Title:        "Brought before",
+		RelatedTasks: models.RelatedTaskMap{models.RelationKindSubtask: {{Title: "Under one that was brought"}}},
+	}
 	parent := &models.Task{
 		Title: "Finished long ago", Done: true, DoneAt: done, Description: "@user1 look",
-		Labels:       []*models.Label{{Title: "errand"}, nil, {Title: "errand"}},
-		RelatedTasks: models.RelatedTaskMap{models.RelationKindSubtask: {child, {Title: "Not of this import"}}},
+		Labels: []*models.Label{{Title: "errand"}, nil, {Title: "errand"}},
+		// Besides its subtask of the same list: one that only it leads to, which comes with it, with what is
+		// under that; one that is created already, which is let be; and one an import brought, which stays
+		// where it is, with what is under it.
+		RelatedTasks: models.RelatedTaskMap{models.RelationKindSubtask: {child, alone, {ID: 1, Title: "Created already"}, known}},
 	}
 	theirs := &models.Task{Title: "Added since"}
 	nameless := &models.Task{}
@@ -968,9 +979,10 @@ func late(listID int64) (*imported.Import, []*models.Task) {
 		&imported.Task{ID: "t7", Responsible: "b", New: theirs},
 		&imported.Task{ID: "t8", New: nameless},
 		&imported.Task{ID: "t9", New: elsewhere},
+		&imported.Task{ID: "t1", New: known},
 	)
 	plan.Comments = []*imported.Comment{{Task: parent, Comment: &models.TaskComment{Comment: "<p>Said then</p>", Created: done, Updated: done}}}
-	return plan, []*models.Task{parent, child, theirs, nameless}
+	return plan, []*models.Task{parent, child, theirs, nameless, alone, known}
 }
 
 func TestSecondImportCreates(t *testing.T) {
@@ -988,12 +1000,12 @@ func TestSecondImportCreates(t *testing.T) {
 		list, _ := imports(t)
 		events.ClearDispatchedEvents()
 		plan, tasks := late(list.Local.ID)
-		parent, child, theirs, nameless := tasks[0], tasks[1], tasks[2], tasks[3]
+		parent, child, theirs, nameless, alone, known := tasks[0], tasks[1], tasks[2], tasks[3], tasks[4], tasks[5]
 
 		res := add(t, plan)
 
-		assert.Equal(t, imported.Result{Shares: 1, Assigned: 2, Labels: 3, Reminders: 2, LeftOut: 2, Created: 3, Comments: 1}, res)
-		assert.Equal(t, int64(6), inList(t, list.Local.ID))
+		assert.Equal(t, imported.Result{Shares: 1, Assigned: 2, Labels: 3, Reminders: 2, LeftOut: 2, Created: 5, Comments: 1}, res)
+		assert.Equal(t, int64(8), inList(t, list.Local.ID))
 		assert.Zero(t, nameless.ID, "a task without a title is none")
 		s := db.NewReadSession()
 		defer s.Close()
@@ -1014,13 +1026,26 @@ func TestSecondImportCreates(t *testing.T) {
 		related, err := s.Where("task_id = ? AND other_task_id = ? AND relation_kind = ?", parent.ID, child.ID, models.RelationKindSubtask).Count(&models.TaskRelation{})
 		require.NoError(t, err)
 		assert.Equal(t, int64(1), related, "its subtask")
+		// What only it leads to came with it, into its list, under it, with what is under that.
+		under := alone.RelatedTasks[models.RelationKindSubtask][0]
+		for above, below := range map[*models.Task]*models.Task{parent: alone, alone: under} {
+			saved, err := models.GetTaskByIDSimple(s, below.ID)
+			require.NoError(t, err)
+			assert.Equal(t, list.Local.ID, saved.ProjectID)
+			related, err := s.Where("task_id = ? AND other_task_id = ? AND relation_kind = ?", above.ID, below.ID, models.RelationKindSubtask).Count(&models.TaskRelation{})
+			require.NoError(t, err)
+			assert.Equal(t, int64(1), related, below.Title)
+		}
+		// What an import brought is not created a second time under it, nor what is under that.
+		assert.Zero(t, known.ID)
+		assert.Zero(t, known.RelatedTasks[models.RelationKindSubtask][0].ID)
 		comments, err := s.Where("task_id = ? AND author_id = ?", parent.ID, second).Count(&models.TaskComment{})
 		require.NoError(t, err)
 		assert.Equal(t, int64(1), comments)
 
 		// Every creation is marked so that nobody is notified of it.
 		created := events.GetDispatchedEvents((&models.TaskCreatedEvent{}).Name())
-		require.Len(t, created, 3)
+		require.Len(t, created, 5)
 		for _, e := range created {
 			assert.True(t, e.(*models.TaskCreatedEvent).CriaQuiet)
 		}
@@ -1034,7 +1059,7 @@ func TestSecondImportCreates(t *testing.T) {
 		plan, tasks := late(list.Local.ID)
 		res := add(t, plan)
 		assert.Zero(t, res.Created)
-		assert.Equal(t, int64(6), inList(t, list.Local.ID))
+		assert.Equal(t, int64(8), inList(t, list.Local.ID))
 		assert.Zero(t, tasks[0].ID)
 	})
 
