@@ -130,11 +130,10 @@ func (s *sync) criaCompleted(headers map[string]string, count *int64) (read bool
 			"until": []string{since.Add(criaWindow).UTC().Format(time.RFC3339)},
 			"limit": []string{strconv.Itoa(paginationLimit)},
 		}
-		cursors := criaCursors{}
-		for {
+		err := criaFollow(query, func() (string, error) {
 			page := &criaCompletedPage{}
 			if err := s.criaGetJSON(apiPrefix+"tasks/completed/by_completion_date?"+query.Encode(), headers, page); err != nil {
-				return false, fmt.Errorf("reading the completed tasks: %w", err)
+				return "", err
 			}
 			requests++
 			for _, i := range page.Items {
@@ -150,16 +149,13 @@ func (s *sync) criaCompleted(headers map[string]string, count *int64) (read bool
 				added++
 				*count++
 				if err := migration.CheckItemCount(*count); err != nil {
-					return false, err
+					return "", err
 				}
 			}
-			if page.NextCursor == "" {
-				break
-			}
-			if cursors.again(page.NextCursor) {
-				return false, fmt.Errorf("reading the completed tasks: todoist named the same page twice")
-			}
-			query.Set("cursor", page.NextCursor)
+			return page.NextCursor, nil
+		})
+		if err != nil {
+			return false, fmt.Errorf("reading the completed tasks: %w", err)
 		}
 	}
 	log.Debugf("[Cria import] %s: %d completed tasks in %d requests", criaSource, added, requests)
@@ -224,13 +220,19 @@ func (s *sync) criaRestCompleted(headers map[string]string, count *int64, have m
 		if err := s.criaGetJSON(apiPrefix+"tasks/completed?"+query.Encode(), headers, page); err != nil {
 			return 0, 0, fmt.Errorf("reading the account's own completed tasks: %w", err)
 		}
-		entries := criaKeep(page.Items, func(entry *doneItem) bool { return entry.TaskID != "" })
-		if len(entries) == 0 {
+		// An empty page is the end. A page that isn't full is not taken for
+		// it: nothing says Todoist fills every page, and a list ended early
+		// is tasks lost without a word.
+		if len(page.Items) == 0 {
 			break
 		}
+		entries := criaKeep(page.Items, func(entry *doneItem) bool { return entry.TaskID != "" })
 		// The same page again: the list doesn't take how many to pass over.
 		// A page that isn't full was all of it. A full one has no end this way.
-		starts := entries[0].TaskID + " " + entries[0].CompletedDate.String() + " " + entries[len(entries)-1].ID
+		starts := strconv.Itoa(len(page.Items))
+		if len(entries) > 0 {
+			starts = entries[0].TaskID + " " + entries[0].CompletedDate.String() + " " + entries[len(entries)-1].ID
+		}
 		if starts == before {
 			if len(page.Items) < paginationLimit {
 				break
@@ -289,7 +291,7 @@ func (s *sync) criaRestCompleted(headers map[string]string, count *int64, have m
 			break
 		}
 		if page.NextCursor != "" && cursors.again(page.NextCursor) {
-			return 0, 0, fmt.Errorf("reading the account's own completed tasks: todoist named the same page twice")
+			return 0, 0, fmt.Errorf("reading the account's own completed tasks: %w", errCriaSamePage)
 		}
 		cursor = page.NextCursor
 	}
@@ -305,6 +307,29 @@ func (c criaCursors) again(cursor string) bool {
 	seen := c[cursor]
 	c[cursor] = true
 	return seen
+}
+
+var errCriaSamePage = errors.New("todoist named the same page twice")
+
+// criaFollow reads a list of Todoist's that names a cursor for its next
+// page. page reads the one query asks for and returns the cursor that
+// page named; criaFollow puts it in query and asks again, until a page
+// names none. A cursor named twice is an error: the list would have no end.
+func criaFollow(query url.Values, page func() (next string, err error)) error {
+	cursors := criaCursors{}
+	for {
+		next, err := page()
+		if err != nil {
+			return err
+		}
+		if next == "" {
+			return nil
+		}
+		if cursors.again(next) {
+			return errCriaSamePage
+		}
+		query.Set("cursor", next)
+	}
 }
 
 // criaEntriesMost is how many completions of an account are read at most.
@@ -334,11 +359,10 @@ func (s *sync) criaCompletedComments(headers map[string]string, count *int64) er
 			continue
 		}
 		query := url.Values{"task_id": []string{i.ID}, "limit": []string{strconv.Itoa(paginationLimit)}}
-		cursors := criaCursors{}
-		for {
+		err := criaFollow(query, func() (string, error) {
 			page := &criaCommentsPage{}
 			if err := s.criaGetJSON(apiPrefix+"comments?"+query.Encode(), headers, page); err != nil {
-				return fmt.Errorf("reading the comments of completed task %s: %w", i.ID, err)
+				return "", err
 			}
 			for _, n := range page.Results {
 				if n == nil {
@@ -350,16 +374,13 @@ func (s *sync) criaCompletedComments(headers map[string]string, count *int64) er
 				added++
 				*count++
 				if err := migration.CheckItemCount(*count); err != nil {
-					return err
+					return "", err
 				}
 			}
-			if page.NextCursor == "" {
-				break
-			}
-			if cursors.again(page.NextCursor) {
-				return fmt.Errorf("reading the comments of completed task %s: todoist named the same page twice", i.ID)
-			}
-			query.Set("cursor", page.NextCursor)
+			return page.NextCursor, nil
+		})
+		if err != nil {
+			return fmt.Errorf("reading the comments of completed task %s: %w", i.ID, err)
 		}
 	}
 	log.Debugf("[Cria import] %s: %d comments of completed tasks", criaSource, added)

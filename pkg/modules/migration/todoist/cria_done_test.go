@@ -355,6 +355,28 @@ func TestCriaRestCompleted(t *testing.T) {
 		assert.Equal(t, []string{"0 ", " second", " third"}, asked)
 	})
 
+	t.Run("reads on past a page that has no task to it", func(t *testing.T) {
+		var asked []string
+		criaAnswers(t, func(w http.ResponseWriter, r *http.Request) {
+			asked = append(asked, r.URL.Query().Get("offset"))
+			switch r.URL.Query().Get("offset") {
+			case "0":
+				_, _ = w.Write([]byte(`{"items": [{"id": "e1"}, null]}`))
+			case "200":
+				_, _ = w.Write([]byte(`{"items": [{"id": "e2", "task_id": "a", "completed_at": "2029-01-03T00:00:00Z"}]}`))
+			default:
+				_, _ = w.Write([]byte(`{"items": []}`))
+			}
+		})
+		count := int64(0)
+		held := map[string]bool{}
+		_, unasked, err := (&sync{}).criaRestCompleted(criaToken, &count, held, map[string]int64{"": 1})
+		require.NoError(t, err)
+		assert.Equal(t, []string{"0", "200", "400"}, asked)
+		assert.True(t, held["a"])
+		assert.Equal(t, 1, unasked)
+	})
+
 	t.Run("fails when Todoist names a cursor twice", func(t *testing.T) {
 		asked := 0
 		criaAnswers(t, func(w http.ResponseWriter, _ *http.Request) {
