@@ -216,7 +216,8 @@ func TestCriaCompleted(t *testing.T) {
 		t.Cleanup(func() { config.MigrationMaxItems.Set(100000) })
 		count := int64(1)
 		_, err := criaJoined(t, joined).criaCompleted(criaToken, &count)
-		require.ErrorContains(t, err, "5")
+		var limit *migration.ErrImportItemLimitExceeded
+		require.ErrorAs(t, err, &limit)
 		assert.Equal(t, int64(6), count)
 	})
 }
