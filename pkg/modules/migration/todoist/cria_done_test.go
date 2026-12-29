@@ -398,8 +398,11 @@ func TestCriaRestCompleted(t *testing.T) {
 		count := int64(0)
 		// A task of the documented list, which says nothing of its comments: the account's own list does.
 		answer := &sync{Projects: []*project{{ID: "p"}}, Items: []*item{{ID: "listed", ProjectID: "p"}}, fromLists: map[string]bool{"listed": true}}
-		_, err := answer.criaOneByOne(criaToken, &count, map[string]bool{"listed": true}, nil)
+		rest, err := answer.criaRestCompleted(criaToken, &count, map[string]bool{"listed": true}, nil)
 		require.NoError(t, err)
+		assert.Equal(t, 4, rest.added)
+		assert.Equal(t, 2, rest.told, "of those added, the ones the list told whole")
+		require.NoError(t, answer.criaCompletedComments(criaToken, &count, rest))
 		assert.Equal(t, []string{
 			"/api/v1/tasks/completed truetrue 0",
 			// What the list didn't tell as expected is asked for by itself.

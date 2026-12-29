@@ -352,10 +352,10 @@ func (s *sync) criaRestPages(headers map[string]string, each func(page *criaRest
 		if len(page.Items) == 0 {
 			return nil
 		}
-		// The same page again: the list doesn't take how many to pass over.
-		// A page that isn't full was all of it. A full one has no end this way.
 		// Past as many as the page had, which may be fewer than were asked for.
 		offset += len(page.Items)
+		// The same page again: the list doesn't take how many to pass over.
+		// A page that isn't full was all of it. A full one has no end this way.
 		mark := page.fingerprint()
 		if mark == before {
 			if len(page.Items) < paginationLimit {
@@ -427,9 +427,8 @@ func (s *sync) criaRestTask(headers map[string]string, entry *criaRestEntry, pro
 		return nil, nil
 	}
 	i := entry.whole()
-	if i != nil {
-		rest.told++
-	} else {
+	told := i != nil
+	if !told {
 		i = &item{}
 		err := s.criaGetJSON(apiPrefix+"tasks/"+url.PathEscape(entry.TaskID), headers, i)
 		var failed *migration.ErrUpstreamRequestFailed
@@ -460,6 +459,9 @@ func (s *sync) criaRestTask(headers map[string]string, entry *criaRestEntry, pro
 	i.Checked = true
 	if i.DateCompleted.IsZero() {
 		i.DateCompleted = entry.CompletedDate
+	}
+	if told {
+		rest.told++
 	}
 	return i, nil
 }
