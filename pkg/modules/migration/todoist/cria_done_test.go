@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -298,11 +299,8 @@ func TestCriaRestCompleted(t *testing.T) {
 						{"id": "e12", "task_id": "nowhere", "project_id": "unknown", "completed_at": %[1]q},
 						{"id": "e13", "task_id": "strayed", "completed_at": %[1]q}
 					], "projects": {"deleted": {"id": "deleted", "is_deleted": true}, "p": {"id": "p"}}}`, when.Format(time.RFC3339))
-				case "14":
-					// Past as many as the page had, nulls and all.
-					_, _ = w.Write([]byte(`{"items": []}`))
 				default:
-					t.Errorf("asked past the empty page: %s", r.URL.RawQuery)
+					_, _ = w.Write([]byte(`{"items": []}`))
 				}
 			case "/api/v1/tasks/left":
 				fetched = append(fetched, "left")
@@ -373,7 +371,10 @@ func TestCriaRestCompleted(t *testing.T) {
 	t.Run("takes the task and its comments from the list where it tells them", func(t *testing.T) {
 		var asked []string
 		criaAnswers(t, func(w http.ResponseWriter, r *http.Request) {
-			asked = append(asked, r.URL.Path+" "+r.URL.Query().Get("annotate_items")+r.URL.Query().Get("annotate_notes")+" "+r.URL.Query().Get("offset")+r.URL.Query().Get("task_id"))
+			// The empty pages that end the list are not told again here.
+			if from, _ := strconv.Atoi(r.URL.Query().Get("offset")); from <= paginationLimit {
+				asked = append(asked, r.URL.Path+" "+r.URL.Query().Get("annotate_items")+r.URL.Query().Get("annotate_notes")+" "+r.URL.Query().Get("offset")+r.URL.Query().Get("task_id"))
+			}
 			switch {
 			case r.URL.Path == "/api/v1/tasks/completed" && r.URL.Query().Get("offset") == "0":
 				_, _ = w.Write([]byte(`{"items": [
@@ -408,7 +409,7 @@ func TestCriaRestCompleted(t *testing.T) {
 			"/api/v1/tasks/completed truetrue 0",
 			// What the list didn't tell as expected is asked for by itself.
 			"/api/v1/tasks/another  ", "/api/v1/tasks/odd  ", "/api/v1/tasks/thin  ",
-			"/api/v1/tasks/completed truetrue 6",
+			"/api/v1/tasks/completed truetrue 200",
 			// And comments only where not all were told and some are counted.
 			"/api/v1/comments  listed", "/api/v1/comments  odd", "/api/v1/comments  partly",
 		}, asked)
@@ -425,23 +426,58 @@ func TestCriaRestCompleted(t *testing.T) {
 		assert.Equal(t, int64(9), count, "five tasks and four comments")
 	})
 
-	t.Run("reads on past a page that has no task to it", func(t *testing.T) {
+	t.Run("reads on past pages that are short or empty, a whole page each time", func(t *testing.T) {
+		// As Todoist does: it passes over as many as it is told, takes a
+		// page, and then leaves out what it doesn't show. Of 3,000
+		// completions it shows these: a few here and there, none on the
+		// pages from 800 and 1,000, and the oldest far behind them.
+		shown := map[int]string{0: "a", 7: "b", 199: "c", 410: "d", 411: "e", 1200: "f", 1399: "g", 2999: "h"}
 		var asked []string
 		criaAnswers(t, func(w http.ResponseWriter, r *http.Request) {
 			asked = append(asked, r.URL.Query().Get("offset"))
+			from, err := strconv.Atoi(r.URL.Query().Get("offset"))
+			assert.NoError(t, err)
+			entries := []string{}
+			for n := from; n < from+paginationLimit && n < 3000; n++ {
+				if task, is := shown[n]; is {
+					entries = append(entries, fmt.Sprintf(`{"id": "e%d", "task_id": %q, "completed_at": "2029-01-03T00:00:00Z"}`, n, task))
+				}
+			}
+			_, _ = w.Write([]byte(`{"items": [` + strings.Join(entries, ",") + `]}`))
+		})
+		var read []string
+		pages, entries, err := (&sync{}).criaRestPages(criaToken, func(page *criaRestPage) error {
+			for _, entry := range page.Items {
+				read = append(read, entry.TaskID)
+			}
+			return nil
+		})
+		require.NoError(t, err)
+		assert.Equal(t, []string{"a", "b", "c", "d", "e", "f", "g", "h"}, read, "every completion, once")
+		assert.Equal(t, 8, entries)
+		assert.Equal(t, len(asked), pages)
+		// 15 pages to the last entry, and ten empty ones after it.
+		assert.Len(t, asked, 15+criaEmptyPages)
+		assert.Equal(t, []string{"0", "200", "400", "600"}, asked[:4], "a whole page further each time, however many entries a page had")
+		assert.Equal(t, "4800", asked[len(asked)-1])
+	})
+
+	t.Run("reads on past a page that has no task to it", func(t *testing.T) {
+		criaAnswers(t, func(w http.ResponseWriter, r *http.Request) {
 			switch r.URL.Query().Get("offset") {
 			case "0":
 				_, _ = w.Write([]byte(`{"items": [{"id": "e1"}, null]}`))
-			case "2":
+			case "200":
 				_, _ = w.Write([]byte(`{"items": [{"id": "e2", "task_id": "a", "completed_at": "2029-01-03T00:00:00Z"}]}`))
 			default:
 				_, _ = w.Write([]byte(`{"items": []}`))
 			}
 		})
 		count := int64(0)
-		_, err := (&sync{}).criaRestCompleted(criaToken, &count, map[string]bool{"a": true}, nil)
+		held := map[string]bool{"a": false}
+		_, err := (&sync{}).criaRestCompleted(criaToken, &count, held, nil)
 		require.NoError(t, err)
-		assert.Equal(t, []string{"0", "2", "3"}, asked, "past as many as each page had")
+		assert.True(t, held["a"])
 	})
 
 	t.Run("fails when Todoist names a cursor twice", func(t *testing.T) {
@@ -457,7 +493,7 @@ func TestCriaRestCompleted(t *testing.T) {
 		assert.Equal(t, 3, asked)
 	})
 
-	t.Run("the same short page twice is the end of a list that takes neither", func(t *testing.T) {
+	t.Run("the same page twice is never the end of the list", func(t *testing.T) {
 		asked := 0
 		criaAnswers(t, func(w http.ResponseWriter, _ *http.Request) {
 			asked++
@@ -465,7 +501,7 @@ func TestCriaRestCompleted(t *testing.T) {
 		})
 		count := int64(0)
 		_, err := (&sync{}).criaRestCompleted(criaToken, &count, map[string]bool{"a": true}, nil)
-		require.NoError(t, err)
+		require.ErrorContains(t, err, "the same page twice")
 		assert.Equal(t, 2, asked)
 	})
 
