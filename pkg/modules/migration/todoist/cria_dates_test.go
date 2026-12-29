@@ -185,6 +185,7 @@ func TestCriaZone(t *testing.T) {
 func TestCriaDatesHere(t *testing.T) {
 	criaQuiet(t)
 	criaBrought(t)
+	criaArchived(t)
 	old := criaProjectsHere
 	criaProjectsHere = func([]string, *user.User, string) (map[string]int64, map[string]bool, error) {
 		return map[string]int64{"p": 42}, nil, nil

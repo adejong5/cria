@@ -409,16 +409,30 @@ func (c *criaImport) ownOnlyWithTasks(s *sync) {
 // criaNoFiles takes the attached files off the comments of the tasks that
 // are created in a project that is here: a file is not brought there
 // (imported.Task.New), and upstream's conversion would download each for
-// nothing.
+// nothing. Not off those of a subtask whose parent upstream creates in
+// another project: upstream creates it there with its parent, files and
+// all.
 func (s *sync) criaNoFiles(c *criaImport) {
 	if len(c.here) == 0 {
 		return
 	}
+	// Created by Cria, in a project that is here and takes writing.
+	ours := func(projectID string) bool { return c.here[projectID] != nil && !c.own[projectID] }
+	projectOf := make(map[string]string, len(s.Items))
+	for _, i := range s.Items {
+		if i != nil {
+			projectOf[i.ID] = i.ProjectID
+		}
+	}
 	created := map[string]bool{}
 	for _, i := range s.Items {
-		if i != nil && c.here[i.ProjectID] != nil && !c.own[i.ProjectID] {
-			created[i.ID] = true
+		if i == nil || !ours(i.ProjectID) {
+			continue
 		}
+		if above, converted := projectOf[i.ParentID]; i.ParentID != "" && converted && !ours(above) {
+			continue
+		}
+		created[i.ID] = true
 	}
 	for _, n := range s.Notes {
 		if n != nil && created[n.ItemID] {

@@ -84,7 +84,8 @@ const criaAnswer = `{
 }`
 
 // criaBrought has an earlier import have brought those tasks, or every
-// task where none is named, for a test without a database.
+// task where none is named, for a test without a database. Such a test
+// says which projects are archived too (criaArchived).
 func criaBrought(t *testing.T, tasks ...string) {
 	t.Helper()
 	old := criaTasksBrought
@@ -98,7 +99,6 @@ func criaBrought(t *testing.T, tasks ...string) {
 		return brought, nil
 	}
 	t.Cleanup(func() { criaTasksBrought = old })
-	criaArchived(t)
 }
 
 // criaArchived has those projects here be archived, for a test without a database.
@@ -118,6 +118,7 @@ func criaArchived(t *testing.T, projects ...int64) {
 func TestCriaShared(t *testing.T) {
 	criaQuiet(t)
 	criaBrought(t)
+	criaArchived(t)
 	asked := []string(nil)
 	old := criaProjectsHere
 	criaProjectsHere = func(ids []string, u *user.User, me string) (map[string]int64, map[string]bool, error) {
@@ -299,6 +300,7 @@ func TestCriaTaskTwice(t *testing.T) {
 func TestCriaSharedTwice(t *testing.T) {
 	criaQuiet(t)
 	criaBrought(t)
+	criaArchived(t)
 	old := criaProjectsHere
 	here := map[string]int64{}
 	criaProjectsHere = func(_ []string, _ *user.User, _ string) (map[string]int64, map[string]bool, error) {
@@ -362,6 +364,7 @@ func TestCriaSharedNothing(t *testing.T) {
 func TestCriaSharedLate(t *testing.T) {
 	criaQuiet(t)
 	criaBrought(t, "known", "done-known")
+	criaArchived(t)
 	old := criaProjectsHere
 	criaProjectsHere = func([]string, *user.User, string) (map[string]int64, map[string]bool, error) {
 		return map[string]int64{"p": 42}, nil, nil

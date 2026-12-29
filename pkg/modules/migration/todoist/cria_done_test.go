@@ -278,6 +278,7 @@ func TestCriaRestCompleted(t *testing.T) {
 
 	t.Run("fetches what is not held, once, and nothing of a project that is here or deleted", func(t *testing.T) {
 		criaBrought(t)
+		criaArchived(t)
 		var fetched []string
 		criaAnswers(t, func(w http.ResponseWriter, r *http.Request) {
 			switch r.URL.Path {
