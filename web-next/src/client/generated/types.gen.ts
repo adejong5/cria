@@ -882,6 +882,32 @@ export type CriaCalendarFailed = {
     reason?: 'not_found' | 'unavailable' | 'truncated';
 };
 
+export type CriaCompletedCount = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    /**
+     * How many completed tasks the list has. Tasks of the lists under it, and tasks in the trash, are not counted.
+     */
+    count?: number;
+};
+
+export type CriaCompletedDeleted = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    /**
+     * How many tasks this request moved to the trash.
+     */
+    deleted?: number;
+    /**
+     * How many completed tasks the list still has. Ask again until this is 0.
+     */
+    left?: number;
+};
+
 export type CriaDepartmentOrder = {
     /**
      * A URL to the JSON Schema for this object.
@@ -5415,6 +5441,24 @@ export type CriaCalendarEventsWritable = {
      * Shown calendars whose events are missing from this response, all or in part. Empty when all were read.
      */
     failed?: Array<CriaCalendarFailed> | null;
+};
+
+export type CriaCompletedCountWritable = {
+    /**
+     * How many completed tasks the list has. Tasks of the lists under it, and tasks in the trash, are not counted.
+     */
+    count?: number;
+};
+
+export type CriaCompletedDeletedWritable = {
+    /**
+     * How many tasks this request moved to the trash.
+     */
+    deleted?: number;
+    /**
+     * How many completed tasks the list still has. Ask again until this is 0.
+     */
+    left?: number;
 };
 
 export type CriaDepartmentOrderWritable = {
@@ -10287,6 +10331,71 @@ export type ProjectsBackgroundUploadResponses = {
 };
 
 export type ProjectsBackgroundUploadResponse = ProjectsBackgroundUploadResponses[keyof ProjectsBackgroundUploadResponses];
+
+export type CriaProjectCompletedDeleteData = {
+    body?: never;
+    path: {
+        /**
+         * The numeric id of the list.
+         */
+        project: number;
+    };
+    query?: {
+        /**
+         * The most tasks to delete in this request.
+         */
+        limit?: number;
+    };
+    url: '/projects/{project}/completed-tasks';
+};
+
+export type CriaProjectCompletedDeleteErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type CriaProjectCompletedDeleteError = CriaProjectCompletedDeleteErrors[keyof CriaProjectCompletedDeleteErrors];
+
+export type CriaProjectCompletedDeleteResponses = {
+    /**
+     * OK
+     */
+    200: CriaCompletedDeleted;
+};
+
+export type CriaProjectCompletedDeleteResponse = CriaProjectCompletedDeleteResponses[keyof CriaProjectCompletedDeleteResponses];
+
+export type CriaProjectCompletedCountData = {
+    body?: never;
+    path: {
+        /**
+         * The numeric id of the list.
+         */
+        project: number;
+    };
+    query?: never;
+    url: '/projects/{project}/completed-tasks';
+};
+
+export type CriaProjectCompletedCountErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type CriaProjectCompletedCountError = CriaProjectCompletedCountErrors[keyof CriaProjectCompletedCountErrors];
+
+export type CriaProjectCompletedCountResponses = {
+    /**
+     * OK
+     */
+    200: CriaCompletedCount;
+};
+
+export type CriaProjectCompletedCountResponse = CriaProjectCompletedCountResponses[keyof CriaProjectCompletedCountResponses];
 
 export type CriaDepartmentsListData = {
     body?: never;

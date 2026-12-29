@@ -67,13 +67,13 @@ describe('ListMenu', () => {
 		const {wrapper} = await menuOf(some(), 2)
 		mounted = wrapper
 		expect(wrapper.find('button[aria-haspopup="menu"]').attributes('aria-label')).toBe('More for Planning')
-		expect(await entries(wrapper)).toEqual(['Edit…', 'Departments…', 'Share…', 'Archive', 'Delete…'])
+		expect(await entries(wrapper)).toEqual(['Edit…', 'Departments…', 'Share…', 'Delete completed tasks…', 'Archive', 'Delete…'])
 	})
 
 	it('gives who may write a list no sharing, archiving or deleting', async () => {
 		const {wrapper} = await menuOf([list(1, 'Inbox', 10), list(2, 'Planning', 100, 0, 1)], 2)
 		mounted = wrapper
-		expect(await entries(wrapper)).toEqual(['Edit…', 'Departments…'])
+		expect(await entries(wrapper)).toEqual(['Edit…', 'Departments…', 'Delete completed tasks…'])
 	})
 
 	it('lets who may only read a shared list see who else does, and nothing else', async () => {

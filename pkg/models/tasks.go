@@ -203,6 +203,8 @@ type Task struct {
 	web.Permissions `xorm:"-" json:"-"`
 
 	cria *criaRepeat // cria: set while a Cria rule repeats this task, see cria_hooks.go
+	// cria: set for a delete nobody is notified of, see CriaDeleteTaskQuietly
+	criaQuiet bool
 	// cria: the task's stored Cria schedule, nil without one, see cria_hooks.go
 	CriaSchedule *CriaTaskSchedule `xorm:"-" json:"-"`
 }
@@ -2411,6 +2413,9 @@ func (t *Task) Delete(s *xorm.Session, a web.Auth) (err error) {
 	events.DispatchOnCommit(s, &TaskDeletedEvent{
 		Task: fullTask,
 		Doer: doer,
+
+		// cria: a delete nobody is notified of, see CriaDeleteTaskQuietly.
+		CriaQuiet: t.criaQuiet,
 	})
 
 	// fullTask, not t: the receiver only has the id from the route param
