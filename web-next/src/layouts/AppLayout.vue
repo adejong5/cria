@@ -230,6 +230,8 @@ const wide = useWide()
 const {width: sidebar, most: widest, show: showSidebar, keep: keepSidebar, reset: resetSidebar} = useSidebarWidth()
 const dragging = ref(false)
 let sidebarLeft = 0
+// A press on the edge that moves nowhere changes nothing.
+let dragged = false
 
 function startDrag(event: PointerEvent): void {
 	if (event.button !== 0) {
@@ -243,12 +245,14 @@ function startDrag(event: PointerEvent): void {
 		// The pointer is gone already: the edge follows it while it is over the edge.
 	}
 	dragging.value = true
+	dragged = false
 	// No text is selected on the way.
 	event.preventDefault()
 }
 
 function drag(event: PointerEvent): void {
 	if (dragging.value) {
+		dragged = true
 		showSidebar(event.clientX - sidebarLeft)
 	}
 }
@@ -256,7 +260,9 @@ function drag(event: PointerEvent): void {
 function endDrag(): void {
 	if (dragging.value) {
 		dragging.value = false
-		keepSidebar()
+		if (dragged) {
+			keepSidebar()
+		}
 	}
 }
 

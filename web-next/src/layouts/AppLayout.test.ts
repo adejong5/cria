@@ -334,6 +334,27 @@ describe('the sidebar\'s edge', () => {
 		expect(sidebarWidth(wrapper)).toBe('300px')
 	})
 
+	it('keeps nothing for a press on the edge that moves nowhere', async () => {
+		localStorage.setItem(SIDEBAR_KEY, '460')
+		const inner = window.innerWidth
+		Object.defineProperty(window, 'innerWidth', {value: 800, configurable: true})
+		try {
+			rereadSidebarWidth()
+			const {wrapper} = await open('/today')
+			const edge = wrapper.find('[data-sidebar-edge]')
+			// The window has room for 400 of the 460 that were kept.
+			expect(sidebarWidth(wrapper)).toBe('400px')
+
+			await edge.trigger('pointerdown', {button: 0, clientX: 0})
+			await edge.trigger('pointerup')
+			expect(localStorage.getItem(SIDEBAR_KEY)).toBe('460')
+		} finally {
+			Object.defineProperty(window, 'innerWidth', {value: inner, configurable: true})
+			localStorage.removeItem(SIDEBAR_KEY)
+			rereadSidebarWidth()
+		}
+	})
+
 	it('moves with the arrow keys, within its limits, and a double click gives the usual width back', async () => {
 		rereadSidebarWidth()
 		const {wrapper} = await open('/today')
