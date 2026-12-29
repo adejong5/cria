@@ -179,9 +179,6 @@ func (s *sync) criaCompleted(headers map[string]string, count *int64) (read bool
 // with, and count is the import's count of items, as for criaCompleted.
 // Every task it looks at is added to held.
 func (s *sync) criaOneByOne(headers map[string]string, count *int64, held map[string]bool, here map[string]int64) (unasked int, err error) {
-	if s.fromLists == nil {
-		s.fromLists = map[string]bool{}
-	}
 	rest, unasked, err := s.criaRestCompleted(headers, count, held, here)
 	if err != nil {
 		return 0, err
@@ -207,7 +204,11 @@ func (s *sync) criaOneByOne(headers map[string]string, count *int64, held map[st
 //
 // have is written to: every task of the list is in it afterwards.
 func (s *sync) criaRestCompleted(headers map[string]string, count *int64, have map[string]bool, here map[string]int64) (added, unasked int, err error) {
+	if s.fromLists == nil {
+		s.fromLists = map[string]bool{}
+	}
 	gone, before, cursor := 0, "", ""
+	cursors := criaCursors{}
 	for offset := 0; ; offset += paginationLimit {
 		// Entries are not counted against the limit of an import, tasks are: this ends a list that doesn't.
 		if int64(offset) > criaEntriesMost {
@@ -286,6 +287,9 @@ func (s *sync) criaRestCompleted(headers map[string]string, count *int64, have m
 		// Where Todoist names a cursor, the list ends with the page that names none.
 		if cursor != "" && page.NextCursor == "" {
 			break
+		}
+		if page.NextCursor != "" && cursors.again(page.NextCursor) {
+			return 0, 0, fmt.Errorf("reading the account's own completed tasks: todoist named the same page twice")
 		}
 		cursor = page.NextCursor
 	}

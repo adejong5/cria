@@ -319,7 +319,7 @@ func TestCriaRestCompleted(t *testing.T) {
 			}
 		})
 		count := int64(10)
-		answer := &sync{fromLists: map[string]bool{}}
+		answer := &sync{}
 		held := map[string]bool{"held": true}
 		added, unasked, err := answer.criaRestCompleted(criaToken, &count, held, map[string]int64{"shared": 7})
 		require.NoError(t, err)
@@ -355,6 +355,19 @@ func TestCriaRestCompleted(t *testing.T) {
 		assert.Equal(t, []string{"0 ", " second", " third"}, asked)
 	})
 
+	t.Run("fails when Todoist names a cursor twice", func(t *testing.T) {
+		asked := 0
+		criaAnswers(t, func(w http.ResponseWriter, _ *http.Request) {
+			asked++
+			// Another page each time, round and round.
+			_, _ = fmt.Fprintf(w, `{"items": [{"id": "e%[1]d", "task_id": "t%[1]d", "completed_at": "2029-01-03T00:00:00Z"}], "next_cursor": %[2]q}`, asked, []string{"a", "b"}[asked%2])
+		})
+		count := int64(0)
+		_, _, err := (&sync{}).criaRestCompleted(criaToken, &count, map[string]bool{"t1": true, "t2": true, "t3": true}, nil)
+		require.ErrorContains(t, err, "the same page twice")
+		assert.Equal(t, 3, asked)
+	})
+
 	t.Run("the same short page twice is the end of a list that takes neither", func(t *testing.T) {
 		asked := 0
 		criaAnswers(t, func(w http.ResponseWriter, _ *http.Request) {
@@ -381,7 +394,7 @@ func TestCriaRestCompleted(t *testing.T) {
 			_, _ = w.Write([]byte(`{"items": [` + strings.Join(entries, ",") + `]}`))
 		})
 		count := int64(0)
-		_, _, err := (&sync{fromLists: map[string]bool{}}).criaRestCompleted(criaToken, &count, map[string]bool{}, nil)
+		_, _, err := (&sync{}).criaRestCompleted(criaToken, &count, map[string]bool{}, nil)
 		require.ErrorContains(t, err, "completed task broken")
 
 		// Whatever is passed over, the same full page comes back.
