@@ -274,6 +274,10 @@ function endDrag(): void {
 }
 
 function edgeKey(event: KeyboardEvent): void {
+	// With one of these it is the browser's own: Alt and the left arrow is "back".
+	if (event.altKey || event.ctrlKey || event.metaKey) {
+		return
+	}
 	const moves: Partial<Record<string, number>> = {
 		ArrowLeft: sidebar.value - SIDEBAR_STEP,
 		ArrowRight: sidebar.value + SIDEBAR_STEP,

@@ -371,6 +371,12 @@ describe('the sidebar\'s edge', () => {
 		expect(sidebarWidth(wrapper)).toBe(`${SIDEBAR_DEFAULT + SIDEBAR_STEP}px`)
 		expect(localStorage.getItem(SIDEBAR_KEY)).toBe(String(SIDEBAR_DEFAULT + SIDEBAR_STEP))
 
+		// The browser's own keys are left to it.
+		await edge.trigger('keydown', {key: 'ArrowLeft', altKey: true})
+		await edge.trigger('keydown', {key: 'End', ctrlKey: true})
+		await edge.trigger('keydown', {key: 'Home', metaKey: true})
+		expect(sidebarWidth(wrapper)).toBe(`${SIDEBAR_DEFAULT + SIDEBAR_STEP}px`)
+
 		await edge.trigger('keydown', {key: 'Home'})
 		expect(sidebarWidth(wrapper)).toBe(`${SIDEBAR_MIN}px`)
 		await edge.trigger('keydown', {key: 'ArrowLeft'})
