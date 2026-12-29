@@ -94,7 +94,7 @@
 				<SignOutButton plain />
 			</div>
 		</nav>
-		<!-- The sidebar's edge: dragged, or moved with the arrow keys, it makes the sidebar wider or narrower. A double click gives it the width it started with. -->
+		<!-- The sidebar's edge: dragged, or moved with the arrow keys, it makes the sidebar wider or narrower. A double click, or Enter, gives the usual width back. -->
 		<div
 			class="group relative hidden w-px shrink-0 cursor-col-resize touch-none bg-border focus-visible:outline-none md:block"
 			role="separator"
