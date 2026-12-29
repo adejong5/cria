@@ -23,7 +23,7 @@ Whoever runs Cria needs to turn on the Todoist importer. Create an app in the [T
 
 Your lists come where they were in Todoist: at the top, or under the list they were under there, in Todoist's order, after the lists you have. An archived project comes archived. A shared list is always at the top, and so is a list that was under a shared one: in Cria, whoever can see a list can see the lists under it, and Todoist shares each project by itself.
 
-Your Todoist Inbox becomes your inbox in Cria, with everything in it. The inbox you had is deleted if it was empty: no task in it, none of it in the trash, no list under it, and not shared. If it has something in it, it stays your inbox, and Todoist's comes as a list called Inbox beside your other lists.
+Your Todoist Inbox becomes your inbox in Cria, with everything in it. The inbox you had is deleted if it was empty: no task in it, none of it in the trash, no list under it, no webhook on it, and not shared. If it has something in it, it stays your inbox, and Todoist's comes as a list called Inbox beside your other lists.
 
 An account is imported once. A second import of the same Todoist account, by you or by anyone else, ends without bringing anything, because every list would come a second time. To import it again all the same (after deleting what the first import brought, say), whoever runs Cria sets `cria.todoist.again` for that import. See [configuration](../config.md).
 

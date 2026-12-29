@@ -1336,6 +1336,14 @@ func TestInbox(t *testing.T) {
 			_, err := s.Insert(&models.ProjectUser{ProjectID: inbox, UserID: second, Permission: models.PermissionRead})
 			require.NoError(t, err)
 		},
+		"a share by link": func(t *testing.T, s *xorm.Session, inbox int64) {
+			_, err := s.Insert(&models.LinkSharing{ProjectID: inbox, Hash: "inbox-by-link", Permission: models.PermissionRead, SharedByID: first})
+			require.NoError(t, err)
+		},
+		"a webhook": func(t *testing.T, s *xorm.Session, inbox int64) {
+			_, err := s.Insert(&models.Webhook{ProjectID: inbox, TargetURL: "https://example.com/hook", Events: []string{"task.created"}, CreatedByID: first})
+			require.NoError(t, err)
+		},
 		"being archived": func(t *testing.T, s *xorm.Session, inbox int64) {
 			_, err := s.ID(inbox).Cols("is_archived").Update(&models.Project{IsArchived: true})
 			require.NoError(t, err)

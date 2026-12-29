@@ -104,7 +104,8 @@ func (i *Import) account(s *xorm.Session, importerID int64) error {
 // the person's inbox here, in place of the one they have, which is
 // deleted (to the trash, like any list). Only an inbox nothing would be
 // lost with is replaced: the person's own, not archived, with no task in
-// it (none in the trash either), no list under it and shared with nobody.
+// it (none in the trash either), no list under it, no webhook on it and
+// shared with nobody.
 // Any other stays the inbox, and the imported one is a list like the
 // others, called what the service calls it. A person who has no inbox
 // gets the imported one.
@@ -154,19 +155,31 @@ func spareInbox(s *xorm.Session, project *models.Project, ownerID int64) (bool, 
 	if err := models.CriaLockProject(s, project.ID); err != nil {
 		return false, err
 	}
-	for _, in := range []struct{ table, column string }{
-		// Looked up in the table: a task in the trash counts.
-		{"tasks", "project_id"},
-		{"projects", "parent_project_id"},
-		{"users_projects", "project_id"},
-		{"team_projects", "project_id"},
-		{"link_shares", "project_id"},
+	for _, in := range []struct {
+		of     any
+		column string
+		// Read with a lock: on MySQL any other read sees the tables as
+		// they were when the import's transaction began, and would miss a
+		// task that came since. Only the tasks are: the lock above is on
+		// them, and their column has an index. A read that locks rows of
+		// a table without one would hold all of that table until the
+		// import ends.
+		locked bool
+	}{
+		// Each by upstream's own model, and whatever the model leaves out
+		// by itself is read too: a task in the trash counts.
+		{&models.Task{}, "project_id", true},
+		{&models.Project{}, "parent_project_id", false},
+		{&models.ProjectUser{}, "project_id", false},
+		{&models.TeamProject{}, "project_id", false},
+		{&models.LinkSharing{}, "project_id", false},
+		{&models.Webhook{}, "project_id", false},
 	} {
-		// A read that locks: on MySQL any other reads the tables as they
-		// were when the import's transaction began, long ago, and would
-		// miss what came since.
 		var ids []int64
-		q := cria.Locking(s.Table(in.table).Where(builder.Eq{in.column: project.ID}).Cols("id").Limit(1))
+		q := s.Table(in.of).Unscoped().Where(builder.Eq{in.column: project.ID}).Cols("id").Limit(1)
+		if in.locked {
+			q = cria.Locking(q)
+		}
 		if err := q.Find(&ids); err != nil || len(ids) > 0 {
 			return false, err
 		}
