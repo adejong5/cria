@@ -16,7 +16,8 @@ const house = {id: 7, title: 'House'} as List
 
 /** A server whose list 7 has so many completed tasks, and deletes `atOnce` of them in a round. */
 function server(has: number, atOnce: number, fails: (round: number) => boolean = () => false, countFails: (rounds: number) => boolean = () => false) {
-	const state = {left: has, rounds: 0, asked: [] as string[]}
+	/** `stuckAt`: with so many left, a round deletes none. */
+	const state = {left: has, rounds: 0, asked: [] as string[], stuckAt: -1}
 	vi.stubGlobal('fetch', vi.fn(async (input: Request) => {
 		const path = new URL(input.url).pathname.replace('/api/v2', '')
 		state.asked.push(`${input.method} ${path}`)
@@ -33,7 +34,7 @@ function server(has: number, atOnce: number, fails: (round: number) => boolean =
 		if (fails(state.rounds)) {
 			return problem(500, 'Internal server error')
 		}
-		const deleted = Math.min(atOnce, state.left)
+		const deleted = state.left === state.stuckAt ? 0 : Math.min(atOnce, state.left)
 		state.left -= deleted
 		return json({deleted, left: state.left})
 	}))
@@ -111,6 +112,22 @@ describe('deleting a list\'s completed tasks', () => {
 		expect(wrapper.find('[role="alert"]').text()).toContain('100 completed tasks were deleted before that.')
 		expect(wrapper.find('[data-completed-count]').text()).toContain('150 completed tasks are about to be deleted')
 		expect(wrapper.emitted('update:open')).toBeUndefined()
+	})
+
+	it('stays open and counts again when a round deletes nothing while tasks are left', async () => {
+		// The server deletes a hundred, then none of the fifty that are left.
+		const state = server(150, 100)
+		const wrapper = await dialog()
+		state.stuckAt = 50
+
+		await wrapper.find('[data-completed-delete]').trigger('click')
+		await flushPromises()
+
+		expect(state.rounds).toBe(2)
+		expect(wrapper.emitted('update:open')).toBeUndefined()
+		expect(wrapper.find('[role="alert"]').text()).toContain('100 completed tasks were deleted. Some tasks changed meanwhile')
+		expect(wrapper.find('[data-completed-count]').text()).toContain('50 completed tasks are about to be deleted')
+		expect(useToasts().toasts.value).toEqual([])
 	})
 
 	it('still says what was deleted when the tasks can\'t be counted after a round failed', async () => {

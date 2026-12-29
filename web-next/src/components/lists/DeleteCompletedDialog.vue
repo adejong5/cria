@@ -122,7 +122,13 @@ async function remove(): Promise<void> {
 	deleted.value = 0
 	busy.value = true
 	try {
-		const gone = await deleteCompleted(list.id, sofar => { deleted.value = sofar })
+		const {deleted: gone, left} = await deleteCompleted(list.id, sofar => { deleted.value = sofar })
+		if (left > 0) {
+			// Some were changed while it ran, and a round came back empty: not done, and it says so.
+			problem.value = `${gone ? `${tasks(gone)} ${gone === 1 ? 'was' : 'were'} deleted.` : 'Nothing was deleted.'} Some tasks changed meanwhile, and completed tasks are still there.`
+			await recount(problem.value)
+			return
+		}
 		open.value = false
 		show(`${tasks(gone)} of “${list.title ?? ''}” ${gone === 1 ? 'is' : 'are'} in the trash.`)
 	} catch (error) {
