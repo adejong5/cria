@@ -865,6 +865,10 @@ func (s *SendTaskDeletedNotification) Handle(msg *message.Message) (err error) {
 	if err != nil {
 		return err
 	}
+	// cria: a task deleted with many others at once notifies nobody.
+	if event.CriaQuiet {
+		return nil
+	}
 
 	sess := db.NewSession()
 	defer sess.Close()

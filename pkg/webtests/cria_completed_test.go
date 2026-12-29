@@ -119,6 +119,9 @@ func TestCriaCompletedTasks(t *testing.T) {
 		}
 		s.Close()
 		assert.Equal(t, 2, events.CountDispatchedEvents((&models.TaskDeletedEvent{}).Name()), "each with its event")
+		for _, event := range events.GetDispatchedEvents((&models.TaskDeletedEvent{}).Name()) {
+			assert.True(t, event.(*models.TaskDeletedEvent).CriaQuiet, "which notifies nobody: whoever follows the list would hear of every task")
+		}
 
 		deleted, left = remove(t, "")
 		assert.Equal(t, total-2, deleted)

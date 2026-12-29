@@ -640,6 +640,14 @@ func CriaLockTasksForWrite(s *xorm.Session, a web.Auth, taskIDs []int64) (map[in
 	return tasks, err
 }
 
+// CriaDeleteTaskQuietly moves a task to the trash as Task.Delete does, with
+// its TaskDeletedEvent marked CriaQuiet: the audit log and webhooks get
+// it, and nobody who follows the task or its list is notified. For a
+// delete of many tasks at once, which would notify each of them of each.
+func CriaDeleteTaskQuietly(s *xorm.Session, a web.Auth, taskID int64) error {
+	return (&Task{ID: taskID, criaQuiet: true}).Delete(s, a)
+}
+
 // CriaProjectChanged marks a project as changed now, as upstream does when
 // it is shared with someone.
 func CriaProjectChanged(s *xorm.Session, projectID int64) error {

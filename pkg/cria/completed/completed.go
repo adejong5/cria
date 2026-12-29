@@ -58,7 +58,8 @@ const tries = 3
 
 // Delete moves up to limit completed tasks of the list to the trash, the
 // oldest first, each as Task.Delete does: with its event, and to be had
-// back from the trash for as long as that keeps a task. It returns how many
+// back from the trash for as long as that keeps a task. Nobody is notified
+// of them: whoever follows the list would be, of every one. It returns how many
 // it deleted and how many are left. The caller has checked that the person
 // can write to the list, which is what deleting one of its tasks takes.
 //
@@ -115,7 +116,7 @@ func deleteRound(s *xorm.Session, a web.Auth, projectID int64, limit int, picked
 	}
 	slices.Sort(ids)
 	for _, id := range ids {
-		if err := (&models.Task{ID: id}).Delete(s, a); err != nil {
+		if err := models.CriaDeleteTaskQuietly(s, a, id); err != nil {
 			return 0, 0, fmt.Errorf("deleting task %d of project %d: %w", id, projectID, err)
 		}
 		deleted++
