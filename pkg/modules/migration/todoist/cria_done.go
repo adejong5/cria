@@ -277,12 +277,18 @@ func (s *sync) criaRestCompleted(headers map[string]string, count *int64, have m
 			if entry == nil || entry.TaskID == "" {
 				continue
 			}
-			// What the list tells of the task's comments, whichever list the task came from.
-			rest.noteCount[entry.TaskID] = max(rest.noteCount[entry.TaskID], entry.NoteCount)
-			if told := entry.comments(); len(told) > len(rest.notes[entry.TaskID]) {
-				rest.notes[entry.TaskID] = told
+			// What the list tells of the comments of a completed task that is
+			// here from a list, and of no other: those are the ones asked for.
+			comments := func() {
+				rest.noteCount[entry.TaskID] = max(rest.noteCount[entry.TaskID], entry.NoteCount)
+				if told := entry.comments(); len(told) > len(rest.notes[entry.TaskID]) {
+					rest.notes[entry.TaskID] = told
+				}
 			}
 			if have[entry.TaskID] {
+				if s.fromLists[entry.TaskID] {
+					comments()
+				}
 				continue
 			}
 			have[entry.TaskID] = true
@@ -295,6 +301,7 @@ func (s *sync) criaRestCompleted(headers map[string]string, count *int64, have m
 			}
 			s.Items = append(s.Items, i)
 			s.fromLists[i.ID] = true
+			comments()
 			rest.added++
 			*count++
 			if err := migration.CheckItemCount(*count); err != nil {
@@ -320,7 +327,7 @@ func (s *sync) criaRestCompleted(headers map[string]string, count *int64, have m
 func (s *sync) criaRestPages(headers map[string]string, each func(page *criaRestPage) error) error {
 	before, cursor := "", ""
 	cursors := criaCursors{}
-	for offset := 0; ; offset += paginationLimit {
+	for offset := 0; ; {
 		// Entries are not counted against the limit of an import, tasks are: this ends a list that doesn't.
 		if int64(offset) > criaEntriesMost {
 			return fmt.Errorf("reading the completed tasks: todoist lists more than %d completions", criaEntriesMost)
@@ -343,14 +350,16 @@ func (s *sync) criaRestPages(headers map[string]string, each func(page *criaRest
 		}
 		// The same page again: the list doesn't take how many to pass over.
 		// A page that isn't full was all of it. A full one has no end this way.
-		starts := page.starts()
-		if starts == before {
+		// Past as many as the page had, which may be fewer than were asked for.
+		offset += len(page.Items)
+		mark := page.fingerprint()
+		if mark == before {
 			if len(page.Items) < paginationLimit {
 				return nil
 			}
 			return fmt.Errorf("reading the account's own completed tasks: todoist answered with the same page twice")
 		}
-		before = starts
+		before = mark
 		if err := each(page); err != nil {
 			return err
 		}
@@ -365,21 +374,21 @@ func (s *sync) criaRestPages(headers map[string]string, each func(page *criaRest
 	}
 }
 
-// starts tells a page from another: how long it is, and its first and last entries.
-func (p *criaRestPage) starts() string {
-	starts := strconv.Itoa(len(p.Items))
+// fingerprint tells a page from another: how long it is, and its first and last entries.
+func (p *criaRestPage) fingerprint() string {
+	mark := strconv.Itoa(len(p.Items))
 	for _, entry := range p.Items {
 		if entry != nil {
-			starts += " " + entry.ID + " " + entry.TaskID + " " + entry.CompletedDate.String()
+			mark += " " + entry.ID + " " + entry.TaskID + " " + entry.CompletedDate.String()
 			break
 		}
 	}
 	for n := len(p.Items) - 1; n >= 0; n-- {
 		if p.Items[n] != nil {
-			return starts + " " + p.Items[n].ID
+			return mark + " " + p.Items[n].ID
 		}
 	}
-	return starts
+	return mark
 }
 
 // criaRestTask is the task of one entry of the account's own list of

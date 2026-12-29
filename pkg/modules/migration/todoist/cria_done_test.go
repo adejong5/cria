@@ -298,7 +298,8 @@ func TestCriaRestCompleted(t *testing.T) {
 						{"id": "e12", "task_id": "nowhere", "project_id": "unknown", "completed_at": %[1]q},
 						{"id": "e13", "task_id": "strayed", "completed_at": %[1]q}
 					], "projects": {"deleted": {"id": "deleted", "is_deleted": true}, "p": {"id": "p"}}}`, when.Format(time.RFC3339))
-				case "200":
+				case "14":
+					// Past as many as the page had, nulls and all.
 					_, _ = w.Write([]byte(`{"items": []}`))
 				default:
 					t.Errorf("asked past the empty page: %s", r.URL.RawQuery)
@@ -403,7 +404,7 @@ func TestCriaRestCompleted(t *testing.T) {
 			"/api/v1/tasks/completed truetrue 0",
 			// What the list didn't tell as expected is asked for by itself.
 			"/api/v1/tasks/another  ", "/api/v1/tasks/odd  ",
-			"/api/v1/tasks/completed truetrue 200",
+			"/api/v1/tasks/completed truetrue 5",
 			// And comments only where not all were told and some are counted.
 			"/api/v1/comments  listed", "/api/v1/comments  odd", "/api/v1/comments  partly",
 		}, asked)
@@ -427,7 +428,7 @@ func TestCriaRestCompleted(t *testing.T) {
 			switch r.URL.Query().Get("offset") {
 			case "0":
 				_, _ = w.Write([]byte(`{"items": [{"id": "e1"}, null]}`))
-			case "200":
+			case "2":
 				_, _ = w.Write([]byte(`{"items": [{"id": "e2", "task_id": "a", "completed_at": "2029-01-03T00:00:00Z"}]}`))
 			default:
 				_, _ = w.Write([]byte(`{"items": []}`))
@@ -436,7 +437,7 @@ func TestCriaRestCompleted(t *testing.T) {
 		count := int64(0)
 		_, err := (&sync{}).criaRestCompleted(criaToken, &count, map[string]bool{"a": true}, nil)
 		require.NoError(t, err)
-		assert.Equal(t, []string{"0", "200", "400"}, asked)
+		assert.Equal(t, []string{"0", "2", "3"}, asked, "past as many as each page had")
 	})
 
 	t.Run("fails when Todoist names a cursor twice", func(t *testing.T) {
