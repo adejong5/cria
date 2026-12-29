@@ -1065,7 +1065,7 @@ func TestSecondImportCreates(t *testing.T) {
 		assert.Equal(t, 1, res.LeftOut)
 	})
 
-	t.Run("in an archived list too", func(t *testing.T) {
+	t.Run("not in an archived list: it takes no writing", func(t *testing.T) {
 		setup(t)
 		list, _ := imports(t)
 		s := db.NewSession()
@@ -1073,13 +1073,16 @@ func TestSecondImportCreates(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, s.Commit())
 		s.Close()
+		r := db.NewReadSession()
+		archived, err := imported.Archived(r, []int64{list.Local.ID, 1})
+		r.Close()
+		require.NoError(t, err)
+		assert.Equal(t, map[int64]bool{list.Local.ID: true}, archived)
+
 		plan, tasks := late(list.Local.ID)
 		res := add(t, plan)
-		assert.Equal(t, 3, res.Created)
-		assert.Equal(t, 1, res.Assigned)
-		assert.Equal(t, 1, res.Comments)
-		assert.Zero(t, res.Labels, "nothing is added to the tasks that were in it")
-		assert.NotZero(t, tasks[0].ID)
-		assert.Equal(t, int64(6), inList(t, list.Local.ID))
+		assert.Equal(t, imported.Result{Shares: 1, LeftOut: len(plan.Here[0].Tasks)}, res)
+		assert.Zero(t, tasks[0].ID)
+		assert.Equal(t, int64(3), inList(t, list.Local.ID))
 	})
 }

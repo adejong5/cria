@@ -252,9 +252,9 @@ type Result struct {
 	Assigned int
 	// Labels and reminders added to tasks that were here already.
 	Labels, Reminders int
-	// Tasks of projects here already that the import didn't add to: an
-	// import brought them and they are no longer in the project, or the
-	// project is archived.
+	// Tasks of projects here already that the import didn't add to or
+	// create: an import brought them and they are no longer in the
+	// project, or the project is archived.
 	LeftOut int
 	// Tasks created in projects here already: no import had brought them.
 	Created int
@@ -525,24 +525,21 @@ func (f *finishing) alreadyHere(p *Project) error {
 	if err != nil {
 		return fmt.Errorf("finding its tasks: %w", err)
 	}
-	// The tasks no import brought are created, in an archived project too:
-	// they would be nowhere otherwise.
-	created, err := f.createMissing(project.ID, p.Tasks, here)
-	if err != nil {
-		return fmt.Errorf("creating the tasks no import brought: %w", err)
-	}
 	if project.IsArchived {
-		// The person can see the archive now. Nothing is added to the tasks
-		// that are in it: an archived project takes no changes.
-		for _, t := range p.Tasks {
-			if t.New == nil || t.New.ID == 0 {
-				f.res.LeftOut++
-			}
-		}
-		if shared || created > 0 {
+		// The person can see the archive now. Nothing is written to it: an
+		// archived project takes no writing, an import's neither. The
+		// importer gives the tasks no import brought to a list of the
+		// person's own when it knows the project is archived; here that is
+		// only for one archived since it looked.
+		f.res.LeftOut += len(p.Tasks)
+		if shared {
 			return f.changed(project.ID, nil)
 		}
 		return nil
+	}
+	created, err := f.createMissing(project.ID, p.Tasks, here)
+	if err != nil {
+		return fmt.Errorf("creating the tasks no import brought: %w", err)
 	}
 	state, err := f.readTaskState(known)
 	if err != nil {

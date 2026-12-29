@@ -656,8 +656,9 @@ func CriaDeleteTaskQuietly(s *xorm.Session, a web.Auth, taskID int64) error {
 // at once to a list other people are in already. The tasks get their ids.
 // Nobody is assigned: that is the caller's, with CriaAssignQuietly.
 //
-// It asks nothing of who a is: the caller knows that they may write to the
-// project. Like upstream's import, it also writes to an archived one.
+// It asks nothing of who a is, nor whether the project is archived: the
+// caller knows that they may write to the project, and that it takes
+// writing.
 func CriaCreateTasksQuietly(s *xorm.Session, projectID int64, tasks []*Task, a web.Auth) error {
 	for _, t := range tasks {
 		t.criaQuiet = true

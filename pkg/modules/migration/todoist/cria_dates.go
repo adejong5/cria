@@ -48,7 +48,8 @@ type criaCounts struct {
 	// Completed tasks that only the account's own list has, of shared
 	// projects that are here, which an earlier import brought: not asked for.
 	unasked int
-	// Tasks of shared projects that are here which no import brought.
+	// Tasks of shared projects that are here which no import seems to have
+	// brought, as read: how many are created is imported.Result's to say.
 	created int
 }
 
