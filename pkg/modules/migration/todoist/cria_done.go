@@ -18,6 +18,7 @@ package todoist
 
 import (
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -49,11 +50,15 @@ const criaWindow = 89 * 24 * time.Hour
 var criaTodoistBegan = time.Date(2007, time.January, 1, 0, 0, 0, 0, time.UTC)
 
 // criaBusyTries is how often one request is asked again when Todoist says
-// it has too many (429), and criaBusyWait how long is waited where it
-// doesn't say how long, and at most.
+// it has too many (429). It says how long to wait: criaBusyWait is waited
+// where it doesn't, and where it asks for more than criaBusyMost the
+// import fails at once, with that said, and is for another time.
 const criaBusyTries = 5
 
-var criaBusyWait = 30 * time.Second
+var (
+	criaBusyWait = 30 * time.Second
+	criaBusyMost = 5 * time.Minute
+)
 
 type criaCompletedPage struct {
 	Items      []*item `json:"items"`
@@ -121,8 +126,8 @@ func (s *sync) criaCompleted(headers map[string]string, count *int64) (read bool
 }
 
 // criaGetJSON reads one answer of Todoist's. Anything but a 200 is an
-// error. When Todoist has too many requests it is asked again, after as
-// long as it says.
+// error, with what Todoist said of it. When Todoist has too many requests
+// it is asked again, after as long as it says.
 func criaGetJSON(address string, headers map[string]string, into any) error {
 	for try := 1; ; try++ {
 		resp, err := migration.DoGetWithHeaders(address, headers)
@@ -134,14 +139,22 @@ func criaGetJSON(address string, headers map[string]string, into any) error {
 			resp.Body.Close()
 			return err
 		}
+		said, _ := io.ReadAll(io.LimitReader(resp.Body, criaSaidLimit))
 		resp.Body.Close()
+		failed := migration.NewErrUpstreamRequestFailed("todoist", resp.StatusCode, string(said))
 		if resp.StatusCode != http.StatusTooManyRequests || try == criaBusyTries {
-			return fmt.Errorf("todoist answered %d", resp.StatusCode)
+			return failed
 		}
 		wait := criaBusyWait
-		if seconds, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil && seconds >= 0 && time.Duration(seconds)*time.Second < wait {
+		if seconds, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil && seconds >= 0 {
 			wait = time.Duration(seconds) * time.Second
+		}
+		if wait > criaBusyMost {
+			return fmt.Errorf("todoist has too many requests and asks for %s of rest, try the import again after that: %w", wait, failed)
 		}
 		time.Sleep(wait)
 	}
 }
+
+// criaSaidLimit is how much of an answer that is an error is read.
+const criaSaidLimit = 4096

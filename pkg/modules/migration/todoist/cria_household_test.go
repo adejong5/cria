@@ -19,6 +19,7 @@ package todoist
 import (
 	"encoding/json"
 	"testing"
+	"time"
 
 	"code.vikunja.io/api/pkg/config"
 	"code.vikunja.io/api/pkg/user"
@@ -225,6 +226,33 @@ func TestCriaSharedArchived(t *testing.T) {
 		}
 	}
 	assert.True(t, found)
+}
+
+// A task that is among the completed ones and in an archived project's
+// answer as well comes over once, done: the completed tasks are read first.
+func TestCriaTaskTwice(t *testing.T) {
+	answer := &sync{}
+	require.NoError(t, json.Unmarshal([]byte(`{"user": {"id": "u1"},
+		"projects": [{"id": "old", "name": "Old", "is_archived": true}],
+		"items": [{"id": "open", "project_id": "old", "content": "Open"}]}`), answer))
+	// As criaCompleted adds it, and then upstream from the archived project's answer.
+	answer.Items = append(answer.Items,
+		&item{ID: "done", ProjectID: "old", Content: "Done", Checked: true, DateCompleted: time.Date(2029, time.May, 1, 9, 0, 0, 0, time.UTC)},
+		&item{ID: "done", ProjectID: "old", Content: "Done"},
+		&item{ID: "open", ProjectID: "old", Content: "Open"},
+	)
+
+	require.NoError(t, answer.criaBefore(&user.User{ID: 7}))
+	require.Len(t, answer.Items, 2)
+	converted, err := convertTodoistToVikunja(answer, map[string]*doneItem{}, nil, "")
+	require.NoError(t, err)
+	require.Len(t, converted, 2)
+	tasks := converted[1].Tasks
+	require.Len(t, tasks, 2, "each once")
+	assert.Equal(t, "Open", tasks[0].Title)
+	assert.False(t, tasks[0].Done)
+	assert.Equal(t, "Done", tasks[1].Title)
+	assert.True(t, tasks[1].Done, "as the list of completed tasks has it")
 }
 
 // What Todoist names twice is taken once, and a reminder that can't be read

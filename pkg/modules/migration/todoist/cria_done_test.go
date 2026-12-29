@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"code.vikunja.io/api/pkg/config"
+	"code.vikunja.io/api/pkg/modules/migration"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -142,11 +143,15 @@ func TestCriaCompleted(t *testing.T) {
 	t.Run("fails when one window can't be read: a part is not all", func(t *testing.T) {
 		asked := criaTodoist(t, func(w http.ResponseWriter, _, _ time.Time, _ string) {
 			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"error": "not yours"}`))
 		})
 		answer := criaJoined(t, joined)
 		count := int64(0)
 		read, err := answer.criaCompleted(criaToken, &count)
-		require.ErrorContains(t, err, "todoist answered 403")
+		var failed *migration.ErrUpstreamRequestFailed
+		require.ErrorAs(t, err, &failed)
+		assert.Equal(t, http.StatusForbidden, failed.StatusCode)
+		assert.Contains(t, failed.Body, "not yours", "with what Todoist said")
 		assert.False(t, read)
 		assert.Len(t, *asked, 1, "not asked again")
 	})
@@ -170,8 +175,35 @@ func TestCriaCompleted(t *testing.T) {
 		busy = criaBusyTries
 		*asked = nil
 		_, err = criaJoined(t, joined).criaCompleted(criaToken, &count)
-		require.ErrorContains(t, err, "todoist answered 429")
+		var failed *migration.ErrUpstreamRequestFailed
+		require.ErrorAs(t, err, &failed)
+		assert.Equal(t, http.StatusTooManyRequests, failed.StatusCode)
 		assert.Len(t, *asked, criaBusyTries)
+	})
+
+	t.Run("waits as long as Todoist asks, and fails at once when that is too long", func(t *testing.T) {
+		rest := "1"
+		busy := 1
+		asked := criaTodoist(t, func(w http.ResponseWriter, _, _ time.Time, _ string) {
+			if busy > 0 {
+				busy--
+				w.Header().Set("Retry-After", rest)
+				w.WriteHeader(http.StatusTooManyRequests)
+				return
+			}
+			_, _ = w.Write([]byte(`{"items": []}`))
+		})
+		count := int64(0)
+		began := time.Now()
+		_, err := criaJoined(t, joined).criaCompleted(criaToken, &count)
+		require.NoError(t, err)
+		assert.GreaterOrEqual(t, time.Since(began), time.Second, "longer than where Todoist doesn't say")
+
+		rest, busy = "3600", 1
+		*asked = nil
+		_, err = criaJoined(t, joined).criaCompleted(criaToken, &count)
+		require.ErrorContains(t, err, "1h0m0s of rest")
+		assert.Len(t, *asked, 1)
 	})
 
 	t.Run("stops at the limit of an import", func(t *testing.T) {
