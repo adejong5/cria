@@ -27,7 +27,7 @@
 					<CloseIcon class="size-4" />
 				</button>
 			</header>
-			<div class="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+			<div class="relative min-h-0 flex-1 overflow-y-auto px-5 py-4">
 				<slot />
 			</div>
 			<footer

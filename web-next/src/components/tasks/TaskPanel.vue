@@ -33,7 +33,7 @@
 			/>
 		</header>
 
-		<div class="min-h-0 flex-1 overflow-y-auto px-4 py-4">
+		<div class="relative min-h-0 flex-1 overflow-y-auto px-4 py-4">
 			<p
 				v-if="one.isPending.value"
 				class="text-muted"

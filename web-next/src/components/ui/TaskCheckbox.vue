@@ -1,6 +1,11 @@
 <template>
-	<!-- The label is the tap target: as large as a finger, around a smaller mark. -->
-	<label class="group inline-flex size-tap shrink-0 cursor-pointer items-center justify-center">
+	<!--
+		The label is the tap target: as large as a finger, around a smaller mark.
+		"relative": the checkbox itself is out of sight ("sr-only", which places it by the nearest part that says
+		so). Placed by its own label, it is where the label is wherever the label is used, also in a part that
+		scrolls and doesn't say so itself: placed by the page, a tap would scroll the page to it (see AppLayout).
+	-->
+	<label class="group relative inline-flex size-tap shrink-0 cursor-pointer items-center justify-center">
 		<input
 			v-model="done"
 			type="checkbox"

@@ -64,7 +64,7 @@
 				</p>
 				<ul
 					v-else
-					class="flex max-h-56 flex-col overflow-y-auto"
+					class="relative flex max-h-56 flex-col overflow-y-auto"
 					:aria-labelledby="id"
 				>
 					<li

@@ -65,7 +65,8 @@
 				</li>
 			</ul>
 			<!-- The lists take the room that is left, and scroll when there are many. -->
-			<div class="-mx-1 min-h-0 flex-1 overflow-y-auto px-1">
+			<!-- "relative", here and on every part that scrolls: see the main part below. -->
+			<div class="relative -mx-1 min-h-0 flex-1 overflow-y-auto px-1">
 				<ListTree v-if="wide" />
 				<FilterNav v-if="wide" />
 			</div>
@@ -122,10 +123,17 @@
 			/>
 		</div>
 
+		<!--
+			"relative": what is hidden from sight but there for a screen reader ("sr-only": the field a file is chosen
+			with, what a list says aloud after a move) is placed by the nearest part that says so. Without it that is
+			the page, not this part: those things would stay where they were before this part was scrolled, far below
+			the window on a long screen, and the page itself could be scrolled there, as it is when one of them is
+			given the keyboard. A task's checkbox is placed by its own label besides (TaskCheckbox).
+		-->
 		<!-- A phone: room under the last thing on the page, so that it can be scrolled out from under the main button: the button, and the same gap above it as below. -->
 		<main
 			id="main"
-			class="min-h-0 flex-1 overflow-y-auto pb-[calc(var(--spacing-main-button)+2*var(--spacing-main-button-gap))] md:pb-0"
+			class="relative min-h-0 flex-1 overflow-y-auto pb-[calc(var(--spacing-main-button)+2*var(--spacing-main-button-gap))] md:pb-0"
 			tabindex="-1"
 		>
 			<!-- By the screen that shows: one that needs no account stays as it is behind a task's panel. -->
