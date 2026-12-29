@@ -41,7 +41,8 @@ import (
 //   - a reminder so long before the task stays one, and moves with the task;
 //   - a comment becomes a comment, not more description.
 
-// criaCounts is what the import read of dates, for the log.
+// criaCounts is what the import read, for the log: shared projects, and
+// what it read of dates.
 type criaCounts struct {
 	shared, timed, rules, unread, reminders, lost int
 }

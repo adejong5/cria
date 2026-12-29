@@ -169,7 +169,8 @@ func (s *sync) criaBefore(u *user.User) error {
 		// "is_shared". Whichever it is, and should it be neither one day: a
 		// project that two people are in is shared.
 		p.Shared = p.Shared || p.CriaIsShared || len(c.members[p.ID]) > 1
-		if p.Shared && !p.IsDeleted {
+		// Once, also when Todoist lists it twice.
+		if p.Shared && !p.IsDeleted && !slices.Contains(shared, p.ID) {
 			shared = append(shared, p.ID)
 		}
 	}

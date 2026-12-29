@@ -74,11 +74,12 @@ type project struct {
 	ChildOrder int64  `json:"child_order"`
 	Collapsed  bool   `json:"collapsed"`
 	Shared     bool   `json:"shared"`
+	IsDeleted  bool   `json:"is_deleted"`
+	IsArchived bool   `json:"is_archived"`
+	IsFavorite bool   `json:"is_favorite"`
+
 	// cria: what Todoist's answers call "shared".
 	CriaIsShared bool `json:"is_shared"`
-	IsDeleted    bool `json:"is_deleted"`
-	IsArchived   bool `json:"is_archived"`
-	IsFavorite   bool `json:"is_favorite"`
 }
 
 type dueDate struct {

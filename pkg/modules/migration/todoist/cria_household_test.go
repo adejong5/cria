@@ -95,6 +95,7 @@ func TestCriaShared(t *testing.T) {
 	require.NoError(t, answer.criaBefore(&user.User{ID: 7}))
 
 	assert.Equal(t, []string{"new", "here", "apart"}, asked, "only shared projects are looked up")
+	assert.Equal(t, 3, answer.cria.counts.shared, "and counted for the log, however each says it is shared")
 
 	// What upstream still converts: nothing of the project that is here.
 	require.Len(t, answer.Projects, 3)
@@ -248,6 +249,7 @@ func TestCriaSharedTwice(t *testing.T) {
 	_, err := convertTodoistToVikunja(answer, map[string]*doneItem{}, nil, "")
 	require.NoError(t, err)
 	require.Len(t, answer.cria.plan.New, 1, "one project to remember")
+	assert.Equal(t, 1, answer.cria.counts.shared, "and one counted")
 	assert.Len(t, answer.cria.plan.New[0].Tasks, 1)
 
 	// The project is here: the reminder is this import's to read.
