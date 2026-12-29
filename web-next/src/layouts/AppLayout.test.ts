@@ -9,6 +9,7 @@ import {resetSession, startSession} from '@/auth/session'
 import {makeToken} from '@/auth/testToken'
 import {TOKEN_KEY} from '@/auth/token'
 import AppLayout from '@/layouts/AppLayout.vue'
+import {rereadSidebarWidth, SIDEBAR_DEFAULT, SIDEBAR_KEY, SIDEBAR_MIN, SIDEBAR_STEP} from '@/layouts/sidebarWidth'
 import {setNow} from '@/tasks/now'
 import {server, taskList, type World} from '@/tasks/testServer'
 
@@ -307,5 +308,48 @@ describe('asking from every screen', () => {
 		await flushPromises()
 		await press('a')
 		expect(asked(wrapper)[0]!.find('[data-ask="reply"]').exists()).toBe(false)
+	})
+})
+
+describe('the sidebar\'s edge', () => {
+	const sidebarWidth = (wrapper: ReturnType<typeof mount>) => (wrapper.find('nav#sidebar').element as HTMLElement).style.width
+
+	it('makes the sidebar as wide as it is dragged, and keeps that when it is let go', async () => {
+		rereadSidebarWidth()
+		const {wrapper} = await open('/today')
+		const edge = wrapper.find('[data-sidebar-edge]')
+		expect(sidebarWidth(wrapper)).toBe(`${SIDEBAR_DEFAULT}px`)
+		expect(edge.attributes('aria-valuenow')).toBe(String(SIDEBAR_DEFAULT))
+
+		// jsdom lays nothing out: the edge is at 0, so the sidebar starts 240 to its left.
+		await edge.trigger('pointerdown', {button: 0, clientX: 0})
+		await edge.trigger('pointermove', {clientX: 60})
+		expect(sidebarWidth(wrapper)).toBe('300px')
+		expect(localStorage.getItem(SIDEBAR_KEY)).toBeNull()
+
+		await edge.trigger('pointerup')
+		expect(localStorage.getItem(SIDEBAR_KEY)).toBe('300')
+		// Let go, it follows the pointer no more.
+		await edge.trigger('pointermove', {clientX: 200})
+		expect(sidebarWidth(wrapper)).toBe('300px')
+	})
+
+	it('moves with the arrow keys, within its limits, and a double click gives the usual width back', async () => {
+		rereadSidebarWidth()
+		const {wrapper} = await open('/today')
+		const edge = wrapper.find('[data-sidebar-edge]')
+
+		await edge.trigger('keydown', {key: 'ArrowRight'})
+		expect(sidebarWidth(wrapper)).toBe(`${SIDEBAR_DEFAULT + SIDEBAR_STEP}px`)
+		expect(localStorage.getItem(SIDEBAR_KEY)).toBe(String(SIDEBAR_DEFAULT + SIDEBAR_STEP))
+
+		await edge.trigger('keydown', {key: 'Home'})
+		expect(sidebarWidth(wrapper)).toBe(`${SIDEBAR_MIN}px`)
+		await edge.trigger('keydown', {key: 'ArrowLeft'})
+		expect(sidebarWidth(wrapper)).toBe(`${SIDEBAR_MIN}px`)
+
+		await edge.trigger('dblclick')
+		expect(sidebarWidth(wrapper)).toBe(`${SIDEBAR_DEFAULT}px`)
+		expect(localStorage.getItem(SIDEBAR_KEY)).toBeNull()
 	})
 })

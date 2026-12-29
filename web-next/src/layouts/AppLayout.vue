@@ -9,7 +9,9 @@
 
 		<!-- Wide screens: a sidebar. -->
 		<nav
-			class="hidden w-60 shrink-0 flex-col border-r border-border bg-surface-alt p-3 md:flex"
+			id="sidebar"
+			class="hidden shrink-0 flex-col bg-surface-alt p-3 md:flex"
+			:style="{width: `${sidebar}px`}"
 			aria-label="Main"
 		>
 			<RouterLink
@@ -92,6 +94,32 @@
 				<SignOutButton plain />
 			</div>
 		</nav>
+		<!-- The sidebar's edge: dragged, or moved with the arrow keys, it makes the sidebar wider or narrower. A double click gives it the width it started with. -->
+		<div
+			class="group relative hidden w-px shrink-0 cursor-col-resize touch-none bg-border focus-visible:outline-none md:block"
+			role="separator"
+			aria-orientation="vertical"
+			aria-controls="sidebar"
+			aria-label="Sidebar width"
+			:aria-valuenow="sidebar"
+			:aria-valuemin="SIDEBAR_MIN"
+			:aria-valuemax="SIDEBAR_MAX"
+			tabindex="0"
+			title="Drag to resize. Double-click for the usual width."
+			data-sidebar-edge
+			@pointerdown="startDrag"
+			@pointermove="drag"
+			@pointerup="endDrag"
+			@pointercancel="endDrag"
+			@dblclick="resetSidebar"
+			@keydown="edgeKey"
+		>
+			<!-- Wider than the line it shows, so that it is easy to take hold of. -->
+			<span
+				class="absolute inset-y-0 -left-1 z-10 w-2 group-hover:bg-primary-soft group-focus-visible:bg-primary"
+				:class="dragging ? '!bg-primary' : ''"
+			/>
+		</div>
 
 		<!-- A phone: room under the last thing on the page, so that it can be scrolled out from under the main button: the button, and the same gap above it as below. -->
 		<main
@@ -178,6 +206,7 @@ import {useSession} from '@/auth/session'
 import {CLASSIC_HOME} from '@/router/classic'
 import {provideScreen} from '@/layouts/screen'
 import {useWide} from '@/layouts/wide'
+import {SIDEBAR_MAX, SIDEBAR_MIN, SIDEBAR_STEP, useSidebarWidth} from '@/layouts/sidebarWidth'
 
 
 // The panel's code is loaded when a task is first opened: its editor is
@@ -194,6 +223,58 @@ const askDialog = useTemplateRef('askDialog')
 const {ready: answers} = useAi()
 // The sidebar's lists are made only where the sidebar shows: on a phone they are the Lists screen.
 const wide = useWide()
+
+// The sidebar is as wide as the person dragged its edge, on this device.
+// While it is dragged, the edge keeps the pointer, and the width follows
+// it from where the sidebar starts; it is stored when the pointer lets go.
+const {width: sidebar, show: showSidebar, keep: keepSidebar, reset: resetSidebar} = useSidebarWidth()
+const dragging = ref(false)
+let sidebarLeft = 0
+
+function startDrag(event: PointerEvent): void {
+	if (event.button !== 0) {
+		return
+	}
+	const edge = event.currentTarget as HTMLElement
+	sidebarLeft = edge.getBoundingClientRect().left - sidebar.value
+	try {
+		edge.setPointerCapture(event.pointerId)
+	} catch {
+		// The pointer is gone already: the edge follows it while it is over the edge.
+	}
+	dragging.value = true
+	// No text is selected on the way.
+	event.preventDefault()
+}
+
+function drag(event: PointerEvent): void {
+	if (dragging.value) {
+		showSidebar(event.clientX - sidebarLeft)
+	}
+}
+
+function endDrag(): void {
+	if (dragging.value) {
+		dragging.value = false
+		keepSidebar()
+	}
+}
+
+function edgeKey(event: KeyboardEvent): void {
+	const to = {
+		ArrowLeft: sidebar.value - SIDEBAR_STEP,
+		ArrowRight: sidebar.value + SIDEBAR_STEP,
+		Home: SIDEBAR_MIN,
+		End: SIDEBAR_MAX,
+	}[event.key]
+	if (to !== undefined) {
+		event.preventDefault()
+		keepSidebar(to)
+	} else if (event.key === 'Enter') {
+		event.preventDefault()
+		resetSidebar()
+	}
+}
 
 // A task has an address of its own (/tasks/12) and is shown as a panel
 // beside the screen it was opened from: that screen stays where it is,
