@@ -333,7 +333,7 @@ func (s *sync) criaRestCompleted(headers map[string]string, count *int64, have m
 	if err != nil {
 		return rest, err
 	}
-	log.Infof("[Cria import] %s: the account's own list had %d completions on %d pages, the last of them %d entries on; %d more completed tasks from it, %d of them told whole by it and the others asked for one by one; passed over %d of projects that are here, %d of deleted projects, %d of projects the answer has not, %d that Todoist no longer has",
+	log.Infof("[Cria import] %s: the account's own list had %d completions on %d pages, the last of them on page %d; %d more completed tasks from it, %d of them told whole by it and the others asked for one by one; passed over %d of projects that are here, %d of deleted projects, %d of projects the answer has not, %d that Todoist no longer has",
 		criaSource, entries, pages, last, rest.added, rest.told, rest.unasked, rest.deleted, rest.homeless, rest.gone)
 	return rest, nil
 }
@@ -355,8 +355,8 @@ func (s *sync) criaRestCompleted(headers map[string]string, count *int64, have m
 // It fails for a list that has no end: one that answers with the same
 // full page twice, names a cursor twice, or has more than criaEntriesMost
 // entries. It returns how many pages it asked for, how many entries they
-// had, and how many entries were passed over for the last page that had
-// any: a list that was cut short shows in that.
+// had, and which of the pages was the last that had any: a list that was
+// cut short shows in that.
 func (s *sync) criaRestPages(headers map[string]string, each func(page *criaRestPage) error) (pages, entries, last int, err error) {
 	before, cursor := "", ""
 	cursors := criaCursors{}
@@ -381,6 +381,9 @@ func (s *sync) criaRestPages(headers map[string]string, each func(page *criaRest
 			// One empty page is not the end, a run of them is.
 			empty++
 			if page.NextCursor == "" && empty >= criaEmptyPages {
+				// Said by itself: if Todoist ever leaves more than this out
+				// in one stretch, the list was cut short here.
+				log.Infof("[Cria import] %s: the account's own list of completions was taken to have ended after %d empty pages in a row; the last page with entries was page %d of the %d asked for", criaSource, empty, last, pages)
 				return pages, entries, last, nil
 			}
 		} else {
@@ -395,7 +398,7 @@ func (s *sync) criaRestPages(headers map[string]string, each func(page *criaRest
 				}
 				return pages, entries, last, fmt.Errorf("reading the account's own completed tasks: todoist answered with the same page twice")
 			}
-			before, empty, last = mark, 0, offset
+			before, empty, last = mark, 0, pages
 			entries += len(page.Items)
 			if err := each(page); err != nil {
 				return pages, entries, last, err

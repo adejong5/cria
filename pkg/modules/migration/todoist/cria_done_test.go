@@ -456,7 +456,7 @@ func TestCriaRestCompleted(t *testing.T) {
 		assert.Equal(t, []string{"a", "b", "c", "d", "e", "f", "g", "h"}, read, "every completion, once")
 		assert.Equal(t, 8, entries)
 		assert.Equal(t, len(asked), pages)
-		assert.Equal(t, 2800, last, "where the last page with entries began")
+		assert.Equal(t, 15, last, "the last page with entries")
 		// 15 pages to the last entry, and ten empty ones after it.
 		assert.Len(t, asked, 15+criaEmptyPages)
 		assert.Equal(t, []string{"0", "200", "400", "600"}, asked[:4], "a whole page further each time, however many entries a page had")
@@ -475,10 +475,10 @@ func TestCriaRestCompleted(t *testing.T) {
 			}
 		})
 		count := int64(0)
-		held := map[string]bool{"a": false}
+		held := map[string]bool{}
 		_, err := (&sync{}).criaRestCompleted(criaToken, &count, held, nil)
 		require.NoError(t, err)
-		assert.True(t, held["a"])
+		assert.True(t, held["a"], "the task of the second page was read")
 	})
 
 	t.Run("fails when Todoist names a cursor twice", func(t *testing.T) {
