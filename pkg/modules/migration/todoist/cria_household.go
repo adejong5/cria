@@ -69,6 +69,8 @@ type criaSync struct {
 	completed int
 	// How long the import has waited for Todoist to take requests again (criaGetJSON).
 	waited time.Duration
+	// The completed tasks that came from Todoist's lists of them, by id.
+	fromLists map[string]bool
 }
 
 // criaCollaborator is someone the account shares a project with.
@@ -131,14 +133,17 @@ var criaProjectsHere = func(todoistIDs []string, u *user.User, me string) (here 
 	return imported.SharedProjectsFor(s, criaSource, todoistIDs, u.ID, me)
 }
 
-// criaBefore runs when everything is fetched from Todoist and nothing is
-// converted yet. It takes the shared projects that are here already out of
-// what upstream will create, with all that belongs to them, and keeps the
-// importing person's side of their tasks for criaAfter. And it gives
+// criaBefore runs when upstream has fetched all it does from Todoist and
+// nothing is converted yet. It takes the shared projects that are here
+// already out of what upstream will create, with all that belongs to them,
+// and keeps the importing person's side of their tasks for criaAfter. Then
+// it reads what Todoist gives for one completed task at a time
+// (criaOneByOne), of the projects that are left: headers are what Todoist
+// is asked with, and count is the import's count of items. And it gives
 // upstream a label for every label name on a task that is not one of the
 // person's own: Todoist lists only personal labels, and a task of a shared
 // project also carries the names of other people's.
-func (s *sync) criaBefore(u *user.User) error {
+func (s *sync) criaBefore(u *user.User, headers map[string]string, count *int64) error {
 	c := &criaImport{
 		plan:    &imported.Import{Source: criaSource},
 		created: map[string]*imported.Project{},
@@ -200,6 +205,10 @@ func (s *sync) criaBefore(u *user.User) error {
 	}
 	if err := c.leaveOut(s, here); err != nil {
 		return fmt.Errorf("leaving out the shared projects that are here: %w", err)
+	}
+	var err error
+	if c.counts.unasked, err = s.criaOneByOne(headers, count, listed, here); err != nil {
+		return err
 	}
 	s.criaOwnReminders(c.plan.Me)
 	if err := c.takeReminders(s); err != nil {
@@ -371,8 +380,8 @@ func (s *sync) criaAfter(u *user.User) func(tx *xorm.Session) error {
 	}
 	return func(tx *xorm.Session) error {
 		counts := s.cria.counts
-		log.Infof("[Cria import] %s, user %d: read %d completed tasks, %d shared projects, %d tasks due at a time, %d repeat rules and %d repeats it has no rule for, %d reminders and %d it has nothing for",
-			criaSource, u.ID, s.completed, counts.shared, counts.timed, counts.rules, counts.unread, counts.reminders, counts.lost)
+		log.Infof("[Cria import] %s, user %d: read %d completed tasks and passed over %d of shared projects that are here, %d shared projects, %d tasks due at a time, %d repeat rules and %d repeats it has no rule for, %d reminders and %d it has nothing for",
+			criaSource, u.ID, s.completed, counts.unasked, counts.shared, counts.timed, counts.rules, counts.unread, counts.reminders, counts.lost)
 		_, err := s.cria.plan.Finish(tx, u.ID)
 		return err
 	}

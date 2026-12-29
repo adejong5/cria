@@ -45,6 +45,9 @@ import (
 // what it read of dates.
 type criaCounts struct {
 	shared, timed, rules, unread, reminders, lost int
+	// Completed tasks that only the account's own list has, of shared
+	// projects that are here: not asked for, and not brought.
+	unasked int
 }
 
 // criaZone is the zone the account's times without a zone are in: the one

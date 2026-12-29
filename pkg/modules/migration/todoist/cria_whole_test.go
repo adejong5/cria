@@ -19,14 +19,12 @@ package todoist
 import (
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
-	"code.vikunja.io/api/pkg/config"
 	"code.vikunja.io/api/pkg/db"
 	"code.vikunja.io/api/pkg/events"
 	"code.vikunja.io/api/pkg/files"
@@ -58,6 +56,13 @@ type criaAccount struct {
 	open      []map[string]any
 	completed map[int][]map[string]any
 	own       []string
+	// Completed tasks the documented list leaves out, by their id: checked,
+	// with no time they were completed at. Only the account's own list has them.
+	rest map[string]map[string]any
+	// The account's own list of completions, newest first.
+	entries []map[string]any
+	// The comments of its completed tasks, by the task.
+	comments map[string][]map[string]any
 }
 
 // criaHousehold is two accounts that share `shared` projects, with as many
@@ -77,8 +82,16 @@ func criaHousehold(shared, sharedDone, ownDone int) (accounts map[string]*criaAc
 		}
 	}
 	for _, id := range []string{"u1", "u2"} {
-		a := &criaAccount{id: id, completed: map[int][]map[string]any{}, own: []string{"own-" + id}}
+		a := &criaAccount{id: id, completed: map[int][]map[string]any{}, own: []string{"own-" + id}, rest: map[string]map[string]any{}, comments: map[string][]map[string]any{}}
+		entry := func(task string, day int) {
+			a.entries = append(a.entries, map[string]any{"id": "e" + strconv.Itoa(len(a.entries)), "task_id": task, "completed_at": now.Add(-time.Duration(day) * 24 * time.Hour).Format(time.RFC3339)})
+		}
+		// A task Todoist no longer has.
+		entry("gone-"+id, 0)
 		for n, project := range append(append([]string{}, sharedIDs...), a.own...) {
+			// It repeats: done twice before, and open.
+			entry("open-"+project, 7)
+			entry("open-"+project, 14)
 			a.open = append(a.open, map[string]any{
 				"id": "open-" + project, "project_id": project, "content": "Open in " + project, "responsible_uid": []string{"u1", "u2"}[n%2],
 				"due": map[string]any{"date": now.Add(48 * time.Hour).Format(time.DateOnly), "string": "every week", "lang": "en", "is_recurring": true},
@@ -88,6 +101,17 @@ func criaHousehold(shared, sharedDone, ownDone int) (accounts map[string]*criaAc
 		for n := range sharedDone {
 			day, task := done("sd"+strconv.Itoa(n), sharedIDs[n%shared], n, []string{"u1", "u2"}[n%2])
 			a.completed[day] = append(a.completed[day], task)
+			if task["completed_by_uid"] == id {
+				entry(task["id"].(string), day)
+			}
+			// Every tenth has two comments.
+			if n%10 == 0 {
+				task["note_count"] = 2
+				a.comments[task["id"].(string)] = []map[string]any{
+					{"id": "c1-" + task["id"].(string), "item_id": task["id"], "content": "First", "posted_at": now.Format(time.RFC3339), "posted_uid": "u1"},
+					{"id": "c2-" + task["id"].(string), "item_id": task["id"], "content": "Second", "posted_at": now.Format(time.RFC3339), "posted_uid": "u2"},
+				}
+			}
 		}
 		for n := range ownDone {
 			day, task := done(id+"-d"+strconv.Itoa(n), a.own[0], n, id)
@@ -96,6 +120,19 @@ func criaHousehold(shared, sharedDone, ownDone int) (accounts map[string]*criaAc
 				task["parent_id"] = id + "-d" + strconv.Itoa(n-1)
 			}
 			a.completed[day] = append(a.completed[day], task)
+			entry(task["id"].(string), day)
+			// And for every fifth, one that only the account's own list has.
+			if n%5 == 0 {
+				rest := id + "-r" + strconv.Itoa(n)
+				a.rest[rest] = map[string]any{"id": rest, "project_id": a.own[0], "content": "Done " + rest, "checked": true, "completed_at": nil}
+				entry(rest, day)
+			}
+		}
+		// And one of a shared project. The first import brings it. The
+		// second, for which the project is here, doesn't ask for it.
+		if shared > 0 {
+			a.rest["shared-r"] = map[string]any{"id": "shared-r", "project_id": sharedIDs[0], "content": "Done shared-r", "checked": true, "completed_at": nil}
+			a.entries = append(a.entries, map[string]any{"id": "e-shared-r", "task_id": "shared-r", "project_id": sharedIDs[0], "completed_at": now.Format(time.RFC3339)})
 		}
 		accounts[id] = a
 	}
@@ -104,15 +141,13 @@ func criaHousehold(shared, sharedDone, ownDone int) (accounts map[string]*criaAc
 
 // criaServe is a Todoist with those accounts: the code a person signs in
 // with is their account's id, and so is their token.
-func criaServe(t *testing.T, accounts map[string]*criaAccount, sharedIDs []string) (requests *int) {
+func criaServe(t *testing.T, accounts map[string]*criaAccount, sharedIDs []string) (requests, fetched, commentsOf *int) {
 	t.Helper()
-	allowed := config.OutgoingRequestsAllowNonRoutableIPs.GetBool()
-	config.OutgoingRequestsAllowNonRoutableIPs.Set("true")
-	requests = new(int)
+	requests, fetched, commentsOf = new(int), new(int), new(int)
 	write := func(w http.ResponseWriter, body any) {
 		assert.NoError(t, json.NewEncoder(w).Encode(body))
 	}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	at := criaAnswers(t, func(w http.ResponseWriter, r *http.Request) {
 		*requests++
 		if r.URL.Path == "/oauth/access_token" {
 			write(w, map[string]string{"access_token": r.FormValue("code")})
@@ -167,18 +202,28 @@ func criaServe(t *testing.T, accounts map[string]*criaAccount, sharedIDs []strin
 			write(w, page)
 		case "/api/v1/projects/archived":
 			write(w, map[string]any{"results": []any{}})
+		case "/api/v1/tasks/completed":
+			from, err := strconv.Atoi(r.URL.Query().Get("offset"))
+			assert.NoError(t, err)
+			write(w, map[string]any{"items": account.entries[min(from, len(account.entries)):min(from+200, len(account.entries))]})
+		case "/api/v1/comments":
+			*commentsOf++
+			write(w, map[string]any{"results": account.comments[r.URL.Query().Get("task_id")]})
 		default:
-			w.WriteHeader(http.StatusNotFound)
+			// A task by itself: only those the lists don't have whole are asked for.
+			task, has := account.rest[strings.TrimPrefix(r.URL.Path, "/api/v1/tasks/")]
+			if !has {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			*fetched++
+			write(w, task)
 		}
-	}))
-	token, api := oauthTokenURL, apiPrefix
-	oauthTokenURL, apiPrefix = srv.URL+"/oauth/access_token", srv.URL+"/api/v1/"
-	t.Cleanup(func() {
-		srv.Close()
-		oauthTokenURL, apiPrefix = token, api
-		config.OutgoingRequestsAllowNonRoutableIPs.Set(allowed)
 	})
-	return requests
+	token := oauthTokenURL
+	oauthTokenURL = at + "/oauth/access_token"
+	t.Cleanup(func() { oauthTokenURL = token })
+	return requests, fetched, commentsOf
 }
 
 func TestCriaWholeImport(t *testing.T) {
@@ -193,7 +238,9 @@ func TestCriaWholeImport(t *testing.T) {
 	db.LoadAndAssertFixtures(t)
 	files.InitTestFileFixtures(t)
 	accounts, sharedIDs := criaHousehold(shared, sharedDone, ownDone)
-	requests := criaServe(t, accounts, sharedIDs)
+	requests, fetched, commentsOf := criaServe(t, accounts, sharedIDs)
+	// Each one's own, without the one of a shared project.
+	rest := len(accounts["u1"].rest) - 1
 
 	count := func(t *testing.T, where string, args ...any) int64 {
 		t.Helper()
@@ -212,8 +259,11 @@ func TestCriaWholeImport(t *testing.T) {
 	}
 
 	// Everything once: the shared projects' tasks from the first import, each one's own from theirs.
-	assert.Equal(t, int64(shared+sharedDone+2*(1+ownDone)), count(t, "1 = 1")-before)
-	assert.Equal(t, int64(sharedDone+2*ownDone), count(t, "done = ? AND title LIKE ?", true, "Done %"), "every completed task, done")
+	assert.Equal(t, int64(shared+sharedDone+1+2*(1+ownDone+rest)), count(t, "1 = 1")-before)
+	assert.Equal(t, int64(sharedDone+1+2*(ownDone+rest)), count(t, "done = ? AND title LIKE ?", true, "Done %"), "every completed task, done")
+	assert.Equal(t, 2*rest+1, *fetched, "only what no list has whole is fetched by itself, and nothing of a shared project that is here")
+	assert.Equal(t, (sharedDone+9)/10, *commentsOf, "the comments of a shared project's tasks are asked for by the import that brings them")
+	assert.Zero(t, count(t, "title LIKE ? AND (done_at IS NULL OR done_at < ?)", "Done %", time.Date(2000, time.January, 1, 0, 0, 0, 0, time.UTC)), "each with when it was done")
 	assert.Equal(t, int64(shared+2), count(t, "done = ? AND title LIKE ?", false, "Open in %"), "every open task, open")
 	assert.Zero(t, count(t, "done = ? AND title LIKE ?", true, "Open in %"))
 	assert.Zero(t, count(t, "done = ? AND title LIKE ?", false, "Done %"))
@@ -223,6 +273,9 @@ func TestCriaWholeImport(t *testing.T) {
 	lists, err := s.Where("title LIKE ?", "Shared %").Count(&models.Project{})
 	require.NoError(t, err)
 	assert.Equal(t, int64(shared), lists, "each shared project once")
+	comments, err := s.Where("comment LIKE ? OR comment LIKE ?", "%First%", "%Second%").Count(&models.TaskComment{})
+	require.NoError(t, err)
+	assert.Equal(t, int64(2*((sharedDone+9)/10)), comments, "the comments of completed tasks, once")
 	shares, err := s.Where("user_id = ?", 2).Count(&models.ProjectUser{})
 	require.NoError(t, err)
 	assert.GreaterOrEqual(t, shares, int64(shared), "the second person was let into each")
