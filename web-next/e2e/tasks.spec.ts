@@ -165,7 +165,7 @@ test('checking off a task far down a long list leaves the page where it is', asy
 	expect(Math.abs(await main.evaluate(part => part.scrollTop) - before)).toBeLessThanOrEqual(Math.ceil(height))
 })
 
-test('the box that adds a task has the full width on a phone, and shares its row on a computer', async ({page}) => {
+test('the box that adds a task has the microphone in it, and the full width where there is little room', async ({page}) => {
 	// As on a server with a language model and speech-to-text: all the buttons there can be.
 	await page.route('**/api/v2/ai', route => route.fulfill({json: {ready: true, speech: true}}))
 	const person = await newPerson()
@@ -177,37 +177,77 @@ test('the box that adds a task has the full width on a phone, and shares its row
 	const add = form.getByRole('button', {name: 'Add', exact: true})
 	const ai = form.getByRole('button', {name: 'Read it with AI'})
 	const boxOf = async (of: Locator) => (await of.boundingBox())!
-	await expect(mic).toBeVisible()
-	const empty = await boxOf(field)
-	const whole = await boxOf(form)
 
-	if (!isPhone(page)) {
-		await expect(ai).toBeVisible()
-		await field.fill('Call the plumber about the kitchen sink and the bathroom tap and the garden hose tomorrow at 5pm')
-		expect((await boxOf(field)).height).toBe(empty.height)
-		expect((await boxOf(add)).y).toBe(empty.y)
-		expect((await boxOf(mic)).x).toBeGreaterThan(empty.x + empty.width)
+	async function micIsInside() {
+		const box = await boxOf(field)
+		const inside = await boxOf(mic)
+		expect(inside.x).toBeGreaterThan(box.x)
+		expect(inside.x + inside.width).toBeLessThanOrEqual(box.x + box.width)
+		expect(inside.y).toBeGreaterThanOrEqual(box.y)
+		expect(inside.y + inside.height).toBeLessThanOrEqual(box.y + box.height)
+	}
+
+	/** The box alone in its row, and the buttons below it once there is something in it. */
+	async function isStacked() {
+		await expect(mic).toBeVisible()
+		const empty = await boxOf(field)
+		const whole = await boxOf(form)
+		expect(empty.width).toBe(whole.width)
+		expect(whole.height).toBe(empty.height)
+		await expect(add).toBeHidden()
+		await micIsInside()
+
+		await field.fill('Call the plumber about the kitchen sink tomorrow at 5pm')
+		const typed = await boxOf(field)
+		expect(typed.width).toBe(whole.width)
+		expect(typed.height).toBeGreaterThan(empty.height)
+		for (const button of [mic, ai, add]) {
+			expect((await boxOf(button)).height).toBeGreaterThanOrEqual(44)
+		}
+		await micIsInside()
+		expect((await boxOf(ai)).y).toBeGreaterThanOrEqual(typed.y + typed.height)
+		expect((await boxOf(add)).y).toBeGreaterThanOrEqual(typed.y + typed.height)
+
+		await field.press('Enter')
+		await expect(field).toHaveValue('')
+		await expect(add).toBeHidden()
+	}
+
+	if (isPhone(page)) {
+		await isStacked()
 		return
 	}
 
-	// Empty, it is one row: the box, with the microphone in it.
-	expect(empty.width).toBe(whole.width)
-	expect(whole.height).toBe(empty.height)
-	await expect(add).toBeHidden()
-
-	await field.fill('Call the plumber about the kitchen sink tomorrow at 5pm')
-	const typed = await boxOf(field)
-	expect(typed.width).toBe(whole.width)
-	expect(typed.height).toBeGreaterThan(empty.height)
-	for (const button of [mic, ai, add]) {
-		expect((await boxOf(button)).height).toBeGreaterThanOrEqual(44)
+	// A computer: one row, and a long line wraps clear of the microphone.
+	await expect(mic).toBeVisible()
+	const empty = await boxOf(field)
+	await field.fill('Call the plumber about the kitchen sink and the bathroom tap and the garden hose tomorrow at 5pm')
+	const long = await boxOf(field)
+	expect(long.height).toBeGreaterThan(empty.height)
+	expect(await field.evaluate(box => box.scrollWidth - box.clientWidth)).toBe(0)
+	for (const button of [ai, add]) {
+		const at = await boxOf(button)
+		expect(at.x).toBeGreaterThan(long.x + long.width)
+		expect(at.y + at.height).toBe(long.y + long.height)
 	}
-	const inside = await boxOf(mic)
-	expect(inside.x + inside.width).toBeLessThanOrEqual(typed.x + typed.width)
-	expect(inside.y + inside.height).toBeLessThanOrEqual(typed.y + typed.height)
-	expect((await boxOf(add)).y).toBeGreaterThanOrEqual(typed.y + typed.height)
+	await micIsInside()
 
-	await field.press('Enter')
-	await expect(field).toHaveValue('')
-	await expect(add).toBeHidden()
+	// The calendar's day is a narrow column there.
+	await page.getByRole('link', {name: 'Calendar'}).click()
+	await expect(page.getByRole('heading', {level: 1, name: 'Calendar'})).toBeVisible()
+	await isStacked()
+})
+
+test('lines pasted into the add bar become one, with the cursor after them', async ({page, context}) => {
+	await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+	const person = await newPerson()
+	await signIn(page, person)
+
+	const field = page.locator('main form').getByRole('textbox')
+	await field.fill('Milk and eggs')
+	await field.evaluate((box: HTMLTextAreaElement) => box.setSelectionRange(5, 5))
+	await page.evaluate(() => navigator.clipboard.writeText('bread\nbutter '))
+	await field.press('ControlOrMeta+V')
+	await expect(field).toHaveValue('Milk bread butter and eggs')
+	expect(await field.evaluate((box: HTMLTextAreaElement) => box.selectionStart)).toBe('Milk bread butter '.length)
 })

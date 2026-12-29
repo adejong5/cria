@@ -92,11 +92,18 @@ describe('the quick-add line', () => {
 		const field = wrapper.find('textarea')
 		expect((field.element as HTMLTextAreaElement).value).toBe('Milk and eggs')
 
+		// Pasted into the middle. Where the cursor is then, tasks.spec.ts says: it takes a browser.
+		const box = field.element as HTMLTextAreaElement
+		box.setSelectionRange(5, 5)
+		box.dispatchEvent(new InputEvent('beforeinput', {inputType: 'insertFromPaste', data: 'bread\nbutter ', cancelable: true}))
+		await flushPromises()
+		expect(box.value).toBe('Milk bread butter and eggs')
+
 		const enter = new InputEvent('beforeinput', {inputType: 'insertLineBreak', cancelable: true})
 		field.element.dispatchEvent(enter)
 		await flushPromises()
 		expect(enter.defaultPrevented).toBe(true)
-		expect(sent).toEqual([{method: 'POST', path: '/projects/2/tasks', body: {title: 'Milk and eggs'}}])
+		expect(sent).toEqual([{method: 'POST', path: '/projects/2/tasks', body: {title: 'Milk bread butter and eggs'}}])
 	})
 
 	it('saves a date alone as a day, without a time', async () => {

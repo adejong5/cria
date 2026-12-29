@@ -1,19 +1,19 @@
 <template>
 	<form
-		class="flex flex-col gap-1.5"
+		class="@container flex flex-col gap-1.5"
 		@submit.prevent="submit"
 	>
-		<!-- A phone: the box has the full width, with the microphone in it, and what is done with the line is a row below, once there is one. -->
-		<div class="flex flex-wrap items-center justify-end gap-2 md:flex-nowrap">
-			<div class="relative flex min-w-0 basis-full items-center gap-2 md:flex-1">
-				<!-- One line of text: on a phone a long one wraps, on a computer it scrolls sideways. -->
+		<!-- The microphone is in the box. Where there is little room (a phone, the calendar's day) the box has the full width, and what is done with the line is a row below, once there is one. -->
+		<div class="flex flex-wrap items-end justify-end gap-2 @md:flex-nowrap">
+			<div class="relative flex min-w-0 basis-full @md:flex-1">
+				<!-- One line of text, which wraps when it is long: scrolled sideways it would run under the microphone. -->
 				<textarea
 					:id="id"
 					ref="field"
 					v-model="line"
 					rows="1"
-					class="field-sizing-content max-h-23 min-h-tap min-w-0 flex-1 resize-none rounded-card border border-border-strong bg-surface px-3 py-2.25 placeholder:text-muted placeholder-shown:overflow-hidden placeholder-shown:whitespace-nowrap focus-visible:outline-2 focus-visible:outline-primary-text md:h-tap md:overflow-hidden md:whitespace-pre"
-					:class="{'max-md:pr-12': micShows}"
+					class="field-sizing-content max-h-23 min-h-tap min-w-0 flex-1 resize-none rounded-card border border-border-strong bg-surface py-2.25 pl-3 placeholder:overflow-hidden placeholder:whitespace-nowrap placeholder:text-muted focus-visible:outline-2 focus-visible:outline-primary-text"
+					:class="micShows ? 'pr-12' : 'pr-3'"
 					:placeholder="label"
 					:aria-label="label"
 					:aria-describedby="describedBy"
@@ -25,8 +25,8 @@
 				/>
 				<MicButton
 					v-if="micShows"
-					class="max-md:absolute max-md:right-0 max-md:bottom-0 max-md:px-3"
-					:class="{'max-md:border-transparent max-md:bg-transparent': !listening}"
+					class="absolute right-0 bottom-0 px-3!"
+					:class="{'border-transparent! bg-transparent!': !listening}"
 					:listening="listening"
 					:writing="writing"
 					:disabled="busy && !writing"
@@ -36,7 +36,7 @@
 			<!-- Where the server has a language model: it reads the line, said the way anyone would say it. -->
 			<CButton
 				v-if="aiReady && !preview"
-				:class="{'max-md:hidden': !line.trim()}"
+				:class="{'@max-md:hidden': !line.trim()}"
 				:busy="asking"
 				:disabled="!line.trim() || busy || listening"
 				aria-label="Read it with AI"
@@ -47,7 +47,7 @@
 				AI
 			</CButton>
 			<CButton
-				:class="{'max-md:hidden': !line.trim()}"
+				:class="{'@max-md:hidden': !line.trim()}"
 				look="primary"
 				type="submit"
 				:busy="busy && !asking && !writing"
@@ -418,14 +418,18 @@ function takeBack(chip: Chip): void {
 
 const wordsOf = (text: string) => text.toLowerCase().split(/\s+/).filter(Boolean)
 
+// The box can hold several lines, a task's title is one: they follow each other.
+const BREAK = /[\r\n]/
+const onOneLine = (text: string) => text.replace(/\s*[\r\n]+\s*/g, ' ')
+watch(line, now => {
+	if (BREAK.test(now)) {
+		line.value = onOneLine(now)
+	}
+})
+
 // What was taken back is taken back for those words: when they are gone
 // from the line (it was cleared, or typed over), the next ones are read anew.
 watch(line, now => {
-	// The box can hold several lines, a task's title is one: pasted lines follow each other.
-	if (/[\r\n]/.test(now)) {
-		line.value = now.replace(/\s*[\r\n]+\s*/g, ' ')
-		return
-	}
 	// A line that is cleared is a new line: what the model read was of the old one.
 	if (preview.value && !now.trim()) {
 		preview.value = null
@@ -515,13 +519,19 @@ const micShows = computed(() => canSay.value && !preview.value)
 /**
  * Enter adds the task. Asked of the input and not of the key: a phone's
  * keyboard may name no key, and the Enter that picks a word while
- * composing one breaks no line.
+ * composing one breaks no line. Pasted lines are joined here, which
+ * leaves the cursor after them.
  */
 function onBeforeInput(event: Event): void {
-	const {inputType} = event as InputEvent
+	const {inputType, data} = event as InputEvent
 	if (inputType === 'insertLineBreak' || inputType === 'insertParagraph') {
 		event.preventDefault()
 		void submit()
+	} else if (inputType === 'insertFromPaste' && data && BREAK.test(data)) {
+		event.preventDefault()
+		const box = event.target as HTMLTextAreaElement
+		box.setRangeText(onOneLine(data), box.selectionStart, box.selectionEnd, 'end')
+		line.value = box.value
 	}
 }
 
