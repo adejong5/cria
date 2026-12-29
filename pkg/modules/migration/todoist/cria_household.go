@@ -69,10 +69,6 @@ type criaSync struct {
 	completed int
 	// How long the import has waited for Todoist to take requests again (criaGetJSON).
 	waited time.Duration
-	// What criaCompleted was given, for criaOneByOne: the headers Todoist
-	// is asked with, and the import's count of items.
-	ask   map[string]string
-	count *int64
 	// The completed tasks that came from Todoist's lists of them, by id.
 	fromLists map[string]bool
 }
@@ -142,11 +138,12 @@ var criaProjectsHere = func(todoistIDs []string, u *user.User, me string) (here 
 // already out of what upstream will create, with all that belongs to them,
 // and keeps the importing person's side of their tasks for criaAfter. Then
 // it reads what Todoist gives for one completed task at a time
-// (criaOneByOne), of the projects that are left. And it gives
+// (criaOneByOne), of the projects that are left: headers are what Todoist
+// is asked with, and count is the import's count of items. And it gives
 // upstream a label for every label name on a task that is not one of the
 // person's own: Todoist lists only personal labels, and a task of a shared
 // project also carries the names of other people's.
-func (s *sync) criaBefore(u *user.User) error {
+func (s *sync) criaBefore(u *user.User, headers map[string]string, count *int64) error {
 	c := &criaImport{
 		plan:    &imported.Import{Source: criaSource},
 		created: map[string]*imported.Project{},
@@ -210,7 +207,7 @@ func (s *sync) criaBefore(u *user.User) error {
 		return fmt.Errorf("leaving out the shared projects that are here: %w", err)
 	}
 	var err error
-	if c.counts.unasked, err = s.criaOneByOne(listed, here); err != nil {
+	if c.counts.unasked, err = s.criaOneByOne(headers, count, listed, here); err != nil {
 		return err
 	}
 	s.criaOwnReminders(c.plan.Me)

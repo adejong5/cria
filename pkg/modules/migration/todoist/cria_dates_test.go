@@ -69,12 +69,13 @@ const criaDatedAnswer = `{
 }`
 
 func TestCriaDates(t *testing.T) {
+	criaQuiet(t)
 	chicago, err := time.LoadLocation("America/Chicago")
 	require.NoError(t, err)
 
 	answer := &sync{}
 	require.NoError(t, json.Unmarshal([]byte(criaDatedAnswer), answer))
-	require.NoError(t, answer.criaBefore(&user.User{ID: 7, Timezone: "Europe/Berlin"}))
+	require.NoError(t, answer.criaBefore(&user.User{ID: 7, Timezone: "Europe/Berlin"}, criaToken, new(int64)))
 	hierarchy, err := convertTodoistToVikunja(answer, map[string]*doneItem{}, nil, "")
 	require.NoError(t, err)
 	plan := answer.cria.plan
@@ -169,9 +170,10 @@ func TestCriaDates(t *testing.T) {
 // Without a zone from Todoist, the server's: not the importing person's
 // own here, which is private and would be stored with every task.
 func TestCriaZone(t *testing.T) {
+	criaQuiet(t)
 	answer := &sync{}
 	require.NoError(t, json.Unmarshal([]byte(`{"user": {"id": "u1", "tz_info": {"timezone": "Not/AZone"}}}`), answer))
-	require.NoError(t, answer.criaBefore(&user.User{ID: 7, Timezone: "Europe/Berlin"}))
+	require.NoError(t, answer.criaBefore(&user.User{ID: 7, Timezone: "Europe/Berlin"}, criaToken, new(int64)))
 	assert.Equal(t, config.GetTimeZone(), answer.cria.zone)
 
 	answer = &sync{}
@@ -181,6 +183,7 @@ func TestCriaZone(t *testing.T) {
 
 // The next person's reminders of a task that is here are read the same way.
 func TestCriaDatesHere(t *testing.T) {
+	criaQuiet(t)
 	old := criaProjectsHere
 	criaProjectsHere = func([]string, *user.User, string) (map[string]int64, map[string]bool, error) {
 		return map[string]int64{"p": 42}, nil, nil
@@ -197,7 +200,7 @@ func TestCriaDatesHere(t *testing.T) {
 			{"id": "r2", "item_id": "i", "type": "location"}
 		]
 	}`), answer))
-	require.NoError(t, answer.criaBefore(&user.User{ID: 7}))
+	require.NoError(t, answer.criaBefore(&user.User{ID: 7}, criaToken, new(int64)))
 
 	chicago, err := time.LoadLocation("America/Chicago")
 	require.NoError(t, err)

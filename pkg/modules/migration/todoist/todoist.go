@@ -883,8 +883,8 @@ func (m *Migration) Migrate(u *user.User) (err error) {
 	log.Debugf("[Todoist Migration] Got all todoist user data for user %d", u.ID)
 	log.Debugf("[Todoist Migration] Start converting data for user %d", u.ID)
 
-	// cria: shared projects that are here already are left out.
-	if err = syncResponse.criaBefore(u); err != nil {
+	// cria: shared projects that are here already are left out, and what Todoist gives for one completed task at a time is read.
+	if err = syncResponse.criaBefore(u, bearerHeader, &itemCount); err != nil {
 		return
 	}
 

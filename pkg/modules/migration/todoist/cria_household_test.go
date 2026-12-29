@@ -81,6 +81,7 @@ const criaAnswer = `{
 }`
 
 func TestCriaShared(t *testing.T) {
+	criaQuiet(t)
 	asked := []string(nil)
 	old := criaProjectsHere
 	criaProjectsHere = func(ids []string, u *user.User, me string) (map[string]int64, map[string]bool, error) {
@@ -93,7 +94,7 @@ func TestCriaShared(t *testing.T) {
 
 	answer := &sync{}
 	require.NoError(t, json.Unmarshal([]byte(criaAnswer), answer))
-	require.NoError(t, answer.criaBefore(&user.User{ID: 7}))
+	require.NoError(t, answer.criaBefore(&user.User{ID: 7}, criaToken, new(int64)))
 
 	assert.Equal(t, []string{"new", "here", "apart"}, asked, "only shared projects are looked up")
 	assert.Equal(t, 3, answer.cria.counts.shared, "and counted for the log, however each says it is shared")
@@ -188,6 +189,7 @@ func TestCriaShared(t *testing.T) {
 // A project that is archived in Todoist comes in an answer of its own, with
 // the people it is shared with.
 func TestCriaSharedArchived(t *testing.T) {
+	criaQuiet(t)
 	old := criaProjectsHere
 	criaProjectsHere = func(_ []string, _ *user.User, _ string) (map[string]int64, map[string]bool, error) {
 		return map[string]int64{}, map[string]bool{}, nil
@@ -209,7 +211,7 @@ func TestCriaSharedArchived(t *testing.T) {
 		answer.criaMerge(archived)
 	}
 
-	require.NoError(t, answer.criaBefore(&user.User{ID: 7}))
+	require.NoError(t, answer.criaBefore(&user.User{ID: 7}, criaToken, new(int64)))
 	hierarchy, err := convertTodoistToVikunja(answer, map[string]*doneItem{}, nil, "")
 	require.NoError(t, err)
 	plan := answer.cria.plan
@@ -231,6 +233,7 @@ func TestCriaSharedArchived(t *testing.T) {
 // A task that is among the completed ones and in an archived project's
 // answer as well comes over once, done: the completed tasks are read first.
 func TestCriaTaskTwice(t *testing.T) {
+	criaQuiet(t)
 	answer := &sync{}
 	require.NoError(t, json.Unmarshal([]byte(`{"user": {"id": "u1"},
 		"projects": [{"id": "old", "name": "Old", "is_archived": true}],
@@ -242,7 +245,7 @@ func TestCriaTaskTwice(t *testing.T) {
 		&item{ID: "open", ProjectID: "old", Content: "Open"},
 	)
 
-	require.NoError(t, answer.criaBefore(&user.User{ID: 7}))
+	require.NoError(t, answer.criaBefore(&user.User{ID: 7}, criaToken, new(int64)))
 	require.Len(t, answer.Items, 2)
 	converted, err := convertTodoistToVikunja(answer, map[string]*doneItem{}, nil, "")
 	require.NoError(t, err)
@@ -258,6 +261,7 @@ func TestCriaTaskTwice(t *testing.T) {
 // What Todoist names twice is taken once, and a reminder that can't be read
 // fails the import.
 func TestCriaSharedTwice(t *testing.T) {
+	criaQuiet(t)
 	old := criaProjectsHere
 	here := map[string]int64{}
 	criaProjectsHere = func(_ []string, _ *user.User, _ string) (map[string]int64, map[string]bool, error) {
@@ -273,7 +277,7 @@ func TestCriaSharedTwice(t *testing.T) {
 	answer := &sync{}
 	require.NoError(t, json.Unmarshal([]byte(twice), answer))
 	answer.Reminders = nil
-	require.NoError(t, answer.criaBefore(&user.User{ID: 7}))
+	require.NoError(t, answer.criaBefore(&user.User{ID: 7}, criaToken, new(int64)))
 	_, err := convertTodoistToVikunja(answer, map[string]*doneItem{}, nil, "")
 	require.NoError(t, err)
 	require.Len(t, answer.cria.plan.New, 1, "one project to remember")
@@ -284,13 +288,14 @@ func TestCriaSharedTwice(t *testing.T) {
 	here["p"] = 42
 	answer = &sync{}
 	require.NoError(t, json.Unmarshal([]byte(twice), answer))
-	err = answer.criaBefore(&user.User{ID: 7})
+	err = answer.criaBefore(&user.User{ID: 7}, criaToken, new(int64))
 	require.ErrorContains(t, err, "reminder r")
 }
 
 // Upstream's own conversion, and an import nothing is shared in, go on as
 // before.
 func TestCriaSharedNothing(t *testing.T) {
+	criaQuiet(t)
 	old := criaProjectsHere
 	criaProjectsHere = func(_ []string, _ *user.User, _ string) (map[string]int64, map[string]bool, error) {
 		t.Error("nothing is looked up for an import nothing is shared in")
@@ -300,7 +305,7 @@ func TestCriaSharedNothing(t *testing.T) {
 
 	answer := &sync{}
 	require.NoError(t, json.Unmarshal([]byte(`{"projects": [{"id": "own", "name": "Own"}], "items": [{"id": "i1", "project_id": "own", "content": "Private"}]}`), answer))
-	require.NoError(t, answer.criaBefore(&user.User{ID: 7}))
+	require.NoError(t, answer.criaBefore(&user.User{ID: 7}, criaToken, new(int64)))
 	_, err := convertTodoistToVikunja(answer, map[string]*doneItem{}, nil, "")
 	require.NoError(t, err)
 	assert.Empty(t, answer.cria.plan.New)

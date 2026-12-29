@@ -76,6 +76,24 @@ func criaTodoist(t *testing.T, answer func(w http.ResponseWriter, since, until t
 	return asked
 }
 
+// criaQuiet is a Todoist that has nothing more to give: no completed tasks
+// beyond the answer's, for a test of what is done with the answer.
+func criaQuiet(t *testing.T) {
+	t.Helper()
+	criaAnswers(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"items": []}`))
+	})
+}
+
+func TestCriaBusyInAll(t *testing.T) {
+	set := criaKeyWait.GetInt()
+	t.Cleanup(func() { criaKeyWait.Set(set) })
+	criaKeyWait.Set(0)
+	assert.Equal(t, 30*time.Minute, criaBusyInAll(), "unless set")
+	criaKeyWait.Set(180)
+	assert.Equal(t, 3*time.Hour, criaBusyInAll())
+}
+
 var criaToken = map[string]string{"Authorization": "Bearer token"}
 
 // What the account's answer has: an open task that repeats, and when the account began.
@@ -219,7 +237,7 @@ func TestCriaCompleted(t *testing.T) {
 
 		// Every wait is short enough, and together they are too many.
 		inAll := criaBusyInAll
-		criaBusyInAll = 1500 * time.Millisecond
+		criaBusyInAll = func() time.Duration { return 1500 * time.Millisecond }
 		t.Cleanup(func() { criaBusyInAll = inAll })
 		rest, busy = "1", 2
 		*asked = nil
@@ -291,8 +309,9 @@ func TestCriaRestCompleted(t *testing.T) {
 			}
 		})
 		count := int64(10)
-		answer := &sync{ask: criaToken, count: &count, fromLists: map[string]bool{}}
-		added, unasked, err := answer.criaRestCompleted(map[string]bool{"held": true}, map[string]int64{"shared": 7})
+		answer := &sync{fromLists: map[string]bool{}}
+		held := map[string]bool{"held": true}
+		added, unasked, err := answer.criaRestCompleted(criaToken, &count, held, map[string]int64{"shared": 7})
 		require.NoError(t, err)
 		assert.Equal(t, 2, added)
 		assert.Equal(t, 2, unasked, "of a project that is here: one the list says so of, one the task does")
@@ -304,6 +323,7 @@ func TestCriaRestCompleted(t *testing.T) {
 		assert.True(t, answer.Items[0].DateCompleted.Equal(when), "when the list says, the newest time")
 		assert.True(t, answer.Items[1].DateCompleted.Equal(time.Date(2027, time.February, 3, 4, 5, 6, 0, time.UTC)), "when the task says, where it does")
 		assert.Equal(t, map[string]bool{"left": true, "dated": true}, answer.fromLists)
+		assert.Len(t, held, 8, "every task of the list is held afterwards")
 	})
 
 	t.Run("follows a cursor where Todoist names one", func(t *testing.T) {
@@ -320,19 +340,19 @@ func TestCriaRestCompleted(t *testing.T) {
 			}
 		})
 		count := int64(0)
-		_, _, err := (&sync{ask: criaToken, count: &count}).criaRestCompleted(map[string]bool{"a": true, "b": true, "c": true}, nil)
+		_, _, err := (&sync{}).criaRestCompleted(criaToken, &count, map[string]bool{"a": true, "b": true, "c": true}, nil)
 		require.NoError(t, err)
 		assert.Equal(t, []string{"0 ", " second", " third"}, asked)
 	})
 
-	t.Run("a list that takes neither and isn't a page long is read once", func(t *testing.T) {
+	t.Run("the same short page twice is the end of a list that takes neither", func(t *testing.T) {
 		asked := 0
 		criaAnswers(t, func(w http.ResponseWriter, _ *http.Request) {
 			asked++
 			_, _ = w.Write([]byte(`{"items": [{"id": "e1", "task_id": "a", "completed_at": "2029-01-03T00:00:00Z"}]}`))
 		})
 		count := int64(0)
-		_, _, err := (&sync{ask: criaToken, count: &count}).criaRestCompleted(map[string]bool{"a": true}, nil)
+		_, _, err := (&sync{}).criaRestCompleted(criaToken, &count, map[string]bool{"a": true}, nil)
 		require.NoError(t, err)
 		assert.Equal(t, 2, asked)
 	})
@@ -351,12 +371,12 @@ func TestCriaRestCompleted(t *testing.T) {
 			_, _ = w.Write([]byte(`{"items": [` + strings.Join(entries, ",") + `]}`))
 		})
 		count := int64(0)
-		_, _, err := (&sync{ask: criaToken, count: &count, fromLists: map[string]bool{}}).criaRestCompleted(map[string]bool{}, nil)
+		_, _, err := (&sync{fromLists: map[string]bool{}}).criaRestCompleted(criaToken, &count, map[string]bool{}, nil)
 		require.ErrorContains(t, err, "completed task broken")
 
 		// Whatever is passed over, the same full page comes back.
 		full = true
-		_, _, err = (&sync{ask: criaToken, count: &count}).criaRestCompleted(map[string]bool{"broken": true}, nil)
+		_, _, err = (&sync{}).criaRestCompleted(criaToken, &count, map[string]bool{"broken": true}, nil)
 		require.ErrorContains(t, err, "the same page twice")
 	})
 }
@@ -376,13 +396,12 @@ func TestCriaCompletedComments(t *testing.T) {
 	})
 	count := int64(0)
 	answer := &sync{
-		ask: criaToken, count: &count,
 		Notes: []*note{{ID: "n", ItemID: "open", Content: "Of an open task"}},
 		// The sync answer has an open task's comments: it is not asked for them again.
 		Items:     []*item{{ID: "open", CriaNoteCount: 1}, nil, {ID: "quiet"}, {ID: "talked", CriaNoteCount: 2}},
 		fromLists: map[string]bool{"quiet": true, "talked": true},
 	}
-	require.NoError(t, answer.criaCompletedComments())
+	require.NoError(t, answer.criaCompletedComments(criaToken, &count))
 
 	assert.Equal(t, []string{"talked ", "talked more.here"}, asked, "only of a completed task that says it has comments, every page")
 	assert.Equal(t, int64(2), count)

@@ -25,6 +25,7 @@ import (
 	"strconv"
 	"time"
 
+	"code.vikunja.io/api/pkg/config"
 	"code.vikunja.io/api/pkg/log"
 	"code.vikunja.io/api/pkg/modules/migration"
 )
@@ -63,16 +64,27 @@ var criaTodoistBegan = time.Date(2007, time.January, 1, 0, 0, 0, 0, time.UTC)
 // waited where it doesn't. Where it asks for more than criaBusyMost at
 // once, or the waits of one import come to more than criaBusyInAll, the
 // import fails at once, with that said, and is for another time: an import
-// holds one of the server's workers for as long as it runs. Todoist counts
-// requests by the quarter of an hour, and an account with years of tasks,
-// thousands of them fetched one by one, takes several of those to read:
-// so long it may ask for, and so often.
+// holds the server's one worker for imports for as long as it runs, and
+// nothing stops a wait (Migrate is given nothing to be stopped by).
 const criaBusyTries = 5
 
+// criaKeyWait is the setting for how many minutes in all one import may
+// wait for Todoist. Todoist counts requests by the quarter of an hour, and
+// an account with years of tasks, thousands of them fetched one by one,
+// takes several of those to read: whoever runs the server says whether
+// its imports may wait that long.
+const criaKeyWait = config.Key("cria.todoist.wait")
+
 var (
-	criaBusyWait  = 30 * time.Second
-	criaBusyMost  = 20 * time.Minute
-	criaBusyInAll = 3 * time.Hour
+	criaBusyWait = 30 * time.Second
+	criaBusyMost = 20 * time.Minute
+	// A variable so that a test can make it short.
+	criaBusyInAll = func() time.Duration {
+		if minutes := criaKeyWait.GetInt(); minutes > 0 {
+			return time.Duration(minutes) * time.Minute
+		}
+		return 30 * time.Minute
+	}
 )
 
 type criaCompletedPage struct {
@@ -94,9 +106,9 @@ type criaCompletedPage struct {
 // What Todoist gives for one task at a time, the tasks that list leaves out
 // and the comments of completed tasks, is read later, by criaOneByOne: when
 // it is known which shared projects are here, whose tasks are not asked
-// for. headers and count are kept for it.
+// for.
 func (s *sync) criaCompleted(headers map[string]string, count *int64) (read bool, err error) {
-	s.ask, s.count, s.fromLists = headers, count, map[string]bool{}
+	s.fromLists = map[string]bool{}
 	have := make(map[string]bool, len(s.Items))
 	for _, i := range s.Items {
 		if i != nil {
@@ -159,18 +171,19 @@ func (s *sync) criaCompleted(headers map[string]string, count *int64) (read bool
 // by id, and here those projects. Nothing is asked for a task of theirs,
 // which this import does not bring: Todoist takes only so many requests in
 // a quarter of an hour. It returns how many completed tasks that were, of
-// those the documented list leaves out. It does nothing for an answer
-// criaCompleted didn't read the completed tasks of.
-func (s *sync) criaOneByOne(held map[string]bool, here map[string]int64) (unasked int, err error) {
-	if s.ask == nil {
-		return 0, nil
+// those the documented list leaves out. headers are what Todoist is asked
+// with, and count is the import's count of items, as for criaCompleted.
+// Every task it looks at is added to held.
+func (s *sync) criaOneByOne(headers map[string]string, count *int64, held map[string]bool, here map[string]int64) (unasked int, err error) {
+	if s.fromLists == nil {
+		s.fromLists = map[string]bool{}
 	}
-	rest, unasked, err := s.criaRestCompleted(held, here)
+	rest, unasked, err := s.criaRestCompleted(headers, count, held, here)
 	if err != nil {
 		return 0, err
 	}
 	s.completed += rest
-	if err := s.criaCompletedComments(); err != nil {
+	if err := s.criaCompletedComments(headers, count); err != nil {
 		return 0, err
 	}
 	return unasked, nil
@@ -187,7 +200,9 @@ func (s *sync) criaOneByOne(held map[string]bool, here map[string]int64) (unaske
 // The list is paged by how many entries to pass over: that is what Todoist
 // takes for it, and it names no cursor. Should it name one, that is
 // followed, as upstream's loop does.
-func (s *sync) criaRestCompleted(have map[string]bool, here map[string]int64) (added, unasked int, err error) {
+//
+// have is written to: every task of the list is in it afterwards.
+func (s *sync) criaRestCompleted(headers map[string]string, count *int64, have map[string]bool, here map[string]int64) (added, unasked int, err error) {
 	gone, before, cursor := 0, "", ""
 	for offset := 0; ; offset += paginationLimit {
 		// Entries are not counted against the limit of an import, tasks are: this ends a list that doesn't.
@@ -201,7 +216,7 @@ func (s *sync) criaRestCompleted(have map[string]bool, here map[string]int64) (a
 			query.Set("offset", strconv.Itoa(offset))
 		}
 		page := &paginatedCompletedTasks{}
-		if err := s.criaGetJSON(apiPrefix+"tasks/completed?"+query.Encode(), s.ask, page); err != nil {
+		if err := s.criaGetJSON(apiPrefix+"tasks/completed?"+query.Encode(), headers, page); err != nil {
 			return 0, 0, fmt.Errorf("reading the account's own completed tasks: %w", err)
 		}
 		entries := criaKeep(page.Items, func(entry *doneItem) bool { return entry.TaskID != "" })
@@ -233,7 +248,7 @@ func (s *sync) criaRestCompleted(have map[string]bool, here map[string]int64) (a
 				continue
 			}
 			i := &item{}
-			err := s.criaGetJSON(apiPrefix+"tasks/"+url.PathEscape(entry.TaskID), s.ask, i)
+			err := s.criaGetJSON(apiPrefix+"tasks/"+url.PathEscape(entry.TaskID), headers, i)
 			var failed *migration.ErrUpstreamRequestFailed
 			if errors.As(err, &failed) && failed.StatusCode == http.StatusNotFound {
 				gone++
@@ -259,8 +274,8 @@ func (s *sync) criaRestCompleted(have map[string]bool, here map[string]int64) (a
 			s.Items = append(s.Items, i)
 			s.fromLists[i.ID] = true
 			added++
-			*s.count++
-			if err := migration.CheckItemCount(*s.count); err != nil {
+			*count++
+			if err := migration.CheckItemCount(*count); err != nil {
 				return 0, 0, err
 			}
 		}
@@ -286,7 +301,7 @@ type criaCommentsPage struct {
 // criaCompleted and criaRestCompleted read, and that are still among the
 // answer's, to its notes: the sync answer has those of open tasks only. A
 // task says how many it has.
-func (s *sync) criaCompletedComments() error {
+func (s *sync) criaCompletedComments(headers map[string]string, count *int64) error {
 	added := 0
 	for _, i := range s.Items {
 		if i == nil || !s.fromLists[i.ID] || i.CriaNoteCount <= 0 {
@@ -295,7 +310,7 @@ func (s *sync) criaCompletedComments() error {
 		query := url.Values{"task_id": []string{i.ID}, "limit": []string{strconv.Itoa(paginationLimit)}}
 		for {
 			page := &criaCommentsPage{}
-			if err := s.criaGetJSON(apiPrefix+"comments?"+query.Encode(), s.ask, page); err != nil {
+			if err := s.criaGetJSON(apiPrefix+"comments?"+query.Encode(), headers, page); err != nil {
 				return fmt.Errorf("reading the comments of completed task %s: %w", i.ID, err)
 			}
 			for _, n := range page.Results {
@@ -306,8 +321,8 @@ func (s *sync) criaCompletedComments() error {
 				n.ItemID = i.ID
 				s.Notes = append(s.Notes, n)
 				added++
-				*s.count++
-				if err := migration.CheckItemCount(*s.count); err != nil {
+				*count++
+				if err := migration.CheckItemCount(*count); err != nil {
 					return err
 				}
 			}
@@ -346,8 +361,8 @@ func (s *sync) criaGetJSON(address string, headers map[string]string, into any) 
 		if seconds, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil && seconds >= 0 {
 			wait = time.Duration(seconds) * time.Second
 		}
-		if wait > criaBusyMost || s.waited+wait > criaBusyInAll {
-			return fmt.Errorf("todoist has too many requests and asks for %s of rest, after %s of it in this import: try the import again later: %w", wait, s.waited, failed)
+		if wait > criaBusyMost || s.waited+wait > criaBusyInAll() {
+			return fmt.Errorf("todoist has too many requests and asks for %s of rest, after %s of it in this import: try the import again later, or let imports wait longer (cria.todoist.wait): %w", wait, s.waited, failed)
 		}
 		s.waited += wait
 		time.Sleep(wait)
