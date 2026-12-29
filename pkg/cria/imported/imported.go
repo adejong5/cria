@@ -372,6 +372,8 @@ type finishing struct {
 	labels map[string]*models.Label
 	// What the import says of each converted task, once asked for.
 	named map[*models.Task]*Task
+	// The tasks this import created in projects that were here.
+	made map[*models.Task]bool
 	// Where the importing person stands with the projects that are here, by
 	// what the service calls each.
 	standings map[string]*standing
@@ -743,12 +745,35 @@ func (f *finishing) createMissing(projectID int64, tasks []*Task, here map[strin
 			made = append(made, named)
 		}
 	}
-	relatedAmong(news, func(other *models.Task) bool { return isNew[other] })
+	// Related to each other, and to what this import created in a project
+	// that was here before this one: a subtask of another shared list,
+	// whose list came first, has its id by now.
+	relatedAmong(news, func(other *models.Task) bool { return isNew[other] || f.made[other] })
 	if err := models.CriaCreateTasksQuietly(f.s, projectID, news, f.importer); err != nil {
 		return 0, err
 	}
-	if err := models.CreateTaskRelationsForImport(f.s, news, f.importer); err != nil {
+	// Upstream relates the tasks of one batch. The earlier ones are in it
+	// by their ids alone: what they are related to is saved.
+	batch := append([]*models.Task(nil), news...)
+	earlier := map[*models.Task]bool{}
+	for _, task := range news {
+		for _, related := range task.RelatedTasks {
+			for _, other := range related {
+				if f.made[other] && !earlier[other] {
+					earlier[other] = true
+					batch = append(batch, &models.Task{ID: other.ID})
+				}
+			}
+		}
+	}
+	if err := models.CreateTaskRelationsForImport(f.s, batch, f.importer); err != nil {
 		return 0, fmt.Errorf("relating them: %w", err)
+	}
+	if f.made == nil {
+		f.made = map[*models.Task]bool{}
+	}
+	for _, task := range news {
+		f.made[task] = true
 	}
 	if err := f.labelNew(news); err != nil {
 		return 0, fmt.Errorf("their labels: %w", err)

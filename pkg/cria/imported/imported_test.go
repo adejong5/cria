@@ -1051,6 +1051,53 @@ func TestSecondImportCreates(t *testing.T) {
 		}
 	})
 
+	// A task of one shared list with its subtask in another, neither brought
+	// before: they are related whichever list comes first. The subtask is in
+	// its own list when that one comes first, and comes with its parent
+	// otherwise.
+	for name, parentFirst := range map[string]bool{"the subtask's list first": false, "the parent's list first": true} {
+		t.Run("a subtask in another list that is here, "+name, func(t *testing.T) {
+			setup(t)
+			plan, created := household()
+			other := &models.ProjectWithTasksAndBuckets{Project: models.Project{Title: "Another"}}
+			plan.New = append(plan.New, &imported.Project{ID: "p2", Members: []string{"a", "b"}, Local: &other.Project})
+			run(t, plan, append(created, other), first)
+			lists := map[string]int64{"p1": plan.New[0].Local.ID, "p2": other.ID}
+
+			below := &models.Task{Title: "In the other list"}
+			above := &models.Task{Title: "Its parent", RelatedTasks: models.RelatedTaskMap{models.RelationKindSubtask: {below}}}
+			parents := &imported.Project{ID: "p1", LocalID: lists["p1"], Tasks: []*imported.Task{{ID: "above", New: above}}}
+			subtasks := &imported.Project{ID: "p2", LocalID: lists["p2"], Tasks: []*imported.Task{{ID: "below", Responsible: "b", New: below}}}
+			next := &imported.Import{Source: "service", Me: "b", Here: []*imported.Project{subtasks, parents}}
+			in := lists["p2"]
+			if parentFirst {
+				next.Here = []*imported.Project{parents, subtasks}
+				in = lists["p1"]
+			}
+			res := add(t, next)
+			assert.Equal(t, 2, res.Created)
+			assert.Zero(t, res.LeftOut)
+
+			s := db.NewReadSession()
+			defer s.Close()
+			saved, err := models.GetTaskByIDSimple(s, below.ID)
+			require.NoError(t, err)
+			assert.Equal(t, in, saved.ProjectID)
+			related, err := s.Where("task_id = ? AND other_task_id = ? AND relation_kind = ?", above.ID, below.ID, models.RelationKindSubtask).Count(&models.TaskRelation{})
+			require.NoError(t, err)
+			assert.Equal(t, int64(1), related)
+			assert.Equal(t, []int64{second}, assignees(t, below.ID), "theirs, wherever it came")
+
+			// And remembered: not again.
+			again := &models.Task{Title: "In the other list"}
+			res = add(t, &imported.Import{Source: "service", Me: "b", Here: []*imported.Project{
+				{ID: "p2", LocalID: lists["p2"], Tasks: []*imported.Task{{ID: "below", New: again}}},
+			}})
+			assert.Zero(t, res.Created)
+			assert.Zero(t, again.ID)
+		})
+	}
+
 	t.Run("once: the next import finds them here", func(t *testing.T) {
 		setup(t)
 		list, _ := imports(t)
