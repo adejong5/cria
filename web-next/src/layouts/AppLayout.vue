@@ -103,7 +103,7 @@
 			aria-label="Sidebar width"
 			:aria-valuenow="sidebar"
 			:aria-valuemin="SIDEBAR_MIN"
-			:aria-valuemax="SIDEBAR_MAX"
+			:aria-valuemax="widest"
 			tabindex="0"
 			title="Drag to resize. Double-click for the usual width."
 			data-sidebar-edge
@@ -227,7 +227,7 @@ const wide = useWide()
 // The sidebar is as wide as the person dragged its edge, on this device.
 // While it is dragged, the edge keeps the pointer, and the width follows
 // it from where the sidebar starts; it is stored when the pointer lets go.
-const {width: sidebar, show: showSidebar, keep: keepSidebar, reset: resetSidebar} = useSidebarWidth()
+const {width: sidebar, most: widest, show: showSidebar, keep: keepSidebar, reset: resetSidebar} = useSidebarWidth()
 const dragging = ref(false)
 let sidebarLeft = 0
 
@@ -261,12 +261,13 @@ function endDrag(): void {
 }
 
 function edgeKey(event: KeyboardEvent): void {
-	const to = {
+	const moves: Partial<Record<string, number>> = {
 		ArrowLeft: sidebar.value - SIDEBAR_STEP,
 		ArrowRight: sidebar.value + SIDEBAR_STEP,
 		Home: SIDEBAR_MIN,
 		End: SIDEBAR_MAX,
-	}[event.key]
+	}
+	const to = moves[event.key]
 	if (to !== undefined) {
 		event.preventDefault()
 		keepSidebar(to)

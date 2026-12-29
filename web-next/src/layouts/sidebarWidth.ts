@@ -1,4 +1,4 @@
-import {readonly, ref} from 'vue'
+import {computed, ref} from 'vue'
 
 /** How wide the sidebar is, in pixels: kept on this device. */
 export const SIDEBAR_KEY = 'cria.sidebar.width'
@@ -11,12 +11,16 @@ export const SIDEBAR_MAX = 480
 /** One press of an arrow key. */
 export const SIDEBAR_STEP = 16
 
-/** A width the sidebar can have: a whole number within its limits, and never more than half the window. */
-export function fitSidebar(width: number, windowWidth = window.innerWidth): number {
+/** The widest the sidebar gets in a window that wide: never more than half of it, and never under its least. */
+export function widestSidebar(windowWidth: number): number {
+	return windowWidth > 0 ? Math.max(SIDEBAR_MIN, Math.min(SIDEBAR_MAX, Math.floor(windowWidth / 2))) : SIDEBAR_MAX
+}
+
+/** A width the sidebar can have: a whole number within its limits, with `most` as the upper one. */
+export function fitSidebar(width: number, most = SIDEBAR_MAX): number {
 	if (!Number.isFinite(width)) {
 		return SIDEBAR_DEFAULT
 	}
-	const most = windowWidth > 0 ? Math.max(SIDEBAR_MIN, Math.min(SIDEBAR_MAX, Math.floor(windowWidth / 2))) : SIDEBAR_MAX
 	return Math.round(Math.min(most, Math.max(SIDEBAR_MIN, width)))
 }
 
@@ -34,44 +38,55 @@ function read(): number {
 	}
 }
 
-const width = ref(read())
+// The width that was asked for stays as it is, whatever the window: a
+// small window shows less of it, and a window made wide again shows it all.
+const wanted = ref(read())
+const windowWidth = ref(window.innerWidth)
+const most = computed(() => widestSidebar(windowWidth.value))
+const width = computed(() => fitSidebar(wanted.value, most.value))
 let listening = false
 
 /**
- * The sidebar's width, and ways to change it. `show` is for while it is
- * dragged: nothing is stored until `keep`. Other tabs follow what is kept.
+ * The sidebar's width with the widest it can be in this window, and ways
+ * to change it. `show` is for while it is dragged: nothing is stored until
+ * `keep`. Other tabs follow what is kept.
  */
 export function useSidebarWidth() {
 	if (!listening) {
 		listening = true
 		window.addEventListener('storage', event => {
 			if (event.key === SIDEBAR_KEY) {
-				width.value = parse(event.newValue)
+				wanted.value = parse(event.newValue)
 			}
+		})
+		window.addEventListener('resize', () => {
+			windowWidth.value = window.innerWidth
 		})
 	}
 
 	function show(to: number): void {
-		width.value = fitSidebar(to)
+		// What is asked for by hand is what the window has room for.
+		wanted.value = fitSidebar(to, most.value)
 	}
 
 	function keep(to: number = width.value): void {
 		show(to)
 		try {
-			if (width.value === SIDEBAR_DEFAULT) {
+			if (wanted.value === SIDEBAR_DEFAULT) {
 				localStorage.removeItem(SIDEBAR_KEY)
 			} else {
-				localStorage.setItem(SIDEBAR_KEY, String(width.value))
+				localStorage.setItem(SIDEBAR_KEY, String(wanted.value))
 			}
 		} catch {
 			// Kept for this visit only.
 		}
 	}
 
-	return {width: readonly(width), show, keep, reset: () => keep(SIDEBAR_DEFAULT)}
+	return {width, most, show, keep, reset: () => keep(SIDEBAR_DEFAULT)}
 }
 
-/** For tests: what is stored, read again. */
+/** For tests: what is stored and how wide the window is, read again. */
 export function rereadSidebarWidth(): void {
-	width.value = read()
+	wanted.value = read()
+	windowWidth.value = window.innerWidth
 }

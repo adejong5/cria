@@ -13,7 +13,7 @@ Every task lives in a list. Lists can sit inside other lists, which is how group
 
 In the new app, groups fold open and closed in the sidebar, and the app remembers which are folded on that device.
 
-The sidebar is as wide as you make it: drag its right edge, or move to the edge with <kbd>Tab</kbd> and press the left and right arrow keys. A double click on the edge, or <kbd>Enter</kbd>, gives it its usual width back. The app remembers the width on that device.
+The sidebar is as wide as you make it, up to half the window: drag its right edge, or move to the edge with <kbd>Tab</kbd> and press the left and right arrow keys. A double click on the edge, or <kbd>Enter</kbd>, gives it its usual width back. The app remembers the width on that device.
 
 To move a list, drag it: onto the upper or lower edge of another list to put it before or after that one, onto its middle to put it inside. With a keyboard, open the list's menu (the three dots): it has **Move up**, **Move down**, **Move into** the list above, and **Move out of its group**.
 
