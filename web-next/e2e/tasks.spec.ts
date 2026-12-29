@@ -134,3 +134,31 @@ test('a repeat typed into the add bar is read and saved with the task', async ({
 	// The schedule is a request of its own, after the task is made.
 	await expect.poll(async () => (await criaTaskScheduleRead({client: person.client, path: {task: kept[0]!.id!}})).data.rrule).toBe('FREQ=DAILY;INTERVAL=2')
 })
+
+test('checking off a task far down a long list leaves the page where it is', async ({page}) => {
+	const person = await newPerson()
+	const inbox = await inboxOf(person)
+	for (let n = 0; n < 40; n++) {
+		await newTask(person, inbox, `Task ${String(n).padStart(2, '0')}`)
+	}
+	await signIn(page, person)
+	await page.goto('/inbox')
+	const rows = page.locator('li[data-task]')
+	await expect(rows).toHaveCount(40)
+
+	// The list scrolls in its own part of the page: the page itself has nothing to scroll.
+	const pageAt = () => page.evaluate(() => [window.scrollY, document.documentElement.scrollHeight - document.documentElement.clientHeight])
+	const main = page.locator('#main')
+	const last = rows.nth(35)
+	const title = (await last.getByRole('checkbox').getAttribute('aria-label'))!.replace('Done: ', '')
+	await last.scrollIntoViewIfNeeded()
+	const before = await main.evaluate(part => part.scrollTop)
+	expect(before).toBeGreaterThan(0)
+	expect(await pageAt()).toEqual([0, 0])
+
+	await saved(page, '/tasks/', () => checkOff(page, title))
+	await expect(rows).toHaveCount(39)
+	expect(await pageAt()).toEqual([0, 0])
+	// A row shorter, so at most a row further up.
+	expect(Math.abs(await main.evaluate(part => part.scrollTop) - before)).toBeLessThan(80)
+})
