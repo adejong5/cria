@@ -42,6 +42,7 @@ func TestCriaTopLevel(t *testing.T) {
 			{"id": "b1", "name": "First, under", "parent_id": "b", "child_order": 1},
 			{"id": "b1a", "name": "Under that", "parent_id": "b1", "child_order": 1},
 			{"id": "lost", "name": "Under one that is not here", "parent_id": "nowhere", "child_order": 4},
+			{"id": "z", "name": "Under the round", "parent_id": "x", "child_order": 2},
 			{"id": "x", "name": "Round", "parent_id": "y", "child_order": 5},
 			{"id": "y", "name": "And round", "parent_id": "x", "child_order": 1},
 			{"id": "c", "name": "Third again", "child_order": 0}
@@ -78,6 +79,8 @@ func TestCriaTopLevel(t *testing.T) {
 		// One of two that are under each other is at the top, with the other under it.
 		"Round",
 		"And round < Round",
+		// What is under one of them is no part of their round, and stays there.
+		"Under the round < Round",
 		// What Todoist names twice is upstream's to convert twice: the second comes after the others.
 		"Third again",
 	}, got)

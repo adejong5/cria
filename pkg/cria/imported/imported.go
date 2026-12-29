@@ -92,8 +92,13 @@ func init() {
 		},
 	})
 	models.AddCriaUserDeleted(func(s *xorm.Session, userID int64) error {
-		// The rows stay: a shared project of a deleted user goes to someone
-		// else, and is still where it came from.
+		// That the person imported an account says something of them only,
+		// and is of no use without them: it goes with them.
+		if _, err := s.Where("user_id = ? AND kind = ?", userID, kindAccount).Delete(&Origin{}); err != nil {
+			return err
+		}
+		// The other rows stay: a shared project of a deleted user goes to
+		// someone else, and is still where it came from.
 		_, err := s.Where("user_id = ?", userID).Cols("user_id").Update(&Origin{})
 		return err
 	})

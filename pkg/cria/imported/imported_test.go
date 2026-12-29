@@ -1236,10 +1236,27 @@ func TestAccountOnce(t *testing.T) {
 	_, err = finish(plan, created, first)
 	require.NoError(t, err)
 	assert.Equal(t, int64(4), lists(t, "Mine alone"))
+
+	// That it was imported is forgotten with the person who imported it.
+	s := db.NewSession()
+	defer s.Close()
+	deleted, err := user.GetUserByID(s, first)
+	require.NoError(t, err)
+	require.NoError(t, models.DeleteUser(s, deleted))
+	require.NoError(t, s.Commit())
+	brought, err = imported.AccountBrought(s, "service", "a")
+	require.NoError(t, err)
+	assert.False(t, brought)
+	kept, err := s.Where("kind = ? AND foreign_id = ?", "account", "a").Count(&imported.Origin{})
+	require.NoError(t, err)
+	assert.Zero(t, kept, "no record of the account is kept")
+	plan, created = own()
+	_, err = finish(plan, created, second)
+	require.NoError(t, err)
 }
 
 func TestInbox(t *testing.T) {
-	// From the fixtures: user 1's inbox is... whichever it is, it is set here.
+	// The person's inbox: their default list.
 	inboxOf := func(t *testing.T, userID int64) int64 {
 		t.Helper()
 		s := db.NewReadSession()

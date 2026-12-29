@@ -266,8 +266,7 @@ func TestCriaWholeImport(t *testing.T) {
 		require.NoError(t, err)
 		return n
 	}
-	before := count(t, "1 = 1")
-	// User 2 gets an empty inbox of their own, as someone new has. User 1 keeps the one of the fixtures.
+	// User 2 gets an empty inbox of their own, as someone new has. User 1 gets one with a task in it.
 	inboxBefore, spare := map[int64]int64{}, map[int64]bool{2: true}
 	func() {
 		s := db.NewSession()
@@ -276,19 +275,15 @@ func TestCriaWholeImport(t *testing.T) {
 		require.NoError(t, inbox.Create(s, &user.User{ID: 2}))
 		_, err := s.ID(2).Cols("default_project_id").Update(&user.User{DefaultProjectID: inbox.ID})
 		require.NoError(t, err)
-		first, err := user.GetUserByID(s, 1)
+		used := &models.Project{Title: "Inbox"}
+		require.NoError(t, used.Create(s, &user.User{ID: 1}))
+		require.NoError(t, (&models.Task{Title: "Was here before", ProjectID: used.ID}).Create(s, &user.User{ID: 1}))
+		_, err = s.ID(1).Cols("default_project_id").Update(&user.User{DefaultProjectID: used.ID})
 		require.NoError(t, err)
-		inboxBefore[1], inboxBefore[2] = first.DefaultProjectID, inbox.ID
-		// Whether the one of the fixtures has something in it.
-		if first.DefaultProjectID != 0 {
-			n, err := s.Where("project_id = ?", first.DefaultProjectID).Count(&models.Task{})
-			require.NoError(t, err)
-			require.NotZero(t, n, "the fixtures' inbox of user 1 has tasks")
-		} else {
-			spare[1] = true
-		}
+		inboxBefore[1], inboxBefore[2] = used.ID, inbox.ID
 		require.NoError(t, s.Commit())
 	}()
+	before := count(t, "1 = 1")
 
 	for n, person := range []int64{1, 2} {
 		began, asked := time.Now(), *requests

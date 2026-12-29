@@ -82,7 +82,12 @@ func (i *Import) account(s *xorm.Session, importerID int64) error {
 	}
 	if _, err := s.Insert(&Origin{Source: i.Source, Kind: kindAccount, ForeignID: i.Me, UserID: importerID}); err != nil {
 		if db.IsUniqueConstraintError(err, "cria_import_origins") {
-			return ErrChanged
+			// Another import of the account, at the same time, was first.
+			// Where a second one is allowed, the next try is it.
+			if i.Again {
+				return ErrChanged
+			}
+			return ErrAgain
 		}
 		return err
 	}

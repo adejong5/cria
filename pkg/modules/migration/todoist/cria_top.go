@@ -40,6 +40,7 @@ func (s *sync) criaTopLevel(all []*models.ProjectWithTasksAndBuckets) []*models.
 	}
 	// The parent of each, by Todoist's id: empty for one at the top. One
 	// that would be above itself by way of its parents is at the top too.
+	// What is under such a one, and not above itself, stays under it.
 	parentOf := make(map[string]string, len(c.order))
 	for _, p := range c.order {
 		if c.lists[p.ParentID] != nil && p.ParentID != p.ID {
@@ -49,8 +50,10 @@ func (s *sync) criaTopLevel(all []*models.ProjectWithTasksAndBuckets) []*models.
 	for _, p := range c.order {
 		seen := map[string]bool{p.ID: true}
 		for above := parentOf[p.ID]; above != ""; above = parentOf[above] {
-			if seen[above] {
+			if above == p.ID {
 				delete(parentOf, p.ID)
+			}
+			if seen[above] {
 				break
 			}
 			seen[above] = true
