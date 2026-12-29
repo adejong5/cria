@@ -46,10 +46,17 @@ func TestCriaTopLevel(t *testing.T) {
 			{"id": "open1", "name": "Private, under a shared one", "parent_id": "open", "child_order": 1},
 			{"id": "open1a", "name": "Under the private one", "parent_id": "open1", "child_order": 1},
 			{"id": "b3", "name": "Shared, under a private one", "parent_id": "b", "child_order": 3, "is_shared": true},
+			{"id": "b4", "name": "Shared as documented, under a private one", "parent_id": "b", "child_order": 4, "shared": true},
+			{"id": "b5", "name": "With two people in it, under a private one", "parent_id": "b", "child_order": 5},
+			{"id": "b5a", "name": "Private, under the one with two people", "parent_id": "b5", "child_order": 1},
 			{"id": "z", "name": "Under the round", "parent_id": "x", "child_order": 2},
 			{"id": "x", "name": "Round", "parent_id": "y", "child_order": 5},
 			{"id": "y", "name": "And round", "parent_id": "x", "child_order": 1},
 			{"id": "c", "name": "Third again", "child_order": 0}
+		],
+		"collaborator_states": [
+			{"project_id": "b5", "user_id": "top-level", "state": "active"},
+			{"project_id": "b5", "user_id": "another", "state": "active"}
 		],
 		"items": [{"id": "i", "project_id": "inbox", "content": "In the inbox"}]
 	}`), answer))
@@ -81,14 +88,17 @@ func TestCriaTopLevel(t *testing.T) {
 		"Third",
 		// A shared one is at the top, wherever it was.
 		"Shared",
-		// After the ones that were at the top in Todoist, those that were not:
+		// After the ones that were at the top in Todoist, those that were not, by their place where they were:
 		// what was under a shared one, with what is under it,
 		"Private, under a shared one",
 		"Under the private one < Private, under a shared one",
-		// a shared one that was under another,
+		"Private, under the one with two people",
+		// a shared one that was under another, whichever way it is shared (Todoist's two names for it, or two people in it),
 		"Shared, under a private one",
 		// one whose parent is not converted,
 		"Under one that is not here",
+		"Shared as documented, under a private one",
+		"With two people in it, under a private one",
 		// and one of two that are under each other, with the other under it.
 		"Round",
 		"And round < Round",

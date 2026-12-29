@@ -50,13 +50,17 @@ func (s *sync) criaTopLevel(all []*models.ProjectWithTasksAndBuckets) []*models.
 	// under another to the people of that one. Nor would the next
 	// person's import let them into a shared project that has something
 	// under it which is not theirs (imported's closedBelow).
+	//
+	// Shared is what the import shares by: criaBefore has set it for a
+	// project Todoist calls shared in either of its ways, and for one
+	// that has more than one person in it.
 	shared := make(map[string]bool, len(c.order))
 	for _, p := range c.order {
-		shared[p.ID] = p.CriaIsShared
+		shared[p.ID] = shared[p.ID] || p.Shared
 	}
 	parentOf := make(map[string]string, len(c.order))
 	for _, p := range c.order {
-		if c.lists[p.ParentID] != nil && p.ParentID != p.ID && !p.CriaIsShared && !shared[p.ParentID] {
+		if c.lists[p.ParentID] != nil && p.ParentID != p.ID && !shared[p.ID] && !shared[p.ParentID] {
 			parentOf[p.ID] = p.ParentID
 		}
 	}
