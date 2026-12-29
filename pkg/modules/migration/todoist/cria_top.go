@@ -102,7 +102,7 @@ func (s *sync) criaTopLevel(all []*models.ProjectWithTasksAndBuckets) []*models.
 func (c *criaImport) parents() map[string]string {
 	shared := make(map[string]bool, len(c.order))
 	for _, p := range c.order {
-		shared[p.ID] = shared[p.ID] || p.Shared
+		shared[p.ID] = p.Shared
 	}
 	parentOf := make(map[string]string, len(c.order))
 	for _, p := range c.order {

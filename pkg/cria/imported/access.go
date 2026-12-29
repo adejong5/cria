@@ -22,6 +22,7 @@ import (
 	"strings"
 	"time"
 
+	"code.vikunja.io/api/pkg/cria"
 	"code.vikunja.io/api/pkg/db"
 	"code.vikunja.io/api/pkg/log"
 	"code.vikunja.io/api/pkg/models"
@@ -29,7 +30,6 @@ import (
 
 	"xorm.io/builder"
 	"xorm.io/xorm"
-	"xorm.io/xorm/schemas"
 )
 
 // Who an import adds to a shared project that is here: the rule, and what
@@ -166,11 +166,7 @@ func spareInbox(s *xorm.Session, project *models.Project, ownerID int64) (bool, 
 		// were when the import's transaction began, long ago, and would
 		// miss what came since.
 		var ids []int64
-		q := s.Table(in.table).Where(builder.Eq{in.column: project.ID}).Cols("id").Limit(1)
-		if t := db.Type(); t == schemas.MYSQL || t == schemas.POSTGRES {
-			// xorm takes no FOR UPDATE on SQLite, which lets one transaction write at a time anyway.
-			q = q.ForUpdate()
-		}
+		q := cria.Locking(s.Table(in.table).Where(builder.Eq{in.column: project.ID}).Cols("id").Limit(1))
 		if err := q.Find(&ids); err != nil || len(ids) > 0 {
 			return false, err
 		}
