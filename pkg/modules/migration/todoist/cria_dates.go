@@ -43,7 +43,7 @@ import (
 
 // criaCounts is what the import read of dates, for the log.
 type criaCounts struct {
-	timed, rules, unread, reminders, lost int
+	shared, timed, rules, unread, reminders, lost int
 }
 
 // criaZone is the zone the account's times without a zone are in: the one

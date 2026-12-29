@@ -30,6 +30,9 @@ import (
 // criaAnswer is what Todoist gives the second person of a household: a
 // private project, a shared one that is new, and a shared one the first
 // person imported before.
+// Each shared one says so in another way: Todoist's answers
+// have "is_shared", its documentation has "shared", and "new" has neither
+// and two people in it.
 const criaAnswer = `{
 	"user": {"id": "u2"},
 	"collaborator_states": [
@@ -44,8 +47,8 @@ const criaAnswer = `{
 	],
 	"projects": [
 		{"id": "own", "name": "Own"},
-		{"id": "new", "name": "New", "shared": true},
-		{"id": "here", "name": "Here", "shared": true},
+		{"id": "new", "name": "New"},
+		{"id": "here", "name": "Here", "is_shared": true},
 		{"id": "apart", "name": "Apart", "shared": true}
 	],
 	"labels": [{"id": "l1", "name": "mine", "color": "red"}],

@@ -206,5 +206,5 @@ func TestCriaDatesHere(t *testing.T) {
 	require.Len(t, known.Reminders, 1)
 	assert.True(t, known.Reminders[0].At.Equal(time.Date(2026, time.January, 17, 16, 10, 0, 0, chicago)))
 	assert.Equal(t, imported.Reminder{At: known.Reminders[0].At, Relative: true, Before: 30 * 60}, known.Reminders[0])
-	assert.Equal(t, criaCounts{reminders: 1, lost: 1}, answer.cria.counts, "counted like those of a created task")
+	assert.Equal(t, criaCounts{shared: 1, reminders: 1, lost: 1}, answer.cria.counts, "counted like those of a created task")
 }
