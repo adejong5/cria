@@ -91,6 +91,10 @@ func criaHousehold(shared, sharedDone, ownDone int) (accounts map[string]*criaAc
 		}
 		for n := range ownDone {
 			day, task := done(id+"-d"+strconv.Itoa(n), a.own[0], n, id)
+			// Every third is a subtask of the one before it.
+			if n%3 == 2 {
+				task["parent_id"] = id + "-d" + strconv.Itoa(n-1)
+			}
 			a.completed[day] = append(a.completed[day], task)
 		}
 		accounts[id] = a
@@ -178,7 +182,9 @@ func criaServe(t *testing.T, accounts map[string]*criaAccount, sharedIDs []strin
 }
 
 func TestCriaWholeImport(t *testing.T) {
-	// As many completed tasks as a household has after years: CRIA_IMPORT_TASKS=30000.
+	// As many completed tasks as a household has after years: CRIA_IMPORT_TASKS=60000.
+	// A third of each one's own are subtasks, which upstream's conversion
+	// looks up in every list for each.
 	sharedDone, ownDone := 40, 15
 	if asked, err := strconv.Atoi(os.Getenv("CRIA_IMPORT_TASKS")); err == nil && asked > 0 {
 		sharedDone, ownDone = asked*2/5, asked*3/10
