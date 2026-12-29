@@ -181,6 +181,12 @@ type Task struct {
 	// side adds to it.
 	Labels    []Label
 	Reminders []Reminder
+	// For a task of a project that was here already which no import
+	// brought (TasksBrought): the task as the import converted it, to be
+	// created in that project, with its id once it is. Its labels are
+	// those it names, and its related tasks those among the others created
+	// with it.
+	New *models.Task
 }
 
 // Reminder is one reminder of a task, as the service has it.
@@ -246,10 +252,14 @@ type Result struct {
 	Assigned int
 	// Labels and reminders added to tasks that were here already.
 	Labels, Reminders int
-	// Tasks of projects here already that the import didn't add to: they
-	// are not among the tasks the first import brought, or the project is
-	// archived.
+	// Tasks of projects here already that the import neither added to nor
+	// created: one an import brought that is no longer in the project, one
+	// that is not to be created (Task.toCreate: it has no title, say), and
+	// every task of a project that is archived. A task that was created
+	// elsewhere, with its parent in another list, is not among them.
 	LeftOut int
+	// Tasks created in projects here already: no import had brought them.
+	Created int
 	// Tasks the import created that got their schedule, and the comments
 	// it created.
 	Schedules, Comments int
@@ -271,12 +281,10 @@ type Result struct {
 // another person's on theirs would be given that person's lists.
 func (i *Import) Finish(s *xorm.Session, importerID int64) (Result, error) {
 	var res Result
-	if err := i.saveOwn(s, importerID, &res); err != nil {
-		return res, err
-	}
 	// An import nothing is shared in: nothing more to read or write.
 	if len(i.New) == 0 && len(i.Here) == 0 {
-		return res, nil
+		err := i.saveOwn(s, importerID, &res)
+		return res, err
 	}
 	importer, err := user.GetUserByID(s, importerID)
 	if err != nil {
@@ -312,9 +320,11 @@ func (i *Import) Finish(s *xorm.Session, importerID int64) (Result, error) {
 			return res, fmt.Errorf("adding to the shared project %d that is here: %w", p.LocalID, err)
 		}
 	}
-	log.Infof("[Cria import] %s, user %d: let into %d projects, %d tasks assigned, %d labels and %d reminders added, %d tasks left out",
-		i.Source, importerID, res.Shares, res.Assigned, res.Labels, res.Reminders, res.LeftOut)
-	return res, nil
+	log.Infof("[Cria import] %s, user %d: let into %d projects, %d tasks assigned, %d labels and %d reminders added, %d tasks created in projects that were here, %d tasks left out",
+		i.Source, importerID, res.Shares, res.Assigned, res.Labels, res.Reminders, res.Created, res.LeftOut)
+	// Last: the tasks created in projects that were here have their ids by now.
+	err = i.saveOwn(s, importerID, &res)
+	return res, err
 }
 
 // takeTurns holds the rows of the projects that are here until the import
@@ -360,6 +370,10 @@ type finishing struct {
 	importer *user.User
 	// The importing person's labels by title in small letters, once read.
 	labels map[string]*models.Label
+	// What the import says of each converted task, once asked for.
+	named map[*models.Task]*Task
+	// The tasks this import created in projects that were here.
+	made map[*models.Task]bool
 	// Where the importing person stands with the projects that are here, by
 	// what the service calls each.
 	standings map[string]*standing
@@ -476,26 +490,111 @@ func (f *finishing) created(p *Project) error {
 		return fmt.Errorf("who it was shared with: %w", err)
 	}
 
-	origins := make([]*Origin, 0, len(p.Tasks))
+	// The tasks are new: nothing has read them yet, so nothing is marked
+	// as changed.
+	return f.keep(p.Local.ID, p.Tasks, func(t *Task) *models.Task { return t.Local })
+}
+
+// keep remembers where the tasks this import created in a project came
+// from, and assigns the importing person the ones that were theirs. local
+// is the task created for each; one that has none, or none with an id,
+// was not created.
+func (f *finishing) keep(projectID int64, tasks []*Task, local func(*Task) *models.Task) error {
+	origins := make([]*Origin, 0, len(tasks))
 	var mine []int64
-	for _, t := range p.Tasks {
-		if t.Local == nil || t.Local.ID == 0 {
+	for _, t := range tasks {
+		created := local(t)
+		if created == nil || created.ID == 0 {
 			continue
 		}
-		origins = append(origins, &Origin{ForeignID: t.ID, ProjectID: p.Local.ID, TaskID: t.Local.ID})
+		origins = append(origins, &Origin{ForeignID: t.ID, ProjectID: projectID, TaskID: created.ID})
 		if f.Me != "" && t.Responsible == f.Me {
-			mine = append(mine, t.Local.ID)
+			mine = append(mine, created.ID)
 		}
 	}
 	if err := f.remember(kindTask, origins); err != nil {
 		return fmt.Errorf("its tasks: %w", err)
 	}
-	// The tasks are new: nothing has read them yet, so nothing is marked
-	// as changed.
-	if _, err := f.assign(p.Local.ID, mine); err != nil {
+	if _, err := f.assign(projectID, mine); err != nil {
 		return fmt.Errorf("assigning the person's tasks: %w", err)
 	}
 	return nil
+}
+
+// onlyUnder finds the tasks that only the new ones lead to. Upstream's
+// conversion takes a subtask out of its own list and leaves it to its
+// parent, and upstream's import doesn't create a parent that goes into a
+// project that was here: its subtask of another project would be created
+// by nobody. It comes with its parent, into the parent's project, and so
+// does what is under it. Not one an import brought before, nor what is
+// under that one.
+func (f *finishing) onlyUnder(news []*models.Task, isNew map[*models.Task]bool) ([]*models.Task, error) {
+	follow := func(not map[*models.Task]bool) []*models.Task {
+		var found []*models.Task
+		seen := map[*models.Task]bool{}
+		from := append([]*models.Task(nil), news...)
+		for n := 0; n < len(from); n++ {
+			for _, related := range from[n].RelatedTasks {
+				for _, other := range related {
+					if other == nil || isNew[other] || seen[other] || not[other] || other.ID != 0 || other.Title == "" {
+						continue
+					}
+					seen[other] = true
+					found = append(found, other)
+					from = append(from, other)
+				}
+			}
+		}
+		return found
+	}
+	all := follow(nil)
+	if len(all) == 0 {
+		return nil, nil
+	}
+	// What the service calls each, where the import says so.
+	if f.named == nil {
+		f.named = map[*models.Task]*Task{}
+		for _, projects := range [][]*Project{f.New, f.Here} {
+			for _, p := range projects {
+				for _, t := range p.Tasks {
+					if t.New != nil {
+						f.named[t.New] = t
+					} else if t.Local != nil {
+						f.named[t.Local] = t
+					}
+				}
+			}
+		}
+	}
+	var ids []string
+	for _, other := range all {
+		if named := f.named[other]; named != nil {
+			ids = append(ids, named.ID)
+		}
+	}
+	brought, err := TasksBrought(f.s, f.Source, ids)
+	if err != nil {
+		return nil, err
+	}
+	if len(brought) == 0 {
+		return all, nil
+	}
+	not := map[*models.Task]bool{}
+	for _, other := range all {
+		if named := f.named[other]; named != nil && brought[named.ID] {
+			not[other] = true
+		}
+	}
+	return follow(not), nil
+}
+
+// toCreate tells whether the task is one to create in a project that was
+// here already: converted, with a title (one without is none, as in
+// upstream's import), and without an id. One that has its id is created
+// already: upstream's import creates the subtask of a task of another
+// list with that task.
+func (t *Task) toCreate() bool {
+	return t.New != nil && t.New.ID == 0 && t.New.Title != ""
 }
 
 // alreadyHere adds this person's side to a project someone imported before.
@@ -516,8 +615,17 @@ func (f *finishing) alreadyHere(p *Project) error {
 		return ErrChanged
 	}
 	if project.IsArchived {
-		// The person can see the archive now. Nothing is added to it: an
-		// archived project takes no writing.
+		// The person can see the archive now. Nothing is written to it: an
+		// archived project takes no writing, an import's neither. The
+		// importer gives the tasks no import brought to a list of the
+		// person's own when it knows the project is archived. One archived
+		// since it looked has such tasks with nowhere to go: nothing is
+		// saved, and the next try gives them that list.
+		for _, t := range p.Tasks {
+			if t.toCreate() {
+				return ErrChanged
+			}
+		}
 		f.res.LeftOut += len(p.Tasks)
 		if shared {
 			return f.changed(project.ID, nil)
@@ -528,6 +636,10 @@ func (f *finishing) alreadyHere(p *Project) error {
 	if err != nil {
 		return fmt.Errorf("finding its tasks: %w", err)
 	}
+	created, err := f.createMissing(project.ID, p.Tasks, here)
+	if err != nil {
+		return fmt.Errorf("creating the tasks no import brought: %w", err)
+	}
 	state, err := f.readTaskState(known)
 	if err != nil {
 		return fmt.Errorf("reading what its tasks have: %w", err)
@@ -537,7 +649,10 @@ func (f *finishing) alreadyHere(p *Project) error {
 	for _, t := range p.Tasks {
 		taskID, isHere := here[t.ID]
 		if !isHere {
-			f.res.LeftOut++
+			// Neither one createMissing created just now, nor one that was created elsewhere.
+			if t.New == nil || t.New.ID == 0 {
+				f.res.LeftOut++
+			}
 			continue
 		}
 		if err := f.addTo(adding, state, taskID, t); err != nil {
@@ -564,10 +679,117 @@ func (f *finishing) alreadyHere(p *Project) error {
 	// Once for the project, whatever was written.
 	touched := make([]int64, 0, len(adding.changed)+len(assigned))
 	touched = append(append(touched, adding.changed...), assigned...)
-	if len(touched) > 0 || shared {
+	if len(touched) > 0 || shared || created > 0 {
 		return f.changed(project.ID, touched)
 	}
 	return nil
+}
+
+// createMissing creates, in a project that was here already, the tasks of
+// it that no import brought: one that was added where it came from after
+// the first import, or a finished one that the service tells only the
+// person who finished it. here are the tasks that are in the project. A
+// task an import brought that is no longer there (moved, or deleted here)
+// is not created again.
+//
+// The tasks are created as upstream's import creates those of a new
+// project, by the importing person, with their labels and the relations
+// among them, and are remembered like those of the first import. The
+// person is assigned the ones that were theirs. Their schedules and
+// comments follow in saveOwn. Nobody is told. It returns how many it
+// created.
+func (f *finishing) createMissing(projectID int64, tasks []*Task, here map[string]int64) (int, error) {
+	// To be created, unless an import brought it.
+	wanted := func(t *Task) bool {
+		_, isHere := here[t.ID]
+		return !isHere && t.toCreate()
+	}
+	var ids []string
+	for _, t := range tasks {
+		if wanted(t) {
+			ids = append(ids, t.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return 0, nil
+	}
+	brought, err := TasksBrought(f.s, f.Source, ids)
+	if err != nil {
+		return 0, err
+	}
+	var made []*Task
+	var news []*models.Task
+	isNew := map[*models.Task]bool{}
+	for _, t := range tasks {
+		// Not one an import brought, wherever it is now. Nor a second time
+		// what the service names twice: it counts as brought from here on.
+		if !wanted(t) || brought[t.ID] {
+			continue
+		}
+		brought[t.ID] = true
+		isNew[t.New] = true
+		made = append(made, t)
+		news = append(news, t.New)
+	}
+	if len(news) == 0 {
+		return 0, nil
+	}
+	under, err := f.onlyUnder(news, isNew)
+	if err != nil {
+		return 0, err
+	}
+	for _, other := range under {
+		isNew[other] = true
+		news = append(news, other)
+		if named := f.named[other]; named != nil {
+			made = append(made, named)
+		}
+	}
+	// Related to each other, and to what this import created in a project
+	// that was here before this one: a subtask of another shared list,
+	// whose list came first, has its id by now.
+	relatedAmong(news, func(other *models.Task) bool { return isNew[other] || f.made[other] })
+	if err := models.CriaCreateTasksQuietly(f.s, projectID, news, f.importer); err != nil {
+		return 0, err
+	}
+	// Upstream relates the tasks of one batch. The earlier ones are in it
+	// by their ids alone: what they are related to is saved.
+	batch := append([]*models.Task(nil), news...)
+	earlier := map[*models.Task]bool{}
+	for _, task := range news {
+		for _, related := range task.RelatedTasks {
+			for _, other := range related {
+				if f.made[other] && !earlier[other] {
+					earlier[other] = true
+					batch = append(batch, &models.Task{ID: other.ID})
+				}
+			}
+		}
+	}
+	if err := models.CreateTaskRelationsForImport(f.s, batch, f.importer); err != nil {
+		return 0, fmt.Errorf("relating them: %w", err)
+	}
+	if f.made == nil {
+		f.made = map[*models.Task]bool{}
+	}
+	for _, task := range news {
+		f.made[task] = true
+	}
+	if err := f.labelNew(news); err != nil {
+		return 0, fmt.Errorf("their labels: %w", err)
+	}
+	err = f.keep(projectID, made, func(t *Task) *models.Task {
+		if t.New != nil {
+			return t.New
+		}
+		// One that came with its parent from a project this import created.
+		return t.Local
+	})
+	if err != nil {
+		return 0, err
+	}
+	f.res.Created += len(news)
+	return len(news), nil
 }
 
 // changed marks tasks of a project as changed, and the project with them;
@@ -606,6 +828,50 @@ func (f *finishing) letIn(st *standing) (joined, shared bool, err error) {
 	st.access.Permission, st.access.Has = models.PermissionWrite, true
 	shared, err = f.share(st.access.Project, f.importer, st.record.UserID)
 	return true, shared, err
+}
+
+// relatedAmong leaves each task related only to those of the others that
+// keep says are created with it: another one has no id to relate to.
+func relatedAmong(tasks []*models.Task, keep func(*models.Task) bool) {
+	for _, task := range tasks {
+		for kind, related := range task.RelatedTasks {
+			kept := related[:0:0]
+			for _, other := range related {
+				if other != nil && other != task && keep(other) {
+					kept = append(kept, other)
+				}
+			}
+			task.RelatedTasks[kind] = kept
+		}
+	}
+}
+
+// labelNew gives tasks that were just created the labels they name, each
+// once, as the importing person's own labels.
+func (f *finishing) labelNew(tasks []*models.Task) error {
+	var labels []*models.LabelTask
+	for _, task := range tasks {
+		named := map[int64]bool{}
+		for _, l := range task.Labels {
+			if l == nil || sameTitle(l.Title) == "" {
+				continue
+			}
+			label, err := f.label(Label{Title: l.Title, HexColor: l.HexColor})
+			if err != nil {
+				return err
+			}
+			if !named[label.ID] {
+				named[label.ID] = true
+				labels = append(labels, &models.LabelTask{LabelID: label.ID, TaskID: task.ID})
+			}
+		}
+	}
+	for _, chunk := range models.CriaChunks(labels) {
+		if _, err := f.s.Insert(&chunk); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // tasksHere finds which of the service's tasks are tasks of the project

@@ -87,6 +87,45 @@ func SharedProjectsFor(s *xorm.Session, source string, foreignIDs []string, impo
 	return here, apart, nil
 }
 
+// Archived tells which of those projects are archived. Archiving a project
+// archives those under it, so each says so of itself.
+func Archived(s *xorm.Session, projectIDs []int64) (map[int64]bool, error) {
+	archived := map[int64]bool{}
+	for _, chunk := range models.CriaChunks(projectIDs) {
+		var ids []int64
+		if err := s.Table("projects").In("id", chunk).And("is_archived = ?", true).Cols("id").Find(&ids); err != nil {
+			return nil, fmt.Errorf("finding which projects are archived: %w", err)
+		}
+		for _, id := range ids {
+			archived[id] = true
+		}
+	}
+	return archived, nil
+}
+
+// TasksBrought tells which of a service's tasks an import has brought, of
+// those named: what the service calls each. Wherever the task is now, in
+// the trash too: a task that was moved or deleted here is not brought a
+// second time. One that was deleted for good is no longer remembered (the
+// Purged hook), and counts as not brought.
+func TasksBrought(s *xorm.Session, source string, foreignIDs []string) (map[string]bool, error) {
+	brought := map[string]bool{}
+	for _, chunk := range models.CriaChunks(foreignIDs) {
+		var rows []string
+		err := s.Table(&Origin{}).Where(builder.And(
+			builder.Eq{"source": source, "kind": kindTask},
+			builder.In("foreign_id", chunk),
+		)).Cols("foreign_id").Find(&rows)
+		if err != nil {
+			return nil, fmt.Errorf("finding which tasks an import brought: %w", err)
+		}
+		for _, id := range rows {
+			brought[id] = true
+		}
+	}
+	return brought, nil
+}
+
 // standing is where a person stands with a project that is here: what they
 // may do with it in their own right, and the record that lets them in, if
 // they have no access and one does. It is the one rule for who an import

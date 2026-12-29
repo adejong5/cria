@@ -944,3 +944,233 @@ func TestLargeList(t *testing.T) {
 	assert.Equal(t, []int64{second}, assignees(t, list.Tasks[many-1].ID))
 	assert.Equal(t, []string{"errand"}, labels(t, list.Tasks[0].ID))
 }
+
+// late is what the second person's import has of the same list that no
+// import brought: a finished task with a label and a subtask, one that is
+// theirs, and one without a title.
+func late(listID int64) (*imported.Import, []*models.Task) {
+	done := time.Date(2029, 5, 6, 7, 8, 9, 0, time.UTC)
+	child := &models.Task{Title: "Its part", Done: true, DoneAt: done}
+	alone := &models.Task{
+		Title:        "Only under its parent",
+		RelatedTasks: models.RelatedTaskMap{models.RelationKindSubtask: {{Title: "And under that"}}},
+	}
+	known := &models.Task{
+		Title:        "Brought before",
+		RelatedTasks: models.RelatedTaskMap{models.RelationKindSubtask: {{Title: "Under one that was brought"}}},
+	}
+	parent := &models.Task{
+		Title: "Finished long ago", Done: true, DoneAt: done, Description: "@user1 look",
+		Labels: []*models.Label{{Title: "errand"}, nil, {Title: "errand"}},
+		// Besides its subtask of the same list: one that only it leads to, which comes with it, with what is
+		// under that; one that is created already, which is let be; and one an import brought, which stays
+		// where it is, with what is under it.
+		RelatedTasks: models.RelatedTaskMap{models.RelationKindSubtask: {child, alone, {ID: 1, Title: "Created already"}, known}},
+	}
+	theirs := &models.Task{Title: "Added since"}
+	nameless := &models.Task{}
+	// Created already, as upstream's import creates the subtask of a task of another list: not again.
+	elsewhere := &models.Task{ID: 1, Title: "Created with its parent"}
+	plan := again(listID)
+	plan.Here[0].Tasks = append(plan.Here[0].Tasks,
+		&imported.Task{ID: "t5", New: parent},
+		&imported.Task{ID: "t6", New: child},
+		&imported.Task{ID: "t7", Responsible: "b", New: theirs},
+		&imported.Task{ID: "t7", Responsible: "b", New: theirs},
+		&imported.Task{ID: "t8", New: nameless},
+		&imported.Task{ID: "t9", New: elsewhere},
+		&imported.Task{ID: "t1", New: known},
+	)
+	plan.Comments = []*imported.Comment{{Task: parent, Comment: &models.TaskComment{Comment: "<p>Said then</p>", Created: done, Updated: done}}}
+	return plan, []*models.Task{parent, child, theirs, nameless, alone, known}
+}
+
+func TestSecondImportCreates(t *testing.T) {
+	inList := func(t *testing.T, listID int64) int64 {
+		t.Helper()
+		s := db.NewReadSession()
+		defer s.Close()
+		n, err := s.Where("project_id = ?", listID).Count(&models.Task{})
+		require.NoError(t, err)
+		return n
+	}
+
+	t.Run("creates in the list what no import brought, and tells nobody", func(t *testing.T) {
+		setup(t)
+		list, _ := imports(t)
+		events.ClearDispatchedEvents()
+		plan, tasks := late(list.Local.ID)
+		parent, child, theirs, nameless, alone, known := tasks[0], tasks[1], tasks[2], tasks[3], tasks[4], tasks[5]
+
+		res := add(t, plan)
+
+		assert.Equal(t, imported.Result{Shares: 1, Assigned: 2, Labels: 3, Reminders: 2, LeftOut: 2, Created: 5, Comments: 1}, res)
+		assert.Equal(t, int64(8), inList(t, list.Local.ID))
+		assert.Zero(t, nameless.ID, "a task without a title is none")
+		s := db.NewReadSession()
+		defer s.Close()
+		for _, task := range []*models.Task{parent, child, theirs} {
+			saved, err := models.GetTaskByIDSimple(s, task.ID)
+			require.NoError(t, err)
+			assert.Equal(t, list.Local.ID, saved.ProjectID)
+			assert.Equal(t, second, saved.CreatedByID)
+			assert.Equal(t, task.Title, saved.Title)
+			assert.Equal(t, task != theirs, saved.Done)
+		}
+		saved, err := models.GetTaskByIDSimple(s, parent.ID)
+		require.NoError(t, err)
+		assert.Equal(t, 2029, saved.DoneAt.Year(), "done when it was done")
+		assert.Equal(t, []string{"errand"}, labels(t, parent.ID), "its label, once")
+		assert.Equal(t, []int64{second}, assignees(t, theirs.ID))
+		assert.Empty(t, assignees(t, parent.ID))
+		related, err := s.Where("task_id = ? AND other_task_id = ? AND relation_kind = ?", parent.ID, child.ID, models.RelationKindSubtask).Count(&models.TaskRelation{})
+		require.NoError(t, err)
+		assert.Equal(t, int64(1), related, "its subtask")
+		// What only it leads to came with it, into its list, under it, with what is under that.
+		under := alone.RelatedTasks[models.RelationKindSubtask][0]
+		for above, below := range map[*models.Task]*models.Task{parent: alone, alone: under} {
+			saved, err := models.GetTaskByIDSimple(s, below.ID)
+			require.NoError(t, err)
+			assert.Equal(t, list.Local.ID, saved.ProjectID)
+			related, err := s.Where("task_id = ? AND other_task_id = ? AND relation_kind = ?", above.ID, below.ID, models.RelationKindSubtask).Count(&models.TaskRelation{})
+			require.NoError(t, err)
+			assert.Equal(t, int64(1), related, below.Title)
+		}
+		// What an import brought is not created a second time under it, nor what is under that.
+		assert.Zero(t, known.ID)
+		assert.Zero(t, known.RelatedTasks[models.RelationKindSubtask][0].ID)
+		comments, err := s.Where("task_id = ? AND author_id = ?", parent.ID, second).Count(&models.TaskComment{})
+		require.NoError(t, err)
+		assert.Equal(t, int64(1), comments)
+
+		// Every creation is marked so that nobody is notified of it.
+		created := events.GetDispatchedEvents((&models.TaskCreatedEvent{}).Name())
+		require.Len(t, created, 5)
+		for _, e := range created {
+			assert.True(t, e.(*models.TaskCreatedEvent).CriaQuiet)
+		}
+	})
+
+	// A task of one shared list with its subtask in another, neither brought
+	// before: they are related whichever list comes first. The subtask is in
+	// its own list when that one comes first, and comes with its parent
+	// otherwise.
+	for name, parentFirst := range map[string]bool{"the subtask's list first": false, "the parent's list first": true} {
+		t.Run("a subtask in another list that is here, "+name, func(t *testing.T) {
+			setup(t)
+			plan, created := household()
+			other := &models.ProjectWithTasksAndBuckets{Project: models.Project{Title: "Another"}}
+			plan.New = append(plan.New, &imported.Project{ID: "p2", Members: []string{"a", "b"}, Local: &other.Project})
+			run(t, plan, append(created, other), first)
+			lists := map[string]int64{"p1": plan.New[0].Local.ID, "p2": other.ID}
+
+			below := &models.Task{Title: "In the other list"}
+			above := &models.Task{Title: "Its parent", RelatedTasks: models.RelatedTaskMap{models.RelationKindSubtask: {below}}}
+			parents := &imported.Project{ID: "p1", LocalID: lists["p1"], Tasks: []*imported.Task{{ID: "above", New: above}}}
+			subtasks := &imported.Project{ID: "p2", LocalID: lists["p2"], Tasks: []*imported.Task{{ID: "below", Responsible: "b", New: below}}}
+			next := &imported.Import{Source: "service", Me: "b", Here: []*imported.Project{subtasks, parents}}
+			in := lists["p2"]
+			if parentFirst {
+				next.Here = []*imported.Project{parents, subtasks}
+				in = lists["p1"]
+			}
+			res := add(t, next)
+			assert.Equal(t, 2, res.Created)
+			assert.Zero(t, res.LeftOut)
+
+			s := db.NewReadSession()
+			defer s.Close()
+			saved, err := models.GetTaskByIDSimple(s, below.ID)
+			require.NoError(t, err)
+			assert.Equal(t, in, saved.ProjectID)
+			related, err := s.Where("task_id = ? AND other_task_id = ? AND relation_kind = ?", above.ID, below.ID, models.RelationKindSubtask).Count(&models.TaskRelation{})
+			require.NoError(t, err)
+			assert.Equal(t, int64(1), related)
+			assert.Equal(t, []int64{second}, assignees(t, below.ID), "theirs, wherever it came")
+
+			// And remembered: not again.
+			again := &models.Task{Title: "In the other list"}
+			res = add(t, &imported.Import{Source: "service", Me: "b", Here: []*imported.Project{
+				{ID: "p2", LocalID: lists["p2"], Tasks: []*imported.Task{{ID: "below", New: again}}},
+			}})
+			assert.Zero(t, res.Created)
+			assert.Zero(t, again.ID)
+		})
+	}
+
+	t.Run("once: the next import finds them here", func(t *testing.T) {
+		setup(t)
+		list, _ := imports(t)
+		plan, _ := late(list.Local.ID)
+		add(t, plan)
+		plan, tasks := late(list.Local.ID)
+		res := add(t, plan)
+		assert.Zero(t, res.Created)
+		assert.Equal(t, int64(8), inList(t, list.Local.ID))
+		assert.Zero(t, tasks[0].ID)
+	})
+
+	t.Run("not again what was brought and deleted here since", func(t *testing.T) {
+		setup(t)
+		list, _ := imports(t)
+		s := db.NewSession()
+		require.NoError(t, (&models.Task{ID: list.Tasks[2].Local.ID}).Delete(s, &user.User{ID: first}))
+		require.NoError(t, s.Commit())
+		s.Close()
+		plan := again(list.Local.ID)
+		// As the import converts it when a look before said nobody brought it.
+		plan.Here[0].Tasks[2].New = &models.Task{Title: "Nobody's"}
+		res := add(t, plan)
+		assert.Zero(t, res.Created)
+		assert.Equal(t, 2, res.LeftOut, "that one, and the one that has nothing to create")
+	})
+
+	t.Run("again what was deleted here for good: it is no longer known", func(t *testing.T) {
+		setup(t)
+		list, _ := imports(t)
+		s := db.NewSession()
+		require.NoError(t, (&models.Task{ID: list.Tasks[2].Local.ID}).Delete(s, &user.User{ID: first}))
+		require.NoError(t, (&models.Task{ID: list.Tasks[2].Local.ID, ProjectID: list.Local.ID}).DeletePermanently(s, &user.User{ID: first}))
+		require.NoError(t, s.Commit())
+		s.Close()
+		plan := again(list.Local.ID)
+		plan.Here[0].Tasks[2].New = &models.Task{Title: "Nobody's"}
+		res := add(t, plan)
+		assert.Equal(t, 1, res.Created)
+		assert.Equal(t, 1, res.LeftOut)
+	})
+
+	t.Run("not in an archived list: it takes no writing", func(t *testing.T) {
+		setup(t)
+		list, _ := imports(t)
+		s := db.NewSession()
+		_, err := s.ID(list.Local.ID).Cols("is_archived").Update(&models.Project{IsArchived: true})
+		require.NoError(t, err)
+		require.NoError(t, s.Commit())
+		s.Close()
+		r := db.NewReadSession()
+		archived, err := imported.Archived(r, []int64{list.Local.ID, 1})
+		r.Close()
+		require.NoError(t, err)
+		assert.Equal(t, map[int64]bool{list.Local.ID: true}, archived)
+
+		// The reader gives such a list's tasks to a list of the person's own.
+		// One that was archived after it looked has them with nowhere to go:
+		// nothing is saved, and the next try reads it as archived.
+		plan, tasks := late(list.Local.ID)
+		refused(t, plan, second)
+		assert.Zero(t, tasks[0].ID)
+		assert.Equal(t, int64(3), inList(t, list.Local.ID))
+		r = db.NewReadSession()
+		shares, err := r.Where("project_id = ? AND user_id = ?", list.Local.ID, second).Count(&models.ProjectUser{})
+		r.Close()
+		require.NoError(t, err)
+		assert.Zero(t, shares, "the person is not let in either: nothing is saved")
+
+		// With none to create, the person is let in to see it, and nothing is added.
+		plan = again(list.Local.ID)
+		res := add(t, plan)
+		assert.Equal(t, imported.Result{Shares: 1, LeftOut: len(plan.Here[0].Tasks)}, res)
+		assert.Equal(t, int64(3), inList(t, list.Local.ID))
+	})
+}

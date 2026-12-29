@@ -110,6 +110,14 @@ type criaImport struct {
 	reminders map[string][]imported.Reminder
 	// Every task upstream converts, by Todoist's id.
 	all map[string]*models.TaskWithComments
+	// The shared projects that are here already, by Todoist's id. A task
+	// of one that upstream still converts is one no import brought.
+	here map[string]*imported.Project
+	// Of those, the ones that are archived here. An archived project takes
+	// no writing: the tasks of it that no import brought go to a project
+	// of the person's own, archived too, which upstream creates like any
+	// other.
+	own map[string]bool
 	// What people are called, by Todoist's id.
 	names  map[string]string
 	counts criaCounts
@@ -133,12 +141,35 @@ var criaProjectsHere = func(todoistIDs []string, u *user.User, me string) (here 
 	return imported.SharedProjectsFor(s, criaSource, todoistIDs, u.ID, me)
 }
 
+// criaTasksBrought tells which of Todoist's tasks an earlier import
+// brought, of those named. A variable so that a test can answer without a
+// database.
+var criaTasksBrought = func(todoistIDs []string) (map[string]bool, error) {
+	if len(todoistIDs) == 0 {
+		return nil, nil
+	}
+	s := db.NewReadSession()
+	defer s.Close()
+	return imported.TasksBrought(s, criaSource, todoistIDs)
+}
+
+// criaArchivedHere tells which of the projects here are archived. A
+// variable so that a test can answer without a database.
+var criaArchivedHere = func(projectIDs []int64) (map[int64]bool, error) {
+	s := db.NewReadSession()
+	defer s.Close()
+	return imported.Archived(s, projectIDs)
+}
+
 // criaBefore runs when upstream has fetched all it does from Todoist and
 // nothing is converted yet. It takes the shared projects that are here
-// already out of what upstream will create, with all that belongs to them,
-// and keeps the importing person's side of their tasks for criaAfter. Then
+// already out of what upstream will create, with those of their tasks an
+// earlier import brought and what belongs to those, and keeps the
+// importing person's side of them for criaAfter. The tasks of such a
+// project that no import brought stay in what upstream converts, with
+// their comments and reminders (see leaveOut): that is relied on. Then
 // it reads what Todoist gives for one completed task at a time
-// (criaOneByOne), of the projects that are left: headers are what Todoist
+// (criaOneByOne), but for the tasks an earlier import brought: headers are what Todoist
 // is asked with, and count is the import's count of items. And it gives
 // upstream a label for every label name on a task that is not one of the
 // person's own: Todoist lists only personal labels, and a task of a shared
@@ -210,6 +241,8 @@ func (s *sync) criaBefore(u *user.User, headers map[string]string, count *int64)
 	if c.counts.unasked, err = s.criaOneByOne(headers, count, listed, here); err != nil {
 		return err
 	}
+	c.ownOnlyWithTasks(s)
+	s.criaNoFiles(c)
 	s.criaOwnReminders(c.plan.Me)
 	if err := c.takeReminders(s); err != nil {
 		return fmt.Errorf("reading the reminders: %w", err)
@@ -231,9 +264,15 @@ func criaKeep[T any](all []*T, keep func(*T) bool) []*T {
 	return kept
 }
 
-// leaveOut takes the projects that are here already, and what is in them,
-// out of what upstream converts. A reminder whose moment can't be read
-// fails the import, as it does in upstream's conversion.
+// leaveOut takes the projects that are here already out of what upstream
+// converts, with those of their tasks an earlier import brought and what
+// belongs to those tasks. The tasks no import brought stay, with their
+// comments and reminders: upstream converts a task whose project it
+// doesn't have and puts it in no project, and criaImport.task gives it to
+// the project that is here, to be created there. A project that is
+// archived here stays too, as one of the person's own, for those tasks. A
+// reminder whose moment can't be read fails the import, as it does in
+// upstream's conversion.
 func (c *criaImport) leaveOut(s *sync, here map[string]int64) error {
 	if len(here) == 0 {
 		return nil
@@ -245,21 +284,63 @@ func (c *criaImport) leaveOut(s *sync, here map[string]int64) error {
 		}
 	}
 
+	// Which of their tasks an earlier import brought. The others stay in
+	// what upstream converts, with their comments and reminders: its
+	// conversion puts a task of a project it doesn't have in no project,
+	// and criaImport.task gives it to the one that is here.
+	var ids []string
+	for _, i := range s.Items {
+		if _, isHere := here[i.ProjectID]; isHere {
+			ids = append(ids, i.ID)
+		}
+	}
+	brought, err := criaTasksBrought(ids)
+	if err != nil {
+		return err
+	}
+
+	localIDs := make([]int64, 0, len(here))
+	for _, localID := range here {
+		localIDs = append(localIDs, localID)
+	}
+	archived, err := criaArchivedHere(localIDs)
+	if err != nil {
+		return err
+	}
+
 	kept := map[string]*imported.Project{}
+	c.here, c.own = kept, map[string]bool{}
+	if c.apart == nil {
+		c.apart = map[string]bool{}
+	}
 	s.Projects = criaKeep(s.Projects, func(p *project) bool {
 		localID, isHere := here[p.ID]
-		if isHere {
-			project := &imported.Project{ID: p.ID, LocalID: localID}
-			kept[p.ID] = project
-			c.plan.Here = append(c.plan.Here, project)
+		if !isHere {
+			return true
 		}
-		return !isHere
+		// Named twice by the service: the first one counts.
+		if kept[p.ID] != nil {
+			return false
+		}
+		project := &imported.Project{ID: p.ID, LocalID: localID}
+		kept[p.ID] = project
+		c.plan.Here = append(c.plan.Here, project)
+		if !archived[localID] {
+			return false
+		}
+		// Archived here: it stays as a project of the person's own for the
+		// tasks no import brought, apart from the one that is here and
+		// archived like it (ownOnlyWithTasks drops it when it has none).
+		c.own[p.ID], c.apart[p.ID] = true, true
+		p.IsArchived = true
+		return true
 	})
 
 	tasks := map[string]*imported.Task{}
 	dues := map[string]*dueDate{}
 	s.Items = criaKeep(s.Items, func(i *item) bool {
 		project, isHere := kept[i.ProjectID]
+		isHere = isHere && brought[i.ID]
 		if isHere {
 			dues[i.ID] = i.Due
 			task := &imported.Task{ID: i.ID, Responsible: i.ResponsibleUID}
@@ -299,9 +380,65 @@ func (c *criaImport) leaveOut(s *sync, here map[string]int64) error {
 	}
 
 	s.Notes = criaKeep(s.Notes, func(n *note) bool { return tasks[n.ItemID] == nil })
-	s.ProjectNotes = criaKeep(s.ProjectNotes, func(n *projectNote) bool { return kept[n.ProjectID] == nil })
-	s.Sections = criaKeep(s.Sections, func(section *section) bool { return kept[section.ProjectID] == nil })
+	// A project that stays as the person's own keeps its sections and notes.
+	s.ProjectNotes = criaKeep(s.ProjectNotes, func(n *projectNote) bool { return kept[n.ProjectID] == nil || c.own[n.ProjectID] })
+	s.Sections = criaKeep(s.Sections, func(section *section) bool { return kept[section.ProjectID] == nil || c.own[section.ProjectID] })
 	return nil
+}
+
+// ownOnlyWithTasks takes the projects that are kept for the tasks of an
+// archived project no import brought out again where there is no such
+// task, with their sections and notes: nobody gets an empty list.
+func (c *criaImport) ownOnlyWithTasks(s *sync) {
+	if len(c.own) == 0 {
+		return
+	}
+	has := map[string]bool{}
+	for _, i := range s.Items {
+		if i != nil {
+			has[i.ProjectID] = true
+		}
+	}
+	gone := func(projectID string) bool { return c.own[projectID] && !has[projectID] }
+	s.Projects = criaKeep(s.Projects, func(p *project) bool { return !gone(p.ID) })
+	// With its sections and notes: upstream's conversion looks up the project of each.
+	s.Sections = criaKeep(s.Sections, func(section *section) bool { return !gone(section.ProjectID) })
+	s.ProjectNotes = criaKeep(s.ProjectNotes, func(n *projectNote) bool { return !gone(n.ProjectID) })
+}
+
+// criaNoFiles takes the attached files off the comments of the tasks that
+// are created in a project that is here: a file is not brought there
+// (imported.Task.New), and upstream's conversion would download each for
+// nothing. Not off those of a subtask whose parent upstream creates in
+// another project: upstream creates it there with its parent, files and
+// all.
+func (s *sync) criaNoFiles(c *criaImport) {
+	if len(c.here) == 0 {
+		return
+	}
+	// Created by Cria, in a project that is here and takes writing.
+	ours := func(projectID string) bool { return c.here[projectID] != nil && !c.own[projectID] }
+	projectOf := make(map[string]string, len(s.Items))
+	for _, i := range s.Items {
+		if i != nil {
+			projectOf[i.ID] = i.ProjectID
+		}
+	}
+	created := map[string]bool{}
+	for _, i := range s.Items {
+		if i == nil || !ours(i.ProjectID) {
+			continue
+		}
+		if above, converted := projectOf[i.ParentID]; i.ParentID != "" && converted && !ours(above) {
+			continue
+		}
+		created[i.ID] = true
+	}
+	for _, n := range s.Notes {
+		if n != nil && created[n.ItemID] {
+			n.FileAttachment = nil
+		}
+	}
 }
 
 // criaOwnReminders takes other people's reminders out of what upstream
@@ -364,6 +501,13 @@ func (c *criaImport) task(i *item, into *models.TaskWithComments) {
 	}
 	c.all[i.ID] = into
 	c.dates(i, into)
+	// Of a shared project that is here, and still converted: no import
+	// brought it, and it is created there.
+	if project, isHere := c.here[i.ProjectID]; isHere && !c.own[i.ProjectID] {
+		c.counts.created++
+		project.Tasks = append(project.Tasks, &imported.Task{ID: i.ID, Responsible: i.ResponsibleUID, New: &into.Task})
+		return
+	}
 	project, shared := c.created[i.ProjectID]
 	if !shared {
 		return
@@ -380,8 +524,8 @@ func (s *sync) criaAfter(u *user.User) func(tx *xorm.Session) error {
 	}
 	return func(tx *xorm.Session) error {
 		counts := s.cria.counts
-		log.Infof("[Cria import] %s, user %d: read %d completed tasks and passed over %d of shared projects that are here, %d shared projects, %d tasks due at a time, %d repeat rules and %d repeats it has no rule for, %d reminders and %d it has nothing for",
-			criaSource, u.ID, s.completed, counts.unasked, counts.shared, counts.timed, counts.rules, counts.unread, counts.reminders, counts.lost)
+		log.Infof("[Cria import] %s, user %d: read %d completed tasks, passed over %d that an earlier import brought to shared projects that are here and has %d tasks for those projects that none seems to have brought, %d shared projects, %d tasks due at a time, %d repeat rules and %d repeats it has no rule for, %d reminders and %d it has nothing for",
+			criaSource, u.ID, s.completed, counts.unasked, counts.created, counts.shared, counts.timed, counts.rules, counts.unread, counts.reminders, counts.lost)
 		_, err := s.cria.plan.Finish(tx, u.ID)
 		return err
 	}

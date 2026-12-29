@@ -203,7 +203,7 @@ type Task struct {
 	web.Permissions `xorm:"-" json:"-"`
 
 	cria *criaRepeat // cria: set while a Cria rule repeats this task, see cria_hooks.go
-	// cria: set for a delete nobody is notified of, see CriaDeleteTaskQuietly
+	// cria: set for a delete or a creation nobody is notified of, see CriaDeleteTaskQuietly and CriaCreateTasksQuietly
 	criaQuiet bool
 	// cria: the task's stored Cria schedule, nil without one, see cria_hooks.go
 	CriaSchedule *CriaTaskSchedule `xorm:"-" json:"-"`
@@ -1288,6 +1288,9 @@ func createTasksInViews(s *xorm.Session, projectID int64, tasks []*Task, a web.A
 		events.DispatchOnCommit(s, &TaskCreatedEvent{
 			Task: t,
 			Doer: createdBy,
+
+			// cria: nobody is notified of a task an import adds to a list that is here.
+			CriaQuiet: t.criaQuiet,
 		})
 	}
 

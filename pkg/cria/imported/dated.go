@@ -67,10 +67,12 @@ func (i *Import) saveOwn(s *xorm.Session, importerID int64, res *Result) error {
 	res.Schedules = len(schedules)
 
 	// Written as rows, as upstream's TaskComment.CreateWithTimestamps
-	// writes one, and without what it does around each: the tasks were
-	// created a moment ago in this transaction, so they are changed as of
-	// now already, and nobody else is on them to be told. An account has
-	// thousands of comments.
+	// writes one, and without what it does around each, on purpose: the
+	// tasks were created a moment ago in this transaction, so they are
+	// changed as of now already, and an import's comments are no news,
+	// also where the task was created in a list other people are in
+	// (createMissing): no TaskCommentCreatedEvent tells of one. An account
+	// has thousands of comments.
 	comments := make([]*models.TaskComment, 0, len(i.Comments))
 	for _, each := range i.Comments {
 		if each.Task.ID == 0 {

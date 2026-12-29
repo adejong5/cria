@@ -18,10 +18,13 @@ package todoist
 
 import (
 	"encoding/json"
+	"net/http"
+	"slices"
 	"testing"
 	"time"
 
 	"code.vikunja.io/api/pkg/config"
+	"code.vikunja.io/api/pkg/models"
 	"code.vikunja.io/api/pkg/user"
 
 	"github.com/stretchr/testify/assert"
@@ -80,8 +83,42 @@ const criaAnswer = `{
 	]
 }`
 
+// criaBrought has an earlier import have brought those tasks, or every
+// task where none is named, for a test without a database. Such a test
+// says which projects are archived too (criaArchived).
+func criaBrought(t *testing.T, tasks ...string) {
+	t.Helper()
+	old := criaTasksBrought
+	criaTasksBrought = func(ids []string) (map[string]bool, error) {
+		brought := map[string]bool{}
+		for _, id := range ids {
+			if len(tasks) == 0 || slices.Contains(tasks, id) {
+				brought[id] = true
+			}
+		}
+		return brought, nil
+	}
+	t.Cleanup(func() { criaTasksBrought = old })
+}
+
+// criaArchived has those projects here be archived, for a test without a database.
+func criaArchived(t *testing.T, projects ...int64) {
+	t.Helper()
+	old := criaArchivedHere
+	criaArchivedHere = func([]int64) (map[int64]bool, error) {
+		archived := map[int64]bool{}
+		for _, id := range projects {
+			archived[id] = true
+		}
+		return archived, nil
+	}
+	t.Cleanup(func() { criaArchivedHere = old })
+}
+
 func TestCriaShared(t *testing.T) {
 	criaQuiet(t)
+	criaBrought(t)
+	criaArchived(t)
 	asked := []string(nil)
 	old := criaProjectsHere
 	criaProjectsHere = func(ids []string, u *user.User, me string) (map[string]int64, map[string]bool, error) {
@@ -262,6 +299,8 @@ func TestCriaTaskTwice(t *testing.T) {
 // fails the import.
 func TestCriaSharedTwice(t *testing.T) {
 	criaQuiet(t)
+	criaBrought(t)
+	criaArchived(t)
 	old := criaProjectsHere
 	here := map[string]int64{}
 	criaProjectsHere = func(_ []string, _ *user.User, _ string) (map[string]int64, map[string]bool, error) {
@@ -317,4 +356,155 @@ func TestCriaSharedNothing(t *testing.T) {
 	_, err = convertTodoistToVikunja(plain, map[string]*doneItem{}, nil, "")
 	require.NoError(t, err)
 	assert.Nil(t, plain.criaAfter(nil))
+}
+
+// A task of a shared project that is here which no import brought stays
+// in what upstream converts, with its comments and its reminders, and is
+// given to the project that is here to be created in it.
+func TestCriaSharedLate(t *testing.T) {
+	criaQuiet(t)
+	criaBrought(t, "known", "done-known")
+	criaArchived(t)
+	old := criaProjectsHere
+	criaProjectsHere = func([]string, *user.User, string) (map[string]int64, map[string]bool, error) {
+		return map[string]int64{"p": 42}, nil, nil
+	}
+	t.Cleanup(func() { criaProjectsHere = old })
+	var fetched []string
+	criaAnswers(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/api/v1/tasks/completed" && r.URL.Query().Get("offset") == "0":
+			_, _ = w.Write([]byte(`{"items": [
+				{"id": "e1", "task_id": "done-known", "project_id": "p", "completed_at": "2029-01-03T00:00:00Z"},
+				{"id": "e2", "task_id": "done-late", "project_id": "p", "completed_at": "2029-01-02T00:00:00Z"}
+			]}`))
+		case r.URL.Path == "/api/v1/tasks/completed":
+			_, _ = w.Write([]byte(`{"items": []}`))
+		case r.URL.Path == "/api/v1/tasks/done-late":
+			fetched = append(fetched, "done-late")
+			_, _ = w.Write([]byte(`{"id": "done-late", "project_id": "p", "content": "Finished by this person", "checked": true, "parent_id": "late"}`))
+		default:
+			t.Errorf("asked for %s", r.URL.Path)
+		}
+	})
+
+	answer := &sync{}
+	require.NoError(t, json.Unmarshal([]byte(`{
+		"user": {"id": "u2"},
+		"projects": [{"id": "p", "name": "List", "shared": true}],
+		"sections": [{"id": "s", "project_id": "p", "name": "Section"}],
+		"items": [
+			{"id": "known", "project_id": "p", "content": "Known", "labels": ["mine"]},
+			{"id": "late", "project_id": "p", "section_id": "s", "content": "Added since", "responsible_uid": "u2", "labels": ["mine"], "due": {"date": "2030-01-17T16:40:00"}}
+		],
+		"notes": [{"id": "n1", "item_id": "known", "content": "Of the known one"}, {"id": "n2", "item_id": "late", "content": "Of the late one", "file_attachment": {"file_name": "a.txt", "file_url": "https://files.example.com/a.txt"}}],
+		"reminders": [
+			{"id": "r1", "item_id": "known", "type": "relative", "minute_offset": 30},
+			{"id": "r2", "item_id": "late", "type": "relative", "minute_offset": 30}
+		]
+	}`), answer))
+	count := int64(0)
+	require.NoError(t, answer.criaBefore(&user.User{ID: 7}, criaToken, &count))
+
+	assert.Equal(t, []string{"done-late"}, fetched, "what an import brought is not asked for")
+	assert.Empty(t, answer.Projects, "the project is here")
+	require.Len(t, answer.Items, 2)
+	assert.Equal(t, "late", answer.Items[0].ID)
+	assert.Equal(t, "done-late", answer.Items[1].ID)
+	require.Len(t, answer.Notes, 1)
+	assert.Equal(t, "late", answer.Notes[0].ItemID)
+	assert.Nil(t, answer.Notes[0].FileAttachment, "no file is downloaded for a task whose files are not brought")
+	assert.Equal(t, 1, answer.cria.counts.unasked)
+
+	converted, err := convertTodoistToVikunja(answer, map[string]*doneItem{}, nil, "")
+	require.NoError(t, err)
+	for _, list := range converted {
+		assert.Empty(t, list.Tasks, "upstream puts them in no project")
+	}
+	require.Len(t, answer.cria.plan.Here, 1)
+	list := answer.cria.plan.Here[0]
+	assert.Equal(t, int64(42), list.LocalID)
+	require.Len(t, list.Tasks, 3)
+	assert.Equal(t, "known", list.Tasks[0].ID)
+	assert.Nil(t, list.Tasks[0].New)
+	assert.Len(t, list.Tasks[0].Labels, 1, "the known task's side is added as before")
+
+	late, done := list.Tasks[1], list.Tasks[2]
+	assert.Equal(t, "late", late.ID)
+	assert.Equal(t, "u2", late.Responsible)
+	require.NotNil(t, late.New)
+	assert.Equal(t, "Added since", late.New.Title)
+	assert.Zero(t, late.New.BucketID, "the project's sections are not brought again")
+	require.Len(t, late.New.Labels, 1)
+	assert.Equal(t, "mine", late.New.Labels[0].Title)
+	assert.Len(t, late.New.Reminders, 1, "with its reminder")
+	require.NotNil(t, done.New)
+	assert.True(t, done.New.Done)
+	assert.Same(t, done.New, late.New.RelatedTasks[models.RelationKindSubtask][0], "and its subtask")
+	assert.Equal(t, 2, answer.cria.counts.created)
+	// Its schedule and its comment are saved with the tasks the import creates.
+	require.Len(t, answer.cria.plan.Dated, 1)
+	assert.Same(t, late.New, answer.cria.plan.Dated[0].Task)
+	require.Len(t, answer.cria.plan.Comments, 1)
+	assert.Same(t, late.New, answer.cria.plan.Comments[0].Task)
+}
+
+// A shared project that is archived here takes no writing: the tasks of it
+// that no import brought come as a list of the person's own, archived
+// too. Where there is none, no list comes.
+func TestCriaSharedLateArchived(t *testing.T) {
+	criaQuiet(t)
+	old := criaProjectsHere
+	criaProjectsHere = func([]string, *user.User, string) (map[string]int64, map[string]bool, error) {
+		return map[string]int64{"p": 42, "q": 43}, nil, nil
+	}
+	t.Cleanup(func() { criaProjectsHere = old })
+	criaAnswers(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"items": []}`))
+	})
+	criaBrought(t, "known", "other")
+	criaArchived(t, 42, 43)
+
+	answer := &sync{}
+	require.NoError(t, json.Unmarshal([]byte(`{
+		"user": {"id": "u2"},
+		"projects": [{"id": "p", "name": "Old list", "shared": true}, {"id": "p", "name": "Old list", "shared": true}, {"id": "q", "name": "Other old list", "shared": true}],
+		"items": [
+			{"id": "known", "project_id": "p", "content": "Known"},
+			{"id": "late", "project_id": "p", "section_id": "s", "content": "Added since", "checked": true},
+			{"id": "other", "project_id": "q", "content": "Known too"}
+		],
+		"sections": [{"id": "s", "project_id": "p", "name": "Section"}, {"id": "t", "project_id": "q", "name": "Of the other"}],
+		"notes": [{"id": "n", "item_id": "late", "content": "With a file", "file_attachment": {"file_name": "a.txt", "file_url": "https://files.example.com/a.txt"}}]
+	}`), answer))
+	require.NoError(t, answer.criaBefore(&user.User{ID: 7}, criaToken, new(int64)))
+
+	require.Len(t, answer.Projects, 1, "once, and not the one without such a task")
+	assert.Equal(t, "p", answer.Projects[0].ID)
+	assert.True(t, answer.Projects[0].IsArchived)
+	require.Len(t, answer.Items, 1)
+	assert.NotNil(t, answer.Notes[0].FileAttachment, "its files come, as of any task upstream creates")
+
+	// No file is fetched in this test.
+	answer.Notes[0].FileAttachment = nil
+	converted, err := convertTodoistToVikunja(answer, map[string]*doneItem{}, nil, "")
+	require.NoError(t, err)
+	var own *models.ProjectWithTasksAndBuckets
+	for _, list := range converted {
+		if list.Title == "Old list" {
+			own = list
+		}
+	}
+	require.NotNil(t, own)
+	assert.True(t, own.IsArchived)
+	require.Len(t, own.Tasks, 1)
+	assert.Equal(t, "Added since", own.Tasks[0].Title)
+	require.Len(t, own.Buckets, 1, "with its sections")
+	assert.Equal(t, "Section", own.Buckets[0].Title)
+	assert.Equal(t, own.Buckets[0].ID, own.Tasks[0].BucketID)
+	assert.Empty(t, answer.cria.plan.New, "it is not shared: the one that is here is")
+	require.Len(t, answer.cria.plan.Here, 2)
+	require.Len(t, answer.cria.plan.Here[0].Tasks, 1)
+	assert.Equal(t, "known", answer.cria.plan.Here[0].Tasks[0].ID)
+	assert.Zero(t, answer.cria.counts.created)
 }
