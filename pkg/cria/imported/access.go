@@ -44,6 +44,11 @@ const LetInFor = 30 * 24 * time.Hour
 // change of sharing, came between. Nothing of it is saved.
 var ErrChanged = errors.New("a shared list changed while it was imported: nothing was imported, import again")
 
+// ErrAtOnce is what the later of two imports of one account that ran at
+// the same time ends with, where the account may be imported again.
+// Nothing of it is saved.
+var ErrAtOnce = errors.New("another import of this account ran at the same time: nothing was imported, import again")
+
 // ErrAgain is what an import ends with when the account it reads was
 // imported before: its lists would all come a second time. Nothing of it
 // is saved. An importer adds what allows it again for its service.
@@ -85,7 +90,7 @@ func (i *Import) account(s *xorm.Session, importerID int64) error {
 			// Another import of the account, at the same time, was first.
 			// Where a second one is allowed, the next try is it.
 			if i.Again {
-				return ErrChanged
+				return ErrAtOnce
 			}
 			return ErrAgain
 		}
