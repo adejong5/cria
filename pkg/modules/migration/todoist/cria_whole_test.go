@@ -23,7 +23,6 @@ import (
 	"os"
 	"strconv"
 	"strings"
-	gosync "sync"
 	"testing"
 	"time"
 
@@ -43,20 +42,13 @@ import (
 // tasks, the list of completed tasks has everyone's in a shared project,
 // window by window and page by page.
 
-var criaDatabase gosync.Once
-
-// criaWithDatabase gives the test the database of the fixtures: upstream's
-// tests of this package have none.
-func criaWithDatabase(t *testing.T) {
-	t.Helper()
-	criaDatabase.Do(func() {
-		files.InitTests()
-		user.InitTests()
-		models.SetupTests()
-		events.Fake()
-	})
-	db.LoadAndAssertFixtures(t)
-	files.InitTestFileFixtures(t)
+// criaSetupDatabase gives the package's tests the database of the
+// fixtures, from TestMain: upstream's tests of this package need none.
+func criaSetupDatabase() {
+	files.InitTests()
+	user.InitTests()
+	models.SetupTests()
+	events.Fake()
 }
 
 // criaAccount is one person's Todoist.
@@ -192,7 +184,8 @@ func TestCriaWholeImport(t *testing.T) {
 		sharedDone, ownDone = asked*2/5, asked*3/10
 	}
 	const shared = 3
-	criaWithDatabase(t)
+	db.LoadAndAssertFixtures(t)
+	files.InitTestFileFixtures(t)
 	accounts, sharedIDs := criaHousehold(shared, sharedDone, ownDone)
 	requests := criaServe(t, accounts, sharedIDs)
 

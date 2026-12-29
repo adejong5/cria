@@ -66,8 +66,11 @@ type criaCompletedPage struct {
 }
 
 // criaCompleted adds every completed task to the tasks of the sync answer,
-// done as Todoist has it. It is read in place of upstream's loop, which
-// its true ends. Any request that fails, fails the import: a part of the
+// done as Todoist has it. It returns true to end upstream's loop over its
+// own list of completed tasks: that loop is kept unchanged, so that a sync
+// of upstream merges into it, and no longer runs. (An error alone and a
+// break without a condition would leave the loop's body unreachable, which
+// go vet reports.) Any request that fails, fails the import: a part of the
 // completed tasks is never taken for all of them.
 //
 // A task the sync answer has is left as that has it: open, if it is.
