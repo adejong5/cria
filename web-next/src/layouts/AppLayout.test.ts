@@ -321,9 +321,9 @@ describe('the sidebar\'s edge', () => {
 		expect(sidebarWidth(wrapper)).toBe(`${SIDEBAR_DEFAULT}px`)
 		expect(edge.attributes('aria-valuenow')).toBe(String(SIDEBAR_DEFAULT))
 
-		// jsdom lays nothing out: the edge is at 0, so the sidebar starts 240 to its left.
-		await edge.trigger('pointerdown', {button: 0, clientX: 0})
-		await edge.trigger('pointermove', {buttons: 1, clientX: 60})
+		// The width follows the pointer from where it took hold.
+		await edge.trigger('pointerdown', {button: 0, clientX: 243})
+		await edge.trigger('pointermove', {buttons: 1, clientX: 303})
 		expect(sidebarWidth(wrapper)).toBe('300px')
 		expect(localStorage.getItem(SIDEBAR_KEY)).toBeNull()
 

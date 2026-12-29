@@ -227,7 +227,7 @@ const wide = useWide()
 
 // The sidebar is as wide as the person dragged its edge, on this device.
 // While it is dragged, the edge keeps the pointer, and the width follows
-// it from where the sidebar starts; it is stored when the pointer lets go.
+// it from where it took hold; it is stored when the pointer lets go.
 const {width: sidebar, most: widest, show: showSidebar, keep: keepSidebar, reset: resetSidebar} = useSidebarWidth()
 const dragging = ref(false)
 let sidebarLeft = 0
@@ -239,7 +239,8 @@ function startDrag(event: PointerEvent): void {
 		return
 	}
 	const edge = event.currentTarget as HTMLElement
-	sidebarLeft = edge.getBoundingClientRect().left - sidebar.value
+	// From where the pointer took hold, which is beside the line as often as on it.
+	sidebarLeft = event.clientX - sidebar.value
 	try {
 		edge.setPointerCapture(event.pointerId)
 	} catch {
