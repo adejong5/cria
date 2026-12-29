@@ -1082,10 +1082,23 @@ func TestSecondImportCreates(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, map[int64]bool{list.Local.ID: true}, archived)
 
+		// The reader gives such a list's tasks to a list of the person's own.
+		// One that was archived after it looked has them with nowhere to go:
+		// nothing is saved, and the next try reads it as archived.
 		plan, tasks := late(list.Local.ID)
+		refused(t, plan, second)
+		assert.Zero(t, tasks[0].ID)
+		assert.Equal(t, int64(3), inList(t, list.Local.ID))
+		r = db.NewReadSession()
+		shares, err := r.Where("project_id = ? AND user_id = ?", list.Local.ID, second).Count(&models.ProjectUser{})
+		r.Close()
+		require.NoError(t, err)
+		assert.Zero(t, shares, "the person is not let in either: nothing is saved")
+
+		// With none to create, the person is let in to see it, and nothing is added.
+		plan = again(list.Local.ID)
 		res := add(t, plan)
 		assert.Equal(t, imported.Result{Shares: 1, LeftOut: len(plan.Here[0].Tasks)}, res)
-		assert.Zero(t, tasks[0].ID)
 		assert.Equal(t, int64(3), inList(t, list.Local.ID))
 	})
 }

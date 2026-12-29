@@ -527,8 +527,14 @@ func (f *finishing) alreadyHere(p *Project) error {
 		// The person can see the archive now. Nothing is written to it: an
 		// archived project takes no writing, an import's neither. The
 		// importer gives the tasks no import brought to a list of the
-		// person's own when it knows the project is archived; here that is
-		// only for one archived since it looked.
+		// person's own when it knows the project is archived. One archived
+		// since it looked has such tasks with nowhere to go: nothing is
+		// saved, and the next try gives them that list.
+		for _, t := range p.Tasks {
+			if t.New != nil && t.New.ID == 0 && t.New.Title != "" {
+				return ErrChanged
+			}
+		}
 		f.res.LeftOut += len(p.Tasks)
 		if shared {
 			return f.changed(project.ID, nil)
