@@ -468,9 +468,10 @@ func TestCriaSharedLateArchived(t *testing.T) {
 		"projects": [{"id": "p", "name": "Old list", "shared": true}, {"id": "p", "name": "Old list", "shared": true}, {"id": "q", "name": "Other old list", "shared": true}],
 		"items": [
 			{"id": "known", "project_id": "p", "content": "Known"},
-			{"id": "late", "project_id": "p", "content": "Added since", "checked": true},
+			{"id": "late", "project_id": "p", "section_id": "s", "content": "Added since", "checked": true},
 			{"id": "other", "project_id": "q", "content": "Known too"}
 		],
+		"sections": [{"id": "s", "project_id": "p", "name": "Section"}, {"id": "t", "project_id": "q", "name": "Of the other"}],
 		"notes": [{"id": "n", "item_id": "late", "content": "With a file", "file_attachment": {"file_name": "a.txt", "file_url": "https://files.example.com/a.txt"}}]
 	}`), answer))
 	require.NoError(t, answer.criaBefore(&user.User{ID: 7}, criaToken, new(int64)))
@@ -495,6 +496,9 @@ func TestCriaSharedLateArchived(t *testing.T) {
 	assert.True(t, own.IsArchived)
 	require.Len(t, own.Tasks, 1)
 	assert.Equal(t, "Added since", own.Tasks[0].Title)
+	require.Len(t, own.Buckets, 1, "with its sections")
+	assert.Equal(t, "Section", own.Buckets[0].Title)
+	assert.Equal(t, own.Buckets[0].ID, own.Tasks[0].BucketID)
 	assert.Empty(t, answer.cria.plan.New, "it is not shared: the one that is here is")
 	require.Len(t, answer.cria.plan.Here, 2)
 	require.Len(t, answer.cria.plan.Here[0].Tasks, 1)

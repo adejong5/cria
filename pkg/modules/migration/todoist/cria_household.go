@@ -380,14 +380,15 @@ func (c *criaImport) leaveOut(s *sync, here map[string]int64) error {
 	}
 
 	s.Notes = criaKeep(s.Notes, func(n *note) bool { return tasks[n.ItemID] == nil })
-	s.ProjectNotes = criaKeep(s.ProjectNotes, func(n *projectNote) bool { return kept[n.ProjectID] == nil })
-	s.Sections = criaKeep(s.Sections, func(section *section) bool { return kept[section.ProjectID] == nil })
+	// A project that stays as the person's own keeps its sections and notes.
+	s.ProjectNotes = criaKeep(s.ProjectNotes, func(n *projectNote) bool { return kept[n.ProjectID] == nil || c.own[n.ProjectID] })
+	s.Sections = criaKeep(s.Sections, func(section *section) bool { return kept[section.ProjectID] == nil || c.own[section.ProjectID] })
 	return nil
 }
 
 // ownOnlyWithTasks takes the projects that are kept for the tasks of an
 // archived project no import brought out again where there is no such
-// task: nobody gets an empty list.
+// task, with their sections and notes: nobody gets an empty list.
 func (c *criaImport) ownOnlyWithTasks(s *sync) {
 	if len(c.own) == 0 {
 		return
@@ -398,7 +399,11 @@ func (c *criaImport) ownOnlyWithTasks(s *sync) {
 			has[i.ProjectID] = true
 		}
 	}
-	s.Projects = criaKeep(s.Projects, func(p *project) bool { return !c.own[p.ID] || has[p.ID] })
+	gone := func(projectID string) bool { return c.own[projectID] && !has[projectID] }
+	s.Projects = criaKeep(s.Projects, func(p *project) bool { return !gone(p.ID) })
+	// With its sections and notes: upstream's conversion looks up the project of each.
+	s.Sections = criaKeep(s.Sections, func(section *section) bool { return !gone(section.ProjectID) })
+	s.ProjectNotes = criaKeep(s.ProjectNotes, func(n *projectNote) bool { return !gone(n.ProjectID) })
 }
 
 // criaNoFiles takes the attached files off the comments of the tasks that
