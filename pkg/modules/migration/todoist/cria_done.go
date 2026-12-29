@@ -17,6 +17,7 @@
 package todoist
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -40,6 +41,14 @@ import (
 // whole tasks, of everyone in a shared project, a repeating one only when
 // it was completed for good. It answers for no more than three months at
 // once, so it is asked window by window, from when the account began.
+//
+// That list leaves two kinds out, as a rehearsal showed: a task Todoist has
+// checked without a time it was completed at, and every task of an archived
+// project. Upstream's list has them, among the account's own. So it is read
+// too, to its end, for the tasks that are not here by then, and each of
+// those is fetched by itself as upstream does. And a completed task's
+// comments are in no list: they are asked for, task by task, where a task
+// says it has any.
 
 // criaWindow is how much time one request asks for: Todoist takes up to
 // three months, and no month is shorter than 28 days.
@@ -54,13 +63,16 @@ var criaTodoistBegan = time.Date(2007, time.January, 1, 0, 0, 0, 0, time.UTC)
 // waited where it doesn't. Where it asks for more than criaBusyMost at
 // once, or the waits of one import come to more than criaBusyInAll, the
 // import fails at once, with that said, and is for another time: an import
-// holds one of the server's workers for as long as it runs.
+// holds one of the server's workers for as long as it runs. Todoist counts
+// requests by the quarter of an hour, and an account with years of tasks,
+// thousands of them fetched one by one, takes several of those to read:
+// so long it may ask for, and so often.
 const criaBusyTries = 5
 
 var (
 	criaBusyWait  = 30 * time.Second
-	criaBusyMost  = 5 * time.Minute
-	criaBusyInAll = 30 * time.Minute
+	criaBusyMost  = 20 * time.Minute
+	criaBusyInAll = 3 * time.Hour
 )
 
 type criaCompletedPage struct {
@@ -126,9 +138,128 @@ func (s *sync) criaCompleted(headers map[string]string, count *int64) (read bool
 			query.Set("cursor", page.NextCursor)
 		}
 	}
-	s.completed = added
 	log.Debugf("[Cria import] %s: %d completed tasks in %d requests", criaSource, added, requests)
+
+	first := len(s.Items) - added
+	rest, err := s.criaRestCompleted(headers, have, count)
+	if err != nil {
+		return false, err
+	}
+	s.completed = added + rest
+	if err := s.criaCompletedComments(headers, s.Items[first:], count); err != nil {
+		return false, err
+	}
 	return true, nil
+}
+
+// criaRestCompleted adds the completed tasks that Todoist's documented
+// list leaves out, from upstream's: the account's own completions, newest
+// first, a page at a time by how many to pass over, until a page is empty.
+// Most are of tasks that are here by now and are passed over. The rest are
+// fetched one by one. One that Todoist no longer has (its project was
+// deleted) is passed over as well, as upstream does.
+func (s *sync) criaRestCompleted(headers map[string]string, have map[string]bool, count *int64) (added int, err error) {
+	gone, before := 0, ""
+	for offset := 0; ; offset += paginationLimit {
+		// Entries are not counted against the limit of an import, tasks are: this ends a list that doesn't.
+		if int64(offset) > criaEntriesMost {
+			return 0, fmt.Errorf("reading the completed tasks: todoist lists more than %d completions", criaEntriesMost)
+		}
+		page := &paginatedCompletedTasks{}
+		if err := s.criaGetJSON(apiPrefix+"tasks/completed?limit="+strconv.Itoa(paginationLimit)+"&offset="+strconv.Itoa(offset), headers, page); err != nil {
+			return 0, fmt.Errorf("reading the account's own completed tasks: %w", err)
+		}
+		entries := criaKeep(page.Items, func(entry *doneItem) bool { return entry.TaskID != "" })
+		if len(entries) == 0 {
+			break
+		}
+		// The same page again: the list doesn't take how many to pass over, and has no end this way.
+		starts := entries[0].TaskID + " " + entries[0].CompletedDate.String() + " " + entries[len(entries)-1].ID
+		if starts == before {
+			return 0, fmt.Errorf("reading the account's own completed tasks: todoist answered with the same page twice")
+		}
+		before = starts
+
+		for _, entry := range entries {
+			if have[entry.TaskID] {
+				continue
+			}
+			have[entry.TaskID] = true
+			i := &item{}
+			err := s.criaGetJSON(apiPrefix+"tasks/"+url.PathEscape(entry.TaskID), headers, i)
+			var failed *migration.ErrUpstreamRequestFailed
+			if errors.As(err, &failed) && failed.StatusCode == http.StatusNotFound {
+				gone++
+				continue
+			}
+			if err != nil {
+				return 0, fmt.Errorf("reading completed task %s: %w", entry.TaskID, err)
+			}
+			if i.ID != entry.TaskID {
+				gone++
+				continue
+			}
+			// It was completed: so the list says, and when, which the task may not.
+			i.Checked = true
+			if i.DateCompleted.IsZero() {
+				i.DateCompleted = entry.CompletedDate
+			}
+			s.Items = append(s.Items, i)
+			added++
+			*count++
+			if err := migration.CheckItemCount(*count); err != nil {
+				return 0, err
+			}
+		}
+	}
+	log.Debugf("[Cria import] %s: %d more completed tasks from the account's own list, %d that Todoist no longer has", criaSource, added, gone)
+	return added, nil
+}
+
+// criaEntriesMost is how many completions of an account are read at most.
+const criaEntriesMost = 1_000_000
+
+type criaCommentsPage struct {
+	Results    []*note `json:"results"`
+	NextCursor string  `json:"next_cursor"`
+}
+
+// criaCompletedComments adds the comments of the completed tasks to the
+// notes of the sync answer, which has those of open tasks only. A task
+// says how many it has.
+func (s *sync) criaCompletedComments(headers map[string]string, completed []*item, count *int64) error {
+	added := 0
+	for _, i := range completed {
+		if i.CriaNoteCount <= 0 {
+			continue
+		}
+		query := url.Values{"task_id": []string{i.ID}, "limit": []string{strconv.Itoa(paginationLimit)}}
+		for {
+			page := &criaCommentsPage{}
+			if err := s.criaGetJSON(apiPrefix+"comments?"+query.Encode(), headers, page); err != nil {
+				return fmt.Errorf("reading the comments of completed task %s: %w", i.ID, err)
+			}
+			for _, n := range page.Results {
+				if n == nil {
+					continue
+				}
+				// Of this task, whatever the comment says: it was asked for by it.
+				n.ItemID = i.ID
+				s.Notes = append(s.Notes, n)
+				added++
+				*count++
+				if err := migration.CheckItemCount(*count); err != nil {
+					return err
+				}
+			}
+			if page.NextCursor == "" {
+				break
+			}
+			query.Set("cursor", page.NextCursor)
+		}
+	}
+	log.Debugf("[Cria import] %s: %d comments of completed tasks", criaSource, added)
+	return nil
 }
 
 // criaGetJSON reads one answer of Todoist's. Anything but a 200 is an

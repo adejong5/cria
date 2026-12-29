@@ -110,6 +110,9 @@ type item struct {
 	DateAdded      time.Time   `json:"added_at"`
 	HasMoreNotes   bool        `json:"has_more_notes"`
 	DateCompleted  time.Time   `json:"completed_at"`
+
+	// cria: how many comments the task has.
+	CriaNoteCount int `json:"note_count"`
 }
 
 type doneItem struct {
