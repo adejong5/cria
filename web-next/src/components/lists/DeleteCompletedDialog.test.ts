@@ -1,0 +1,119 @@
+// @vitest-environment jsdom
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
+import {enableAutoUnmount, flushPromises, mount} from '@vue/test-utils'
+import {QueryClient, VueQueryPlugin} from '@tanstack/vue-query'
+import {setupClient} from '@/client/http'
+import {TASKS} from '@/client/queries/keys'
+import {json, problem} from '@/client/testAnswers'
+import DeleteCompletedDialog from '@/components/lists/DeleteCompletedDialog.vue'
+import {useToasts} from '@/components/ui/toasts'
+import {standInDialogs} from '@/lists/testServer'
+import type {List} from '@/lists/tree'
+
+enableAutoUnmount(afterEach)
+
+const house = {id: 7, title: 'House'} as List
+
+/** A server whose list 7 has so many completed tasks, and deletes `atOnce` of them in a round. */
+function server(has: number, atOnce: number, fails: (round: number) => boolean = () => false) {
+	const state = {left: has, rounds: 0, asked: [] as string[]}
+	vi.stubGlobal('fetch', vi.fn(async (input: Request) => {
+		const path = new URL(input.url).pathname.replace('/api/v2', '')
+		state.asked.push(`${input.method} ${path}`)
+		if (path !== '/projects/7/completed-tasks') {
+			return problem(404, 'Not found')
+		}
+		if (input.method === 'GET') {
+			return json({count: state.left})
+		}
+		state.rounds++
+		if (fails(state.rounds)) {
+			return problem(500, 'Internal server error')
+		}
+		const deleted = Math.min(atOnce, state.left)
+		state.left -= deleted
+		return json({deleted, left: state.left})
+	}))
+	return state
+}
+
+async function dialog(queryClient = new QueryClient({defaultOptions: {queries: {retry: false}}})) {
+	const wrapper = mount(DeleteCompletedDialog, {
+		props: {list: house, open: true},
+		global: {plugins: [[VueQueryPlugin, {queryClient}]]},
+		attachTo: document.body,
+	})
+	await flushPromises()
+	return wrapper
+}
+
+beforeEach(() => {
+	setupClient()
+	standInDialogs()
+	const {toasts, dismiss} = useToasts()
+	toasts.value.forEach(toast => dismiss(toast.id))
+})
+
+afterEach(() => vi.unstubAllGlobals())
+
+describe('deleting a list\'s completed tasks', () => {
+	it('says how many tasks are about to be deleted, before anything is', async () => {
+		const state = server(18540, 500)
+		const wrapper = await dialog()
+
+		expect(wrapper.find('[data-completed-count]').text()).toContain('18,540 completed tasks are about to be deleted')
+		expect(wrapper.find('[data-completed-delete]').text()).toBe('Delete 18,540 completed tasks')
+		expect(state.asked).toEqual(['GET /projects/7/completed-tasks'])
+		expect(state.left).toBe(18540)
+	})
+
+	it('says so of one task as of one', async () => {
+		server(1, 500)
+		const wrapper = await dialog()
+		expect(wrapper.find('[data-completed-count]').text()).toContain('1 completed task is about to be deleted')
+	})
+
+	it('has nothing to delete where the list has no completed tasks', async () => {
+		server(0, 500)
+		const wrapper = await dialog()
+		expect(wrapper.text()).toContain('This list has no completed tasks.')
+		expect(wrapper.find('[data-completed-delete]').exists()).toBe(false)
+	})
+
+	it('deletes round after round until none is left, then says how many went, and asks for the tasks again', async () => {
+		const state = server(1200, 500)
+		const queryClient = new QueryClient({defaultOptions: {queries: {retry: false}}})
+		const again = vi.spyOn(queryClient, 'invalidateQueries')
+		const wrapper = await dialog(queryClient)
+
+		await wrapper.find('[data-completed-delete]').trigger('click')
+		await flushPromises()
+
+		expect(state.rounds).toBe(3)
+		expect(state.left).toBe(0)
+		expect(wrapper.props('open')).toBe(true)
+		expect(wrapper.emitted('update:open')).toEqual([[false]])
+		expect(useToasts().toasts.value.map(toast => toast.text)).toEqual(['1,200 completed tasks of “House” are in the trash.'])
+		expect(again).toHaveBeenCalledWith({queryKey: TASKS})
+	})
+
+	it('says what was deleted when a round fails, and counts what is left', async () => {
+		const state = server(1200, 500, round => round === 2)
+		const wrapper = await dialog()
+
+		await wrapper.find('[data-completed-delete]').trigger('click')
+		await flushPromises()
+
+		expect(state.left).toBe(700)
+		expect(wrapper.find('[role="alert"]').text()).toContain('500 completed tasks were deleted before that.')
+		expect(wrapper.find('[data-completed-count]').text()).toContain('700 completed tasks are about to be deleted')
+		expect(wrapper.emitted('update:open')).toBeUndefined()
+	})
+
+	it('says so when the tasks can\'t be counted', async () => {
+		vi.stubGlobal('fetch', vi.fn(async () => problem(500, 'Internal server error')))
+		const wrapper = await dialog()
+		expect(wrapper.find('[role="alert"]').exists()).toBe(true)
+		expect(wrapper.find('[data-completed-delete]').exists()).toBe(false)
+	})
+})

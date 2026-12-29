@@ -2,7 +2,7 @@ import {CAN_ADMIN, CAN_WRITE, takesTasks} from '@/client/queries/lists'
 import type {List} from '@/lists/tree'
 
 /** What a list's menu has wherever it is shown. */
-export type ListAction = 'edit' | 'departments' | 'share' | 'archive' | 'delete'
+export type ListAction = 'edit' | 'departments' | 'share' | 'completed' | 'archive' | 'delete'
 
 export interface MenuEntry<Id extends string> {
 	id: Id
@@ -33,6 +33,10 @@ export function menuEntries<More extends string = never>(
 		items.push({id: 'share', label: 'Share…'})
 	} else if (list.is_shared) {
 		items.push({id: 'share', label: 'Shared with…'})
+	}
+	// Whoever may delete one of its tasks may delete the completed ones.
+	if (may >= CAN_WRITE && takesTasks(list)) {
+		items.push({id: 'completed', label: 'Delete completed tasks…', danger: true})
 	}
 	if (may >= CAN_ADMIN) {
 		items.push({id: 'archive', label: 'Archive'}, {id: 'delete', label: 'Delete…', danger: true})
