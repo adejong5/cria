@@ -63,6 +63,8 @@ type criaSync struct {
 	// What Cria does with this import. Nil when it does nothing, as in
 	// upstream's own tests.
 	cria *criaImport
+	// The tasks of the sync answer itself, by their id (criaListed).
+	listed map[string]*item
 }
 
 // criaCollaborator is someone the account shares a project with.
