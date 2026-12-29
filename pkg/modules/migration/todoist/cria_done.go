@@ -175,40 +175,60 @@ func (s *sync) criaCompleted(headers map[string]string, count *int64) (read bool
 // with, and count is the import's count of items, as for criaCompleted.
 // Every task it looks at is added to held.
 func (s *sync) criaOneByOne(headers map[string]string, count *int64, held map[string]bool, here map[string]int64) (unasked int, err error) {
-	rest, unasked, err := s.criaRestCompleted(headers, count, held, here)
+	rest, err := s.criaRestCompleted(headers, count, held, here)
 	if err != nil {
 		return 0, err
 	}
-	s.completed += rest
+	s.completed += rest.added
 	if err := s.criaCompletedComments(headers, count); err != nil {
 		return 0, err
 	}
-	return unasked, nil
+	return rest.unasked, nil
+}
+
+// criaRest counts what became of the tasks of the account's own list of
+// completions that the answer didn't hold.
+type criaRest struct {
+	// Fetched and added to the answer.
+	added int
+	// Of a shared project that is here: not asked for, and not brought.
+	unasked int
+	// Of a project Todoist says is deleted.
+	deleted int
+	// Of a project the answer has not: nowhere to go.
+	homeless int
+	// Todoist no longer has the task.
+	gone int
 }
 
 // criaRestCompleted adds the completed tasks that Todoist's documented
 // list leaves out, from upstream's: the account's own completions, newest
 // first, a page at a time, until a page is empty. Most are of tasks that
-// are held by now and are passed over. One of a project that is here is
-// counted and not asked for, and one of a project Todoist says is deleted
-// is passed over, as upstream does. The rest are fetched one by one. One
-// that Todoist no longer has is passed over as well.
+// are held by now and are passed over. What becomes of each of the others
+// is criaRestTask's.
 //
 // The list is paged by how many entries to pass over: that is what Todoist
 // takes for it, and it names no cursor. Should it name one, that is
 // followed, as upstream's loop does.
 //
 // have is written to: every task of the list is in it afterwards.
-func (s *sync) criaRestCompleted(headers map[string]string, count *int64, have map[string]bool, here map[string]int64) (added, unasked int, err error) {
+func (s *sync) criaRestCompleted(headers map[string]string, count *int64, have map[string]bool, here map[string]int64) (rest criaRest, err error) {
 	if s.fromLists == nil {
 		s.fromLists = map[string]bool{}
 	}
-	gone, before, cursor := 0, "", ""
+	// The projects a task can go to: upstream's conversion drops a task of any other.
+	known := make(map[string]bool, len(s.Projects))
+	for _, p := range s.Projects {
+		if p != nil {
+			known[p.ID] = true
+		}
+	}
+	before, cursor := "", ""
 	cursors := criaCursors{}
 	for offset := 0; ; offset += paginationLimit {
 		// Entries are not counted against the limit of an import, tasks are: this ends a list that doesn't.
 		if int64(offset) > criaEntriesMost {
-			return 0, 0, fmt.Errorf("reading the completed tasks: todoist lists more than %d completions", criaEntriesMost)
+			return rest, fmt.Errorf("reading the completed tasks: todoist lists more than %d completions", criaEntriesMost)
 		}
 		query := url.Values{"limit": []string{strconv.Itoa(paginationLimit)}}
 		if cursor != "" {
@@ -218,7 +238,7 @@ func (s *sync) criaRestCompleted(headers map[string]string, count *int64, have m
 		}
 		page := &paginatedCompletedTasks{}
 		if err := s.criaGetJSON(apiPrefix+"tasks/completed?"+query.Encode(), headers, page); err != nil {
-			return 0, 0, fmt.Errorf("reading the account's own completed tasks: %w", err)
+			return rest, fmt.Errorf("reading the account's own completed tasks: %w", err)
 		}
 		// An empty page is the end. A page that isn't full is not taken for
 		// it: nothing says Todoist fills every page, and a list ended early
@@ -237,7 +257,7 @@ func (s *sync) criaRestCompleted(headers map[string]string, count *int64, have m
 			if len(page.Items) < paginationLimit {
 				break
 			}
-			return 0, 0, fmt.Errorf("reading the account's own completed tasks: todoist answered with the same page twice")
+			return rest, fmt.Errorf("reading the account's own completed tasks: todoist answered with the same page twice")
 		}
 		before = starts
 
@@ -246,44 +266,19 @@ func (s *sync) criaRestCompleted(headers map[string]string, count *int64, have m
 				continue
 			}
 			have[entry.TaskID] = true
-			if project := page.Projects[entry.ProjectID]; project != nil && project.IsDeleted {
-				gone++
-				continue
-			}
-			if _, isHere := here[entry.ProjectID]; isHere {
-				unasked++
-				continue
-			}
-			i := &item{}
-			err := s.criaGetJSON(apiPrefix+"tasks/"+url.PathEscape(entry.TaskID), headers, i)
-			var failed *migration.ErrUpstreamRequestFailed
-			if errors.As(err, &failed) && failed.StatusCode == http.StatusNotFound {
-				gone++
-				continue
-			}
+			i, err := s.criaRestTask(headers, entry, page.Projects, known, here, &rest)
 			if err != nil {
-				return 0, 0, fmt.Errorf("reading completed task %s: %w", entry.TaskID, err)
+				return rest, err
 			}
-			if i.ID != entry.TaskID {
-				gone++
+			if i == nil {
 				continue
-			}
-			// In a project that is here after all, where the list named another: not brought either.
-			if _, isHere := here[i.ProjectID]; isHere {
-				unasked++
-				continue
-			}
-			// It was completed: so the list says, and when, which the task may not.
-			i.Checked = true
-			if i.DateCompleted.IsZero() {
-				i.DateCompleted = entry.CompletedDate
 			}
 			s.Items = append(s.Items, i)
 			s.fromLists[i.ID] = true
-			added++
+			rest.added++
 			*count++
 			if err := migration.CheckItemCount(*count); err != nil {
-				return 0, 0, err
+				return rest, err
 			}
 		}
 		// Where Todoist names a cursor, the list ends with the page that names none.
@@ -291,12 +286,74 @@ func (s *sync) criaRestCompleted(headers map[string]string, count *int64, have m
 			break
 		}
 		if page.NextCursor != "" && cursors.again(page.NextCursor) {
-			return 0, 0, fmt.Errorf("reading the account's own completed tasks: %w", errCriaSamePage)
+			return rest, fmt.Errorf("reading the account's own completed tasks: %w", errCriaSamePage)
 		}
 		cursor = page.NextCursor
 	}
-	log.Debugf("[Cria import] %s: %d more completed tasks from the account's own list, %d that Todoist no longer has, %d of projects that are here", criaSource, added, gone, unasked)
-	return added, unasked, nil
+	log.Debugf("[Cria import] %s: %d more completed tasks from the account's own list; passed over %d of projects that are here, %d of deleted projects, %d of projects the answer has not, %d that Todoist no longer has",
+		criaSource, rest.added, rest.unasked, rest.deleted, rest.homeless, rest.gone)
+	return rest, nil
+}
+
+// criaRestTask is the task of one entry of the account's own list of
+// completions, fetched by itself and done as the entry says, or nil for
+// one that is passed over, with why counted in rest. Nothing is asked for
+// a task the entry already tells is not brought: one of a project Todoist
+// says is deleted (as upstream passes it over), of a shared project that
+// is here, or of a project the answer has not. projects are those the
+// entry's page tells of, known the answer's, here the shared ones that
+// are here.
+func (s *sync) criaRestTask(headers map[string]string, entry *doneItem, projects map[string]*project, known map[string]bool, here map[string]int64, rest *criaRest) (*item, error) {
+	// Where the task is, as far as that is told: nothing is counted for a project that isn't.
+	passedOver := func(projectID string) bool {
+		_, isHere := here[projectID]
+		switch {
+		case projectID == "":
+			return false
+		case isHere:
+			rest.unasked++
+		case !known[projectID]:
+			rest.homeless++
+		default:
+			return false
+		}
+		return true
+	}
+	if project := projects[entry.ProjectID]; project != nil && project.IsDeleted {
+		rest.deleted++
+		return nil, nil
+	}
+	if passedOver(entry.ProjectID) {
+		return nil, nil
+	}
+	i := &item{}
+	err := s.criaGetJSON(apiPrefix+"tasks/"+url.PathEscape(entry.TaskID), headers, i)
+	var failed *migration.ErrUpstreamRequestFailed
+	if errors.As(err, &failed) && failed.StatusCode == http.StatusNotFound {
+		rest.gone++
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("reading completed task %s: %w", entry.TaskID, err)
+	}
+	if i.ID != entry.TaskID {
+		rest.gone++
+		return nil, nil
+	}
+	if i.ProjectID == "" {
+		rest.homeless++
+		return nil, nil
+	}
+	// In another project than the list named, or one it didn't name.
+	if i.ProjectID != entry.ProjectID && passedOver(i.ProjectID) {
+		return nil, nil
+	}
+	// It was completed: so the list says, and when, which the task may not.
+	i.Checked = true
+	if i.DateCompleted.IsZero() {
+		i.DateCompleted = entry.CompletedDate
+	}
+	return i, nil
 }
 
 // criaCursors are the cursors Todoist named for one list. One it names

@@ -294,7 +294,9 @@ func TestCriaRestCompleted(t *testing.T) {
 						{"id": "e8", "task_id": "theirs", "project_id": "shared", "completed_at": %[1]q},
 						{"id": "e9", "task_id": "theirs", "project_id": "shared", "completed_at": "2028-01-01T00:00:00Z"},
 						{"id": "e10", "task_id": "dead", "project_id": "deleted", "completed_at": %[1]q},
-						{"id": "e11", "task_id": "moved", "project_id": "p", "completed_at": %[1]q}
+						{"id": "e11", "task_id": "moved", "project_id": "p", "completed_at": %[1]q},
+						{"id": "e12", "task_id": "nowhere", "project_id": "unknown", "completed_at": %[1]q},
+						{"id": "e13", "task_id": "strayed", "completed_at": %[1]q}
 					], "projects": {"deleted": {"id": "deleted", "is_deleted": true}, "p": {"id": "p"}}}`, when.Format(time.RFC3339))
 				case "200":
 					_, _ = w.Write([]byte(`{"items": []}`))
@@ -313,27 +315,37 @@ func TestCriaRestCompleted(t *testing.T) {
 			case "/api/v1/tasks/moved":
 				fetched = append(fetched, "moved")
 				_, _ = w.Write([]byte(`{"id": "moved", "project_id": "shared", "content": "In a project that is here after all"}`))
+			case "/api/v1/tasks/strayed":
+				fetched = append(fetched, "strayed")
+				_, _ = w.Write([]byte(`{"id": "strayed", "project_id": "unknown", "content": "In a project the answer has not"}`))
 			default:
 				fetched = append(fetched, r.URL.Path)
 				w.WriteHeader(http.StatusNotFound)
 			}
 		})
 		count := int64(10)
-		answer := &sync{}
+		answer := &sync{Projects: []*project{nil, {ID: "p"}}}
 		held := map[string]bool{"held": true}
-		added, unasked, err := answer.criaRestCompleted(criaToken, &count, held, map[string]int64{"shared": 7})
+		rest, err := answer.criaRestCompleted(criaToken, &count, held, map[string]int64{"shared": 7})
 		require.NoError(t, err)
-		assert.Equal(t, 2, added)
-		assert.Equal(t, 2, unasked, "of a project that is here: one the list says so of, one the task does")
+		assert.Equal(t, criaRest{
+			added: 2,
+			// One the list says so of, one the task does.
+			unasked:  2,
+			deleted:  1,
+			homeless: 2,
+			// One Todoist answers 404 for, one it answers another task for.
+			gone: 2,
+		}, rest)
 		assert.Equal(t, int64(12), count)
-		assert.Equal(t, []string{"left", "/api/v1/tasks/gone", "other", "dated", "moved"}, fetched)
+		assert.Equal(t, []string{"left", "/api/v1/tasks/gone", "other", "dated", "moved", "strayed"}, fetched, "nothing is asked for what the list tells is not brought")
 		require.Len(t, answer.Items, 2)
 		assert.Equal(t, "left", answer.Items[0].ID)
 		assert.True(t, answer.Items[0].Checked, "it was completed: the list says so")
 		assert.True(t, answer.Items[0].DateCompleted.Equal(when), "when the list says, the newest time")
 		assert.True(t, answer.Items[1].DateCompleted.Equal(time.Date(2027, time.February, 3, 4, 5, 6, 0, time.UTC)), "when the task says, where it does")
 		assert.Equal(t, map[string]bool{"left": true, "dated": true}, answer.fromLists)
-		assert.Len(t, held, 8, "every task of the list is held afterwards")
+		assert.Len(t, held, 10, "every task of the list is held afterwards")
 	})
 
 	t.Run("follows a cursor where Todoist names one", func(t *testing.T) {
@@ -350,7 +362,7 @@ func TestCriaRestCompleted(t *testing.T) {
 			}
 		})
 		count := int64(0)
-		_, _, err := (&sync{}).criaRestCompleted(criaToken, &count, map[string]bool{"a": true, "b": true, "c": true}, nil)
+		_, err := (&sync{}).criaRestCompleted(criaToken, &count, map[string]bool{"a": true, "b": true, "c": true}, nil)
 		require.NoError(t, err)
 		assert.Equal(t, []string{"0 ", " second", " third"}, asked)
 	})
@@ -369,12 +381,9 @@ func TestCriaRestCompleted(t *testing.T) {
 			}
 		})
 		count := int64(0)
-		held := map[string]bool{}
-		_, unasked, err := (&sync{}).criaRestCompleted(criaToken, &count, held, map[string]int64{"": 1})
+		_, err := (&sync{}).criaRestCompleted(criaToken, &count, map[string]bool{"a": true}, nil)
 		require.NoError(t, err)
 		assert.Equal(t, []string{"0", "200", "400"}, asked)
-		assert.True(t, held["a"])
-		assert.Equal(t, 1, unasked)
 	})
 
 	t.Run("fails when Todoist names a cursor twice", func(t *testing.T) {
@@ -385,7 +394,7 @@ func TestCriaRestCompleted(t *testing.T) {
 			_, _ = fmt.Fprintf(w, `{"items": [{"id": "e%[1]d", "task_id": "t%[1]d", "completed_at": "2029-01-03T00:00:00Z"}], "next_cursor": %[2]q}`, asked, []string{"a", "b"}[asked%2])
 		})
 		count := int64(0)
-		_, _, err := (&sync{}).criaRestCompleted(criaToken, &count, map[string]bool{"t1": true, "t2": true, "t3": true}, nil)
+		_, err := (&sync{}).criaRestCompleted(criaToken, &count, map[string]bool{"t1": true, "t2": true, "t3": true}, nil)
 		require.ErrorContains(t, err, "the same page twice")
 		assert.Equal(t, 3, asked)
 	})
@@ -397,7 +406,7 @@ func TestCriaRestCompleted(t *testing.T) {
 			_, _ = w.Write([]byte(`{"items": [{"id": "e1", "task_id": "a", "completed_at": "2029-01-03T00:00:00Z"}]}`))
 		})
 		count := int64(0)
-		_, _, err := (&sync{}).criaRestCompleted(criaToken, &count, map[string]bool{"a": true}, nil)
+		_, err := (&sync{}).criaRestCompleted(criaToken, &count, map[string]bool{"a": true}, nil)
 		require.NoError(t, err)
 		assert.Equal(t, 2, asked)
 	})
@@ -416,12 +425,12 @@ func TestCriaRestCompleted(t *testing.T) {
 			_, _ = w.Write([]byte(`{"items": [` + strings.Join(entries, ",") + `]}`))
 		})
 		count := int64(0)
-		_, _, err := (&sync{}).criaRestCompleted(criaToken, &count, map[string]bool{}, nil)
+		_, err := (&sync{}).criaRestCompleted(criaToken, &count, map[string]bool{}, nil)
 		require.ErrorContains(t, err, "completed task broken")
 
 		// Whatever is passed over, the same full page comes back.
 		full = true
-		_, _, err = (&sync{}).criaRestCompleted(criaToken, &count, map[string]bool{"broken": true}, nil)
+		_, err = (&sync{}).criaRestCompleted(criaToken, &count, map[string]bool{"broken": true}, nil)
 		require.ErrorContains(t, err, "the same page twice")
 	})
 }
