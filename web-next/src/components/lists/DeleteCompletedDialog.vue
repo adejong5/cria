@@ -84,7 +84,8 @@ const deleteCompleted = useDeleteCompleted()
 const whole = (n: number): string => n.toLocaleString('en-US')
 const tasks = (n: number): string => `${whole(n)} completed ${n === 1 ? 'task' : 'tasks'}`
 
-async function recount(): Promise<void> {
+/** Counts the list's completed tasks. What went wrong with it comes after `said`, which is what is already to say. */
+async function recount(said = ''): Promise<void> {
 	const id = props.list?.id
 	count.value = undefined
 	if (id === undefined) {
@@ -98,7 +99,7 @@ async function recount(): Promise<void> {
 		}
 	} catch (error) {
 		if (props.list?.id === id) {
-			problem.value = sayProblem(error, 'The completed tasks couldn\'t be counted. Try again.')
+			problem.value = `${said} ${sayProblem(error, 'The completed tasks couldn\'t be counted. Try again.')}`.trim()
 		}
 	}
 }
@@ -128,7 +129,7 @@ async function remove(): Promise<void> {
 		// What was deleted before it failed stays deleted: the count says what is left.
 		const before = deleted.value
 		problem.value = `${sayProblem(error, 'The tasks couldn\'t all be deleted.')} ${before ? `${tasks(before)} ${before === 1 ? 'was' : 'were'} deleted before that.` : 'Nothing was deleted.'}`
-		await recount()
+		await recount(problem.value)
 	} finally {
 		busy.value = false
 	}

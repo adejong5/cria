@@ -2083,7 +2083,7 @@ export const projectsBackgroundUpload = <ThrowOnError extends boolean = true>(op
 /**
  * Delete a list's completed tasks
  *
- * Moves the list's completed tasks to the trash, the oldest first, at most `limit` in one request (500 at most): repeat it until `left` is 0. Each task is deleted as one deleted by hand, with its webhook event, and can be restored from the trash for as long as the trash keeps tasks. Tasks of the lists under this one are not touched. Needs write access to the list.
+ * Moves the list's completed tasks to the trash, the oldest first, at most `limit` in one request (100 at most): repeat it until `left` is 0. A task that was opened again or moved while the request ran is left alone. Each task is deleted as one deleted by hand, with its webhook event, and can be restored from the trash for as long as the trash keeps tasks. Tasks of the lists under this one are not touched. Needs write access to the list.
  */
 export const criaProjectCompletedDelete = <ThrowOnError extends boolean = true>(options: Options<CriaProjectCompletedDeleteData, ThrowOnError>): RequestResult<CriaProjectCompletedDeleteResponses, CriaProjectCompletedDeleteErrors, ThrowOnError> => (options.client ?? client).delete<CriaProjectCompletedDeleteResponses, CriaProjectCompletedDeleteErrors, ThrowOnError>({
     security: [{

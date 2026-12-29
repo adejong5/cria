@@ -91,7 +91,7 @@ func TestCriaCompletedTasks(t *testing.T) {
 	})
 
 	t.Run("refuses a limit past the most at once", func(t *testing.T) {
-		rec := humaRequest(t, e, http.MethodDelete, path+"?limit=501", "", owner, "")
+		rec := humaRequest(t, e, http.MethodDelete, path+"?limit=101", "", owner, "")
 		assert.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
 		rec = humaRequest(t, e, http.MethodDelete, path+"?limit=0", "", owner, "")
 		assert.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
@@ -109,6 +109,7 @@ func TestCriaCompletedTasks(t *testing.T) {
 		assert.Zero(t, left)
 		assert.Zero(t, count(t))
 
+		// What is in the trash is not counted, and not deleted again.
 		deleted, left = remove(t, "")
 		assert.Zero(t, deleted, "nothing left to delete")
 		assert.Zero(t, left)

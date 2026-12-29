@@ -110,6 +110,27 @@ describe('deleting a list\'s completed tasks', () => {
 		expect(wrapper.emitted('update:open')).toBeUndefined()
 	})
 
+	it('still says what was deleted when the tasks can\'t be counted after a round failed', async () => {
+		const state = server(1200, 500, round => round === 2)
+		const wrapper = await dialog()
+		const answer = vi.mocked(fetch).getMockImplementation()!
+		vi.mocked(fetch).mockImplementation(async (input: Request | URL | string, init?: RequestInit) => {
+			// Once a round has run, the count fails too.
+			if ((input as Request).method === 'GET' && state.rounds > 0) {
+				return problem(500, 'Internal server error')
+			}
+			return answer(input, init)
+		})
+
+		await wrapper.find('[data-completed-delete]').trigger('click')
+		await flushPromises()
+
+		const said = wrapper.find('[role="alert"]').text()
+		expect(said).toContain('500 completed tasks were deleted before that.')
+		// And what went wrong with the count, after it.
+		expect(said).toMatch(/deleted before that\. \S/)
+	})
+
 	it('says so when the tasks can\'t be counted', async () => {
 		vi.stubGlobal('fetch', vi.fn(async () => problem(500, 'Internal server error')))
 		const wrapper = await dialog()

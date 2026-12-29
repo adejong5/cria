@@ -20,6 +20,7 @@
 package completed
 
 import (
+	"code.vikunja.io/api/pkg/cria"
 	"code.vikunja.io/api/pkg/models"
 	"code.vikunja.io/api/pkg/web"
 
@@ -27,12 +28,17 @@ import (
 )
 
 // MaxAtOnce is the most tasks one Delete deletes. Each is deleted as one
-// deleted by hand is, with its event, so a list of thousands takes several
-// calls: no request runs for minutes, and whoever asks sees how far it is.
-const MaxAtOnce = 500
+// deleted by hand is, with its event and all that Task.Delete reads and
+// locks for it, in one transaction: so few that it is short, and a list of
+// thousands takes many calls. No request runs for minutes, and whoever
+// asks sees how far it is.
+const MaxAtOnce = 100
 
+// done narrows to the list's completed tasks that are not in the trash.
+// Said outright: xorm leaves a task in the trash out by itself only where
+// it reads into a Task.
 func done(s *xorm.Session, projectID int64) *xorm.Session {
-	return s.Where("project_id = ? AND done = ?", projectID, true)
+	return s.Where("project_id = ? AND done = ? AND deleted_at IS NULL", projectID, true)
 }
 
 // Count is how many completed tasks the list itself has: not those of the
@@ -46,6 +52,9 @@ func Count(s *xorm.Session, projectID int64) (int64, error) {
 // back from the trash for as long as that keeps a task. It returns how many
 // it deleted and how many are left. The caller has checked that the person
 // can write to the list, which is what deleting one of its tasks takes.
+//
+// Each task's row is held before it is deleted, and looked at again: one
+// that someone opened again meanwhile, or moved to another list, stays.
 func Delete(s *xorm.Session, a web.Auth, projectID int64, limit int) (deleted, left int64, err error) {
 	if limit <= 0 || limit > MaxAtOnce {
 		limit = MaxAtOnce
@@ -55,10 +64,22 @@ func Delete(s *xorm.Session, a web.Auth, projectID int64, limit int) (deleted, l
 		return 0, 0, err
 	}
 	for _, id := range ids {
+		task, err := cria.LockTask(s, id)
+		if models.IsErrTaskDoesNotExist(err) {
+			// Deleted meanwhile.
+			continue
+		}
+		if err != nil {
+			return 0, 0, err
+		}
+		if !task.Done || task.ProjectID != projectID {
+			continue
+		}
 		if err := (&models.Task{ID: id}).Delete(s, a); err != nil {
 			return 0, 0, err
 		}
+		deleted++
 	}
 	left, err = Count(s, projectID)
-	return int64(len(ids)), left, err
+	return deleted, left, err
 }

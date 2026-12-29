@@ -33,7 +33,7 @@ type criaCompletedInput struct {
 
 type criaCompletedDeleteInput struct {
 	ProjectID int64 `path:"project" doc:"The numeric id of the list."`
-	Limit     int   `query:"limit" minimum:"1" maximum:"500" default:"500" doc:"The most tasks to delete in this request."`
+	Limit     int   `query:"limit" minimum:"1" maximum:"100" default:"100" doc:"The most tasks to delete in this request."`
 }
 
 type criaCompletedCount struct {
@@ -60,7 +60,7 @@ func RegisterCriaCompletedRoutes(api huma.API) {
 	Register(api, huma.Operation{
 		OperationID:   "cria-project-completed-delete",
 		Summary:       "Delete a list's completed tasks",
-		Description:   "Moves the list's completed tasks to the trash, the oldest first, at most `limit` in one request (500 at most): repeat it until `left` is 0. Each task is deleted as one deleted by hand, with its webhook event, and can be restored from the trash for as long as the trash keeps tasks. Tasks of the lists under this one are not touched. Needs write access to the list.",
+		Description:   "Moves the list's completed tasks to the trash, the oldest first, at most `limit` in one request (100 at most): repeat it until `left` is 0. A task that was opened again or moved while the request ran is left alone. Each task is deleted as one deleted by hand, with its webhook event, and can be restored from the trash for as long as the trash keeps tasks. Tasks of the lists under this one are not touched. Needs write access to the list.",
 		Method:        http.MethodDelete,
 		Path:          "/projects/{project}/completed-tasks",
 		DefaultStatus: http.StatusOK,

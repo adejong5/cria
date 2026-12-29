@@ -40,7 +40,7 @@ Tap a task's circle to check it off. A message confirms it, with **Undo**. A rep
 
 Checked-off tasks leave the open ones. In a list, **Show completed** lists them below, the last finished first, and each can be reopened there. The app remembers the choice on that device.
 
-To clear them out, choose **Delete completed tasks…** in the list's **⋯** menu. It says how many tasks are about to be deleted before it deletes any, and shows how far it is while it works: a list with thousands of them takes a moment. The open tasks stay, and so do the tasks of lists inside this one. What it deletes goes to the trash, and can be brought back for 30 days. Anyone who may add tasks to a list can do this.
+To clear them out, choose **Delete completed tasks…** in the list's **⋯** menu. It says how many tasks are about to be deleted before it deletes any, and shows how far it is while it works: a list with thousands of them takes a moment, a hundred at a time. The open tasks stay, and so do the tasks of lists inside this one. What it deletes goes to the trash, and can be brought back for 30 days. Anyone who may add tasks to a list can do this.
 
 Under its title, a task shows when it is due (in red when it is late), and small marks for what it has: a repeat, subtasks, notes, comments, attachments, labels and the people it is assigned to. The colour of its circle is its priority.
 
