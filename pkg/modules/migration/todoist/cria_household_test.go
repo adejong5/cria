@@ -379,7 +379,7 @@ func TestCriaSharedLate(t *testing.T) {
 			{"id": "known", "project_id": "p", "content": "Known", "labels": ["mine"]},
 			{"id": "late", "project_id": "p", "section_id": "s", "content": "Added since", "responsible_uid": "u2", "labels": ["mine"], "due": {"date": "2030-01-17T16:40:00"}}
 		],
-		"notes": [{"id": "n1", "item_id": "known", "content": "Of the known one"}, {"id": "n2", "item_id": "late", "content": "Of the late one"}],
+		"notes": [{"id": "n1", "item_id": "known", "content": "Of the known one"}, {"id": "n2", "item_id": "late", "content": "Of the late one", "file_attachment": {"file_name": "a.txt", "file_url": "https://files.example.com/a.txt"}}],
 		"reminders": [
 			{"id": "r1", "item_id": "known", "type": "relative", "minute_offset": 30},
 			{"id": "r2", "item_id": "late", "type": "relative", "minute_offset": 30}
@@ -395,6 +395,7 @@ func TestCriaSharedLate(t *testing.T) {
 	assert.Equal(t, "done-late", answer.Items[1].ID)
 	require.Len(t, answer.Notes, 1)
 	assert.Equal(t, "late", answer.Notes[0].ItemID)
+	assert.Nil(t, answer.Notes[0].FileAttachment, "no file is downloaded for a task whose files are not brought")
 	assert.Equal(t, 1, answer.cria.counts.unasked)
 
 	converted, err := convertTodoistToVikunja(answer, map[string]*doneItem{}, nil, "")

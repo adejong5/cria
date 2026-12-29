@@ -1050,6 +1050,21 @@ func TestSecondImportCreates(t *testing.T) {
 		assert.Equal(t, 2, res.LeftOut, "that one, and the one that has nothing to create")
 	})
 
+	t.Run("again what was deleted here for good: it is no longer known", func(t *testing.T) {
+		setup(t)
+		list, _ := imports(t)
+		s := db.NewSession()
+		require.NoError(t, (&models.Task{ID: list.Tasks[2].Local.ID}).Delete(s, &user.User{ID: first}))
+		require.NoError(t, (&models.Task{ID: list.Tasks[2].Local.ID, ProjectID: list.Local.ID}).DeletePermanently(s, &user.User{ID: first}))
+		require.NoError(t, s.Commit())
+		s.Close()
+		plan := again(list.Local.ID)
+		plan.Here[0].Tasks[2].New = &models.Task{Title: "Nobody's"}
+		res := add(t, plan)
+		assert.Equal(t, 1, res.Created)
+		assert.Equal(t, 1, res.LeftOut)
+	})
+
 	t.Run("in an archived list too", func(t *testing.T) {
 		setup(t)
 		list, _ := imports(t)

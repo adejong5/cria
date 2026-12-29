@@ -90,7 +90,8 @@ func SharedProjectsFor(s *xorm.Session, source string, foreignIDs []string, impo
 // TasksBrought tells which of a service's tasks an import has brought, of
 // those named: what the service calls each. Wherever the task is now, in
 // the trash too: a task that was moved or deleted here is not brought a
-// second time.
+// second time. One that was deleted for good is no longer remembered (the
+// Purged hook), and counts as not brought.
 func TasksBrought(s *xorm.Session, source string, foreignIDs []string) (map[string]bool, error) {
 	brought := map[string]bool{}
 	for _, chunk := range models.CriaChunks(foreignIDs) {

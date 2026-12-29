@@ -225,6 +225,7 @@ func (s *sync) criaBefore(u *user.User, headers map[string]string, count *int64)
 	if c.counts.unasked, err = s.criaOneByOne(headers, count, listed, here); err != nil {
 		return err
 	}
+	s.criaNoFiles(c.here)
 	s.criaOwnReminders(c.plan.Me)
 	if err := c.takeReminders(s); err != nil {
 		return fmt.Errorf("reading the reminders: %w", err)
@@ -334,6 +335,27 @@ func (c *criaImport) leaveOut(s *sync, here map[string]int64) error {
 	s.ProjectNotes = criaKeep(s.ProjectNotes, func(n *projectNote) bool { return kept[n.ProjectID] == nil })
 	s.Sections = criaKeep(s.Sections, func(section *section) bool { return kept[section.ProjectID] == nil })
 	return nil
+}
+
+// criaNoFiles takes the attached files off the comments of the tasks that
+// are created in a project that is here: a file is not brought there
+// (imported.Task.New), and upstream's conversion would download each for
+// nothing.
+func (s *sync) criaNoFiles(here map[string]*imported.Project) {
+	if len(here) == 0 {
+		return
+	}
+	created := map[string]bool{}
+	for _, i := range s.Items {
+		if i != nil && here[i.ProjectID] != nil {
+			created[i.ID] = true
+		}
+	}
+	for _, n := range s.Notes {
+		if n != nil && created[n.ItemID] {
+			n.FileAttachment = nil
+		}
+	}
 }
 
 // criaOwnReminders takes other people's reminders out of what upstream
