@@ -77,6 +77,9 @@ type project struct {
 	IsDeleted  bool   `json:"is_deleted"`
 	IsArchived bool   `json:"is_archived"`
 	IsFavorite bool   `json:"is_favorite"`
+
+	// cria: what Todoist's answers call "shared".
+	CriaIsShared bool `json:"is_shared"`
 }
 
 type dueDate struct {

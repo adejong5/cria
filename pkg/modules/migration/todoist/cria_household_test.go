@@ -30,6 +30,9 @@ import (
 // criaAnswer is what Todoist gives the second person of a household: a
 // private project, a shared one that is new, and a shared one the first
 // person imported before.
+// Each shared one says so in another way: Todoist's answers
+// have "is_shared", its documentation has "shared", and "new" has neither
+// and two people in it.
 const criaAnswer = `{
 	"user": {"id": "u2"},
 	"collaborator_states": [
@@ -44,8 +47,8 @@ const criaAnswer = `{
 	],
 	"projects": [
 		{"id": "own", "name": "Own"},
-		{"id": "new", "name": "New", "shared": true},
-		{"id": "here", "name": "Here", "shared": true},
+		{"id": "new", "name": "New"},
+		{"id": "here", "name": "Here", "is_shared": true},
 		{"id": "apart", "name": "Apart", "shared": true}
 	],
 	"labels": [{"id": "l1", "name": "mine", "color": "red"}],
@@ -92,6 +95,7 @@ func TestCriaShared(t *testing.T) {
 	require.NoError(t, answer.criaBefore(&user.User{ID: 7}))
 
 	assert.Equal(t, []string{"new", "here", "apart"}, asked, "only shared projects are looked up")
+	assert.Equal(t, 3, answer.cria.counts.shared, "and counted for the log, however each says it is shared")
 
 	// What upstream still converts: nothing of the project that is here.
 	require.Len(t, answer.Projects, 3)
@@ -245,6 +249,7 @@ func TestCriaSharedTwice(t *testing.T) {
 	_, err := convertTodoistToVikunja(answer, map[string]*doneItem{}, nil, "")
 	require.NoError(t, err)
 	require.Len(t, answer.cria.plan.New, 1, "one project to remember")
+	assert.Equal(t, 1, answer.cria.counts.shared, "and one counted")
 	assert.Len(t, answer.cria.plan.New[0].Tasks, 1)
 
 	// The project is here: the reminder is this import's to read.

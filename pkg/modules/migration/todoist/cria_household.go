@@ -162,10 +162,19 @@ func (s *sync) criaBefore(u *user.User) error {
 
 	var shared []string
 	for _, p := range s.Projects {
-		if p != nil && p.Shared && !p.IsDeleted {
+		if p == nil {
+			continue
+		}
+		// Todoist's documentation names the flag "shared", its answers
+		// "is_shared". Whichever it is, and should it be neither one day: a
+		// project that two people are in is shared.
+		p.Shared = p.Shared || p.CriaIsShared || len(c.members[p.ID]) > 1
+		// Once, also when Todoist lists it twice.
+		if p.Shared && !p.IsDeleted && !slices.Contains(shared, p.ID) {
 			shared = append(shared, p.ID)
 		}
 	}
+	c.counts.shared = len(shared)
 	// Nothing is looked up for an import nothing is shared in.
 	var here map[string]int64
 	if len(shared) > 0 {
@@ -347,8 +356,8 @@ func (s *sync) criaAfter(u *user.User) func(tx *xorm.Session) error {
 	}
 	return func(tx *xorm.Session) error {
 		counts := s.cria.counts
-		log.Infof("[Cria import] %s, user %d: read %d tasks due at a time, %d repeat rules and %d repeats it has no rule for, %d reminders and %d it has nothing for",
-			criaSource, u.ID, counts.timed, counts.rules, counts.unread, counts.reminders, counts.lost)
+		log.Infof("[Cria import] %s, user %d: read %d shared projects, %d tasks due at a time, %d repeat rules and %d repeats it has no rule for, %d reminders and %d it has nothing for",
+			criaSource, u.ID, counts.shared, counts.timed, counts.rules, counts.unread, counts.reminders, counts.lost)
 		_, err := s.cria.plan.Finish(tx, u.ID)
 		return err
 	}
