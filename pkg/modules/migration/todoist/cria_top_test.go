@@ -58,7 +58,10 @@ func TestCriaTopLevel(t *testing.T) {
 			{"project_id": "b5", "user_id": "top-level", "state": "active"},
 			{"project_id": "b5", "user_id": "another", "state": "active"}
 		],
-		"items": [{"id": "i", "project_id": "inbox", "content": "In the inbox"}]
+		"items": [
+			{"id": "i", "project_id": "inbox", "content": "In the inbox"},
+			{"id": "j", "project_id": "c", "content": "In the one that is named twice"}
+		]
 	}`), answer))
 	require.NoError(t, answer.criaBefore(&user.User{ID: 7}, criaToken, new(int64)))
 	converted, err := convertTodoistToVikunja(answer, map[string]*doneItem{}, nil, "")
@@ -104,9 +107,13 @@ func TestCriaTopLevel(t *testing.T) {
 		"And round < Round",
 		// What is under one of them is no part of their round, and stays there.
 		"Under the round < Round",
-		// What Todoist names twice is upstream's to convert twice: the second comes after the others.
-		"Third again",
 	}, got)
+	// What Todoist names twice comes once, as it is named first, with what is in it.
+	for _, list := range placed {
+		if list.Title == "Third" {
+			assert.Len(t, list.Tasks, 1)
+		}
+	}
 	require.NotNil(t, answer.cria.plan.Inbox)
 	assert.Equal(t, "Inbox", answer.cria.plan.Inbox.Title)
 

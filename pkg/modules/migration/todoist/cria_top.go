@@ -67,9 +67,9 @@ func (s *sync) criaTopLevel(all []*models.ProjectWithTasksAndBuckets) []*models.
 	}
 	place("")
 
-	// What upstream converted besides (a project Todoist names a second
-	// time) comes after them, at the top too. Its own project above the
-	// others is left out: nothing is under it any more.
+	// Whatever upstream converted besides comes after them, at the top
+	// too. Its own project above the others is left out: nothing is under
+	// it any more.
 	for _, list := range all {
 		switch {
 		case placed[list]:

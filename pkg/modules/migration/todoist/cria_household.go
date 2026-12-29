@@ -161,6 +161,27 @@ var criaAccountBrought = func(todoistUser string) (bool, error) {
 	return imported.AccountBrought(s, criaSource, todoistUser)
 }
 
+// criaProjectsOnce leaves one of each project in what is converted: the
+// first, where Todoist names one twice. Upstream's conversion creates a
+// project for each time, and gives the tasks, sections and whatever else
+// goes by the project's id to the last; what Cria knows of a project (its
+// place, that it is the inbox, who it is shared with) would be of another
+// one than has the tasks.
+func (s *sync) criaProjectsOnce() {
+	seen := make(map[string]bool, len(s.Projects))
+	once := s.Projects[:0:0]
+	for _, p := range s.Projects {
+		if p != nil && seen[p.ID] {
+			continue
+		}
+		if p != nil {
+			seen[p.ID] = true
+		}
+		once = append(once, p)
+	}
+	s.Projects = once
+}
+
 // criaOnce ends the import of an account that was imported before, unless
 // the server allows it again. It runs as soon as Todoist said whose
 // account it is, before anything more is asked of it: reading an
@@ -235,6 +256,7 @@ func (s *sync) criaBefore(u *user.User, headers map[string]string, count *int64)
 		lists:   map[string]*models.ProjectWithTasksAndBuckets{},
 	}
 	c.plan.Again = criaKeyAgain.GetBool()
+	s.criaProjectsOnce()
 	for _, person := range s.Collaborators {
 		if person != nil && person.ID != "" {
 			c.names[person.ID] = strings.TrimSpace(person.FullName)
@@ -536,7 +558,7 @@ func (c *criaImport) project(p *project, into *models.ProjectWithTasksAndBuckets
 	if c == nil {
 		return
 	}
-	// Named twice by the service: the first one counts.
+	// Once each: criaProjectsOnce saw to that.
 	if c.lists[p.ID] == nil {
 		c.lists[p.ID] = into
 		c.order = append(c.order, p)
@@ -548,7 +570,7 @@ func (c *criaImport) project(p *project, into *models.ProjectWithTasksAndBuckets
 	if !p.Shared || p.IsDeleted || c.apart[p.ID] {
 		return
 	}
-	// Named twice by the service: the first one counts, and has the tasks.
+	// Once each, as above.
 	if _, twice := c.created[p.ID]; twice {
 		return
 	}

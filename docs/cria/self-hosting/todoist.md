@@ -25,7 +25,7 @@ Your lists come where they were in Todoist: at the top, or under the list they w
 
 Your Todoist Inbox becomes your inbox in Cria, with everything in it. The inbox you had is deleted if it was empty: no task in it, none of it in the trash, no list under it, no webhook on it, and not shared. If it has something in it, it stays your inbox, and Todoist's comes as a list called Inbox beside your other lists.
 
-An account is imported once. A second import of the same Todoist account, by you or by anyone else, ends without bringing anything, because every list would come a second time. To import it again all the same (after deleting what the first import brought, say), whoever runs Cria sets `cria.todoist.again` for that import. See [configuration](../config.md).
+An account is imported once. A second import of the same Todoist account, by you or by anyone else, ends without bringing anything, because every list would come a second time. To import it again all the same (after deleting what the first import brought, say), whoever runs Cria sets `cria.todoist.again` for that import. See [configuration](../config.md). Cria knows this of imports made with a version that has this rule: an account imported with an older version is not refused.
 
 ## What comes over
 
