@@ -301,12 +301,17 @@ func (s *sync) criaRestCompleted(headers map[string]string, count *int64, have m
 	rest.notes, rest.noteCount = map[string][]*note{}, map[string]int{}
 	pages, entries, last, err := s.criaRestPages(headers, func(page *criaRestPage) error {
 		// Which of the page's tasks an earlier import brought: asked only
-		// where a shared project is here, and of the tasks that aren't held.
+		// of tasks of a shared project that is here, which aren't held. A
+		// task that turns out to be in such a project only when it is read
+		// (it was moved) is asked about by itself (criaRestTask).
 		var brought map[string]bool
 		if len(here) > 0 {
 			var ask []string
 			for _, entry := range page.Items {
-				if entry != nil && entry.TaskID != "" && !have[entry.TaskID] {
+				if entry == nil || entry.TaskID == "" || have[entry.TaskID] {
+					continue
+				}
+				if _, isHere := here[entry.ProjectID]; isHere {
 					ask = append(ask, entry.TaskID)
 				}
 			}
@@ -509,6 +514,15 @@ func (s *sync) criaRestTask(headers map[string]string, entry *criaRestEntry, pro
 	}
 	// In another project than the list named, or one it didn't name.
 	if i.ProjectID != entry.ProjectID {
+		// One that is here: whether an import brought the task was not
+		// asked with the page's others.
+		if _, isHere := here[i.ProjectID]; isHere {
+			asked, err := criaTasksBrought([]string{i.ID})
+			if err != nil {
+				return nil, err
+			}
+			brought = asked[i.ID]
+		}
 		if counter := why(i.ProjectID); counter != nil {
 			*counter++
 			return nil, nil

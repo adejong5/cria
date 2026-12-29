@@ -252,9 +252,11 @@ type Result struct {
 	Assigned int
 	// Labels and reminders added to tasks that were here already.
 	Labels, Reminders int
-	// Tasks of projects here already that the import didn't add to or
-	// create: an import brought them and they are no longer in the
-	// project, or the project is archived.
+	// Tasks of projects here already that the import neither added to nor
+	// created: one an import brought that is no longer in the project, one
+	// that is not to be created (Task.toCreate: it has no title, say), and
+	// every task of a project that is archived. A task that was created
+	// elsewhere, with its parent in another list, is not among them.
 	LeftOut int
 	// Tasks created in projects here already: no import had brought them.
 	Created int
@@ -576,6 +578,7 @@ func (f *finishing) alreadyHere(p *Project) error {
 	for _, t := range p.Tasks {
 		taskID, isHere := here[t.ID]
 		if !isHere {
+			// Neither one createMissing created just now, nor one that was created elsewhere.
 			if t.New == nil || t.New.ID == 0 {
 				f.res.LeftOut++
 			}
