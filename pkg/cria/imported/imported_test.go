@@ -958,6 +958,8 @@ func late(listID int64) (*imported.Import, []*models.Task) {
 	}
 	theirs := &models.Task{Title: "Added since"}
 	nameless := &models.Task{}
+	// Created already, as upstream's import creates the subtask of a task of another list: not again.
+	elsewhere := &models.Task{ID: 1, Title: "Created with its parent"}
 	plan := again(listID)
 	plan.Here[0].Tasks = append(plan.Here[0].Tasks,
 		&imported.Task{ID: "t5", New: parent},
@@ -965,6 +967,7 @@ func late(listID int64) (*imported.Import, []*models.Task) {
 		&imported.Task{ID: "t7", Responsible: "b", New: theirs},
 		&imported.Task{ID: "t7", Responsible: "b", New: theirs},
 		&imported.Task{ID: "t8", New: nameless},
+		&imported.Task{ID: "t9", New: elsewhere},
 	)
 	plan.Comments = []*imported.Comment{{Task: parent, Comment: &models.TaskComment{Comment: "<p>Said then</p>", Created: done, Updated: done}}}
 	return plan, []*models.Task{parent, child, theirs, nameless}

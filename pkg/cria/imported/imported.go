@@ -523,10 +523,6 @@ func (f *finishing) alreadyHere(p *Project) error {
 	if !joined {
 		return ErrChanged
 	}
-	here, known, err := f.tasksHere(project.ID, p.Tasks)
-	if err != nil {
-		return fmt.Errorf("finding its tasks: %w", err)
-	}
 	if project.IsArchived {
 		// The person can see the archive now. Nothing is written to it: an
 		// archived project takes no writing, an import's neither. The
@@ -538,6 +534,10 @@ func (f *finishing) alreadyHere(p *Project) error {
 			return f.changed(project.ID, nil)
 		}
 		return nil
+	}
+	here, known, err := f.tasksHere(project.ID, p.Tasks)
+	if err != nil {
+		return fmt.Errorf("finding its tasks: %w", err)
 	}
 	created, err := f.createMissing(project.ID, p.Tasks, here)
 	if err != nil {
@@ -621,7 +621,9 @@ func (f *finishing) createMissing(projectID int64, tasks []*Task, here map[strin
 	for _, t := range tasks {
 		// Once, also when the service names it twice. A task without a
 		// title is none, as in upstream's import.
-		if _, isHere := here[t.ID]; isHere || t.New == nil || brought[t.ID] || creating[t.New] != nil || t.New.Title == "" {
+		// One that has its id is created already: upstream's import creates
+		// the subtask of a task of another list with that task.
+		if _, isHere := here[t.ID]; isHere || t.New == nil || t.New.ID != 0 || brought[t.ID] || creating[t.New] != nil || t.New.Title == "" {
 			continue
 		}
 		brought[t.ID] = true
