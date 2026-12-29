@@ -49,10 +49,6 @@ func Count(s *xorm.Session, projectID int64) (int64, error) {
 	return done(s, projectID).Count(&models.Task{})
 }
 
-// picked is told which tasks a round is about to hold. For tests: what
-// happens to a task between that and the lock.
-var picked = func(*xorm.Session, []int64) {}
-
 // tries is how often a round picks its tasks, at most: again when one of
 // them is gone, or out of the person's reach, by the time it holds them.
 const tries = 3
@@ -67,6 +63,13 @@ const tries = 3
 // first as every write to a task holds them, and looked at again: one that
 // someone opened again meanwhile, or moved to another list, stays.
 func Delete(s *xorm.Session, a web.Auth, projectID int64, limit int) (deleted, left int64, err error) {
+	return deleteRound(s, a, projectID, limit, nil)
+}
+
+// deleteRound is Delete. picked, when there is one, is told which tasks the
+// round is about to hold: for tests, what happens to a task between that
+// and the lock.
+func deleteRound(s *xorm.Session, a web.Auth, projectID int64, limit int, picked func(*xorm.Session, []int64)) (deleted, left int64, err error) {
 	if limit <= 0 || limit > MaxAtOnce {
 		limit = MaxAtOnce
 	}
@@ -76,15 +79,18 @@ func Delete(s *xorm.Session, a web.Auth, projectID int64, limit int) (deleted, l
 		if err := done(s, projectID).Table(&models.Task{}).Cols("id").OrderBy("id").Limit(limit).Find(&ids); err != nil {
 			return 0, 0, fmt.Errorf("picking the completed tasks of project %d: %w", projectID, err)
 		}
-		picked(s, ids)
+		if picked != nil {
+			picked(s, ids)
+		}
 		tasks, err = models.CriaLockTasksForWrite(s, a, ids)
 		if err == nil {
 			break
 		}
 		// The lock refuses a task that was deleted meanwhile, or moved to
 		// where the person may not write, or to an archived list: the round
-		// picks again, without it. Whatever else it was comes back as often.
-		if try == tries {
+		// picks again, without it. Anything else is not for a second try.
+		changed := models.IsErrTaskDoesNotExist(err) || models.IsErrGenericForbidden(err) || models.IsErrProjectIsArchived(err)
+		if !changed || try == tries {
 			return 0, 0, fmt.Errorf("holding the completed tasks of project %d: %w", projectID, err)
 		}
 	}

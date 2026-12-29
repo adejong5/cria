@@ -86,7 +86,7 @@ func TestDeleteLooksAgain(t *testing.T) {
 			rounds := 0
 			// In the round's own transaction: SQLite has one writer, and to
 			// the round it is the same, the task is other than it picked it.
-			picked = func(other *xorm.Session, ids []int64) {
+			picked := func(other *xorm.Session, ids []int64) {
 				rounds++
 				if rounds > 1 {
 					assert.NotContains(t, ids, changed.ID, "picked again without it")
@@ -95,9 +95,8 @@ func TestDeleteLooksAgain(t *testing.T) {
 				require.Subset(t, ids, []int64{changed.ID, kept.ID})
 				c.change(t, other, changed.ID)
 			}
-			t.Cleanup(func() { picked = func(*xorm.Session, []int64) {} })
 
-			deleted, left, err := Delete(s, &user.User{ID: 1}, 1, 0)
+			deleted, left, err := deleteRound(s, &user.User{ID: 1}, 1, 0, picked)
 			require.NoError(t, err)
 			require.NoError(t, s.Commit())
 			assert.Equal(t, c.rounds, rounds)
