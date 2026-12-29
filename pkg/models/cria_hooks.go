@@ -628,6 +628,26 @@ func CriaTasksChanged(s *xorm.Session, projectID int64, taskIDs []int64) error {
 	return CriaProjectChanged(s, projectID)
 }
 
+// CriaLockTasksForWrite holds the views of the tasks' lists and then the
+// tasks, in the order every write to a task takes them
+// (lockViewsAndTasksForWrite), and returns each task as it is then. For
+// code that looks at tasks before it changes them through upstream's own
+// functions, which take the same locks again: taken in another order, two
+// such writes can wait for each other. It fails with ErrTaskDoesNotExist
+// when one of the tasks is gone.
+func CriaLockTasksForWrite(s *xorm.Session, a web.Auth, taskIDs []int64) (map[int64]Task, error) {
+	tasks, _, err := lockViewsAndTasksForWrite(s, a, taskIDs)
+	return tasks, err
+}
+
+// CriaDeleteTaskQuietly moves a task to the trash as Task.Delete does, with
+// its TaskDeletedEvent marked CriaQuiet: the audit log and webhooks get
+// it, and nobody who follows the task or its list is notified. For a
+// delete of many tasks at once, which would notify each of them of each.
+func CriaDeleteTaskQuietly(s *xorm.Session, a web.Auth, taskID int64) error {
+	return (&Task{ID: taskID, criaQuiet: true}).Delete(s, a)
+}
+
 // CriaProjectChanged marks a project as changed now, as upstream does when
 // it is shared with someone.
 func CriaProjectChanged(s *xorm.Session, projectID int64) error {

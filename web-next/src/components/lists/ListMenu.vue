@@ -23,6 +23,11 @@
 		v-model:open="storing"
 		:list="list"
 	/>
+	<DeleteCompletedDialog
+		v-if="ever.completed"
+		v-model:open="clearing"
+		:list="list"
+	/>
 	<DeleteListDialog
 		v-if="ever.delete"
 		v-model:open="deleting"
@@ -36,6 +41,7 @@ import {computed, nextTick, reactive, type Ref, ref, shallowRef, watch} from 'vu
 import {useSession} from '@/auth/session'
 import {useLists} from '@/client/queries/lists'
 import DepartmentsDialog from '@/components/departments/DepartmentsDialog.vue'
+import DeleteCompletedDialog from '@/components/lists/DeleteCompletedDialog.vue'
 import DeleteListDialog from '@/components/lists/DeleteListDialog.vue'
 import ListDialog from '@/components/lists/ListDialog.vue'
 import ShareListDialog from '@/components/lists/ShareListDialog.vue'
@@ -54,7 +60,7 @@ const props = defineProps<{
 	id: number
 }>()
 
-const ever = reactive({edit: false, share: false, departments: false, delete: false})
+const ever = reactive({edit: false, share: false, departments: false, completed: false, delete: false})
 const {user} = useSession()
 const lists = useLists()
 // The list as it was last seen. Archived or deleted, it is gone from the
@@ -81,6 +87,7 @@ const items = computed(() => live.value ? menuEntries(live.value) : [])
 const editing = ref(false)
 const sharing = ref(false)
 const storing = ref(false)
+const clearing = ref(false)
 const deleting = ref(false)
 const archive = useArchiveList()
 
@@ -109,6 +116,9 @@ function act(action: ListAction): void {
 			break
 		case 'share':
 			void show('share', sharing)
+			break
+		case 'completed':
+			void show('completed', clearing)
 			break
 		case 'archive':
 			// Left once the server has taken it: a list it won't archive

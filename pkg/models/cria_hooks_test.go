@@ -17,6 +17,7 @@
 package models
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -280,4 +281,42 @@ func TestCriaOverdueTimeWithATimeZoneThatDoesNotLoad(t *testing.T) {
 func TestCriaQuietAssignmentNotifiesNobody(t *testing.T) {
 	doer := &user.User{ID: 1}
 	events.TestListener(t, &TaskAssigneeCreatedEvent{Task: &Task{ID: 999999}, Assignee: doer, Doer: doer, CriaQuiet: true}, &SendTaskAssignedNotification{})
+}
+
+// Task 2 is in project 1 and user 1 follows it. A delete tells them, a
+// quiet one (CriaDeleteTaskQuietly) doesn't, and both have their event.
+func TestCriaQuietDeleteNotifiesNobody(t *testing.T) {
+	told := func(t *testing.T) int64 {
+		t.Helper()
+		s := db.NewSession()
+		defer s.Close()
+		n, err := s.Table("notifications").Where("notifiable_id = ? AND name = ?", 1, (&TaskDeletedNotification{}).Name()).Count()
+		require.NoError(t, err)
+		return n
+	}
+	doer := &user.User{ID: 2, Username: "user2"}
+
+	db.LoadAndAssertFixtures(t)
+	before := told(t)
+	events.TestListener(t, &TaskDeletedEvent{Task: &Task{ID: 2, ProjectID: 1, Title: "Gone"}, Doer: doer, CriaQuiet: true}, &SendTaskDeletedNotification{})
+	assert.Equal(t, before, told(t), "a quiet delete tells nobody")
+	events.TestListener(t, &TaskDeletedEvent{Task: &Task{ID: 2, ProjectID: 1, Title: "Gone"}, Doer: doer}, &SendTaskDeletedNotification{})
+	assert.Equal(t, before+1, told(t), "any other tells who follows the task")
+
+	for _, quiet := range []bool{true, false} {
+		db.LoadAndAssertFixtures(t)
+		events.ClearDispatchedEvents()
+		s := db.NewSession()
+		if quiet {
+			require.NoError(t, CriaDeleteTaskQuietly(s, &user.User{ID: 1}, 2))
+		} else {
+			require.NoError(t, (&Task{ID: 2}).Delete(s, &user.User{ID: 1}))
+		}
+		require.NoError(t, s.Commit())
+		events.DispatchPending(context.Background(), s)
+		s.Close()
+		deleted := events.GetDispatchedEvents((&TaskDeletedEvent{}).Name())
+		require.Len(t, deleted, 1)
+		assert.Equal(t, quiet, deleted[0].(*TaskDeletedEvent).CriaQuiet)
+	}
 }

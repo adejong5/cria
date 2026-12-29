@@ -150,6 +150,11 @@
 			v-model:open="storing"
 			:list="stored"
 		/>
+		<DeleteCompletedDialog
+			v-if="cleared"
+			v-model:open="clearing"
+			:list="cleared"
+		/>
 	</div>
 </template>
 
@@ -158,6 +163,7 @@ import {computed, nextTick, ref, shallowRef, useTemplateRef, watch} from 'vue'
 import {RouterLink, useRouter} from 'vue-router'
 import CMenu from '@/components/ui/CMenu.vue'
 import DepartmentsDialog from '@/components/departments/DepartmentsDialog.vue'
+import DeleteCompletedDialog from '@/components/lists/DeleteCompletedDialog.vue'
 import DeleteListDialog from '@/components/lists/DeleteListDialog.vue'
 import ListDialog from '@/components/lists/ListDialog.vue'
 import ShareListDialog from '@/components/lists/ShareListDialog.vue'
@@ -248,6 +254,9 @@ const shared = ref<List>()
 // The list whose departments are changed. Made when it is first wanted: most lists are no store.
 const storing = ref(false)
 const stored = ref<List>()
+// The list whose completed tasks are deleted. Made when it is first wanted.
+const clearing = ref(false)
+const cleared = ref<List>()
 const said = ref('')
 
 function startNew(inGroup: number | null): void {
@@ -272,6 +281,10 @@ function act(node: ListNode, action: Action): void {
 		case 'share':
 			shared.value = node.list
 			sharing.value = true
+			break
+		case 'completed':
+			cleared.value = node.list
+			clearing.value = true
 			break
 		case 'archive':
 			void archive(node)
