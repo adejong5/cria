@@ -297,7 +297,7 @@ func (s *sync) criaRestCompleted(headers map[string]string, count *int64, have m
 		}
 	}
 	rest.notes, rest.noteCount = map[string][]*note{}, map[string]int{}
-	pages, entries, err := s.criaRestPages(headers, func(page *criaRestPage) error {
+	pages, entries, last, err := s.criaRestPages(headers, func(page *criaRestPage) error {
 		for _, entry := range page.Items {
 			if entry == nil || entry.TaskID == "" {
 				continue
@@ -333,8 +333,8 @@ func (s *sync) criaRestCompleted(headers map[string]string, count *int64, have m
 	if err != nil {
 		return rest, err
 	}
-	log.Infof("[Cria import] %s: the account's own list had %d completions on %d pages; %d more completed tasks from it, %d of them told whole by it and the others asked for one by one; passed over %d of projects that are here, %d of deleted projects, %d of projects the answer has not, %d that Todoist no longer has",
-		criaSource, entries, pages, rest.added, rest.told, rest.unasked, rest.deleted, rest.homeless, rest.gone)
+	log.Infof("[Cria import] %s: the account's own list had %d completions on %d pages, the last of them %d entries on; %d more completed tasks from it, %d of them told whole by it and the others asked for one by one; passed over %d of projects that are here, %d of deleted projects, %d of projects the answer has not, %d that Todoist no longer has",
+		criaSource, entries, pages, last, rest.added, rest.told, rest.unasked, rest.deleted, rest.homeless, rest.gone)
 	return rest, nil
 }
 
@@ -348,18 +348,23 @@ func (s *sync) criaRestCompleted(headers map[string]string, count *int64, have m
 // were empty. A cursor is followed where Todoist names one, and there the
 // list ends with the page that names none.
 //
+// A list that takes neither answers with the same page whatever is
+// asked: where that page isn't full it was all of the list, and that is
+// its end.
+//
 // It fails for a list that has no end: one that answers with the same
-// page twice, names a cursor twice, or has more than criaEntriesMost
-// entries. It returns how many pages it asked for and how many entries
-// they had.
-func (s *sync) criaRestPages(headers map[string]string, each func(page *criaRestPage) error) (pages, entries int, err error) {
+// full page twice, names a cursor twice, or has more than criaEntriesMost
+// entries. It returns how many pages it asked for, how many entries they
+// had, and how many entries were passed over for the last page that had
+// any: a list that was cut short shows in that.
+func (s *sync) criaRestPages(headers map[string]string, each func(page *criaRestPage) error) (pages, entries, last int, err error) {
 	before, cursor := "", ""
 	cursors := criaCursors{}
 	empty := 0
 	for offset := 0; ; offset += paginationLimit {
 		// Entries are not counted against the limit of an import, tasks are: this ends a list that doesn't.
 		if int64(offset) > criaEntriesMost {
-			return pages, entries, fmt.Errorf("reading the completed tasks: todoist lists more than %d completions", criaEntriesMost)
+			return pages, entries, last, fmt.Errorf("reading the completed tasks: todoist lists more than %d completions", criaEntriesMost)
 		}
 		query := url.Values{"limit": []string{strconv.Itoa(paginationLimit)}, "annotate_items": []string{"true"}, "annotate_notes": []string{"true"}}
 		if cursor != "" {
@@ -369,39 +374,39 @@ func (s *sync) criaRestPages(headers map[string]string, each func(page *criaRest
 		}
 		page := &criaRestPage{}
 		if err := s.criaGetJSON(apiPrefix+"tasks/completed?"+query.Encode(), headers, page); err != nil {
-			return pages, entries, fmt.Errorf("reading the account's own completed tasks: %w", err)
+			return pages, entries, last, fmt.Errorf("reading the account's own completed tasks: %w", err)
 		}
 		pages++
-		entries += len(page.Items)
 		if len(page.Items) == 0 {
-			// No entries and no cursor to a next page: nothing follows a cursor's last page.
-			if cursor != "" && page.NextCursor == "" {
-				return pages, entries, nil
-			}
 			// One empty page is not the end, a run of them is.
-			if empty++; page.NextCursor == "" && empty >= criaEmptyPages {
-				return pages, entries, nil
+			empty++
+			if page.NextCursor == "" && empty >= criaEmptyPages {
+				return pages, entries, last, nil
 			}
 		} else {
-			empty = 0
 			// The same page again: the list doesn't take how many to pass
-			// over, and has no end this way. It is not taken for the end of
-			// the list: a list ended early is tasks lost without a word.
+			// over. A page that isn't full was all of it. A full one has no
+			// end this way. A list that does take it can't answer with the
+			// same page twice: the next page begins a whole page further on.
 			mark := page.fingerprint()
 			if mark == before {
-				return pages, entries, fmt.Errorf("reading the account's own completed tasks: todoist answered with the same page twice")
+				if len(page.Items) < paginationLimit {
+					return pages, entries, last, nil
+				}
+				return pages, entries, last, fmt.Errorf("reading the account's own completed tasks: todoist answered with the same page twice")
 			}
-			before = mark
+			before, empty, last = mark, 0, offset
+			entries += len(page.Items)
 			if err := each(page); err != nil {
-				return pages, entries, err
-			}
-			// Where Todoist names a cursor, the list ends with the page that names none.
-			if cursor != "" && page.NextCursor == "" {
-				return pages, entries, nil
+				return pages, entries, last, err
 			}
 		}
+		// Where Todoist names a cursor, the list ends with the page that names none.
+		if cursor != "" && page.NextCursor == "" {
+			return pages, entries, last, nil
+		}
 		if page.NextCursor != "" && cursors.again(page.NextCursor) {
-			return pages, entries, fmt.Errorf("reading the account's own completed tasks: %w", errCriaSamePage)
+			return pages, entries, last, fmt.Errorf("reading the account's own completed tasks: %w", errCriaSamePage)
 		}
 		cursor = page.NextCursor
 	}

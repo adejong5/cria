@@ -446,7 +446,7 @@ func TestCriaRestCompleted(t *testing.T) {
 			_, _ = w.Write([]byte(`{"items": [` + strings.Join(entries, ",") + `]}`))
 		})
 		var read []string
-		pages, entries, err := (&sync{}).criaRestPages(criaToken, func(page *criaRestPage) error {
+		pages, entries, last, err := (&sync{}).criaRestPages(criaToken, func(page *criaRestPage) error {
 			for _, entry := range page.Items {
 				read = append(read, entry.TaskID)
 			}
@@ -456,6 +456,7 @@ func TestCriaRestCompleted(t *testing.T) {
 		assert.Equal(t, []string{"a", "b", "c", "d", "e", "f", "g", "h"}, read, "every completion, once")
 		assert.Equal(t, 8, entries)
 		assert.Equal(t, len(asked), pages)
+		assert.Equal(t, 2800, last, "where the last page with entries began")
 		// 15 pages to the last entry, and ten empty ones after it.
 		assert.Len(t, asked, 15+criaEmptyPages)
 		assert.Equal(t, []string{"0", "200", "400", "600"}, asked[:4], "a whole page further each time, however many entries a page had")
@@ -493,7 +494,7 @@ func TestCriaRestCompleted(t *testing.T) {
 		assert.Equal(t, 3, asked)
 	})
 
-	t.Run("the same page twice is never the end of the list", func(t *testing.T) {
+	t.Run("the same short page twice is the end of a list that takes neither", func(t *testing.T) {
 		asked := 0
 		criaAnswers(t, func(w http.ResponseWriter, _ *http.Request) {
 			asked++
@@ -501,7 +502,7 @@ func TestCriaRestCompleted(t *testing.T) {
 		})
 		count := int64(0)
 		_, err := (&sync{}).criaRestCompleted(criaToken, &count, map[string]bool{"a": true}, nil)
-		require.ErrorContains(t, err, "the same page twice")
+		require.NoError(t, err)
 		assert.Equal(t, 2, asked)
 	})
 
