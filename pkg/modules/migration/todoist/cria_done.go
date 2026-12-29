@@ -17,6 +17,7 @@
 package todoist
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -180,7 +181,7 @@ func (s *sync) criaOneByOne(headers map[string]string, count *int64, held map[st
 		return 0, err
 	}
 	s.completed += rest.added
-	if err := s.criaCompletedComments(headers, count); err != nil {
+	if err := s.criaCompletedComments(headers, count, rest); err != nil {
 		return 0, err
 	}
 	return rest.unasked, nil
@@ -199,13 +200,64 @@ type criaRest struct {
 	homeless int
 	// Todoist no longer has the task.
 	gone int
+	// Of those added, how many the list told whole, with no request each.
+	told int
+	// What the list told of comments, by the task: the comments themselves
+	// where it gave them, and how many the task has.
+	notes     map[string][]*note
+	noteCount map[string]int
+}
+
+// criaRestEntry is one completion of the account's own list. Asked to, the
+// list tells the whole task with each (annotate_items) and its comments
+// (annotate_notes), as its Sync API did. Both are read apart from the
+// page, so that one that is not as expected is asked for by itself and
+// fails nothing.
+type criaRestEntry struct {
+	doneItem
+
+	ItemObject json.RawMessage `json:"item_object"`
+	Notes      json.RawMessage `json:"notes"`
+	NoteCount  int             `json:"note_count"`
+}
+
+type criaRestPage struct {
+	Items      []*criaRestEntry    `json:"items"`
+	Projects   map[string]*project `json:"projects"`
+	NextCursor string              `json:"next_cursor"`
+}
+
+// whole is the task the entry tells, or nil where it tells none that is
+// the entry's own task with a project.
+func (e *criaRestEntry) whole() *item {
+	if len(e.ItemObject) == 0 {
+		return nil
+	}
+	i := &item{}
+	if err := json.Unmarshal(e.ItemObject, i); err != nil || i.ID != e.TaskID || i.ProjectID == "" {
+		return nil
+	}
+	return i
+}
+
+// comments are the comments the entry tells, nil where it tells none.
+func (e *criaRestEntry) comments() []*note {
+	if len(e.Notes) == 0 {
+		return nil
+	}
+	var notes []*note
+	if err := json.Unmarshal(e.Notes, &notes); err != nil {
+		return nil
+	}
+	return criaKeep(notes, func(n *note) bool { return n.ID != "" })
 }
 
 // criaRestCompleted adds the completed tasks that Todoist's documented
 // list leaves out, from upstream's: the account's own completions, newest
 // first, a page at a time, until a page is empty. Most are of tasks that
 // are held by now and are passed over. What becomes of each of the others
-// is criaRestTask's.
+// is criaRestTask's. The list is asked to tell each task whole, and its
+// comments: where it does, nothing more is asked for them.
 //
 // The list is paged by how many entries to pass over: that is what Todoist
 // takes for it, and it names no cursor. Should it name one, that is
@@ -223,6 +275,7 @@ func (s *sync) criaRestCompleted(headers map[string]string, count *int64, have m
 			known[p.ID] = true
 		}
 	}
+	rest.notes, rest.noteCount = map[string][]*note{}, map[string]int{}
 	before, cursor := "", ""
 	cursors := criaCursors{}
 	for offset := 0; ; offset += paginationLimit {
@@ -230,13 +283,13 @@ func (s *sync) criaRestCompleted(headers map[string]string, count *int64, have m
 		if int64(offset) > criaEntriesMost {
 			return rest, fmt.Errorf("reading the completed tasks: todoist lists more than %d completions", criaEntriesMost)
 		}
-		query := url.Values{"limit": []string{strconv.Itoa(paginationLimit)}}
+		query := url.Values{"limit": []string{strconv.Itoa(paginationLimit)}, "annotate_items": []string{"true"}, "annotate_notes": []string{"true"}}
 		if cursor != "" {
 			query.Set("cursor", cursor)
 		} else {
 			query.Set("offset", strconv.Itoa(offset))
 		}
-		page := &paginatedCompletedTasks{}
+		page := &criaRestPage{}
 		if err := s.criaGetJSON(apiPrefix+"tasks/completed?"+query.Encode(), headers, page); err != nil {
 			return rest, fmt.Errorf("reading the account's own completed tasks: %w", err)
 		}
@@ -246,12 +299,12 @@ func (s *sync) criaRestCompleted(headers map[string]string, count *int64, have m
 		if len(page.Items) == 0 {
 			break
 		}
-		entries := criaKeep(page.Items, func(entry *doneItem) bool { return entry.TaskID != "" })
+		entries := criaKeep(page.Items, func(entry *criaRestEntry) bool { return entry.TaskID != "" })
 		// The same page again: the list doesn't take how many to pass over.
 		// A page that isn't full was all of it. A full one has no end this way.
 		starts := strconv.Itoa(len(page.Items))
-		if len(entries) > 0 {
-			starts = entries[0].TaskID + " " + entries[0].CompletedDate.String() + " " + entries[len(entries)-1].ID
+		if all := criaKeep(page.Items, func(*criaRestEntry) bool { return true }); len(all) > 0 {
+			starts += " " + all[0].ID + " " + all[0].TaskID + " " + all[0].CompletedDate.String() + " " + all[len(all)-1].ID
 		}
 		if starts == before {
 			if len(page.Items) < paginationLimit {
@@ -262,6 +315,11 @@ func (s *sync) criaRestCompleted(headers map[string]string, count *int64, have m
 		before = starts
 
 		for _, entry := range entries {
+			// What the list tells of the task's comments, whichever list the task came from.
+			rest.noteCount[entry.TaskID] = max(rest.noteCount[entry.TaskID], entry.NoteCount)
+			if told := entry.comments(); len(told) > len(rest.notes[entry.TaskID]) {
+				rest.notes[entry.TaskID] = told
+			}
 			if have[entry.TaskID] {
 				continue
 			}
@@ -290,8 +348,8 @@ func (s *sync) criaRestCompleted(headers map[string]string, count *int64, have m
 		}
 		cursor = page.NextCursor
 	}
-	log.Debugf("[Cria import] %s: %d more completed tasks from the account's own list; passed over %d of projects that are here, %d of deleted projects, %d of projects the answer has not, %d that Todoist no longer has",
-		criaSource, rest.added, rest.unasked, rest.deleted, rest.homeless, rest.gone)
+	log.Infof("[Cria import] %s: %d more completed tasks from the account's own list, %d of them told whole by it and the others asked for one by one; passed over %d of projects that are here, %d of deleted projects, %d of projects the answer has not, %d that Todoist no longer has",
+		criaSource, rest.added, rest.told, rest.unasked, rest.deleted, rest.homeless, rest.gone)
 	return rest, nil
 }
 
@@ -303,7 +361,7 @@ func (s *sync) criaRestCompleted(headers map[string]string, count *int64, have m
 // is here, or of a project the answer has not. projects are those the
 // entry's page tells of, known the answer's, here the shared ones that
 // are here.
-func (s *sync) criaRestTask(headers map[string]string, entry *doneItem, projects map[string]*project, known map[string]bool, here map[string]int64, rest *criaRest) (*item, error) {
+func (s *sync) criaRestTask(headers map[string]string, entry *criaRestEntry, projects map[string]*project, known map[string]bool, here map[string]int64, rest *criaRest) (*item, error) {
 	// Where the task is, as far as that is told: nothing is counted for a project that isn't.
 	passedOver := func(projectID string) bool {
 		_, isHere := here[projectID]
@@ -326,19 +384,24 @@ func (s *sync) criaRestTask(headers map[string]string, entry *doneItem, projects
 	if passedOver(entry.ProjectID) {
 		return nil, nil
 	}
-	i := &item{}
-	err := s.criaGetJSON(apiPrefix+"tasks/"+url.PathEscape(entry.TaskID), headers, i)
-	var failed *migration.ErrUpstreamRequestFailed
-	if errors.As(err, &failed) && failed.StatusCode == http.StatusNotFound {
-		rest.gone++
-		return nil, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("reading completed task %s: %w", entry.TaskID, err)
-	}
-	if i.ID != entry.TaskID {
-		rest.gone++
-		return nil, nil
+	i := entry.whole()
+	if i != nil {
+		rest.told++
+	} else {
+		i = &item{}
+		err := s.criaGetJSON(apiPrefix+"tasks/"+url.PathEscape(entry.TaskID), headers, i)
+		var failed *migration.ErrUpstreamRequestFailed
+		if errors.As(err, &failed) && failed.StatusCode == http.StatusNotFound {
+			rest.gone++
+			return nil, nil
+		}
+		if err != nil {
+			return nil, fmt.Errorf("reading completed task %s: %w", entry.TaskID, err)
+		}
+		if i.ID != entry.TaskID {
+			rest.gone++
+			return nil, nil
+		}
 	}
 	if i.ProjectID == "" {
 		rest.homeless++
@@ -399,9 +462,10 @@ type criaCommentsPage struct {
 
 // criaCompletedComments adds the comments of the completed tasks that
 // criaCompleted and criaRestCompleted read, and that are still among the
-// answer's, to its notes: the sync answer has those of open tasks only. A
-// task says how many it has.
-func (s *sync) criaCompletedComments(headers map[string]string, count *int64) error {
+// answer's, to its notes: the sync answer has those of open tasks only.
+// Those the account's own list told (rest) are taken as told. For the
+// others a task is asked, where it or that list says it has any.
+func (s *sync) criaCompletedComments(headers map[string]string, count *int64, rest criaRest) error {
 	// A completed task can be in an archived project's answer as well,
 	// with its comments: those are here, and are not asked for again.
 	has := make(map[string]bool, len(s.Notes))
@@ -410,9 +474,24 @@ func (s *sync) criaCompletedComments(headers map[string]string, count *int64) er
 			has[n.ItemID] = true
 		}
 	}
-	added := 0
+	added, told := 0, 0
 	for _, i := range s.Items {
-		if i == nil || !s.fromLists[i.ID] || i.CriaNoteCount <= 0 || has[i.ID] {
+		if i == nil || !s.fromLists[i.ID] || has[i.ID] {
+			continue
+		}
+		if notes := rest.notes[i.ID]; len(notes) > 0 {
+			for _, n := range notes {
+				n.ItemID = i.ID
+				s.Notes = append(s.Notes, n)
+				told++
+				*count++
+				if err := migration.CheckItemCount(*count); err != nil {
+					return err
+				}
+			}
+			continue
+		}
+		if i.CriaNoteCount <= 0 && rest.noteCount[i.ID] <= 0 {
 			continue
 		}
 		query := url.Values{"task_id": []string{i.ID}, "limit": []string{strconv.Itoa(paginationLimit)}}
@@ -440,7 +519,7 @@ func (s *sync) criaCompletedComments(headers map[string]string, count *int64) er
 			return fmt.Errorf("reading the comments of completed task %s: %w", i.ID, err)
 		}
 	}
-	log.Debugf("[Cria import] %s: %d comments of completed tasks", criaSource, added)
+	log.Infof("[Cria import] %s: %d comments of completed tasks told by the account's own list, %d asked for task by task", criaSource, told, added)
 	return nil
 }
 

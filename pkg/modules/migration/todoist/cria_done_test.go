@@ -367,6 +367,54 @@ func TestCriaRestCompleted(t *testing.T) {
 		assert.Equal(t, []string{"0 ", " second", " third"}, asked)
 	})
 
+	t.Run("takes the task and its comments from the list where it tells them", func(t *testing.T) {
+		var asked []string
+		criaAnswers(t, func(w http.ResponseWriter, r *http.Request) {
+			asked = append(asked, r.URL.Path+" "+r.URL.Query().Get("annotate_items")+r.URL.Query().Get("annotate_notes")+" "+r.URL.Query().Get("offset")+r.URL.Query().Get("task_id"))
+			switch {
+			case r.URL.Path == "/api/v1/tasks/completed" && r.URL.Query().Get("offset") == "0":
+				_, _ = w.Write([]byte(`{"items": [
+					{"id": "e1", "task_id": "whole", "completed_at": "2029-01-03T00:00:00Z", "note_count": 1,
+						"item_object": {"id": "whole", "project_id": "p", "content": "Told whole"},
+						"notes": [{"id": "c1", "content": "Told too", "posted_uid": "u2"}, null]},
+					{"id": "e2", "task_id": "another", "completed_at": "2029-01-02T00:00:00Z", "item_object": {"id": "not-it", "project_id": "p"}, "notes": "none"},
+					{"id": "e3", "task_id": "odd", "completed_at": "2029-01-01T00:00:00Z", "item_object": "what", "note_count": 2},
+					{"id": "e4", "task_id": "listed", "completed_at": "2029-01-01T00:00:00Z", "note_count": 1}
+				]}`))
+			case r.URL.Path == "/api/v1/tasks/completed":
+				_, _ = w.Write([]byte(`{"items": []}`))
+			case r.URL.Path == "/api/v1/comments":
+				_, _ = fmt.Fprintf(w, `{"results": [{"id": "c-%s", "content": "Asked for"}]}`, r.URL.Query().Get("task_id"))
+			default:
+				id := strings.TrimPrefix(r.URL.Path, "/api/v1/tasks/")
+				_, _ = fmt.Fprintf(w, `{"id": %q, "project_id": "p", "content": "Asked for"}`, id)
+			}
+		})
+		count := int64(0)
+		// A task of the documented list, which says nothing of its comments: the account's own list does.
+		answer := &sync{Projects: []*project{{ID: "p"}}, Items: []*item{{ID: "listed", ProjectID: "p"}}, fromLists: map[string]bool{"listed": true}}
+		_, err := answer.criaOneByOne(criaToken, &count, map[string]bool{"listed": true}, nil)
+		require.NoError(t, err)
+		assert.Equal(t, []string{
+			"/api/v1/tasks/completed truetrue 0",
+			// What the list didn't tell as expected is asked for by itself.
+			"/api/v1/tasks/another  ", "/api/v1/tasks/odd  ",
+			"/api/v1/tasks/completed truetrue 200",
+			// And comments only where none were told and some are counted.
+			"/api/v1/comments  listed", "/api/v1/comments  odd",
+		}, asked)
+		require.Len(t, answer.Items, 4)
+		assert.Equal(t, "Told whole", answer.Items[1].Content)
+		assert.True(t, answer.Items[1].Checked)
+		require.Len(t, answer.Notes, 3)
+		// In the order of the tasks: the listed one's, asked for, then the one told.
+		assert.Equal(t, "listed", answer.Notes[0].ItemID)
+		assert.Equal(t, "Told too", answer.Notes[1].Content)
+		assert.Equal(t, "whole", answer.Notes[1].ItemID)
+		assert.Equal(t, "u2", answer.Notes[1].PostedUID)
+		assert.Equal(t, int64(6), count, "three tasks and three comments")
+	})
+
 	t.Run("reads on past a page that has no task to it", func(t *testing.T) {
 		var asked []string
 		criaAnswers(t, func(w http.ResponseWriter, r *http.Request) {
@@ -455,7 +503,7 @@ func TestCriaCompletedComments(t *testing.T) {
 		Items:     []*item{{ID: "open", CriaNoteCount: 1}, nil, {ID: "quiet"}, {ID: "talked", CriaNoteCount: 2}},
 		fromLists: map[string]bool{"quiet": true, "talked": true},
 	}
-	require.NoError(t, answer.criaCompletedComments(criaToken, &count))
+	require.NoError(t, answer.criaCompletedComments(criaToken, &count, criaRest{}))
 
 	assert.Equal(t, []string{"talked ", "talked more.here"}, asked, "only of a completed task that says it has comments, every page")
 	assert.Equal(t, int64(2), count)
@@ -477,7 +525,7 @@ func TestCriaCompletedCommentsOnce(t *testing.T) {
 			Items:     []*item{{ID: "talked", CriaNoteCount: 1}},
 			fromLists: map[string]bool{"talked": true},
 		}
-		require.NoError(t, answer.criaCompletedComments(criaToken, &count))
+		require.NoError(t, answer.criaCompletedComments(criaToken, &count, criaRest{}))
 		assert.Len(t, answer.Notes, 2)
 		assert.Zero(t, count)
 	})
@@ -490,7 +538,7 @@ func TestCriaCompletedCommentsOnce(t *testing.T) {
 		})
 		count := int64(0)
 		answer := &sync{Items: []*item{{ID: "talked", CriaNoteCount: 1}}, fromLists: map[string]bool{"talked": true}}
-		require.ErrorContains(t, answer.criaCompletedComments(criaToken, &count), "the same page twice")
+		require.ErrorContains(t, answer.criaCompletedComments(criaToken, &count, criaRest{}), "the same page twice")
 		assert.Equal(t, 2, asked)
 	})
 }
