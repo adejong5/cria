@@ -1,7 +1,7 @@
-import {useQueryClient} from '@tanstack/vue-query'
+import {type Query, useQueryClient} from '@tanstack/vue-query'
 import {criaProjectCompletedCount, criaProjectCompletedDelete} from '@/client/generated/sdk.gen'
 import {isOne} from '@/client/queries/keys'
-import {began, ended} from '@/client/queries/tasks'
+import {began, ended, type One} from '@/client/queries/tasks'
 
 // A list's completed tasks, to delete them all at once: an import brings
 // years of them.
@@ -38,6 +38,17 @@ async function deleteAll(list: number, sofar: (deleted: number) => void): Promis
 	}
 }
 
+/** Whether a query holds, by itself, a completed task of the list: the tasks that deleting them takes, and no other. */
+function doneOf(list: number): (query: Query) => boolean {
+	return query => {
+		if (!isOne(query)) {
+			return false
+		}
+		const task = (query.state.data as One | undefined)?.task
+		return task?.project_id === list && task.done === true
+	}
+}
+
 /** Deleting a list's completed tasks. Whatever came of it, the tasks that are held are asked for again. */
 export function useDeleteCompleted() {
 	const queries = useQueryClient()
@@ -48,8 +59,8 @@ export function useDeleteCompleted() {
 			return await deleteAll(list, sofar)
 		} finally {
 			ended(queries)
-			// A task that is open by itself may be one that is gone.
-			void queries.invalidateQueries({predicate: isOne})
+			// A completed task of the list that is held by itself may be gone.
+			void queries.invalidateQueries({predicate: doneOf(list)})
 		}
 	}
 }

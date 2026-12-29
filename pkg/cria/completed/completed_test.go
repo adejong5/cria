@@ -114,3 +114,34 @@ func TestDeleteLooksAgain(t *testing.T) {
 		})
 	}
 }
+
+// A round whose tasks change at every pick deletes none and fails nobody.
+func TestDeleteGivesUp(t *testing.T) {
+	db.LoadAndAssertFixtures(t)
+	files.InitTestFileFixtures(t)
+
+	s := db.NewSession()
+	defer s.Close()
+	for n := range tries {
+		_, err := s.Insert(&models.Task{Title: "Changes", ProjectID: 1, Done: true, CreatedByID: 1, Index: int64(9000 + n)})
+		require.NoError(t, err)
+	}
+	require.NoError(t, s.Commit())
+	before, err := Count(s, 1)
+	require.NoError(t, err)
+
+	rounds := 0
+	// Each time, the oldest of what was picked is moved to a list the person can't write to.
+	picked := func(other *xorm.Session, ids []int64) {
+		rounds++
+		require.NotEmpty(t, ids)
+		_, err := other.ID(ids[0]).Cols("project_id").Update(&models.Task{ProjectID: 3})
+		require.NoError(t, err)
+	}
+	deleted, left, err := deleteRound(s, &user.User{ID: 1}, 1, 0, picked)
+	require.NoError(t, err)
+	require.NoError(t, s.Commit())
+	assert.Equal(t, tries, rounds)
+	assert.Zero(t, deleted)
+	assert.Equal(t, before-int64(tries), left)
+}

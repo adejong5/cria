@@ -3,7 +3,7 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {enableAutoUnmount, flushPromises, mount} from '@vue/test-utils'
 import {QueryClient, VueQueryPlugin} from '@tanstack/vue-query'
 import {setupClient} from '@/client/http'
-import {TASKS} from '@/client/queries/keys'
+import {oneKey, TASKS} from '@/client/queries/keys'
 import {json, problem} from '@/client/testAnswers'
 import DeleteCompletedDialog from '@/components/lists/DeleteCompletedDialog.vue'
 import {useToasts} from '@/components/ui/toasts'
@@ -87,12 +87,17 @@ describe('deleting a list\'s completed tasks', () => {
 	it('deletes round after round until none is left, then says how many went, and asks for the tasks again', async () => {
 		const state = server(250, 100)
 		const queryClient = new QueryClient({defaultOptions: {queries: {retry: false}}})
+		// Tasks that are held by themselves: a completed one of this list, an open one, and a completed one of another list.
+		queryClient.setQueryData(oneKey(1), {task: {id: 1, project_id: 7, done: true}})
+		queryClient.setQueryData(oneKey(2), {task: {id: 2, project_id: 7, done: false}})
+		queryClient.setQueryData(oneKey(3), {task: {id: 3, project_id: 8, done: true}})
 		const again = vi.spyOn(queryClient, 'invalidateQueries')
 		const wrapper = await dialog(queryClient)
 
 		await wrapper.find('[data-completed-delete]').trigger('click')
 		await flushPromises()
 
+		expect([1, 2, 3].map(id => queryClient.getQueryState(oneKey(id))?.isInvalidated)).toEqual([true, false, false])
 		expect(state.rounds).toBe(3)
 		expect(state.left).toBe(0)
 		expect(wrapper.props('open')).toBe(true)

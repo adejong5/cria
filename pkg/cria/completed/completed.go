@@ -53,6 +53,7 @@ func Count(s *xorm.Session, projectID int64) (int64, error) {
 
 // tries is how often a round picks its tasks, at most: again when one of
 // them is gone, or out of the person's reach, by the time it holds them.
+// A round that picked in vain every time deletes nothing.
 const tries = 3
 
 // Delete moves up to limit completed tasks of the list to the trash, the
@@ -92,8 +93,17 @@ func deleteRound(s *xorm.Session, a web.Auth, projectID int64, limit int, picked
 		// where the person may not write, or to an archived list: the round
 		// picks again, without it. Anything else is not for a second try.
 		changed := models.IsErrTaskDoesNotExist(err) || models.IsErrGenericForbidden(err) || models.IsErrProjectIsArchived(err)
-		if !changed || try == tries {
+		if !changed {
 			return 0, 0, fmt.Errorf("holding the completed tasks of project %d: %w", projectID, err)
+		}
+		// The tasks keep changing: this round deletes none, and says how
+		// many are left. That is not the person's error, who may write here.
+		if try == tries {
+			left, err = Count(s, projectID)
+			if err != nil {
+				return 0, 0, fmt.Errorf("counting the completed tasks of project %d: %w", projectID, err)
+			}
+			return 0, left, nil
 		}
 	}
 
