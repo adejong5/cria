@@ -53,8 +53,8 @@ func Count(s *xorm.Session, projectID int64) (int64, error) {
 // happens to a task between that and the lock.
 var picked = func(*xorm.Session, []int64) {}
 
-// tries is how often a round picks its tasks anew when one of them is gone
-// by the time it holds them.
+// tries is how often a round picks its tasks, at most: again when one of
+// them is gone, or out of the person's reach, by the time it holds them.
 const tries = 3
 
 // Delete moves up to limit completed tasks of the list to the trash, the
@@ -81,8 +81,10 @@ func Delete(s *xorm.Session, a web.Auth, projectID int64, limit int) (deleted, l
 		if err == nil {
 			break
 		}
-		// One was deleted meanwhile: the round picks again, without it.
-		if !models.IsErrTaskDoesNotExist(err) || try == tries {
+		// The lock refuses a task that was deleted meanwhile, or moved to
+		// where the person may not write, or to an archived list: the round
+		// picks again, without it. Whatever else it was comes back as often.
+		if try == tries {
 			return 0, 0, fmt.Errorf("holding the completed tasks of project %d: %w", projectID, err)
 		}
 	}
