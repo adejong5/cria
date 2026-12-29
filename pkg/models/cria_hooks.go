@@ -715,3 +715,13 @@ func criaSubscribeImplicitly(s *xorm.Session, userID int64, taskIDs []int64) err
 func CriaChunks[T any](all []T) [][]T {
 	return slices.Collect(slices.Chunk(all, 500))
 }
+
+// CriaLockProject makes whoever creates, moves, trashes or restores a task
+// of the project wait until this transaction ends, and waits for one who
+// is at it now: upstream takes the same lock for each of those, on the
+// project's views (lockProjectViewsForPositionUpdate). For looking
+// whether a project has tasks and acting on the answer in one piece.
+func CriaLockProject(s *xorm.Session, projectID int64) error {
+	_, err := lockProjectViewsForPositionUpdate(s, projectID)
+	return err
+}

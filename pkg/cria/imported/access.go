@@ -29,6 +29,7 @@ import (
 
 	"xorm.io/builder"
 	"xorm.io/xorm"
+	"xorm.io/xorm/schemas"
 )
 
 // Who an import adds to a shared project that is here: the rule, and what
@@ -148,16 +149,29 @@ func spareInbox(s *xorm.Session, project *models.Project, ownerID int64) (bool, 
 	if project.OwnerID != ownerID || project.IsArchived {
 		return false, nil
 	}
+	// Nobody adds a task to it between this look and its deletion: one who
+	// creates a task takes the same lock.
+	if err := models.CriaLockProject(s, project.ID); err != nil {
+		return false, err
+	}
 	for _, in := range []struct{ table, column string }{
-		// Counted in the table: a task in the trash counts.
+		// Looked up in the table: a task in the trash counts.
 		{"tasks", "project_id"},
 		{"projects", "parent_project_id"},
 		{"users_projects", "project_id"},
 		{"team_projects", "project_id"},
 		{"link_shares", "project_id"},
 	} {
-		n, err := s.Table(in.table).Where(builder.Eq{in.column: project.ID}).Count()
-		if err != nil || n > 0 {
+		// A read that locks: on MySQL any other reads the tables as they
+		// were when the import's transaction began, long ago, and would
+		// miss what came since.
+		var ids []int64
+		q := s.Table(in.table).Where(builder.Eq{in.column: project.ID}).Cols("id").Limit(1)
+		if t := db.Type(); t == schemas.MYSQL || t == schemas.POSTGRES {
+			// xorm takes no FOR UPDATE on SQLite, which lets one transaction write at a time anyway.
+			q = q.ForUpdate()
+		}
+		if err := q.Find(&ids); err != nil || len(ids) > 0 {
 			return false, err
 		}
 	}
