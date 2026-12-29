@@ -717,6 +717,15 @@ func (m *Migration) Migrate(u *user.User) (err error) {
 	iteration := 0
 
 	for {
+		// cria: all completed tasks, from the list Todoist documents, in place of this loop.
+		var criaRead bool
+		if criaRead, err = syncResponse.criaCompleted(bearerHeader, &itemCount); err != nil {
+			return
+		}
+		if criaRead {
+			break
+		}
+
 		completedURL := apiPrefix + "tasks/completed?limit=" + strconv.Itoa(paginationLimit)
 		if cursor != "" {
 			completedURL += "&cursor=" + url.QueryEscape(cursor)
@@ -744,11 +753,6 @@ func (m *Migration) Migrate(u *user.User) (err error) {
 			_, hasProject := completedSyncResponse.Projects[i.ProjectID]
 			if hasProject && completedSyncResponse.Projects[i.ProjectID].IsDeleted {
 				log.Debugf("[Todoist Migration] Not fetching task details from task %s because its project (%s) is deleted already.", i.TaskID, i.ProjectID)
-				continue
-			}
-
-			// cria: a task of the sync answer is as open as that says, and is not added a second time.
-			if syncResponse.criaListed(i, doneItems) {
 				continue
 			}
 

@@ -1,0 +1,229 @@
+// Cria: Built on Vikunja.
+// Copyright 2026-present Cria contributors. All rights reserved.
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU Affero General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+package todoist
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"code.vikunja.io/api/pkg/config"
+	"code.vikunja.io/api/pkg/db"
+	"code.vikunja.io/api/pkg/events"
+	"code.vikunja.io/api/pkg/files"
+	"code.vikunja.io/api/pkg/models"
+	"code.vikunja.io/api/pkg/user"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// A whole import, of two people of a household one after the other, from
+// a Todoist that answers as Todoist does: the sync answer has the open
+// tasks, the list of completed tasks has everyone's in a shared project,
+// window by window and page by page.
+
+// criaSetupDatabase gives the package's tests the database of the
+// fixtures, from TestMain: upstream's tests of this package need none.
+func criaSetupDatabase() {
+	files.InitTests()
+	user.InitTests()
+	models.SetupTests()
+	events.Fake()
+}
+
+// criaAccount is one person's Todoist.
+type criaAccount struct {
+	id string
+	// Its open tasks, and its completed ones by the day they were done on, counted back from today.
+	open      []map[string]any
+	completed map[int][]map[string]any
+	own       []string
+}
+
+// criaHousehold is two accounts that share `shared` projects, with as many
+// completed tasks in the shared ones and in each one's own as asked for.
+func criaHousehold(shared, sharedDone, ownDone int) (accounts map[string]*criaAccount, sharedIDs []string) {
+	accounts = map[string]*criaAccount{}
+	for n := range shared {
+		sharedIDs = append(sharedIDs, "s"+strconv.Itoa(n))
+	}
+	now := time.Now().UTC()
+	done := func(id, project string, n int, by string) (int, map[string]any) {
+		// Over two years.
+		day := n % 730
+		return day, map[string]any{
+			"id": id, "project_id": project, "content": "Done " + id, "checked": true,
+			"completed_at": now.Add(-time.Duration(day)*24*time.Hour - time.Hour).Format(time.RFC3339), "completed_by_uid": by,
+		}
+	}
+	for _, id := range []string{"u1", "u2"} {
+		a := &criaAccount{id: id, completed: map[int][]map[string]any{}, own: []string{"own-" + id}}
+		for n, project := range append(append([]string{}, sharedIDs...), a.own...) {
+			a.open = append(a.open, map[string]any{
+				"id": "open-" + project, "project_id": project, "content": "Open in " + project, "responsible_uid": []string{"u1", "u2"}[n%2],
+				"due": map[string]any{"date": now.Add(48 * time.Hour).Format(time.DateOnly), "string": "every week", "lang": "en", "is_recurring": true},
+			})
+		}
+		// Everyone's completed tasks of a shared project are in both accounts' lists.
+		for n := range sharedDone {
+			day, task := done("sd"+strconv.Itoa(n), sharedIDs[n%shared], n, []string{"u1", "u2"}[n%2])
+			a.completed[day] = append(a.completed[day], task)
+		}
+		for n := range ownDone {
+			day, task := done(id+"-d"+strconv.Itoa(n), a.own[0], n, id)
+			// Every third is a subtask of the one before it.
+			if n%3 == 2 {
+				task["parent_id"] = id + "-d" + strconv.Itoa(n-1)
+			}
+			a.completed[day] = append(a.completed[day], task)
+		}
+		accounts[id] = a
+	}
+	return accounts, sharedIDs
+}
+
+// criaServe is a Todoist with those accounts: the code a person signs in
+// with is their account's id, and so is their token.
+func criaServe(t *testing.T, accounts map[string]*criaAccount, sharedIDs []string) (requests *int) {
+	t.Helper()
+	allowed := config.OutgoingRequestsAllowNonRoutableIPs.GetBool()
+	config.OutgoingRequestsAllowNonRoutableIPs.Set("true")
+	requests = new(int)
+	write := func(w http.ResponseWriter, body any) {
+		assert.NoError(t, json.NewEncoder(w).Encode(body))
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		*requests++
+		if r.URL.Path == "/oauth/access_token" {
+			write(w, map[string]string{"access_token": r.FormValue("code")})
+			return
+		}
+		account := accounts[strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")]
+		if account == nil {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		switch r.URL.Path {
+		case "/api/v1/sync":
+			var projects, states []map[string]any
+			for _, id := range sharedIDs {
+				projects = append(projects, map[string]any{"id": id, "name": "Shared " + id, "is_shared": true})
+				for _, person := range []string{"u1", "u2"} {
+					states = append(states, map[string]any{"project_id": id, "user_id": person, "state": "active"})
+				}
+			}
+			for _, id := range account.own {
+				projects = append(projects, map[string]any{"id": id, "name": "Own of " + account.id})
+			}
+			write(w, map[string]any{
+				"user":                map[string]any{"id": account.id, "joined_at": time.Now().Add(-800 * 24 * time.Hour).UTC().Format(time.RFC3339), "tz_info": map[string]string{"timezone": "America/Chicago"}},
+				"projects":            projects,
+				"items":               account.open,
+				"collaborator_states": states,
+			})
+		case "/api/v1/tasks/completed/by_completion_date":
+			since, err := time.Parse(time.RFC3339, r.URL.Query().Get("since"))
+			assert.NoError(t, err)
+			until, err := time.Parse(time.RFC3339, r.URL.Query().Get("until"))
+			assert.NoError(t, err)
+			var in []map[string]any
+			for day := range 731 {
+				for _, task := range account.completed[day] {
+					at, _ := time.Parse(time.RFC3339, task["completed_at"].(string))
+					if !at.Before(since) && at.Before(until) {
+						in = append(in, task)
+					}
+				}
+			}
+			from := 0
+			if cursor := r.URL.Query().Get("cursor"); cursor != "" {
+				from, err = strconv.Atoi(strings.TrimPrefix(cursor, "page."))
+				assert.NoError(t, err)
+			}
+			page := map[string]any{"items": in[min(from, len(in)):min(from+200, len(in))]}
+			if from+200 < len(in) {
+				page["next_cursor"] = "page." + strconv.Itoa(from+200)
+			}
+			write(w, page)
+		case "/api/v1/projects/archived":
+			write(w, map[string]any{"results": []any{}})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	token, api := oauthTokenURL, apiPrefix
+	oauthTokenURL, apiPrefix = srv.URL+"/oauth/access_token", srv.URL+"/api/v1/"
+	t.Cleanup(func() {
+		srv.Close()
+		oauthTokenURL, apiPrefix = token, api
+		config.OutgoingRequestsAllowNonRoutableIPs.Set(allowed)
+	})
+	return requests
+}
+
+func TestCriaWholeImport(t *testing.T) {
+	// As many completed tasks as a household has after years: CRIA_IMPORT_TASKS=60000.
+	// A third of each one's own are subtasks, which upstream's conversion
+	// looks up in every list for each.
+	sharedDone, ownDone := 40, 15
+	if asked, err := strconv.Atoi(os.Getenv("CRIA_IMPORT_TASKS")); err == nil && asked > 0 {
+		sharedDone, ownDone = asked*2/5, asked*3/10
+	}
+	const shared = 3
+	db.LoadAndAssertFixtures(t)
+	files.InitTestFileFixtures(t)
+	accounts, sharedIDs := criaHousehold(shared, sharedDone, ownDone)
+	requests := criaServe(t, accounts, sharedIDs)
+
+	count := func(t *testing.T, where string, args ...any) int64 {
+		t.Helper()
+		s := db.NewSession()
+		defer s.Close()
+		n, err := s.Where(where, args...).Count(&models.Task{})
+		require.NoError(t, err)
+		return n
+	}
+	before := count(t, "1 = 1")
+
+	for n, person := range []int64{1, 2} {
+		began, asked := time.Now(), *requests
+		require.NoError(t, (&Migration{Code: "u" + strconv.Itoa(n+1)}).Migrate(&user.User{ID: person}))
+		t.Logf("user %d: %s, %d requests, %d tasks now", person, time.Since(began).Round(time.Millisecond), *requests-asked, count(t, "1 = 1")-before)
+	}
+
+	// Everything once: the shared projects' tasks from the first import, each one's own from theirs.
+	assert.Equal(t, int64(shared+sharedDone+2*(1+ownDone)), count(t, "1 = 1")-before)
+	assert.Equal(t, int64(sharedDone+2*ownDone), count(t, "done = ? AND title LIKE ?", true, "Done %"), "every completed task, done")
+	assert.Equal(t, int64(shared+2), count(t, "done = ? AND title LIKE ?", false, "Open in %"), "every open task, open")
+	assert.Zero(t, count(t, "done = ? AND title LIKE ?", true, "Open in %"))
+	assert.Zero(t, count(t, "done = ? AND title LIKE ?", false, "Done %"))
+
+	s := db.NewSession()
+	defer s.Close()
+	lists, err := s.Where("title LIKE ?", "Shared %").Count(&models.Project{})
+	require.NoError(t, err)
+	assert.Equal(t, int64(shared), lists, "each shared project once")
+	shares, err := s.Where("user_id = ?", 2).Count(&models.ProjectUser{})
+	require.NoError(t, err)
+	assert.GreaterOrEqual(t, shares, int64(shared), "the second person was let into each")
+}

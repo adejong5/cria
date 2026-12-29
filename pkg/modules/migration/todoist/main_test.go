@@ -30,6 +30,8 @@ func TestMain(m *testing.M) {
 	log.InitLogger()
 	config.ServicePublicURL.Set("https://localhost")
 	config.InitConfig()
+	// cria: the test of a whole import saves what it imports.
+	criaSetupDatabase()
 
 	os.Exit(m.Run())
 }
