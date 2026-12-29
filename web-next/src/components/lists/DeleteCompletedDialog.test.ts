@@ -15,7 +15,7 @@ enableAutoUnmount(afterEach)
 const house = {id: 7, title: 'House'} as List
 
 /** A server whose list 7 has so many completed tasks, and deletes `atOnce` of them in a round. */
-function server(has: number, atOnce: number, fails: (round: number) => boolean = () => false) {
+function server(has: number, atOnce: number, fails: (round: number) => boolean = () => false, countFails: (rounds: number) => boolean = () => false) {
 	const state = {left: has, rounds: 0, asked: [] as string[]}
 	vi.stubGlobal('fetch', vi.fn(async (input: Request) => {
 		const path = new URL(input.url).pathname.replace('/api/v2', '')
@@ -24,6 +24,9 @@ function server(has: number, atOnce: number, fails: (round: number) => boolean =
 			return problem(404, 'Not found')
 		}
 		if (input.method === 'GET') {
+			if (countFails(state.rounds)) {
+				return problem(500, 'Internal server error')
+			}
 			return json({count: state.left})
 		}
 		state.rounds++
@@ -111,16 +114,9 @@ describe('deleting a list\'s completed tasks', () => {
 	})
 
 	it('still says what was deleted when the tasks can\'t be counted after a round failed', async () => {
-		const state = server(1200, 500, round => round === 2)
+		// Once a round has run, the count fails too.
+		server(1200, 500, round => round === 2, rounds => rounds > 0)
 		const wrapper = await dialog()
-		const answer = vi.mocked(fetch).getMockImplementation()!
-		vi.mocked(fetch).mockImplementation(async (input: Request | URL | string, init?: RequestInit) => {
-			// Once a round has run, the count fails too.
-			if ((input as Request).method === 'GET' && state.rounds > 0) {
-				return problem(500, 'Internal server error')
-			}
-			return answer(input, init)
-		})
 
 		await wrapper.find('[data-completed-delete]').trigger('click')
 		await flushPromises()
