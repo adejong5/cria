@@ -378,13 +378,14 @@ func TestCriaRestCompleted(t *testing.T) {
 			case r.URL.Path == "/api/v1/tasks/completed" && r.URL.Query().Get("offset") == "0":
 				_, _ = w.Write([]byte(`{"items": [
 					{"id": "e1", "task_id": "whole", "completed_at": "2029-01-03T00:00:00Z", "note_count": 1,
-						"item_object": {"id": "whole", "project_id": "p", "content": "Told whole"},
+						"item_object": {"id": "whole", "project_id": "p", "content": "Told whole", "description": "", "priority": 1, "due": null, "parent_id": null, "section_id": null, "labels": [], "responsible_uid": null, "checked": true, "added_at": "2028-12-01T00:00:00Z"},
 						"notes": [{"id": "c1", "content": "Told too", "posted_uid": "u2"}, null]},
-					{"id": "e2", "task_id": "another", "completed_at": "2029-01-02T00:00:00Z", "item_object": {"id": "not-it", "project_id": "p"}, "notes": "none"},
+					{"id": "e2", "task_id": "another", "completed_at": "2029-01-02T00:00:00Z", "item_object": {"id": "not-it", "project_id": "p", "content": "Another task", "description": "", "priority": 1, "due": null, "parent_id": null, "section_id": null, "labels": [], "responsible_uid": null, "checked": true, "added_at": "2028-12-01T00:00:00Z"}, "notes": "none"},
 					{"id": "e3", "task_id": "odd", "completed_at": "2029-01-01T00:00:00Z", "item_object": "what", "note_count": 2},
 					{"id": "e4", "task_id": "listed", "completed_at": "2029-01-01T00:00:00Z", "note_count": 1},
+					{"id": "e6", "task_id": "thin", "completed_at": "2029-01-01T00:00:00Z", "item_object": {"id": "thin", "project_id": "p", "content": "Told without its labels and the rest"}},
 					{"id": "e5", "task_id": "partly", "completed_at": "2029-01-01T00:00:00Z", "note_count": 3,
-						"item_object": {"id": "partly", "project_id": "p", "content": "With more comments than told"},
+						"item_object": {"id": "partly", "project_id": "p", "content": "With more comments than told", "description": "", "priority": 1, "due": null, "parent_id": null, "section_id": null, "labels": [], "responsible_uid": null, "checked": true, "added_at": "2028-12-01T00:00:00Z"},
 						"notes": [{"id": "c9", "content": "One of three"}]}
 				]}`))
 			case r.URL.Path == "/api/v1/tasks/completed":
@@ -400,18 +401,18 @@ func TestCriaRestCompleted(t *testing.T) {
 		answer := &sync{Projects: []*project{{ID: "p"}}, Items: []*item{{ID: "listed", ProjectID: "p"}}, fromLists: map[string]bool{"listed": true}}
 		rest, err := answer.criaRestCompleted(criaToken, &count, map[string]bool{"listed": true}, nil)
 		require.NoError(t, err)
-		assert.Equal(t, 4, rest.added)
+		assert.Equal(t, 5, rest.added)
 		assert.Equal(t, 2, rest.told, "of those added, the ones the list told whole")
 		require.NoError(t, answer.criaCompletedComments(criaToken, &count, rest))
 		assert.Equal(t, []string{
 			"/api/v1/tasks/completed truetrue 0",
 			// What the list didn't tell as expected is asked for by itself.
-			"/api/v1/tasks/another  ", "/api/v1/tasks/odd  ",
-			"/api/v1/tasks/completed truetrue 5",
+			"/api/v1/tasks/another  ", "/api/v1/tasks/odd  ", "/api/v1/tasks/thin  ",
+			"/api/v1/tasks/completed truetrue 6",
 			// And comments only where not all were told and some are counted.
 			"/api/v1/comments  listed", "/api/v1/comments  odd", "/api/v1/comments  partly",
 		}, asked)
-		require.Len(t, answer.Items, 5)
+		require.Len(t, answer.Items, 6)
 		assert.Equal(t, "Told whole", answer.Items[1].Content)
 		assert.True(t, answer.Items[1].Checked)
 		require.Len(t, answer.Notes, 4)
@@ -421,7 +422,7 @@ func TestCriaRestCompleted(t *testing.T) {
 		assert.Equal(t, "Told too", answer.Notes[1].Content)
 		assert.Equal(t, "whole", answer.Notes[1].ItemID)
 		assert.Equal(t, "u2", answer.Notes[1].PostedUID)
-		assert.Equal(t, int64(8), count, "four tasks and four comments")
+		assert.Equal(t, int64(9), count, "five tasks and four comments")
 	})
 
 	t.Run("reads on past a page that has no task to it", func(t *testing.T) {

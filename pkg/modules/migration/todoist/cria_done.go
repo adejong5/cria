@@ -236,14 +236,30 @@ type criaRestPage struct {
 	NextCursor string              `json:"next_cursor"`
 }
 
+// criaWholeKeys are what a task Todoist gives by itself always names,
+// set or null, of what the import reads of a task. A task the list tells
+// without one of them is not that task whole.
+var criaWholeKeys = []string{"id", "project_id", "content", "description", "priority", "due", "parent_id", "section_id", "labels", "responsible_uid", "checked", "added_at"}
+
 // whole is the task the entry tells, or nil where it tells none that is
-// the entry's own task with a project.
+// the entry's own task, in a project, with everything a task fetched by
+// itself names: the list is not documented to tell tasks, and one told in
+// part would come over without what is missing, and nothing would say so.
 func (e *criaRestEntry) whole() *item {
 	if len(e.ItemObject) == 0 {
 		return nil
 	}
+	var named map[string]json.RawMessage
+	if err := json.Unmarshal(e.ItemObject, &named); err != nil {
+		return nil
+	}
+	for _, key := range criaWholeKeys {
+		if _, has := named[key]; !has {
+			return nil
+		}
+	}
 	i := &item{}
-	if err := json.Unmarshal(e.ItemObject, i); err != nil || i.ID != e.TaskID || i.ProjectID == "" {
+	if err := json.Unmarshal(e.ItemObject, i); err != nil || i.ID != e.TaskID || i.ProjectID == "" || i.Content == "" {
 		return nil
 	}
 	return i
