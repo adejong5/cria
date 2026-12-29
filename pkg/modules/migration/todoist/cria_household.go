@@ -52,6 +52,8 @@ type criaSync struct {
 		TzInfo *struct {
 			Timezone string `json:"timezone"`
 		} `json:"tz_info"`
+		// When the account began: no task was completed before.
+		JoinedAt time.Time `json:"joined_at"`
 	} `json:"user"`
 	// The people the account shares projects with, for their names.
 	Collaborators []*criaCollaborator `json:"collaborators"`
@@ -63,8 +65,8 @@ type criaSync struct {
 	// What Cria does with this import. Nil when it does nothing, as in
 	// upstream's own tests.
 	cria *criaImport
-	// The tasks of the sync answer itself, by their id (criaListed).
-	listed map[string]*item
+	// How many completed tasks were read (criaCompleted).
+	completed int
 }
 
 // criaCollaborator is someone the account shares a project with.
@@ -161,6 +163,15 @@ func (s *sync) criaBefore(u *user.User) error {
 			c.members[state.ProjectID] = append(c.members[state.ProjectID], state.UserID)
 		}
 	}
+
+	// A task once: an archived project's answer may have one that is among
+	// the completed tasks too.
+	listed := make(map[string]bool, len(s.Items))
+	s.Items = criaKeep(s.Items, func(i *item) bool {
+		again := listed[i.ID]
+		listed[i.ID] = true
+		return !again
+	})
 
 	var shared []string
 	for _, p := range s.Projects {
@@ -358,8 +369,8 @@ func (s *sync) criaAfter(u *user.User) func(tx *xorm.Session) error {
 	}
 	return func(tx *xorm.Session) error {
 		counts := s.cria.counts
-		log.Infof("[Cria import] %s, user %d: read %d shared projects, %d tasks due at a time, %d repeat rules and %d repeats it has no rule for, %d reminders and %d it has nothing for",
-			criaSource, u.ID, counts.shared, counts.timed, counts.rules, counts.unread, counts.reminders, counts.lost)
+		log.Infof("[Cria import] %s, user %d: read %d completed tasks, %d shared projects, %d tasks due at a time, %d repeat rules and %d repeats it has no rule for, %d reminders and %d it has nothing for",
+			criaSource, u.ID, s.completed, counts.shared, counts.timed, counts.rules, counts.unread, counts.reminders, counts.lost)
 		_, err := s.cria.plan.Finish(tx, u.ID)
 		return err
 	}

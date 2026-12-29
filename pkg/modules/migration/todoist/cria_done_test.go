@@ -18,57 +18,173 @@ package todoist
 
 import (
 	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
+
+	"code.vikunja.io/api/pkg/config"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-// A task that repeats is among the completed ones for every time it was
-// done, and is open: it comes over open, and once.
-func TestCriaListed(t *testing.T) {
-	const answered = `{"user": {"id": "u1"},
-		"projects": [{"id": "p", "name": "P"}],
-		"items": [
-			{"id": "repeats", "project_id": "p", "content": "Water the plants", "due": {"date": "2030-01-07", "string": "every week", "lang": "en", "is_recurring": true}},
-			{"id": "reopened", "project_id": "p", "content": "Paint the fence"},
-			{"id": "checked", "project_id": "p", "content": "Buy paint", "checked": true}
-		]}`
+// criaTodoist is a Todoist that answers for its completed tasks as answer
+// says, and tells which windows it was asked for.
+func criaTodoist(t *testing.T, answer func(w http.ResponseWriter, since, until time.Time, cursor string)) *[]string {
+	t.Helper()
+	allowed := config.OutgoingRequestsAllowNonRoutableIPs.GetBool()
+	config.OutgoingRequestsAllowNonRoutableIPs.Set("true")
+	asked := &[]string{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/tasks/completed/by_completion_date" || r.Header.Get("Authorization") != "Bearer token" || r.URL.Query().Get("limit") != "200" {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		since, err := time.Parse(time.RFC3339, r.URL.Query().Get("since"))
+		if !assert.NoError(t, err) {
+			return
+		}
+		until, err := time.Parse(time.RFC3339, r.URL.Query().Get("until"))
+		if !assert.NoError(t, err) {
+			return
+		}
+		*asked = append(*asked, since.Format(time.DateOnly)+" "+r.URL.Query().Get("cursor"))
+		answer(w, since, until, r.URL.Query().Get("cursor"))
+	}))
+	api, wait := apiPrefix, criaBusyWait
+	apiPrefix, criaBusyWait = srv.URL+"/api/v1/", time.Millisecond
+	t.Cleanup(func() {
+		srv.Close()
+		apiPrefix, criaBusyWait = api, wait
+		config.OutgoingRequestsAllowNonRoutableIPs.Set(allowed)
+	})
+	return asked
+}
+
+var criaToken = map[string]string{"Authorization": "Bearer token"}
+
+// What the account's answer has: an open task that repeats, and when the account began.
+func criaJoined(t *testing.T, joined time.Time) *sync {
+	t.Helper()
 	answer := &sync{}
-	require.NoError(t, json.Unmarshal([]byte(answered), answer))
-	last := time.Date(2029, time.December, 31, 9, 0, 0, 0, time.UTC)
-	done := map[string]*doneItem{}
+	require.NoError(t, json.Unmarshal([]byte(fmt.Sprintf(`{"user": {"id": "u1", "joined_at": %q},
+		"projects": [{"id": "p", "name": "P"}],
+		"items": [{"id": "open", "project_id": "p", "content": "Water the plants"}]}`, joined.Format(time.RFC3339))), answer))
+	return answer
+}
 
-	// Newest first, as upstream reads them.
-	for _, completion := range []*doneItem{
-		{TaskID: "repeats", ProjectID: "p", CompletedDate: last},
-		{TaskID: "repeats", ProjectID: "p", CompletedDate: last.AddDate(0, 0, -7)},
-		{TaskID: "reopened", ProjectID: "p", CompletedDate: last},
-		{TaskID: "checked", ProjectID: "p", CompletedDate: last},
-		{TaskID: "checked", ProjectID: "p", CompletedDate: last.AddDate(0, 0, -1)},
-	} {
-		assert.True(t, answer.criaListed(completion, done), "%s is in the answer: not fetched again", completion.TaskID)
-	}
-	gone := &doneItem{TaskID: "gone", ProjectID: "p", CompletedDate: last}
-	assert.False(t, answer.criaListed(gone, done), "what the answer doesn't have is upstream's to fetch")
-	// Upstream adds what it fetched to the tasks: the next completion of it is upstream's too.
-	done["gone"] = gone
-	answer.Items = append(answer.Items, &item{ID: "gone", ProjectID: "p", Content: "Mow the lawn", Checked: true})
-	assert.False(t, answer.criaListed(gone, done))
+func TestCriaCompleted(t *testing.T) {
+	joined := time.Now().Add(-200 * 24 * time.Hour)
+	first := joined.Add(-24 * time.Hour)
 
-	require.Len(t, done, 2, "only what is checked, and what upstream fetched, is done")
-	assert.Equal(t, last, done["checked"].CompletedDate, "when it was last done")
+	t.Run("reads every window from when the account began, and every page of each", func(t *testing.T) {
+		done := first.Add(24 * time.Hour).UTC().Truncate(time.Second)
+		asked := criaTodoist(t, func(w http.ResponseWriter, since, until time.Time, cursor string) {
+			assert.Equal(t, criaWindow, until.Sub(since), "no more than Todoist answers for")
+			switch {
+			case since.Format(time.DateOnly) != first.UTC().Format(time.DateOnly):
+				// A later window has what an earlier one had, and nothing new.
+				_, _ = w.Write([]byte(`{"items": [{"id": "old", "project_id": "p", "content": "Again"}]}`))
+			case cursor == "":
+				_, _ = fmt.Fprintf(w, `{"items": [
+					{"id": "old", "project_id": "p", "content": "Mow the lawn", "checked": true, "completed_at": %q},
+					{"id": "open", "project_id": "p", "content": "Not this one", "checked": true},
+					null, {"content": "No id"}
+				], "next_cursor": "next.page"}`, done.Format(time.RFC3339))
+			default:
+				assert.Equal(t, "next.page", cursor)
+				// The documentation's own example has a completed task unchecked.
+				_, _ = w.Write([]byte(`{"items": [{"id": "older", "project_id": "p", "content": "Buy paint", "checked": false, "completed_at": "2020-01-02T03:04:05Z"}]}`))
+			}
+		})
+		answer := criaJoined(t, joined)
+		count := int64(3)
+		read, err := answer.criaCompleted(criaToken, &count)
+		require.NoError(t, err)
+		assert.True(t, read)
 
-	converted, err := convertTodoistToVikunja(answer, done, nil, "")
-	require.NoError(t, err)
-	// Under upstream's parent for everything that is imported.
-	require.Len(t, converted, 2)
-	tasks := converted[1].Tasks
-	require.Len(t, tasks, 4, "each task once")
-	isDone := map[string]bool{}
-	for _, task := range tasks {
-		isDone[task.Title] = task.Done
-	}
-	assert.Equal(t, map[string]bool{"Water the plants": false, "Paint the fence": false, "Buy paint": true, "Mow the lawn": true}, isDone)
+		day := func(windows int) string {
+			return first.Add(time.Duration(windows) * criaWindow).UTC().Format(time.DateOnly)
+		}
+		assert.Equal(t, []string{day(0) + " ", day(0) + " next.page", day(1) + " ", day(2) + " "}, *asked, "until past now")
+		assert.Equal(t, int64(5), count, "counted against the limit of an import")
+		assert.Equal(t, 2, answer.completed)
+
+		converted, err := convertTodoistToVikunja(answer, map[string]*doneItem{}, nil, "")
+		require.NoError(t, err)
+		require.Len(t, converted, 2)
+		tasks := converted[1].Tasks
+		require.Len(t, tasks, 3, "each task once")
+		assert.Equal(t, "Water the plants", tasks[0].Title)
+		assert.False(t, tasks[0].Done, "what the account's answer has open stays open")
+		assert.Equal(t, "Mow the lawn", tasks[1].Title)
+		assert.True(t, tasks[1].Done)
+		assert.True(t, tasks[1].DoneAt.Equal(done), "done when Todoist says")
+		assert.Equal(t, "Buy paint", tasks[2].Title)
+		assert.True(t, tasks[2].Done, "in the list of completed tasks: done")
+	})
+
+	t.Run("asks from Todoist's beginning where the account doesn't say when it began", func(t *testing.T) {
+		asked := criaTodoist(t, func(w http.ResponseWriter, _, _ time.Time, _ string) {
+			_, _ = w.Write([]byte(`{"items": []}`))
+		})
+		answer := &sync{}
+		count := int64(0)
+		_, err := answer.criaCompleted(criaToken, &count)
+		require.NoError(t, err)
+		require.NotEmpty(t, *asked)
+		assert.Equal(t, "2007-01-01 ", (*asked)[0])
+		assert.Len(t, *asked, int(time.Now().Add(24*time.Hour).Sub(criaTodoistBegan)/criaWindow)+1)
+	})
+
+	t.Run("fails when one window can't be read: a part is not all", func(t *testing.T) {
+		asked := criaTodoist(t, func(w http.ResponseWriter, _, _ time.Time, _ string) {
+			w.WriteHeader(http.StatusForbidden)
+		})
+		answer := criaJoined(t, joined)
+		count := int64(0)
+		read, err := answer.criaCompleted(criaToken, &count)
+		require.ErrorContains(t, err, "todoist answered 403")
+		assert.False(t, read)
+		assert.Len(t, *asked, 1, "not asked again")
+	})
+
+	t.Run("asks again when Todoist has too many requests, and gives up after a few times", func(t *testing.T) {
+		busy := 2
+		asked := criaTodoist(t, func(w http.ResponseWriter, _, _ time.Time, _ string) {
+			if busy > 0 {
+				busy--
+				w.Header().Set("Retry-After", "0")
+				w.WriteHeader(http.StatusTooManyRequests)
+				return
+			}
+			_, _ = w.Write([]byte(`{"items": []}`))
+		})
+		count := int64(0)
+		_, err := criaJoined(t, joined).criaCompleted(criaToken, &count)
+		require.NoError(t, err)
+		assert.Len(t, *asked, 2+3, "the first window three times")
+
+		busy = criaBusyTries
+		*asked = nil
+		_, err = criaJoined(t, joined).criaCompleted(criaToken, &count)
+		require.ErrorContains(t, err, "todoist answered 429")
+		assert.Len(t, *asked, criaBusyTries)
+	})
+
+	t.Run("stops at the limit of an import", func(t *testing.T) {
+		page := 0
+		criaTodoist(t, func(w http.ResponseWriter, _, _ time.Time, _ string) {
+			page++
+			_, _ = fmt.Fprintf(w, `{"items": [{"id": "done%d"}], "next_cursor": "c.%d"}`, page, page)
+		})
+		config.MigrationMaxItems.Set(5)
+		t.Cleanup(func() { config.MigrationMaxItems.Set(100000) })
+		count := int64(1)
+		_, err := criaJoined(t, joined).criaCompleted(criaToken, &count)
+		require.ErrorContains(t, err, "5")
+		assert.Equal(t, int64(6), count)
+	})
 }

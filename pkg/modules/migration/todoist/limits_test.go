@@ -47,6 +47,10 @@ func fakeTodoist(t *testing.T, syncBody string) {
 		case r.URL.Path == "/api/v1/tasks/completed":
 			n := page.Add(1)
 			_, _ = fmt.Fprintf(w, `{"items":[{"task_id":"done%d"}],"next_cursor":"c%d"}`, n, n)
+		// cria: the list Cria reads the completed tasks from.
+		case r.URL.Path == "/api/v1/tasks/completed/by_completion_date":
+			n := page.Add(1)
+			_, _ = fmt.Fprintf(w, `{"items":[{"id":"done%d"}],"next_cursor":"c%d"}`, n, n)
 		case strings.HasPrefix(r.URL.Path, "/api/v1/tasks/"):
 			_, _ = w.Write([]byte(`{"id":"x","content":"done"}`))
 		default:
