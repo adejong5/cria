@@ -61,7 +61,7 @@ afterEach(() => vi.unstubAllGlobals())
 
 describe('deleting a list\'s completed tasks', () => {
 	it('says how many tasks are about to be deleted, before anything is', async () => {
-		const state = server(18540, 500)
+		const state = server(18540, 100)
 		const wrapper = await dialog()
 
 		expect(wrapper.find('[data-completed-count]').text()).toContain('18,540 completed tasks are about to be deleted')
@@ -71,20 +71,20 @@ describe('deleting a list\'s completed tasks', () => {
 	})
 
 	it('says so of one task as of one', async () => {
-		server(1, 500)
+		server(1, 100)
 		const wrapper = await dialog()
 		expect(wrapper.find('[data-completed-count]').text()).toContain('1 completed task is about to be deleted')
 	})
 
 	it('has nothing to delete where the list has no completed tasks', async () => {
-		server(0, 500)
+		server(0, 100)
 		const wrapper = await dialog()
 		expect(wrapper.text()).toContain('This list has no completed tasks.')
 		expect(wrapper.find('[data-completed-delete]').exists()).toBe(false)
 	})
 
 	it('deletes round after round until none is left, then says how many went, and asks for the tasks again', async () => {
-		const state = server(1200, 500)
+		const state = server(250, 100)
 		const queryClient = new QueryClient({defaultOptions: {queries: {retry: false}}})
 		const again = vi.spyOn(queryClient, 'invalidateQueries')
 		const wrapper = await dialog(queryClient)
@@ -96,33 +96,33 @@ describe('deleting a list\'s completed tasks', () => {
 		expect(state.left).toBe(0)
 		expect(wrapper.props('open')).toBe(true)
 		expect(wrapper.emitted('update:open')).toEqual([[false]])
-		expect(useToasts().toasts.value.map(toast => toast.text)).toEqual(['1,200 completed tasks of “House” are in the trash.'])
+		expect(useToasts().toasts.value.map(toast => toast.text)).toEqual(['250 completed tasks of “House” are in the trash.'])
 		expect(again).toHaveBeenCalledWith({queryKey: TASKS})
 	})
 
 	it('says what was deleted when a round fails, and counts what is left', async () => {
-		const state = server(1200, 500, round => round === 2)
+		const state = server(250, 100, round => round === 2)
 		const wrapper = await dialog()
 
 		await wrapper.find('[data-completed-delete]').trigger('click')
 		await flushPromises()
 
-		expect(state.left).toBe(700)
-		expect(wrapper.find('[role="alert"]').text()).toContain('500 completed tasks were deleted before that.')
-		expect(wrapper.find('[data-completed-count]').text()).toContain('700 completed tasks are about to be deleted')
+		expect(state.left).toBe(150)
+		expect(wrapper.find('[role="alert"]').text()).toContain('100 completed tasks were deleted before that.')
+		expect(wrapper.find('[data-completed-count]').text()).toContain('150 completed tasks are about to be deleted')
 		expect(wrapper.emitted('update:open')).toBeUndefined()
 	})
 
 	it('still says what was deleted when the tasks can\'t be counted after a round failed', async () => {
 		// Once a round has run, the count fails too.
-		server(1200, 500, round => round === 2, rounds => rounds > 0)
+		server(250, 100, round => round === 2, rounds => rounds > 0)
 		const wrapper = await dialog()
 
 		await wrapper.find('[data-completed-delete]').trigger('click')
 		await flushPromises()
 
 		const said = wrapper.find('[role="alert"]').text()
-		expect(said).toContain('500 completed tasks were deleted before that.')
+		expect(said).toContain('100 completed tasks were deleted before that.')
 		// And what went wrong with the count, after it.
 		expect(said).toMatch(/deleted before that\. \S/)
 	})

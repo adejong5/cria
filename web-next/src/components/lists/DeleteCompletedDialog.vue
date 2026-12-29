@@ -68,7 +68,7 @@ import type {List} from '@/lists/tree'
 
 // Deleting all of a list's completed tasks at once. It says how many that
 // is before anything is deleted, and how far it is while it deletes: a
-// list can have thousands, which the server takes some hundreds at a time.
+// list can have thousands, which the server takes a hundred at a time.
 
 const props = defineProps<{list?: List}>()
 const open = defineModel<boolean>('open', {default: false})

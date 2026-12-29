@@ -20,7 +20,9 @@
 package completed
 
 import (
-	"code.vikunja.io/api/pkg/cria"
+	"fmt"
+	"slices"
+
 	"code.vikunja.io/api/pkg/models"
 	"code.vikunja.io/api/pkg/web"
 
@@ -47,39 +49,60 @@ func Count(s *xorm.Session, projectID int64) (int64, error) {
 	return done(s, projectID).Count(&models.Task{})
 }
 
+// picked is told which tasks a round is about to hold. For tests: what
+// happens to a task between that and the lock.
+var picked = func(*xorm.Session, []int64) {}
+
+// tries is how often a round picks its tasks anew when one of them is gone
+// by the time it holds them.
+const tries = 3
+
 // Delete moves up to limit completed tasks of the list to the trash, the
 // oldest first, each as Task.Delete does: with its event, and to be had
 // back from the trash for as long as that keeps a task. It returns how many
 // it deleted and how many are left. The caller has checked that the person
 // can write to the list, which is what deleting one of its tasks takes.
 //
-// Each task's row is held before it is deleted, and looked at again: one
-// that someone opened again meanwhile, or moved to another list, stays.
+// The tasks of a round are held before any is deleted, the list's views
+// first as every write to a task holds them, and looked at again: one that
+// someone opened again meanwhile, or moved to another list, stays.
 func Delete(s *xorm.Session, a web.Auth, projectID int64, limit int) (deleted, left int64, err error) {
 	if limit <= 0 || limit > MaxAtOnce {
 		limit = MaxAtOnce
 	}
-	var ids []int64
-	if err := done(s, projectID).Table(&models.Task{}).Cols("id").OrderBy("id").Limit(limit).Find(&ids); err != nil {
-		return 0, 0, err
+	var tasks map[int64]models.Task
+	for try := 1; ; try++ {
+		var ids []int64
+		if err := done(s, projectID).Table(&models.Task{}).Cols("id").OrderBy("id").Limit(limit).Find(&ids); err != nil {
+			return 0, 0, fmt.Errorf("picking the completed tasks of project %d: %w", projectID, err)
+		}
+		picked(s, ids)
+		tasks, err = models.CriaLockTasksForWrite(s, a, ids)
+		if err == nil {
+			break
+		}
+		// One was deleted meanwhile: the round picks again, without it.
+		if !models.IsErrTaskDoesNotExist(err) || try == tries {
+			return 0, 0, fmt.Errorf("holding the completed tasks of project %d: %w", projectID, err)
+		}
 	}
+
+	ids := make([]int64, 0, len(tasks))
+	for id, task := range tasks {
+		if task.Done && task.ProjectID == projectID {
+			ids = append(ids, id)
+		}
+	}
+	slices.Sort(ids)
 	for _, id := range ids {
-		task, err := cria.LockTask(s, id)
-		if models.IsErrTaskDoesNotExist(err) {
-			// Deleted meanwhile.
-			continue
-		}
-		if err != nil {
-			return 0, 0, err
-		}
-		if !task.Done || task.ProjectID != projectID {
-			continue
-		}
 		if err := (&models.Task{ID: id}).Delete(s, a); err != nil {
-			return 0, 0, err
+			return 0, 0, fmt.Errorf("deleting task %d of project %d: %w", id, projectID, err)
 		}
 		deleted++
 	}
 	left, err = Count(s, projectID)
-	return deleted, left, err
+	if err != nil {
+		return 0, 0, fmt.Errorf("counting the completed tasks of project %d: %w", projectID, err)
+	}
+	return deleted, left, nil
 }
