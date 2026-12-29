@@ -49,15 +49,18 @@ const criaWindow = 89 * 24 * time.Hour
 // answer doesn't say when the account began: no account is older.
 var criaTodoistBegan = time.Date(2007, time.January, 1, 0, 0, 0, 0, time.UTC)
 
-// criaBusyTries is how often one request is asked again when Todoist says
-// it has too many (429). It says how long to wait: criaBusyWait is waited
-// where it doesn't, and where it asks for more than criaBusyMost the
-// import fails at once, with that said, and is for another time.
+// criaBusyTries is how often one request is made at most when Todoist says
+// it has too many (429). Todoist says how long to wait: criaBusyWait is
+// waited where it doesn't. Where it asks for more than criaBusyMost at
+// once, or the waits of one import come to more than criaBusyInAll, the
+// import fails at once, with that said, and is for another time: an import
+// holds one of the server's workers for as long as it runs.
 const criaBusyTries = 5
 
 var (
-	criaBusyWait = 30 * time.Second
-	criaBusyMost = 5 * time.Minute
+	criaBusyWait  = 30 * time.Second
+	criaBusyMost  = 5 * time.Minute
+	criaBusyInAll = 30 * time.Minute
 )
 
 type criaCompletedPage struct {
@@ -98,7 +101,7 @@ func (s *sync) criaCompleted(headers map[string]string, count *int64) (read bool
 		}
 		for {
 			page := &criaCompletedPage{}
-			if err := criaGetJSON(apiPrefix+"tasks/completed/by_completion_date?"+query.Encode(), headers, page); err != nil {
+			if err := s.criaGetJSON(apiPrefix+"tasks/completed/by_completion_date?"+query.Encode(), headers, page); err != nil {
 				return false, fmt.Errorf("reading the completed tasks: %w", err)
 			}
 			requests++
@@ -130,8 +133,9 @@ func (s *sync) criaCompleted(headers map[string]string, count *int64) (read bool
 
 // criaGetJSON reads one answer of Todoist's. Anything but a 200 is an
 // error, with what Todoist said of it. When Todoist has too many requests
-// it is asked again, after as long as it says.
-func criaGetJSON(address string, headers map[string]string, into any) error {
+// it is asked again, after as long as it says, within what an import may
+// wait in all.
+func (s *sync) criaGetJSON(address string, headers map[string]string, into any) error {
 	for try := 1; ; try++ {
 		resp, err := migration.DoGetWithHeaders(address, headers)
 		if err != nil {
@@ -152,9 +156,10 @@ func criaGetJSON(address string, headers map[string]string, into any) error {
 		if seconds, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil && seconds >= 0 {
 			wait = time.Duration(seconds) * time.Second
 		}
-		if wait > criaBusyMost {
-			return fmt.Errorf("todoist has too many requests and asks for %s of rest, try the import again after that: %w", wait, failed)
+		if wait > criaBusyMost || s.waited+wait > criaBusyInAll {
+			return fmt.Errorf("todoist has too many requests and asks for %s of rest, after %s of it in this import: try the import again later: %w", wait, s.waited, failed)
 		}
+		s.waited += wait
 		time.Sleep(wait)
 	}
 }

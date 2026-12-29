@@ -67,6 +67,8 @@ type criaSync struct {
 	cria *criaImport
 	// How many completed tasks were read (criaCompleted).
 	completed int
+	// How long the import has waited for Todoist to take requests again (criaGetJSON).
+	waited time.Duration
 }
 
 // criaCollaborator is someone the account shares a project with.

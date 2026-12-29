@@ -204,6 +204,16 @@ func TestCriaCompleted(t *testing.T) {
 		_, err = criaJoined(t, joined).criaCompleted(criaToken, &count)
 		require.ErrorContains(t, err, "1h0m0s of rest")
 		assert.Len(t, *asked, 1)
+
+		// Every wait is short enough, and together they are too many.
+		inAll := criaBusyInAll
+		criaBusyInAll = 1500 * time.Millisecond
+		t.Cleanup(func() { criaBusyInAll = inAll })
+		rest, busy = "1", 2
+		*asked = nil
+		_, err = criaJoined(t, joined).criaCompleted(criaToken, &count)
+		require.ErrorContains(t, err, "after 1s of it in this import")
+		assert.Len(t, *asked, 2)
 	})
 
 	t.Run("stops at the limit of an import", func(t *testing.T) {
