@@ -747,6 +747,11 @@ func (m *Migration) Migrate(u *user.User) (err error) {
 				continue
 			}
 
+			// cria: a task of the sync answer is as open as that says, and is not added a second time.
+			if syncResponse.criaListed(i, doneItems) {
+				continue
+			}
+
 			if _, has := doneItems[i.TaskID]; has {
 				// Only set the newest completion date
 				continue
