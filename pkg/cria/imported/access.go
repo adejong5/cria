@@ -46,8 +46,8 @@ var ErrChanged = errors.New("a shared list changed while it was imported: nothin
 
 // ErrAgain is what an import ends with when the account it reads was
 // imported before: its lists would all come a second time. Nothing of it
-// is saved.
-var ErrAgain = errors.New("this account was imported before: nothing was imported (the server's setting cria.todoist.again allows it again)")
+// is saved. An importer adds what allows it again for its service.
+var ErrAgain = errors.New("this account was imported before: nothing was imported")
 
 // AccountBrought tells whether an account of a service was imported
 // before, by a person who is still here: me is what the service calls the

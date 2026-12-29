@@ -161,6 +161,35 @@ var criaAccountBrought = func(todoistUser string) (bool, error) {
 	return imported.AccountBrought(s, criaSource, todoistUser)
 }
 
+// criaOnce ends the import of an account that was imported before, unless
+// the server allows it again. It runs as soon as Todoist said whose
+// account it is, before anything more is asked of it: reading an
+// account's completed tasks takes many requests, and the imports of
+// other people wait meanwhile. The saving asks once more, when the import
+// has its turn (imported.Import.Finish).
+func (s *sync) criaOnce() error {
+	if s.User == nil || s.User.ID == "" || criaKeyAgain.GetBool() {
+		return nil
+	}
+	brought, err := criaAccountBrought(s.User.ID)
+	if err != nil {
+		return fmt.Errorf("looking up whether the account was imported before: %w", err)
+	}
+	if brought {
+		return criaSayAgain(imported.ErrAgain)
+	}
+	return nil
+}
+
+// criaSayAgain adds to the error of an account imported before what
+// allows it again here: the person reads it as why their import failed.
+func criaSayAgain(err error) error {
+	if errors.Is(err, imported.ErrAgain) {
+		return fmt.Errorf("%w (the server's setting %s allows it again)", err, criaKeyAgain)
+	}
+	return err
+}
+
 // criaTasksBrought tells which of Todoist's tasks an earlier import
 // brought, of those named. A variable so that a test can answer without a
 // database.
@@ -213,18 +242,6 @@ func (s *sync) criaBefore(u *user.User, headers map[string]string, count *int64)
 	}
 	if s.User != nil {
 		c.plan.Me = s.User.ID
-	}
-	// Before anything more is asked of Todoist: an account that was
-	// imported before is not imported again. Finish asks once more, when
-	// the import has its turn.
-	if c.plan.Me != "" && !c.plan.Again {
-		brought, err := criaAccountBrought(c.plan.Me)
-		if err != nil {
-			return fmt.Errorf("looking up whether the account was imported before: %w", err)
-		}
-		if brought {
-			return imported.ErrAgain
-		}
 	}
 	for _, state := range append(append([]*criaCollaboratorState{}, s.CollaboratorStates...), s.CollaboratorsStates...) {
 		if state == nil || state.IsDeleted || state.State != "active" || state.UserID == "" {
@@ -573,6 +590,6 @@ func (s *sync) criaAfter(u *user.User) func(tx *xorm.Session) error {
 		log.Infof("[Cria import] %s, user %d: read %d completed tasks, passed over %d that an earlier import brought to shared projects that are here and has %d tasks for those projects that none seems to have brought, %d shared projects, %d tasks due at a time, %d repeat rules and %d repeats it has no rule for, %d reminders and %d it has nothing for",
 			criaSource, u.ID, s.completed, counts.unasked, counts.created, counts.shared, counts.timed, counts.rules, counts.unread, counts.reminders, counts.lost)
 		_, err := s.cria.plan.Finish(tx, u.ID)
-		return err
+		return criaSayAgain(err)
 	}
 }

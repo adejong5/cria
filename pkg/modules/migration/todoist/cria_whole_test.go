@@ -368,9 +368,13 @@ func TestCriaWholeImport(t *testing.T) {
 		}
 	}
 	// The same account a second time: nothing comes.
-	tasks := count(t, "1 = 1")
-	require.ErrorIs(t, (&Migration{Code: "u1"}).Migrate(&user.User{ID: 1}), imported.ErrAgain)
+	// And nothing more is asked of Todoist than whose account it is.
+	tasks, asked := count(t, "1 = 1"), *requests
+	err = (&Migration{Code: "u1"}).Migrate(&user.User{ID: 1})
+	require.ErrorIs(t, err, imported.ErrAgain)
+	assert.Contains(t, err.Error(), "cria.todoist.again", "it says what allows it")
 	assert.Equal(t, tasks, count(t, "1 = 1"))
+	assert.LessOrEqual(t, *requests-asked, 2, "the token and the first answer")
 
 	shares, err := s.Where("user_id = ?", 2).Count(&models.ProjectUser{})
 	require.NoError(t, err)
