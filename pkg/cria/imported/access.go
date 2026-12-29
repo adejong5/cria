@@ -78,7 +78,7 @@ func (i *Import) account(s *xorm.Session, importerID int64) error {
 	}
 	record := builder.Eq{"source": i.Source, "kind": kindAccount, "foreign_id": i.Me}
 	if _, err := s.Where(record).Delete(&Origin{}); err != nil {
-		return err
+		return fmt.Errorf("recording that the account was imported: %w", err)
 	}
 	if _, err := s.Insert(&Origin{Source: i.Source, Kind: kindAccount, ForeignID: i.Me, UserID: importerID}); err != nil {
 		if db.IsUniqueConstraintError(err, "cria_import_origins") {
@@ -89,7 +89,7 @@ func (i *Import) account(s *xorm.Session, importerID int64) error {
 			}
 			return ErrAgain
 		}
-		return err
+		return fmt.Errorf("recording that the account was imported: %w", err)
 	}
 	return nil
 }
@@ -108,7 +108,7 @@ func (i *Import) takeInbox(s *xorm.Session, importerID int64, res *Result) error
 	}
 	importer, err := user.GetUserByID(s, importerID)
 	if err != nil {
-		return err
+		return fmt.Errorf("reading who imports, for their inbox: %w", err)
 	}
 	if old := importer.DefaultProjectID; old != 0 && old != i.Inbox.ID {
 		project, err := models.GetProjectSimpleByID(s, old)
@@ -116,11 +116,14 @@ func (i *Import) takeInbox(s *xorm.Session, importerID int64, res *Result) error
 		case models.IsErrProjectDoesNotExist(err):
 			// Gone: the person has no inbox.
 		case err != nil:
-			return err
+			return fmt.Errorf("reading the inbox %d the person has: %w", old, err)
 		default:
 			spare, err := spareInbox(s, project, importerID)
-			if err != nil || !spare {
-				return err
+			if err != nil {
+				return fmt.Errorf("looking whether the inbox %d is empty: %w", old, err)
+			}
+			if !spare {
+				return nil
 			}
 			if err := project.Delete(s, importer); err != nil {
 				return fmt.Errorf("deleting the empty inbox %d: %w", old, err)
@@ -128,7 +131,7 @@ func (i *Import) takeInbox(s *xorm.Session, importerID int64, res *Result) error
 		}
 	}
 	if _, err := s.ID(importerID).Cols("default_project_id").Update(&user.User{DefaultProjectID: i.Inbox.ID}); err != nil {
-		return err
+		return fmt.Errorf("making project %d the person's inbox: %w", i.Inbox.ID, err)
 	}
 	res.Inbox = true
 	log.Infof("[Cria import] %s, user %d: the imported inbox, project %d, is their inbox now", i.Source, importerID, i.Inbox.ID)
