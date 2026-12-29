@@ -208,6 +208,15 @@ type criaRest struct {
 	noteCount map[string]int
 }
 
+// tell keeps what an entry tells of its task's comments: how many it has,
+// and the comments themselves where the entry gives more than were kept.
+func (rest *criaRest) tell(entry *criaRestEntry) {
+	rest.noteCount[entry.TaskID] = max(rest.noteCount[entry.TaskID], entry.NoteCount)
+	if told := entry.comments(); len(told) > len(rest.notes[entry.TaskID]) {
+		rest.notes[entry.TaskID] = told
+	}
+}
+
 // criaRestEntry is one completion of the account's own list. Asked to, the
 // list tells the whole task with each (annotate_items) and its comments
 // (annotate_notes), as its Sync API did. Both are read apart from the
@@ -277,17 +286,12 @@ func (s *sync) criaRestCompleted(headers map[string]string, count *int64, have m
 			if entry == nil || entry.TaskID == "" {
 				continue
 			}
-			// What the list tells of the comments of a completed task that is
-			// here from a list, and of no other: those are the ones asked for.
-			comments := func() {
-				rest.noteCount[entry.TaskID] = max(rest.noteCount[entry.TaskID], entry.NoteCount)
-				if told := entry.comments(); len(told) > len(rest.notes[entry.TaskID]) {
-					rest.notes[entry.TaskID] = told
-				}
-			}
+			// What the list tells of comments is kept for a completed task
+			// that is here from a list, and for no other: those are the ones
+			// asked for.
 			if have[entry.TaskID] {
 				if s.fromLists[entry.TaskID] {
-					comments()
+					rest.tell(entry)
 				}
 				continue
 			}
@@ -301,7 +305,7 @@ func (s *sync) criaRestCompleted(headers map[string]string, count *int64, have m
 			}
 			s.Items = append(s.Items, i)
 			s.fromLists[i.ID] = true
-			comments()
+			rest.tell(entry)
 			rest.added++
 			*count++
 			if err := migration.CheckItemCount(*count); err != nil {
@@ -400,26 +404,26 @@ func (p *criaRestPage) fingerprint() string {
 // entry's page tells of, known the answer's, here the shared ones that
 // are here.
 func (s *sync) criaRestTask(headers map[string]string, entry *criaRestEntry, projects map[string]*project, known map[string]bool, here map[string]int64, rest *criaRest) (*item, error) {
-	// Where the task is, as far as that is told: nothing is counted for a project that isn't.
-	passedOver := func(projectID string) bool {
+	// Why a task of that project is not brought: the counter for it, or nil
+	// for a project it is brought to, or one that isn't told.
+	why := func(projectID string) *int {
 		_, isHere := here[projectID]
 		switch {
 		case projectID == "":
-			return false
+			return nil
 		case isHere:
-			rest.unasked++
+			return &rest.unasked
 		case !known[projectID]:
-			rest.homeless++
-		default:
-			return false
+			return &rest.homeless
 		}
-		return true
+		return nil
 	}
 	if project := projects[entry.ProjectID]; project != nil && project.IsDeleted {
 		rest.deleted++
 		return nil, nil
 	}
-	if passedOver(entry.ProjectID) {
+	if counter := why(entry.ProjectID); counter != nil {
+		*counter++
 		return nil, nil
 	}
 	i := entry.whole()
@@ -446,8 +450,11 @@ func (s *sync) criaRestTask(headers map[string]string, entry *criaRestEntry, pro
 		return nil, nil
 	}
 	// In another project than the list named, or one it didn't name.
-	if i.ProjectID != entry.ProjectID && passedOver(i.ProjectID) {
-		return nil, nil
+	if i.ProjectID != entry.ProjectID {
+		if counter := why(i.ProjectID); counter != nil {
+			*counter++
+			return nil, nil
+		}
 	}
 	// It was completed: so the list says, and when, which the task may not.
 	i.Checked = true
