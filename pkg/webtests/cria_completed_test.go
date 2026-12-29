@@ -101,10 +101,23 @@ func TestCriaCompletedTasks(t *testing.T) {
 	})
 
 	t.Run("deletes so many at once, the oldest first, then the rest, and leaves the open tasks", func(t *testing.T) {
+		var oldest []int64
+		s := db.NewSession()
+		require.NoError(t, s.Table(&models.Task{}).Where("project_id = ? AND done = ?", 1, true).Cols("id").OrderBy("id").Limit(3).Find(&oldest))
+		s.Close()
+		require.Len(t, oldest, 3)
+
 		events.ClearDispatchedEvents()
 		deleted, left := remove(t, "?limit=2")
 		assert.Equal(t, int64(2), deleted)
 		assert.Equal(t, total-2, left)
+		s = db.NewSession()
+		for n, id := range oldest {
+			has, err := s.ID(id).Exist(&models.Task{})
+			require.NoError(t, err)
+			assert.Equal(t, n == 2, has, "the two oldest are in the trash, the third is not: task %d", id)
+		}
+		s.Close()
 		assert.Equal(t, 2, events.CountDispatchedEvents((&models.TaskDeletedEvent{}).Name()), "each with its event")
 
 		deleted, left = remove(t, "")
@@ -117,7 +130,7 @@ func TestCriaCompletedTasks(t *testing.T) {
 		assert.Zero(t, deleted, "nothing left to delete")
 		assert.Zero(t, left)
 
-		s := db.NewSession()
+		s = db.NewSession()
 		defer s.Close()
 		still, err := s.Where("project_id = ? AND done = ?", 1, false).Count(&models.Task{})
 		require.NoError(t, err)
