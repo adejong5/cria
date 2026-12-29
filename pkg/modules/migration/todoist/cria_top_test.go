@@ -42,6 +42,10 @@ func TestCriaTopLevel(t *testing.T) {
 			{"id": "b1", "name": "First, under", "parent_id": "b", "child_order": 1},
 			{"id": "b1a", "name": "Under that", "parent_id": "b1", "child_order": 1},
 			{"id": "lost", "name": "Under one that is not here", "parent_id": "nowhere", "child_order": 4},
+			{"id": "open", "name": "Shared", "child_order": 6, "is_shared": true},
+			{"id": "open1", "name": "Private, under a shared one", "parent_id": "open", "child_order": 1},
+			{"id": "open1a", "name": "Under the private one", "parent_id": "open1", "child_order": 1},
+			{"id": "b3", "name": "Shared, under a private one", "parent_id": "b", "child_order": 3, "is_shared": true},
 			{"id": "z", "name": "Under the round", "parent_id": "x", "child_order": 2},
 			{"id": "x", "name": "Round", "parent_id": "y", "child_order": 5},
 			{"id": "y", "name": "And round", "parent_id": "x", "child_order": 1},
@@ -75,8 +79,17 @@ func TestCriaTopLevel(t *testing.T) {
 		"Under that < First, under",
 		"Second, under < Second",
 		"Third",
+		// A shared one is at the top, wherever it was.
+		"Shared",
+		// After the ones that were at the top in Todoist, those that were not:
+		// what was under a shared one, with what is under it,
+		"Private, under a shared one",
+		"Under the private one < Private, under a shared one",
+		// a shared one that was under another,
+		"Shared, under a private one",
+		// one whose parent is not converted,
 		"Under one that is not here",
-		// One of two that are under each other is at the top, with the other under it.
+		// and one of two that are under each other, with the other under it.
 		"Round",
 		"And round < Round",
 		// What is under one of them is no part of their round, and stays there.

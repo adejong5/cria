@@ -180,6 +180,8 @@ func criaServe(t *testing.T, accounts map[string]*criaAccount, sharedIDs []strin
 			}
 			// A list under the account's own one, told before it and placed after another of its kind.
 			projects = append(projects, map[string]any{"id": "under-" + account.id, "name": "Under the own of " + account.id, "parent_id": account.own[0], "child_order": 2})
+			// One of the account's own under a shared one: in Todoist that shares nothing of it.
+			projects = append(projects, map[string]any{"id": "below-" + account.id, "name": "Under a shared one, of " + account.id, "parent_id": sharedIDs[0], "child_order": 1})
 			for _, id := range account.own {
 				// The account's inbox.
 				projects = append(projects, map[string]any{"id": id, "name": "Own of " + account.id, "inbox_project": true, "child_order": 9})
@@ -358,6 +360,16 @@ func TestCriaWholeImport(t *testing.T) {
 		require.NotNil(t, under.ParentProjectID)
 		assert.Equal(t, own.ID, *under.ParentProjectID, "a list under another stays under it")
 		assert.Equal(t, person, own.OwnerID)
+		// What was under a shared list is at the top, and the other person is not let into it:
+		// under the shared list they would be, and the list could not be joined.
+		below := &models.Project{}
+		has, err = s.Where("title = ?", "Under a shared one, of "+id).Get(below)
+		require.NoError(t, err)
+		require.True(t, has)
+		assert.True(t, below.ParentProjectID == nil || *below.ParentProjectID == 0)
+		can, _, err := below.CanRead(s, &user.User{ID: 3 - person})
+		require.NoError(t, err)
+		assert.False(t, can, "one's own list is one's own")
 		was := inboxBefore[person]
 		importer, err := user.GetUserByID(s, person)
 		require.NoError(t, err)

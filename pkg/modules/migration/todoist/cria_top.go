@@ -26,7 +26,8 @@ import (
 // the top, or under the project they were under there, in Todoist's
 // order. Upstream's conversion puts every one of them under a project of
 // its own making ("Migrated from todoist"), flat and in the order of the
-// answer; that project is taken out. A project whose parent is not among
+// answer; that project is taken out. A shared project is at the top, and
+// so is one that was under a shared one. A project whose parent is not among
 // the converted ones (a shared one that is here already, say) is at the
 // top. The projects are created in the order they are returned in, and a
 // new list comes after the ones that are there.
@@ -41,9 +42,21 @@ func (s *sync) criaTopLevel(all []*models.ProjectWithTasksAndBuckets) []*models.
 	// The parent of each, by Todoist's id: empty for one at the top. One
 	// that would be above itself by way of its parents is at the top too.
 	// What is under such a one, and not above itself, stays under it.
+	//
+	// Sharing keeps a project at the top, and what is under it too. In
+	// Todoist a project is shared by itself; here whoever is let into a
+	// project is let into what is under it. A project under a shared one
+	// would be open to people it was never shared with, and a shared one
+	// under another to the people of that one. Nor would the next
+	// person's import let them into a shared project that has something
+	// under it which is not theirs (imported's closedBelow).
+	shared := make(map[string]bool, len(c.order))
+	for _, p := range c.order {
+		shared[p.ID] = p.CriaIsShared
+	}
 	parentOf := make(map[string]string, len(c.order))
 	for _, p := range c.order {
-		if c.lists[p.ParentID] != nil && p.ParentID != p.ID {
+		if c.lists[p.ParentID] != nil && p.ParentID != p.ID && !p.CriaIsShared && !shared[p.ParentID] {
 			parentOf[p.ID] = p.ParentID
 		}
 	}
@@ -65,9 +78,17 @@ func (s *sync) criaTopLevel(all []*models.ProjectWithTasksAndBuckets) []*models.
 		children[parentOf[p.ID]] = append(children[parentOf[p.ID]], p)
 	}
 	for _, beside := range children {
-		// As Todoist orders them; those it gives the same place stay as they came.
+		// As Todoist orders them; those it gives the same place stay as
+		// they came. At the top, the ones that were there in Todoist come
+		// first: the place of one that was under another is its place
+		// there, and says nothing among these.
 		slices.SortStableFunc(beside, func(a, b *project) int {
+			wasUnder := func(p *project) bool { return parentOf[p.ID] == "" && p.ParentID != "" }
 			switch {
+			case !wasUnder(a) && wasUnder(b):
+				return -1
+			case wasUnder(a) && !wasUnder(b):
+				return 1
 			case a.ChildOrder < b.ChildOrder:
 				return -1
 			case a.ChildOrder > b.ChildOrder:
