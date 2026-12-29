@@ -328,6 +328,8 @@ func TestCriaRestCompleted(t *testing.T) {
 		held := map[string]bool{"held": true}
 		rest, err := answer.criaRestCompleted(criaToken, &count, held, map[string]int64{"shared": 7})
 		require.NoError(t, err)
+		// What the list told of comments is another test's.
+		rest.notes, rest.noteCount = nil, nil
 		assert.Equal(t, criaRest{
 			added: 2,
 			// One the list says so of, one the task does.
@@ -379,15 +381,17 @@ func TestCriaRestCompleted(t *testing.T) {
 						"notes": [{"id": "c1", "content": "Told too", "posted_uid": "u2"}, null]},
 					{"id": "e2", "task_id": "another", "completed_at": "2029-01-02T00:00:00Z", "item_object": {"id": "not-it", "project_id": "p"}, "notes": "none"},
 					{"id": "e3", "task_id": "odd", "completed_at": "2029-01-01T00:00:00Z", "item_object": "what", "note_count": 2},
-					{"id": "e4", "task_id": "listed", "completed_at": "2029-01-01T00:00:00Z", "note_count": 1}
+					{"id": "e4", "task_id": "listed", "completed_at": "2029-01-01T00:00:00Z", "note_count": 1},
+					{"id": "e5", "task_id": "partly", "completed_at": "2029-01-01T00:00:00Z", "note_count": 3,
+						"item_object": {"id": "partly", "project_id": "p", "content": "With more comments than told"},
+						"notes": [{"id": "c9", "content": "One of three"}]}
 				]}`))
 			case r.URL.Path == "/api/v1/tasks/completed":
 				_, _ = w.Write([]byte(`{"items": []}`))
 			case r.URL.Path == "/api/v1/comments":
-				_, _ = fmt.Fprintf(w, `{"results": [{"id": "c-%s", "content": "Asked for"}]}`, r.URL.Query().Get("task_id"))
+				_, _ = w.Write([]byte(`{"results": [{"id": "c", "content": "Asked for"}]}`))
 			default:
-				id := strings.TrimPrefix(r.URL.Path, "/api/v1/tasks/")
-				_, _ = fmt.Fprintf(w, `{"id": %q, "project_id": "p", "content": "Asked for"}`, id)
+				assert.NoError(t, json.NewEncoder(w).Encode(map[string]string{"id": strings.TrimPrefix(r.URL.Path, "/api/v1/tasks/"), "project_id": "p", "content": "Asked for"}))
 			}
 		})
 		count := int64(0)
@@ -400,19 +404,20 @@ func TestCriaRestCompleted(t *testing.T) {
 			// What the list didn't tell as expected is asked for by itself.
 			"/api/v1/tasks/another  ", "/api/v1/tasks/odd  ",
 			"/api/v1/tasks/completed truetrue 200",
-			// And comments only where none were told and some are counted.
-			"/api/v1/comments  listed", "/api/v1/comments  odd",
+			// And comments only where not all were told and some are counted.
+			"/api/v1/comments  listed", "/api/v1/comments  odd", "/api/v1/comments  partly",
 		}, asked)
-		require.Len(t, answer.Items, 4)
+		require.Len(t, answer.Items, 5)
 		assert.Equal(t, "Told whole", answer.Items[1].Content)
 		assert.True(t, answer.Items[1].Checked)
-		require.Len(t, answer.Notes, 3)
+		require.Len(t, answer.Notes, 4)
+		assert.Equal(t, "Asked for", answer.Notes[3].Content, "not the one of three the list told")
 		// In the order of the tasks: the listed one's, asked for, then the one told.
 		assert.Equal(t, "listed", answer.Notes[0].ItemID)
 		assert.Equal(t, "Told too", answer.Notes[1].Content)
 		assert.Equal(t, "whole", answer.Notes[1].ItemID)
 		assert.Equal(t, "u2", answer.Notes[1].PostedUID)
-		assert.Equal(t, int64(6), count, "three tasks and three comments")
+		assert.Equal(t, int64(8), count, "four tasks and four comments")
 	})
 
 	t.Run("reads on past a page that has no task to it", func(t *testing.T) {
