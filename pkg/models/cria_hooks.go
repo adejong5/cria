@@ -654,7 +654,8 @@ func CriaDeleteTaskQuietly(s *xorm.Session, a web.Auth, taskID int64) error {
 // audit log and webhooks get it, and nobody who follows the list, or is
 // named in a description, is notified. For an import that adds many tasks
 // at once to a list other people are in already. The tasks get their ids.
-// Nobody is assigned: that is the caller's, with CriaAssignQuietly.
+// Nobody is assigned: that is the caller's, with CriaAssignQuietly. Each
+// goes to the project's default bucket.
 //
 // It asks nothing of who a is, nor whether the project is archived: the
 // caller knows that they may write to the project, and that it takes
@@ -663,6 +664,10 @@ func CriaCreateTasksQuietly(s *xorm.Session, projectID int64, tasks []*Task, a w
 	for _, t := range tasks {
 		t.criaQuiet = true
 		t.Assignees = nil
+		// As upstream's import does before it creates them: an importer's
+		// conversion puts ids of its own making here, for buckets it
+		// creates itself, and one would be taken for a bucket of the project.
+		t.BucketID = 0
 	}
 	return CreateTasksForImport(s, projectID, tasks, a)
 }

@@ -348,7 +348,8 @@ func TestCriaQuietCreateNotifiesNobody(t *testing.T) {
 	events.ClearDispatchedEvents()
 	s := db.NewSession()
 	defer s.Close()
-	tasks := []*Task{{Title: "One", Done: true, Assignees: []*user.User{{ID: 2}}}, {Title: "Two"}}
+	// With an importer's own id for a bucket, which is none of the project's.
+	tasks := []*Task{{Title: "One", Done: true, Assignees: []*user.User{{ID: 2}}, BucketID: 987654}, {Title: "Two"}}
 	require.NoError(t, CriaCreateTasksQuietly(s, 1, tasks, &user.User{ID: 1}))
 	require.NoError(t, s.Commit())
 	events.DispatchPending(context.Background(), s)

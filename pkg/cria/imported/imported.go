@@ -607,9 +607,16 @@ func (f *finishing) alreadyHere(p *Project) error {
 // comments follow in saveOwn. Nobody is told. It returns how many it
 // created.
 func (f *finishing) createMissing(projectID int64, tasks []*Task, here map[string]int64) (int, error) {
+	// To be created, unless an import brought it: not in the project, converted,
+	// and without an id. One that has its id is created already: upstream's
+	// import creates the subtask of a task of another list with that task.
+	wanted := func(t *Task) bool {
+		_, isHere := here[t.ID]
+		return !isHere && t.New != nil && t.New.ID == 0
+	}
 	var ids []string
 	for _, t := range tasks {
-		if _, isHere := here[t.ID]; !isHere && t.New != nil && t.New.ID == 0 {
+		if wanted(t) {
 			ids = append(ids, t.ID)
 		}
 	}
@@ -625,11 +632,17 @@ func (f *finishing) createMissing(projectID int64, tasks []*Task, here map[strin
 	var mine []int64
 	creating := map[*models.Task]*Task{}
 	for _, t := range tasks {
-		// Once, also when the service names it twice. A task without a
-		// title is none, as in upstream's import.
-		// One that has its id is created already: upstream's import creates
-		// the subtask of a task of another list with that task.
-		if _, isHere := here[t.ID]; isHere || t.New == nil || t.New.ID != 0 || brought[t.ID] || creating[t.New] != nil || t.New.Title == "" {
+		if !wanted(t) {
+			continue
+		}
+		// Not one an import brought, wherever it is now. Nor a second
+		// time what the service names twice: it counts as brought from
+		// here on.
+		if brought[t.ID] || creating[t.New] != nil {
+			continue
+		}
+		// A task without a title is none, as in upstream's import.
+		if t.New.Title == "" {
 			continue
 		}
 		brought[t.ID] = true
