@@ -25,8 +25,8 @@
 				/>
 				<MicButton
 					v-if="micShows"
-					class="absolute right-0 bottom-0 px-3!"
-					:class="{'border-transparent! bg-transparent!': !listening}"
+					class="absolute right-0 bottom-0"
+					inset
 					:listening="listening"
 					:writing="writing"
 					:disabled="busy && !writing"

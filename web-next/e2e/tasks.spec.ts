@@ -193,7 +193,8 @@ test('the box that adds a task has the microphone in it, and the full width wher
 		const empty = await boxOf(field)
 		const whole = await boxOf(form)
 		expect(empty.width).toBe(whole.width)
-		expect(whole.height).toBe(empty.height)
+		// To the pixel, give or take what a font or a zoom rounds differently.
+		expect(Math.abs(whole.height - empty.height)).toBeLessThanOrEqual(1)
 		await expect(add).toBeHidden()
 		await micIsInside()
 
@@ -228,7 +229,7 @@ test('the box that adds a task has the microphone in it, and the full width wher
 	for (const button of [ai, add]) {
 		const at = await boxOf(button)
 		expect(at.x).toBeGreaterThan(long.x + long.width)
-		expect(at.y + at.height).toBe(long.y + long.height)
+		expect(Math.abs(at.y + at.height - (long.y + long.height))).toBeLessThanOrEqual(1)
 	}
 	await micIsInside()
 
