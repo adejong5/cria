@@ -135,3 +135,15 @@ The model answers one question at a time for the whole server, so a guess is kep
 Nothing is saved by asking. The app puts the new task in the suggested department with the same request a person's choice makes, which is what the store then remembers, and it leaves a task alone that the person has placed meanwhile. When the person places it while that request is already on its way, theirs is sent after it has arrived, so the server has their choice last.
 
 `TestLiveGuess` in `pkg/cria/departments` is the test set: grocery items and the department each belongs in, and two tasks that are no groceries.
+
+## Work nobody waits for
+
+Work for the model that no person waits for goes through a queue, `pkg/cria/background`, so that it never makes a person wait.
+
+- A job is of a kind and about one thing, by its id: `background.Add(s, kind, ids...)` in the transaction that changes the thing. Adding a job that is there already starts it anew.
+- A kind has one handler, registered in an `init()` with `background.Register`. It reads the thing, asks the model with `ai.Request{Background: true}` and saves what it makes of the answer. A thing that is gone is no error.
+- `background.Work` runs every minute and does the jobs one after another, only while no person has asked the model for `cria.ai.background.quiet` minutes.
+- A person who asks while a job is at the model ends it: the request to the model server is closed, the person's question is asked next, and `ai.Chat` returns `ai.ErrNotQuiet` to the handler, which returns it. The job stays in the queue as it was.
+- Any other error counts as a try. A job is tried three times, later each time, and then given up. A model that gives no answer ends the run: the next job would get none either.
+
+The queue's table and its cron job come with the first package that imports it. The log names a job by its kind and ids, never by what it is about.

@@ -209,6 +209,13 @@ func Timeout(t testing.TB, seconds int) {
 	t.Cleanup(ai.StandInTimeout(seconds))
 }
 
+// Quiet has it be as if no person ever asked the model: work nobody waits
+// for (ai.Request.Background) is asked at once, until a person asks.
+func Quiet(t testing.TB) {
+	t.Helper()
+	ai.StandInQuiet()
+}
+
 // Score counts how much of a test set a model got right, and says it at
 // the end of the test: the number a model is chosen by.
 type Score struct {

@@ -20,12 +20,16 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"time"
 )
 
 // Line is the waiting line for something that does one thing at a time: a
 // model, a speech-to-text server. One person's requests wait for each
 // other first, and only one of them waits with everyone's: a person has
 // one place in the line however much they ask at once.
+//
+// Work nobody waits for (EnterQuiet) gets the turn only when no person has
+// asked for a while, and gives it up as soon as one does.
 type Line struct {
 	// The one at a time.
 	turn chan struct{}
@@ -33,6 +37,13 @@ type Line struct {
 	mu sync.Mutex
 	// The people's own lines, for as long as they have something in them.
 	own map[int64]*ownLine
+	// How many requests of people are waiting with everyone's or through.
+	people int
+	// When a person's request last came or went.
+	last time.Time
+	// yield stops the work nobody waits for that has the turn, or is nil
+	// when none has.
+	yield func()
 }
 
 type ownLine struct {
@@ -62,16 +73,75 @@ func (l *Line) Enter(ctx context.Context, user int64) (leave func(), err error) 
 // its person's own line. leaveOwn gives that place up: with the turn, or
 // when ctx is done before it comes.
 func (l *Line) wait(ctx context.Context, leaveOwn func()) (leave func(), err error) {
+	l.person(1)
 	select {
 	case l.turn <- struct{}{}:
 		return func() {
 			<-l.turn
+			l.person(-1)
 			leaveOwn()
 		}, nil
 	case <-ctx.Done():
+		l.person(-1)
 		leaveOwn()
 		return nil, ctx.Err()
 	}
+}
+
+// person counts a person's request that came (1) or went (-1). One that
+// comes has the work nobody waits for give up the turn.
+func (l *Line) person(change int) {
+	l.mu.Lock()
+	l.people += change
+	l.last = time.Now()
+	yield := l.yield
+	l.mu.Unlock()
+	if change > 0 && yield != nil {
+		yield()
+	}
+}
+
+// ErrNotQuiet is the error of work nobody waits for when a person has
+// asked within the quiet time, or asks while it has the turn.
+var ErrNotQuiet = errors.New("a person is asking, or has asked a moment ago")
+
+// Quiet says whether no person has had a request in the line for so long.
+func (l *Line) Quiet(quiet time.Duration) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.quiet(quiet)
+}
+
+func (l *Line) quiet(quiet time.Duration) bool {
+	return l.people == 0 && l.yield == nil && time.Since(l.last) >= quiet
+}
+
+// EnterQuiet is Enter for work nobody waits for. It doesn't wait: it takes
+// the turn when no person has had a request in the line for the quiet
+// time, and fails with ErrNotQuiet otherwise. The context it returns is
+// done, with ErrNotQuiet as its cause, as soon as a person's request
+// comes: the work is to stop then and give the turn up with leave, and
+// the person waits for no longer than that takes.
+func (l *Line) EnterQuiet(ctx context.Context, quiet time.Duration) (quietCtx context.Context, leave func(), err error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if !l.quiet(quiet) {
+		return nil, nil, ErrNotQuiet
+	}
+	select {
+	case l.turn <- struct{}{}:
+	default:
+		return nil, nil, ErrNotQuiet
+	}
+	quietCtx, cancel := context.WithCancelCause(ctx)
+	l.yield = func() { cancel(ErrNotQuiet) }
+	return quietCtx, sync.OnceFunc(func() {
+		l.mu.Lock()
+		l.yield = nil
+		l.mu.Unlock()
+		cancel(nil)
+		<-l.turn
+	}), nil
 }
 
 // gone takes a request out of its person's own line, and the line away
