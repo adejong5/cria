@@ -158,21 +158,21 @@ func spareInbox(s *xorm.Session, project *models.Project, ownerID int64) (bool, 
 		of     any
 		column string
 		// Read with a lock: on MySQL any other read sees the tables as
-		// they were when the import's transaction began, and would miss a
-		// task that came since. Only the tasks are: the lock above is on
-		// them, and their column has an index. A read that locks rows of
-		// a table without one would hold all of that table until the
-		// import ends.
+		// they were when the import's transaction began, and would miss
+		// what came since. Where the column has an index: a read that
+		// locks rows of a table without one would hold all of that table
+		// until the import ends. A share by link that came during the
+		// import is the one thing MySQL may miss.
 		locked bool
 	}{
 		// Each by upstream's own model, and whatever the model leaves out
 		// by itself is read too: a task in the trash counts.
 		{&models.Task{}, "project_id", true},
-		{&models.Project{}, "parent_project_id", false},
-		{&models.ProjectUser{}, "project_id", false},
-		{&models.TeamProject{}, "project_id", false},
+		{&models.Project{}, "parent_project_id", true},
+		{&models.ProjectUser{}, "project_id", true},
+		{&models.TeamProject{}, "project_id", true},
 		{&models.LinkSharing{}, "project_id", false},
-		{&models.Webhook{}, "project_id", false},
+		{&models.Webhook{}, "project_id", true},
 	} {
 		var ids []int64
 		q := s.Table(in.of).Unscoped().Where(builder.Eq{in.column: project.ID}).Cols("id").Limit(1)
