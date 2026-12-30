@@ -1,5 +1,5 @@
 import {computed, type MaybeRefOrGetter, toValue} from 'vue'
-import {type QueryClient, useQuery, useQueryClient} from '@tanstack/vue-query'
+import {type QueryClient, useQueries, useQuery, useQueryClient} from '@tanstack/vue-query'
 import {
 	criaDepartmentsCreate,
 	criaDepartmentsDelete,
@@ -51,6 +51,24 @@ export function useDepartments(list: MaybeRefOrGetter<number | undefined>, wante
 		queryFn: ({queryKey: [, id]}) => ask(id!),
 		enabled: computed(() => toValue(list) !== undefined && toValue(wanted)),
 		staleTime: FRESH_FOR,
+	})
+}
+
+/**
+ * Whether each of some lists is a store, by the list's id. A list that
+ * isn't known of yet isn't in it; one that couldn't be asked about is
+ * taken as none.
+ */
+export function useStores(lists: MaybeRefOrGetter<readonly number[]>) {
+	const ids = computed(() => [...new Set(toValue(lists))].sort((a, b) => a - b))
+	return useQueries({
+		queries: computed(() => ids.value.map(id => ({
+			queryKey: departmentsKey(id),
+			queryFn: () => ask(id),
+			staleTime: FRESH_FOR,
+		}))),
+		combine: answers => new Map(answers.flatMap((answer, index): [number, boolean][] =>
+			answer.isPending || ids.value[index] === undefined ? [] : [[ids.value[index], (answer.data?.length ?? 0) > 0]])),
 	})
 }
 

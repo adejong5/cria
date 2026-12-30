@@ -251,7 +251,7 @@ export function taskList(id: number, title: string, may = 2): StoredList {
 }
 
 /** The parts of the filter language that the app uses. */
-function passes(task: StoredTask, filter: string): boolean {
+function passes(task: StoredTask, filter: string, nulls = false): boolean {
 	return filter.split('&&').map(part => part.trim()).filter(Boolean).every(part => {
 		const [, field, how, value] = /^(\w+)\s*(=|<|>=|in)\s*'?([^']*)'?$/.exec(part) ?? []
 		if (field === 'done') {
@@ -272,9 +272,9 @@ function passes(task: StoredTask, filter: string): boolean {
 			return task.project_id === Number(value)
 		}
 		if (field === 'due_date' && value) {
-			// As the server does: a task without a date is in no range of dates.
+			// As the server does: a task without a date is in no range of dates, unless those are asked for too.
 			if (!task.due_date || task.due_date === NO_DATE) {
-				return false
+				return nulls
 			}
 			const due = Date.parse(task.due_date)
 			return how === '<' ? due < Date.parse(value) : due >= Date.parse(value)
@@ -352,7 +352,7 @@ export function server(world: World) {
 		const sortBy = url.searchParams.getAll('sort_by')
 		const orderBy = url.searchParams.getAll('order_by')
 		const found = from
-			.filter(task => passes(task, url.searchParams.get('filter') ?? ''))
+			.filter(task => passes(task, url.searchParams.get('filter') ?? '', url.searchParams.get('filter_include_nulls') === 'true'))
 			.sort((a, b) => {
 				for (const [index, field] of sortBy.entries()) {
 					const by = compare(a, b, field) * (orderBy[index] === 'desc' ? -1 : 1)

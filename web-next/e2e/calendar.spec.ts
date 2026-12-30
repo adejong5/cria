@@ -1,0 +1,49 @@
+import {expect, test} from '@playwright/test'
+import {criaTaskScheduleRead, tasksRead} from '../src/client/generated'
+import {days, inboxOf, isPhone, newPerson, newTask, saved, signIn} from './support'
+
+test('a task without a date is planned from the tray, for as long as was said', async ({page}) => {
+	const {tomorrow} = days()
+	const person = await newPerson()
+	const inbox = await inboxOf(person)
+	const task = await newTask(person, inbox, 'Fix the gate')
+	await newTask(person, inbox, 'Has a day', tomorrow)
+	await signIn(page, person)
+	await page.goto(`/calendar?day=${tomorrow}`)
+
+	const tray = page.locator('[data-tray]')
+	const row = tray.locator('li[data-task]', {hasText: 'Fix the gate'})
+	await expect(row).toBeVisible()
+	await expect(tray.locator('li[data-task]')).toHaveCount(1)
+
+	const dialog = page.getByRole('dialog', {name: 'Plan this task'})
+	if (isPhone(page)) {
+		// The tray is below the day there: the button says when.
+		await row.getByRole('button', {name: 'Plan Fix the gate'}).click()
+		await expect(dialog.getByLabel('Starts')).toHaveValue('09:00')
+		await dialog.getByLabel('Starts').fill('10:00')
+	} else {
+		// Onto ten o'clock, which is in sight: the hours start at seven.
+		const column = page.locator(`section[data-day="${tomorrow}"]`)
+		const box = (await column.boundingBox())!
+		await row.dragTo(column, {targetPosition: {x: box.width / 2, y: box.height * 10 / 24 + 2}})
+		await expect(dialog.getByLabel('Starts')).toHaveValue('10:00')
+	}
+	await expect(dialog.getByLabel('Day')).toHaveValue(tomorrow)
+	await expect(dialog.getByLabel('Ends')).toHaveValue('10:30')
+	await dialog.getByLabel('Duration').selectOption('60')
+	await expect(dialog.getByLabel('Ends')).toHaveValue('11:00')
+	await saved(page, `/tasks/${task}`, () => dialog.getByRole('button', {name: 'Save'}).click())
+
+	await expect(dialog).toHaveCount(0)
+	await expect(row).toHaveCount(0)
+	await expect(page.locator(`section[data-day="${tomorrow}"] li[data-entry="task:${task}"]`)).toBeVisible()
+	await expect(page.getByText('Planned: Tomorrow, 10:00 AM to 11:00 AM')).toBeVisible()
+
+	// As the server has it: a time and an end, which its calendar event is made from.
+	await expect.poll(async () => {
+		const {due_date: due, end_date: end} = (await tasksRead({client: person.client, path: {task}})).data
+		return [due, end]
+	}).toEqual([`${tomorrow}T10:00:00Z`, `${tomorrow}T11:00:00Z`])
+	expect((await criaTaskScheduleRead({client: person.client, path: {task}})).data).toMatchObject({has_time: true, timezone: 'UTC'})
+})

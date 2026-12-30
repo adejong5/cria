@@ -88,7 +88,20 @@
 					:class="column.day === selected && whole ? 'bg-primary-soft/40' : ''"
 					:aria-label="dayHeading(column.day, today)"
 					:data-day="column.day"
+					@dragover="onDragOver($event, column.day)"
+					@dragleave="onDragLeave"
+					@drop="onDrop"
 				>
+					<!-- Where the task that is dragged would start, were it let go now. -->
+					<div
+						v-if="landing?.day === column.day"
+						class="pointer-events-none absolute inset-x-0 z-20 overflow-hidden rounded-control border-2 border-dashed border-primary bg-primary-soft px-1 text-xs font-medium leading-tight text-primary-text"
+						:style="{top: `${landing.minutes / DAY * 100}%`, height: `${Math.min(USUAL_LENGTH, DAY - landing.minutes) / DAY * 100}%`}"
+						aria-hidden="true"
+						data-landing
+					>
+						{{ timeIn(instantAt(landing.day, landing.minutes, zone), zone) }}
+					</div>
 					<!-- Now, on today. -->
 					<div
 						v-if="column.day === today"
@@ -134,15 +147,17 @@
 </template>
 
 <script setup lang="ts">
-import {computed, onMounted, useTemplateRef} from 'vue'
+import {computed, onMounted, ref, useTemplateRef, watch} from 'vue'
 import EntryLink from '@/components/calendar/EntryLink.vue'
+import {timeAt, USUAL_LENGTH} from '@/calendar/plan'
 import {allDaySpan, barsOn, blocksOn, DAY, type Entry} from '@/calendar/week'
-import {type Day, dateLabel, dayHeading, minutesIn, timeIn, weekdayName} from '@/tasks/days'
+import {type Day, dateLabel, dayHeading, instantAt, minutesIn, timeIn, weekdayName} from '@/tasks/days'
 
 /**
  * A week of entries: the days across, the hours down, all-day events in
  * a row on top. `days` are the days it has columns for: the whole week,
- * or on a narrow screen the chosen day alone.
+ * or on a narrow screen the chosen day alone. A task that is dragged from
+ * beside it can be let go at a time.
  */
 const props = defineProps<{
 	/** The week's seven days. */
@@ -156,8 +171,14 @@ const props = defineProps<{
 	now: Date
 	/** What is in the week: events, and tasks with a time. */
 	entries: readonly Entry[]
+	/** A task is being dragged, that can be let go here. */
+	dropping?: boolean
 }>()
-const emit = defineEmits<{select: [day: Day]}>()
+const emit = defineEmits<{
+	select: [day: Day]
+	/** The dragged task was let go at a time of a day, in minutes after midnight. */
+	drop: [day: Day, minutes: number]
+}>()
 
 const whole = computed(() => props.days.length > 1)
 const bars = computed(() => barsOn(props.entries, props.days))
@@ -188,6 +209,43 @@ function said(entry: Entry, day: Day): string {
 		when = `${dateLabel(day, props.today)}, ${timeIn(entry.start, props.zone)} to ${timeIn(entry.end, props.zone)}`
 	}
 	return [title, when, entry.location, entry.calendar].filter(Boolean).join(', ')
+}
+
+// Where the dragged task would start. Of anything else that is dragged over the week, nothing is made.
+const landing = ref<{day: Day, minutes: number} | null>(null)
+watch(() => props.dropping, () => {
+	landing.value = null
+})
+
+function onDragOver(event: DragEvent, day: Day): void {
+	if (!props.dropping) {
+		return
+	}
+	// Saying so is what allows the drop.
+	event.preventDefault()
+	const box = (event.currentTarget as HTMLElement).getBoundingClientRect()
+	const minutes = timeAt((event.clientY - box.top) / (box.height || 1))
+	// The browser says "over" many times a second: the week is drawn again only when the time changes.
+	if (landing.value?.day !== day || landing.value.minutes !== minutes) {
+		landing.value = {day, minutes}
+	}
+}
+
+function onDragLeave(event: DragEvent): void {
+	// Not when it is only over something else in the same column.
+	if (!(event.relatedTarget instanceof Node && (event.currentTarget as HTMLElement).contains(event.relatedTarget))) {
+		landing.value = null
+	}
+}
+
+function onDrop(event: DragEvent): void {
+	const at = landing.value
+	if (!props.dropping || !at) {
+		return
+	}
+	event.preventDefault()
+	landing.value = null
+	emit('drop', at.day, at.minutes)
 }
 
 // The day starts at seven: the night is above, a scroll away.

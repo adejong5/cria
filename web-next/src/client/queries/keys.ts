@@ -67,6 +67,14 @@ export function weekKey(week: string, zone: string) {
 	return [...TASKS, 'week', week, zone] as const
 }
 
+/** The key of the open tasks without a date. */
+export const UNDATED = [...TASKS, 'undated'] as const
+
+/** Whether a key is of the tasks without a date. */
+export function isUndated(key: readonly unknown[]): boolean {
+	return key[0] === TASKS[0] && key[1] === UNDATED[1]
+}
+
 /** The key of the person's link to Google; everything read through it is held under it. */
 export const GOOGLE = ['google'] as const
 

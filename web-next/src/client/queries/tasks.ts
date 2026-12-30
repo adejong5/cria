@@ -5,7 +5,7 @@ import {WEEK_FRESH_FOR} from '@/calendar/week'
 import {changesTo} from '@/client/changes'
 import type {Task as ApiTask, JsonPatchOp, LabelWritable, PaginatedTask, Schedule, UserWritable} from '@/client/generated/types.gen'
 import {placeNew} from '@/client/queries/departments'
-import {eventKey, foundKey, isFound, isLabelled, isOne, labelledKey, oneKey, TASKS, weekKey} from '@/client/queries/keys'
+import {eventKey, foundKey, isFound, isLabelled, isOne, isUndated, labelledKey, oneKey, TASKS, UNDATED, weekKey} from '@/client/queries/keys'
 import {LABELS, makeLabel} from '@/client/queries/labels'
 import {settleBehind, taskChanged} from '@/client/queries/settling'
 import {inItsTurn, type Owed, settle} from '@/client/queries/turns'
@@ -241,6 +241,29 @@ export function useWeekTasks(week: MaybeRefOrGetter<Day>, zone: MaybeRefOrGetter
 }
 
 /**
+ * The open tasks without a date, in every list, the most urgent first and
+ * then the newest: a page at a time. The server's filter has no word for
+ * "none": it is asked for what is due before there was anything to do,
+ * and for what has no date with it.
+ */
+export function useUndatedTasks() {
+	settling(useQueryClient())
+	return useInfiniteQuery({
+		queryKey: UNDATED,
+		queryFn: async ({pageParam}) => pageOf((await tasksList({query: {
+			page: pageParam,
+			filter: `${OPEN} && due_date < '1971-01-01T00:00:00Z'`,
+			filter_include_nulls: true,
+			expand,
+			sort_by: ['priority', 'id'],
+			order_by: ['desc', 'desc'],
+		}})).data),
+		initialPageParam: 1,
+		getNextPageParam: nextPage,
+	})
+}
+
+/**
  * The tasks a saved filter finds: all of them, finished ones too where
  * the filter doesn't leave them out. Asked as the classic app asks, so
  * that both show the same tasks in the same order: of the filter's list
@@ -271,7 +294,8 @@ export function useFilterTasks(project: MaybeRefOrGetter<number | undefined>, vi
  * Whether a screen that shows now lists tasks by one of these fields,
  * besides a task's list, its dates and whether it is done: a saved
  * filter (which can go by any field), a label's tasks (by their labels),
- * or a list that is narrowed to one of them. Only
+ * the tasks without a date (a new one is among them whatever it was
+ * given), or a list that is narrowed to one of them. Only
  * what shows counts: what is merely kept from an earlier screen is asked
  * for again when it is looked at next.
  */
@@ -279,6 +303,7 @@ export function goesBy(queries: QueryClient, fields: readonly string[]): boolean
 	const any = (among: readonly string[]) => among.some(field => fields.includes(field))
 	return queries.getQueryCache().findAll({queryKey: TASKS, type: 'active'}).some(({queryKey: key}) =>
 		isFound(key)
+		|| isUndated(key)
 		|| (isLabelled(key) && any(['labels']))
 		|| key.some(part => isNarrowed(part) && any(part.by)))
 }

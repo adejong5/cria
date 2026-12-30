@@ -34,6 +34,16 @@ A calendar that can't be read is named above the week, and the others still show
 
 Without a linked account the calendar shows your tasks alone, and offers to link.
 
+## Planning a task
+
+The **Planning tray** on the calendar page has your open tasks without a date, from every list. Items in a list with store departments are left out.
+
+1. Drag a task from the tray onto a time in the week. A dashed box shows where it would start, in steps of 15 minutes. You can also choose **Plan** beside the task, which works on a phone and with a keyboard.
+2. Check the day, start, duration and end. A new duration moves the end, and a new end changes the duration.
+3. Choose **Save**. The task gets that time and leaves the tray. **Undo** puts it back.
+
+Tasks due on the chosen day without a time can be planned the same way. With a linked Google account, a planned task becomes an event, as described next.
+
 ## Timed tasks become events
 
 When a task has a due date *and* a time, Cria creates a Google Calendar event for it:

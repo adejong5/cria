@@ -139,79 +139,105 @@
 				:zone="zone"
 				:now="clock"
 				:entries="entries"
+				:dropping="dragged !== null"
 				@select="go"
+				@drop="onDrop"
 			/>
 
-			<!-- What is due on the chosen day without a time: with one, it is in the week. -->
-			<section
-				class="flex shrink-0 flex-col gap-2 xl:w-80"
-				:aria-labelledby="id + '-day'"
-				data-due
-			>
-				<h2
-					:id="id + '-day'"
-					class="border-b border-border px-1 pb-1 text-sm font-semibold"
+			<div class="flex shrink-0 flex-col gap-6 xl:w-80">
+				<!-- What is due on the chosen day without a time: with one, it is in the week. -->
+				<section
+					class="flex flex-col gap-2"
+					:aria-labelledby="id + '-day'"
+					data-due
 				>
-					{{ dayHeading(selected, today) }}
-				</h2>
-				<QuickAdd
-					v-if="inbox !== undefined"
-					label="Add a task for this day"
-					:list="inbox"
-					:due="selected"
-				/>
-				<p
-					v-if="tasks.isPending.value"
-					class="px-1 text-muted"
-					role="status"
-				>
-					Loading…
-				</p>
-				<p
-					v-else-if="!dayRows.length && !tasks.isError.value"
-					class="px-1 text-muted"
-				>
-					{{ timedThatDay ? 'Nothing else is due this day.' : 'Nothing is due this day.' }}
-				</p>
-				<ul
-					v-else
-					class="flex flex-col"
-				>
-					<TaskRow
-						v-for="item in dayRows"
-						:key="item.row.task.id"
-						:row="item.row"
-						v-bind="item.bind"
-						:today="today"
-						:list-name="names.get(item.row.task.project_id ?? 0)"
-						:may-check="mayCheck(item.row)"
-						@fold="fold"
-						@check="checking.set(item.row, $event)"
+					<h2
+						:id="id + '-day'"
+						class="border-b border-border px-1 pb-1 text-sm font-semibold"
+					>
+						{{ dayHeading(selected, today) }}
+					</h2>
+					<QuickAdd
+						v-if="inbox !== undefined"
+						label="Add a task for this day"
+						:list="inbox"
+						:due="selected"
 					/>
-				</ul>
-				<MoreTasks
-					:more="Boolean(tasks.hasNextPage.value) && !loadingRest"
-					:loading="tasks.isFetchingNextPage.value"
-					:failed="tasks.isError.value"
-					@load="tasks.fetchNextPage()"
+					<p
+						v-if="tasks.isPending.value"
+						class="px-1 text-muted"
+						role="status"
+					>
+						Loading…
+					</p>
+					<p
+						v-else-if="!dayRows.length && !tasks.isError.value"
+						class="px-1 text-muted"
+					>
+						{{ timedThatDay ? 'Nothing else is due this day.' : 'Nothing is due this day.' }}
+					</p>
+					<ul
+						v-else
+						class="flex flex-col"
+					>
+						<PlannableRow
+							v-for="item in dayRows"
+							:key="item.row.task.id"
+							:row="item.row"
+							v-bind="item.bind"
+							:today="today"
+							:list-name="names.get(item.row.task.project_id ?? 0)"
+							:may-plan="mayCheck(item.row)"
+							@fold="fold"
+							@check="checking.set(item.row, $event)"
+							@pick="dragged = item.row"
+							@release="dragged = null"
+							@plan="plan(item.row)"
+						/>
+					</ul>
+					<MoreTasks
+						:more="Boolean(tasks.hasNextPage.value) && !loadingRest"
+						:loading="tasks.isFetchingNextPage.value"
+						:failed="tasks.isError.value"
+						@load="tasks.fetchNextPage()"
+					/>
+				</section>
+				<PlanningTray
+					@pick="dragged = $event"
+					@release="dragged = null"
+					@plan="plan"
 				/>
-			</section>
+			</div>
 		</div>
+
+		<PlanDialog
+			v-if="planning"
+			:key="planning.key"
+			v-model:open="asking"
+			:row="planning.row"
+			:from="planning.from"
+			:zone="zone"
+			:today="today"
+			:google="inGoogle"
+		/>
 	</section>
 </template>
 
 <script setup lang="ts">
-import {computed, useId, watch} from 'vue'
+import {computed, ref, shallowRef, useId, watch} from 'vue'
 import {RouterLink, useRouter} from 'vue-router'
 import {useSession} from '@/auth/session'
+import {offeredTime, USUAL_LENGTH} from '@/calendar/plan'
 import {daysOf, type Entry, weekOf} from '@/calendar/week'
 import {sayProblem} from '@/client/problem'
 import {askedTooOften, type Missing, needsLinkingAgain, notLinked, sayGoogleProblem, useGoogle, useLinkChecked, useWeekEvents} from '@/client/queries/calendar'
 import {useWeekTasks} from '@/client/queries/tasks'
+import PlanDialog from '@/components/calendar/PlanDialog.vue'
+import PlannableRow from '@/components/calendar/PlannableRow.vue'
+import PlanningTray from '@/components/calendar/PlanningTray.vue'
 import WeekGrid from '@/components/calendar/WeekGrid.vue'
 import MoreTasks from '@/components/tasks/MoreTasks.vue'
 import QuickAdd from '@/components/tasks/QuickAdd.vue'
-import TaskRow from '@/components/tasks/TaskRow.vue'
 import CButton from '@/components/ui/CButton.vue'
 import {useScreen} from '@/layouts/screen'
 import {useWide} from '@/layouts/wide'
@@ -220,12 +246,13 @@ import {addDays, type Day, dayHeading, isDay, monthDay} from '@/tasks/days'
 import {useListNames} from '@/tasks/listNames'
 import {useNesting} from '@/tasks/nesting'
 import {useClock, useNow} from '@/tasks/now'
-import {dueOn, ownOnly, rowsFrom} from '@/tasks/rows'
+import {dueOn, ownOnly, type Row, rowsFrom} from '@/tasks/rows'
 import {instantOf} from '@/tasks/task'
 
 // A week of the person's Google calendars with their own tasks in it:
 // tasks with a time among the events, and beside the week what is due on
-// the chosen day without one. Without a linked account it is the tasks
+// the chosen day without one, and the tasks without a date. Either of
+// those is given a time by dragging it onto the week. Without a linked account it is the tasks
 // alone, and the offer to link.
 
 const id = useId()
@@ -291,9 +318,6 @@ const rows = computed(() => ownOnly(rowsFrom(tasks.data.value?.pages, zone.value
 	.filter(row => row.due !== null && !row.task.done))
 const timed = computed(() => rows.value.filter(row => row.due!.time !== null))
 
-/** How long a task with a time and no end is drawn: as long as its event in the calendar is. */
-const TASK_LASTS = 30 * 60_000
-
 const entries = computed<Entry[]>(() => {
 	const shown = new Set(timed.value.map(row => row.task.id))
 	return [
@@ -304,7 +328,7 @@ const entries = computed<Entry[]>(() => {
 				key: `task:${row.task.id}`,
 				title: row.task.title ?? '',
 				start,
-				end: end && end.getTime() > start.getTime() ? end : new Date(start.getTime() + TASK_LASTS),
+				end: end && end.getTime() > start.getTime() ? end : new Date(start.getTime() + USUAL_LENGTH * 60_000),
 				allDay: false,
 				task: row.task.id,
 			}
@@ -319,5 +343,38 @@ const dayRows = computed(() => nest(dueOn(rows.value.filter(row => row.due!.time
 const timedThatDay = computed(() => timed.value.some(row => row.due!.day === selected.value))
 const {names, mayCheck} = useListNames()
 const checking = useChecking()
+
+// Giving a task a time: it is dragged onto the week, or its button is pressed, and a dialog asks before anything is saved.
+const dragged = shallowRef<Row | null>(null)
+const planning = shallowRef<{key: number, row: Row, from: {day: Day, minutes: number}} | null>(null)
+const asking = ref(false)
+
+function plan(row: Row, day = selected.value, minutes = offeredTime(day, clock.value, zone.value)): void {
+	planning.value = {key: (planning.value?.key ?? 0) + 1, row, from: {day, minutes}}
+	asking.value = true
+}
+
+function onDrop(day: Day, minutes: number): void {
+	const row = dragged.value
+	dragged.value = null
+	if (row) {
+		plan(row, day, minutes)
+	}
+}
+
+/** What becomes of the planned task in Google Calendar: its event is on the calendar of whoever made the task. */
+const inGoogle = computed(() => {
+	const maker = planning.value?.row.task.created_by?.id
+	if (!google.data.value?.configured) {
+		return ''
+	}
+	if (maker !== undefined && maker !== user.value?.id) {
+		return 'It goes on the Google Calendar of whoever made the task, if theirs is linked.'
+	}
+	return linked.value
+		? 'It goes on your Google Calendar too.'
+		: 'It won\'t be on Google Calendar: your Google account isn\'t linked.'
+})
+
 const inbox = computed(() => user.value?.settings?.default_project_id || undefined)
 </script>
