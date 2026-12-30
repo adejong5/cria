@@ -27,6 +27,7 @@ The APK is `web-next/android/app/build/outputs/apk/debug/app-debug.apk`. Install
 - **The app's ID** is `app.cria.android`. Android tells apps apart by it: a build with another ID is another app, with its own sign-in.
 - **The icon and the start screen** are drawn from `public/favicon.svg` as a vector (`res/drawable/ic_launcher_foreground.xml`) on the brand green. There are no pictures in fixed sizes: every Android the app runs on (8 and later) draws icons from layers.
 - **The link back from signing in**: the main activity opens for `vikunja-cria://signed-in` (`AndroidManifest.xml`).
+- **The link back from linking a Google account**: `vikunja-cria://google-linked`, in the same way. It carries nothing. The app begins no linking itself (`src/app/linking.ts`): the server ties a linking to the browser it began in with a cookie, and can't tell the app's browser tab from the browser of someone who was sent a consent screen. So the app opens the server's own Google Calendar page, where the person is signed in to the server in the browser, and that page links back.
 - **The microphone.** The manifest asks for `RECORD_AUDIO` and `MODIFY_AUDIO_SETTINGS`. The web app records as it does in a browser (`getUserMedia`, `src/tasks/recorder.ts`); Capacitor turns the page's request into Android's own permission question, the first time the mic button is pressed. A refusal is remembered by Android, and the app then says where to allow it again.
 - **Nothing is backed up.** The app keeps the server's address and a sign-in, and neither is copied to a cloud backup or to a new phone (`allowBackup`, `res/xml/data_extraction_rules.xml`).
 - **The version** comes from the build: `./gradlew assembleDebug -PcriaVersionName=1.2.3 -PcriaVersionCode=1020399`. The code is the number Android compares to tell an update; [a release](#a-release) makes it from its tag, and a build of your own that is to install over a release needs one at least as high.
@@ -49,7 +50,7 @@ The APK is `web-next/android/app/build/outputs/apk/debug/app-debug.apk`. Install
 The JavaScript that talks to the native side is `web-next/src/app/shell.ts`, loaded only by the app build and at work only inside the app:
 
 - `openOutside()` opens the server's site in a browser tab on top of the app (Capacitor's Browser plugin, a Custom Tab), with the person's own browser behind it.
-- The link a sign-in comes back with is turned into the app's page `/signed-in`, once, also when the link started the app.
+- The link a sign-in comes back with is turned into the app's page `/signed-in`, once, also when the link started the app. The link back from linking a Google account leads to the Google Calendar page.
 - The back button goes back a page, and from the first page puts the app in the background.
 
 ## With push notifications

@@ -38,6 +38,19 @@
                 <data android:scheme="vikunja-cria" android:host="signed-in" />
             </intent-filter>
 
+            <!--
+              The way back from linking a Google account, which happens on
+              the server's site in a browser: its page there links to
+              vikunja-cria://google-linked, which carries nothing
+              (web-next/src/app/linking.ts).
+            -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="vikunja-cria" android:host="google-linked" />
+            </intent-filter>
+
         </activity>
 
         <!--

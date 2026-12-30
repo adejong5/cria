@@ -22,6 +22,20 @@
 		>
 			{{ outcome.text }}
 		</p>
+		<!-- On the server's site, for someone the Android app sent here (app/linking.ts). -->
+		<p
+			v-if="fromApp"
+			class="flex flex-wrap items-center gap-3"
+			data-from-app
+		>
+			<span class="text-sm text-muted">You came here from the Cria app.</span>
+			<a
+				:href="wayBack"
+				class="text-sm font-medium text-primary-text underline"
+				data-back-to-app
+				@click="freshWayBack"
+			>Back to the app</a>
+		</p>
 
 		<p
 			v-if="google.isPending.value"
@@ -101,7 +115,7 @@
 				</CButton>
 			</div>
 			<p class="text-sm text-muted">
-				Linking opens Google and comes back here. It has to finish within 10 minutes, in this browser.
+				{{ HOW_LINKING_GOES }}
 			</p>
 
 			<!-- Which calendars the week shows. -->
@@ -217,8 +231,12 @@
 </template>
 
 <script setup lang="ts">
-import {computed, onMounted, ref, useId, watch} from 'vue'
+import {computed, onBeforeUnmount, onMounted, ref, useId, watch} from 'vue'
 import {RouterLink, useRoute, useRouter} from 'vue-router'
+import {IN_APP} from '@/app/mode'
+import {backToApp, cameFromApp, linkingPage, rememberFromApp} from '@/app/linking'
+import {openOutside} from '@/app/outside'
+import {serverAddress} from '@/app/server'
 import {ApiProblem, sayProblem} from '@/client/problem'
 import {sayGoogleProblem, useCalendars, useGoogle, useGoogleChanges, useLinkChecked} from '@/client/queries/calendar'
 import CButton from '@/components/ui/CButton.vue'
@@ -249,6 +267,33 @@ const OUTCOMES: Record<string, {good: boolean, text: string}> = {
 	failed: {good: false, text: 'Linking didn\'t work. Try again.'},
 }
 const outcome = ref<{good: boolean, text: string}>()
+// On the server's site: the Android app sent the person here, and they are shown the way back.
+if (!IN_APP) {
+	rememberFromApp(route.query.from)
+}
+const fromApp = !IN_APP && cameFromApp()
+// The app follows one link once: a tap leaves another link for the next tap.
+const wayBack = ref(backToApp())
+function freshWayBack(): void {
+	wayBack.value = backToApp()
+}
+const HOW_LINKING_GOES = IN_APP
+	? 'Linking happens on your server\'s site, which opens in a browser on top of the app. You may have to sign in there first. Come back here when it is done.'
+	: 'Linking opens Google and comes back here. It has to finish within 10 minutes, in this browser.'
+// In the Android app: the person went to the server's site to link.
+let wentToLink = false
+if (IN_APP) {
+	// Back from there, the link may be another: asked once, with what
+	// hangs on it. Coming back to the app from anywhere else asks nothing.
+	const backInApp = () => {
+		if (wentToLink && document.visibilityState === 'visible') {
+			wentToLink = false
+			void again()
+		}
+	}
+	onMounted(() => document.addEventListener('visibilitychange', backInApp))
+	onBeforeUnmount(() => document.removeEventListener('visibilitychange', backInApp))
+}
 onMounted(async () => {
 	const how = route.query.google
 	if (typeof how !== 'string') {
@@ -269,6 +314,13 @@ const leaving = ref(false)
 async function begin(): Promise<void> {
 	failed.value = ''
 	outcome.value = undefined
+	if (IN_APP) {
+		// On the server's own site, in a browser: the app can't be told
+		// apart from someone else's browser by the server (app/linking.ts).
+		wentToLink = true
+		openOutside(linkingPage(serverAddress()))
+		return
+	}
 	try {
 		const address = await link.mutateAsync()
 		leaving.value = true

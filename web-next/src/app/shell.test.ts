@@ -77,8 +77,14 @@ describe('a link into the app', () => {
 		expect(pageOf('vikunja-cria://signed-in?code=c0de#part')).toBe('/signed-in?code=c0de')
 	})
 
+	it('leads back from linking a Google account on the server\'s site', () => {
+		expect(pageOf('vikunja-cria://google-linked?at=k2j4')).toBe('/google-linked?at=k2j4')
+	})
+
 	it('leads nowhere when it is not the app\'s own', () => {
 		for (const link of [
+			'vikunja-cria://google-linked/today?code=c0de',
+			'vikunja-cria://google-linked-elsewhere?code=c0de',
 			'vikunja-cria://elsewhere?code=c0de',
 			'vikunja-cria://signed-in/today?code=c0de',
 			'vikunja-cria://signed-in-elsewhere?code=c0de',
@@ -262,6 +268,23 @@ describe('the app\'s shell', () => {
 		await settled()
 		expect(router.went).toHaveLength(went)
 		expect(router.pushed).toEqual(['/tasks/7'])
+	})
+
+	it('does not take a sign-in\'s link for a new one after coming back from linking a Google account', async () => {
+		const router = aRouter()
+		native.launchUrl = 'vikunja-cria://signed-in?code=c0de&state=s'
+		await setupShell(router)
+		opens('vikunja-cria://google-linked?at=1')
+		expect(router.went).toEqual(['/signed-in?code=c0de&state=s', '/google-linked?at=1'])
+
+		// Rebuilt from the list of recent apps: Android hands the first link over again.
+		const rebuilt = aRouter()
+		await setupShell(rebuilt)
+		expect(rebuilt.went).toEqual([])
+		// Each way back is followed once, and the next one again.
+		opens('vikunja-cria://google-linked?at=1')
+		opens('vikunja-cria://google-linked?at=2')
+		expect(rebuilt.went).toEqual(['/google-linked?at=2'])
 	})
 
 	it('follows no link of a notification that leads anywhere but where a notification can', async () => {
