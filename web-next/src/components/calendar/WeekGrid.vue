@@ -154,6 +154,7 @@
 import {computed, onMounted, ref, useTemplateRef, watch} from 'vue'
 import EntryLink from '@/components/calendar/EntryLink.vue'
 import {timeAt} from '@/calendar/plan'
+import {startDrag} from '@/calendar/planning'
 import {allDaySpan, barsOn, type Block, blocksOn, DAY, type Entry, SHORTEST} from '@/calendar/week'
 import {type Day, dateLabel, dayHeading, instantAt, minutesIn, timeIn, weekdayName} from '@/tasks/days'
 
@@ -242,11 +243,7 @@ function onDragStart(event: DragEvent, block: Block): void {
 	const box = (event.currentTarget as HTMLElement).getBoundingClientRect()
 	grabbed = Math.max(0, (event.clientY - box.top) / (box.height || 1) * (block.to - block.from))
 	held.value = block.entry.key
-	// Some browsers drag nothing that has no data. Not as text: a field it is let go over would take it.
-	event.dataTransfer?.setData('application/x-cria-task', String(block.entry.task))
-	if (event.dataTransfer) {
-		event.dataTransfer.effectAllowed = 'move'
-	}
+	startDrag(event, block.entry.task!)
 	emit('pick', block.entry)
 }
 

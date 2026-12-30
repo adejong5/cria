@@ -21,7 +21,7 @@
 			{{ sayProblem(tasks.error.value, 'The tasks without a date couldn\'t be loaded.') }}
 		</p>
 		<p
-			v-if="tasks.isPending.value || stores.isPending.value"
+			v-if="tasks.isPending.value"
 			class="px-1 text-muted"
 			role="status"
 		>
@@ -67,7 +67,7 @@
 </template>
 
 <script setup lang="ts">
-import {computed, useId} from 'vue'
+import {computed, useId, watch} from 'vue'
 import {useSession} from '@/auth/session'
 import {sayProblem} from '@/client/problem'
 import {useStores} from '@/client/queries/departments'
@@ -95,13 +95,18 @@ const id = useId()
 const {user} = useSession()
 const {zone, today} = useNow()
 
-const tasks = useUndatedTasks()
-// One that was just given a date is held until the tasks are asked for again: it is gone from here at once.
-const undated = computed(() => ownOnly(rowsFrom(tasks.data.value?.pages, zone.value), user.value?.id)
-	.filter(row => row.due === null && !row.task.done))
-// Until it is known which lists are stores, nothing shows. When that can't be asked, no list is taken as one.
+// Until it is known which lists are stores, no task is asked for. When that can't be asked, no list is taken as one.
 const stores = useStores()
-const rows = computed(() => stores.isPending.value ? [] : undated.value.filter(row => !stores.data.value?.has(row.task.project_id ?? 0)))
+const tasks = useUndatedTasks(() => stores.isPending.value ? undefined : [...stores.data.value ?? []].sort((a, b) => a - b))
+// One that was just given a date is held until the tasks are asked for again: it is gone from here at once.
+const rows = computed(() => ownOnly(rowsFrom(tasks.data.value?.pages, zone.value), user.value?.id)
+	.filter(row => row.due === null && !row.task.done))
+// Pages with nothing but other people's tasks are gone past.
+watch(() => !rows.value.length && tasks.hasNextPage.value && !tasks.isFetching.value && !tasks.isError.value, on => {
+	if (on) {
+		void tasks.fetchNextPage()
+	}
+}, {immediate: true})
 
 const {nest, fold} = useNesting()
 const placed = computed(() => nest(rows.value))

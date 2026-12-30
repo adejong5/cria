@@ -253,7 +253,7 @@ export function taskList(id: number, title: string, may = 2): StoredList {
 /** The parts of the filter language that the app uses. */
 function passes(task: StoredTask, filter: string, nulls = false): boolean {
 	return filter.split('&&').map(part => part.trim()).filter(Boolean).every(part => {
-		const [, field, how, value] = /^(\w+)\s*(=|<|>=|in)\s*'?([^']*)'?$/.exec(part) ?? []
+		const [, field, how, value] = /^(\w+)\s*(=|<|>=|not in|in)\s*'?([^']*)'?$/.exec(part) ?? []
 		if (field === 'done') {
 			return Boolean(task.done) === (value === 'true')
 		}
@@ -267,6 +267,9 @@ function passes(task: StoredTask, filter: string, nulls = false): boolean {
 		if (field === 'priority' && value) {
 			const priority = task.priority ?? 0
 			return how === 'in' ? among.includes(String(priority)) : how === '>=' ? priority >= Number(value) : how === '=' && priority === Number(value)
+		}
+		if (field === 'project' && how === 'not in') {
+			return !among.includes(String(task.project_id))
 		}
 		if (field === 'project' && how === '=') {
 			return task.project_id === Number(value)

@@ -27,6 +27,7 @@
 
 <script setup lang="ts">
 import {ref} from 'vue'
+import {startDrag} from '@/calendar/planning'
 import TaskRow from '@/components/tasks/TaskRow.vue'
 import CButton from '@/components/ui/CButton.vue'
 import type {Day} from '@/tasks/days'
@@ -58,11 +59,7 @@ function onDragStart(event: DragEvent): void {
 		return
 	}
 	held.value = true
-	// Some browsers drag nothing that has no data. Not as text: a field it is let go over would take it.
-	event.dataTransfer?.setData('application/x-cria-task', String(props.row.task.id))
-	if (event.dataTransfer) {
-		event.dataTransfer.effectAllowed = 'move'
-	}
+	startDrag(event, props.row.task.id)
 	emit('pick')
 }
 

@@ -1,6 +1,6 @@
 import {expect, test} from '@playwright/test'
-import {criaTaskScheduleRead, tasksRead} from '../src/client/generated'
-import {days, inboxOf, isPhone, newPerson, newTask, saved, signIn} from './support'
+import {criaDepartmentsCreate, criaTaskScheduleRead, tasksRead} from '../src/client/generated'
+import {days, inboxOf, isPhone, newList, newPerson, newTask, saved, signIn} from './support'
 
 test('a task without a date is planned from the tray, for as long as was said, and dragged to another time', async ({page}) => {
 	const {tomorrow} = days()
@@ -8,6 +8,10 @@ test('a task without a date is planned from the tray, for as long as was said, a
 	const inbox = await inboxOf(person)
 	const task = await newTask(person, inbox, 'Fix the gate')
 	await newTask(person, inbox, 'Has a day', tomorrow)
+	// What is to buy in a store isn't planned.
+	const shop = await newList(person, 'Shop')
+	await criaDepartmentsCreate({client: person.client, path: {project: shop}, body: {title: 'Dairy'}})
+	await newTask(person, shop, 'Milk')
 	await signIn(page, person)
 	await page.goto(`/calendar?day=${tomorrow}`)
 

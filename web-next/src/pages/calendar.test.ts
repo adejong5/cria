@@ -441,12 +441,22 @@ describe('planning a task on the calendar', () => {
 	it('leaves what is to buy in a store out of the tray', async () => {
 		const world = undated({departments: [{id: 1, project_id: 3, title: 'Dairy', position: 1}]})
 		world.lists.push(taskList(3, 'Shop'))
-		world.tasks.push({id: 24, title: 'Milk', project_id: 3})
+		// More urgent than the rest: they would fill the first page.
+		world.perPage = 2
+		world.tasks.push({id: 24, title: 'Milk', project_id: 3, priority: 5}, {id: 25, title: 'Eggs', project_id: 3, priority: 5})
 		const {wrapper, sent} = await open(world)
 		expect(tray(wrapper)).toEqual(['Renew the passport', 'Fix the gate'])
 		// Asked once for all lists, not for each.
 		expect(asksFor(sent, '/stores')).toHaveLength(1)
 		expect(asksFor(sent, '/projects/')).toEqual([])
+	})
+
+	it('goes past pages with nothing but other people\'s tasks', async () => {
+		const world = undated()
+		world.perPage = 2
+		world.tasks.push(...[31, 32, 33, 34].map(id => ({id, title: `Theirs ${id}`, project_id: 2, priority: 5, assignees: [{id: 5, username: 'kim'}]})))
+		const {wrapper} = await open(world)
+		expect(tray(wrapper)).toEqual(['Renew the passport', 'Fix the gate'])
 	})
 
 	it('says so when every task has a date', async () => {

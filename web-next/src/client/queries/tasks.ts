@@ -244,15 +244,17 @@ export function useWeekTasks(week: MaybeRefOrGetter<Day>, zone: MaybeRefOrGetter
  * The open tasks without a date, in every list, the most urgent first and
  * then the newest: a page at a time. The server's filter has no word for
  * "none": it is asked for what is due before there was anything to do,
- * and for what has no date with it.
+ * and for what has no date with it. The tasks of the lists in `without`
+ * are left out by the server, so that they take no room in a page. As
+ * long as that is undefined, nothing is asked.
  */
-export function useUndatedTasks() {
+export function useUndatedTasks(without: MaybeRefOrGetter<readonly number[] | undefined>) {
 	settling(useQueryClient())
 	return useInfiniteQuery({
-		queryKey: UNDATED,
-		queryFn: async ({pageParam}) => pageOf((await tasksList({query: {
+		queryKey: computed(() => [...UNDATED, toValue(without) ?? []] as const),
+		queryFn: async ({pageParam, queryKey: [, , lists]}) => pageOf((await tasksList({query: {
 			page: pageParam,
-			filter: `${OPEN} && due_date < '1971-01-01T00:00:00Z'`,
+			filter: `${OPEN} && due_date < '1971-01-01T00:00:00Z'${lists.length ? ` && project not in ${lists.join(',')}` : ''}`,
 			filter_include_nulls: true,
 			expand,
 			sort_by: ['priority', 'id'],
@@ -260,6 +262,7 @@ export function useUndatedTasks() {
 		}})).data),
 		initialPageParam: 1,
 		getNextPageParam: nextPage,
+		enabled: computed(() => toValue(without) !== undefined),
 	})
 }
 

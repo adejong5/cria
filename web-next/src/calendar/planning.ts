@@ -29,3 +29,13 @@ export function usePlanning() {
 		}}})
 	}
 }
+
+/** Starts dragging a task to a time in the week. */
+export function startDrag(event: DragEvent, task: number): void {
+	if (!event.dataTransfer) {
+		return
+	}
+	// Some browsers drag nothing that has no data. Not as text: a field it is let go over would take it.
+	event.dataTransfer.setData('application/x-cria-task', String(task))
+	event.dataTransfer.effectAllowed = 'move'
+}
