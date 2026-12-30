@@ -186,17 +186,46 @@ func TestWork(t *testing.T) {
 		assert.Len(t, jobs(t), 1)
 	})
 
-	t.Run("a model that gives no answer ends the run", func(t *testing.T) {
+	t.Run("a model that can't be reached ends the run and costs no job a try", func(t *testing.T) {
 		calls := 0
 		f := start(t, func(ctx context.Context, _ int64) error { calls++; return asks(ctx) })
+		f.Set(func(f *aitest.Fake) { f.Status = 503 })
+		add(t, 1, 2)
+		background.Work()
+		background.Work()
+		assert.Equal(t, 2, calls, "the first job again, a run later")
+		all := jobs(t)
+		require.Len(t, all, 2)
+		assert.Zero(t, all[0].Tries)
+		assert.Zero(t, all[1].Tries)
+	})
+
+	t.Run("a model that fails at what a job asks costs that job a try, and the next is done", func(t *testing.T) {
+		var did []int64
+		f := start(t, func(ctx context.Context, subject int64) error { did = append(did, subject); return asks(ctx) })
 		f.Set(func(f *aitest.Fake) { f.Status = 500 })
 		add(t, 1, 2)
 		background.Work()
-		assert.Equal(t, 1, calls)
+		assert.Equal(t, []int64{1, 2}, did)
 		all := jobs(t)
 		require.Len(t, all, 2)
 		assert.Equal(t, 1, all[0].Tries)
-		assert.Zero(t, all[1].Tries)
+		assert.Equal(t, 1, all[1].Tries)
+	})
+
+	t.Run("a job that is added again while it is being done is not done with", func(t *testing.T) {
+		calls := 0
+		start(t, func(context.Context, int64) error {
+			calls++
+			if calls == 1 {
+				add(t, 1)
+			}
+			return nil
+		})
+		add(t, 1)
+		background.Work()
+		assert.Equal(t, 2, calls, "done again, for what changed")
+		assert.Empty(t, jobs(t))
 	})
 
 	t.Run("a job of a kind nothing does is removed", func(t *testing.T) {

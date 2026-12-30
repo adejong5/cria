@@ -28,6 +28,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -42,6 +43,7 @@ import (
 
 	"src.techknowlogick.com/xormigrate"
 	"xorm.io/xorm"
+	"xorm.io/xorm/schemas"
 )
 
 // keyDisabled turns the queue off, see docs/cria/config.md.
@@ -71,6 +73,9 @@ type Job struct {
 	Tries int `xorm:"int not null default 0"`
 	// NextTry is when it may be done: at once, or later after a failure.
 	NextTry time.Time `xorm:"not null index"`
+	// Added counts how often it was added: a job that was added again
+	// while it was being done is not done with.
+	Added   int64     `xorm:"bigint not null default 0"`
 	Created time.Time `xorm:"created not null"`
 }
 
@@ -96,8 +101,9 @@ func init() {
 //
 // Without an error the job is done, and so it is when the thing is gone.
 // An error that is ai.ErrNotQuiet leaves the job as it is, for the next
-// quiet time. Any other error counts as a try: the job is tried again
-// later, MaxTries times in all.
+// quiet time, and so does a model that can't be reached. Any other error
+// counts as a try: the job is tried again later, MaxTries times in all.
+// The error's text is not logged: it may say what the job is about.
 type Handler func(ctx context.Context, subject int64) error
 
 var (
@@ -137,25 +143,26 @@ func Add(s *xorm.Session, kind string, subjects ...int64) error {
 	if !Enabled() || len(subjects) == 0 {
 		return nil
 	}
-	now := time.Now()
-	seen := make(map[int64]bool, len(subjects))
-	jobs := make([]*Job, 0, len(subjects))
-	for _, subject := range subjects {
-		if !seen[subject] {
-			seen[subject] = true
-			jobs = append(jobs, &Job{Kind: kind, Subject: subject, NextTry: now})
-		}
+	// One statement that adds a job or starts it anew: two changes of a
+	// thing at once both get through, and neither fails on the other's row.
+	onConflict := "ON CONFLICT (kind, subject) DO UPDATE SET tries = 0, next_try = excluded.next_try, added = " + (&Job{}).TableName() + ".added + 1"
+	if db.Type() == schemas.MYSQL {
+		onConflict = "ON DUPLICATE KEY UPDATE tries = 0, next_try = VALUES(next_try), added = added + 1"
 	}
+	// The table's name with the schema a PostgreSQL database may have.
+	table := s.Engine().TableName(&Job{}, true)
+	now := time.Now()
 	// A few hundred at a time: a database takes only so many values in one statement.
-	for part := range slices.Chunk(jobs, atOnce) {
-		ids := make([]int64, 0, len(part))
-		for _, job := range part {
-			ids = append(ids, job.Subject)
+	for part := range slices.Chunk(subjects, atOnce) {
+		values := make([]string, 0, len(part))
+		args := make([]any, 0, 1+len(part)*4)
+		args = append(args, "INSERT INTO "+table+" (kind, subject, tries, next_try, added, created) VALUES ")
+		for _, subject := range part {
+			values = append(values, "(?, ?, 0, ?, 0, ?)")
+			args = append(args, kind, subject, now, now)
 		}
-		if _, err := s.Where("kind = ?", kind).In("subject", ids).Delete(&Job{}); err != nil {
-			return err
-		}
-		if _, err := s.Insert(&part); err != nil {
+		args[0] = args[0].(string) + strings.Join(values, ", ") + " " + onConflict
+		if _, err := s.Exec(args...); err != nil {
 			return err
 		}
 	}
@@ -178,26 +185,33 @@ func Remove(s *xorm.Session, kind string, subjects ...int64) error {
 
 var working atomic.Bool
 
-// workTime is how long one run works the queue at most: the next run goes on.
-const workTime = 50 * time.Second
+const (
+	// workTime is how long one run starts jobs for: the next run goes on.
+	workTime = 50 * time.Second
+	// jobTime is how long one job may take. It is the job's own time, not
+	// what is left of the run's: a model that has to be loaded first
+	// takes longer than a run, and a job cut short every minute would
+	// hold up all the others for good.
+	jobTime = 5 * time.Minute
+)
 
 // Work does the jobs that are due, one after another, the oldest first,
 // for as long as no person asks the model. It runs every minute; a second
-// run at the same time does nothing.
+// run at the same time does nothing, and a run starts no job after
+// workTime.
 func Work() {
 	if !Enabled() || !working.CompareAndSwap(false, true) {
 		return
 	}
 	defer working.Store(false)
-	ctx, cancel := context.WithTimeout(context.Background(), workTime)
-	defer cancel()
-	for ctx.Err() == nil && ai.Quiet() {
+	started := time.Now()
+	for time.Since(started) < workTime && ai.Quiet() {
 		job, err := next(time.Now())
 		if err != nil {
 			log.Errorf("[Cria background] Reading the queue: %s", err)
 			return
 		}
-		if job == nil || !do(ctx, job) {
+		if job == nil || !do(job) {
 			return
 		}
 	}
@@ -218,39 +232,45 @@ func next(now time.Time) (*Job, error) {
 }
 
 // do does one job and says whether the run goes on to the next.
-func do(ctx context.Context, job *Job) (goOn bool) {
+func do(job *Job) (goOn bool) {
 	handler := handlerOf(job.Kind)
 	if handler == nil {
 		// A kind of an older or a newer version: nothing here does it.
 		log.Warningf("[Cria background] No handler for a job of kind %s: it is removed", job.Kind)
 		return finish(job) == nil
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), jobTime)
 	err := handler(ctx, job.Subject)
+	cancel()
 	var unavailable *ai.ErrUnavailable
 	var notConfigured *ai.ErrNotConfigured
 	switch {
 	case err == nil:
 		return finish(job) == nil
-	case errors.Is(err, ai.ErrNotQuiet), errors.Is(err, context.DeadlineExceeded) && ctx.Err() != nil, errors.As(err, &notConfigured):
-		// A person asked, the run's time is up or the model was turned
-		// off meanwhile: the job is as it was.
+	case errors.Is(err, ai.ErrNotQuiet), errors.As(err, &notConfigured):
+		// A person asked, or the model was turned off meanwhile: the job
+		// is as it was.
 		return false
-	case errors.As(err, &unavailable):
-		// The model gives no answer: the next job would get none either.
-		log.Errorf("[Cria background] Job %d of kind %s got no answer from the model", job.ID, job.Kind)
-		_ = failed(job)
+	case errors.As(err, &unavailable) && !unavailable.Failed && !unavailable.Cut:
+		// The model can't be reached or is busy. That is not the job's
+		// doing and no try of it: an hour without the model would give
+		// up one job after another. The next would get no answer either.
+		log.Errorf("[Cria background] The model gave no answer: the queue waits")
 		return false
 	default:
-		log.Errorf("[Cria background] Job %d of kind %s about %d: %s", job.ID, job.Kind, job.Subject, err)
+		// The job's own failure, also where the model failed at what this
+		// job asked or wrote on past its limit. Only the kind and the ids
+		// are logged: the error may say what the job is about.
+		log.Errorf("[Cria background] Job %d of kind %s about %d failed", job.ID, job.Kind, job.Subject)
 		return failed(job) == nil
 	}
 }
 
 // finish takes a job that is done out of the queue: unless it was added
-// anew meanwhile, which is another row.
+// again meanwhile, which starts it anew.
 func finish(job *Job) error {
 	err := cria.InWriteSession(func(s *xorm.Session) error {
-		_, err := s.ID(job.ID).Delete(&Job{})
+		_, err := s.Where("id = ? AND added = ?", job.ID, job.Added).Delete(&Job{})
 		return err
 	})
 	if err != nil {
@@ -259,16 +279,18 @@ func finish(job *Job) error {
 	return err
 }
 
-// failed counts a try, and sets when the next one is or gives the job up.
+// failed counts a try, and sets when the next one is or gives the job up:
+// unless it was added again meanwhile, which starts it anew.
 func failed(job *Job) error {
 	err := cria.InWriteSession(func(s *xorm.Session) error {
+		same := s.Where("id = ? AND added = ?", job.ID, job.Added)
 		tries := job.Tries + 1
 		if tries >= MaxTries {
 			log.Errorf("[Cria background] Job %d of kind %s about %d failed %d times: it is given up", job.ID, job.Kind, job.Subject, tries)
-			_, err := s.ID(job.ID).Delete(&Job{})
+			_, err := same.Delete(&Job{})
 			return err
 		}
-		_, err := s.ID(job.ID).Cols("tries", "next_try").Update(&Job{Tries: tries, NextTry: time.Now().Add(retryAfter[min(tries, len(retryAfter))-1])})
+		_, err := same.Cols("tries", "next_try").Update(&Job{Tries: tries, NextTry: time.Now().Add(retryAfter[min(tries, len(retryAfter))-1])})
 		return err
 	})
 	if err != nil {

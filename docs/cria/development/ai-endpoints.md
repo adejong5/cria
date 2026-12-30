@@ -144,6 +144,8 @@ Work for the model that no person waits for goes through a queue, `pkg/cria/back
 - A kind has one handler, registered in an `init()` with `background.Register`. It reads the thing, asks the model with `ai.Request{Background: true}` and saves what it makes of the answer. A thing that is gone is no error.
 - `background.Work` runs every minute and does the jobs one after another, only while no person has asked the model for `cria.ai.background.quiet` minutes.
 - A person who asks while a job is at the model ends it: the request to the model server is closed, the person's question is asked next, and `ai.Chat` returns `ai.ErrNotQuiet` to the handler, which returns it. The job stays in the queue as it was.
-- Any other error counts as a try. A job is tried three times, later each time, and then given up. A model that gives no answer ends the run: the next job would get none either.
+- A model that can't be reached ends the run and leaves the job as it was: it is not the job's failure.
+- Any other error counts as a try, also a model that fails at what the job asked. A job is tried three times, later each time, and then given up.
+- A job has five minutes of its own, whatever is left of the run: a model that has to be loaded first takes a while.
 
-The queue's table and its cron job come with the first package that imports it. The log names a job by its kind and ids, never by what it is about.
+The log names a job by its kind and ids, never by what it is about, and never with a handler's error text.
