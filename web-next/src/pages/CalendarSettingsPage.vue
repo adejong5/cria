@@ -272,8 +272,7 @@ if (!IN_APP) {
 	rememberFromApp(route.query.from)
 }
 const fromApp = !IN_APP && cameFromApp()
-// The app follows one link once: each tap goes back by a link of its own.
-// The tap itself follows the one that was there, and leaves the next.
+// The app follows one link once: a tap leaves another link for the next tap.
 const wayBack = ref(backToApp())
 function freshWayBack(): void {
 	wayBack.value = backToApp()
@@ -281,10 +280,14 @@ function freshWayBack(): void {
 const HOW_LINKING_GOES = IN_APP
 	? 'Linking happens on your server\'s site, which opens in a browser on top of the app. You may have to sign in there first. Come back here when it is done.'
 	: 'Linking opens Google and comes back here. It has to finish within 10 minutes, in this browser.'
+// In the Android app: the person went to the server's site to link.
+let wentToLink = false
 if (IN_APP) {
-	// Back from the server's site, where the link may have changed.
+	// Back from there, the link may be another: asked once, with what
+	// hangs on it. Coming back to the app from anywhere else asks nothing.
 	const backInApp = () => {
-		if (document.visibilityState === 'visible') {
+		if (wentToLink && document.visibilityState === 'visible') {
+			wentToLink = false
 			void again()
 		}
 	}
@@ -314,6 +317,7 @@ async function begin(): Promise<void> {
 	if (IN_APP) {
 		// On the server's own site, in a browser: the app can't be told
 		// apart from someone else's browser by the server (app/linking.ts).
+		wentToLink = true
 		openOutside(linkingPage(serverAddress()))
 		return
 	}

@@ -68,9 +68,15 @@ describe('the Google Calendar page in the Android app', () => {
 		expect(wrapper.find('[data-from-app]').exists()).toBe(false)
 	})
 
-	it('asks how the link stands when the person is back', async () => {
-		const {sent} = await open()
+	it('asks how the link stands when the person is back from linking, once', async () => {
+		openOutsideWith(() => undefined)
+		const {wrapper, sent} = await open()
 		sent.asked.length = 0
+		// Back in the app from anywhere else: nothing is asked.
+		document.dispatchEvent(new Event('visibilitychange'))
+		await flushPromises()
+		expect(sent.asked).toEqual([])
+		await wrapper.find('[data-link]').trigger('click')
 		// Behind the browser the page is hidden, and asks nothing.
 		const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
 		document.dispatchEvent(new Event('visibilitychange'))
@@ -79,6 +85,9 @@ describe('the Google Calendar page in the Android app', () => {
 		visibility.mockReturnValue('visible')
 		document.dispatchEvent(new Event('visibilitychange'))
 		await flushPromises()
-		expect(sent.asked).toContain('/google')
+		expect(sent.asked).toEqual(['/google'])
+		document.dispatchEvent(new Event('visibilitychange'))
+		await flushPromises()
+		expect(sent.asked).toEqual(['/google'])
 	})
 })
