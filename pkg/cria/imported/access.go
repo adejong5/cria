@@ -56,13 +56,10 @@ var ErrAtOnce = errors.New("another import of this account ran at the same time:
 var ErrAgain = errors.New("this account was imported before: nothing was imported")
 
 // AccountBrought tells whether an account of a service was imported
-// before, by a person who is still here: me is what the service calls the
-// person.
+// before, by a person who is still here (the record goes with the
+// person): me is what the service calls the person.
 func AccountBrought(s *xorm.Session, source, me string) (bool, error) {
-	return s.Where(builder.And(
-		builder.Eq{"source": source, "kind": kindAccount, "foreign_id": me},
-		builder.Neq{"user_id": 0},
-	)).Exist(&Origin{})
+	return s.Where(builder.Eq{"source": source, "kind": kindAccount, "foreign_id": me}).Exist(&Origin{})
 }
 
 // account remembers that the account was imported, in the import's
@@ -73,20 +70,19 @@ func (i *Import) account(s *xorm.Session, importerID int64) error {
 	if i.Me == "" {
 		return nil
 	}
-	if !i.Again {
+	if i.Again {
+		// In place of the record of the import before.
+		record := builder.Eq{"source": i.Source, "kind": kindAccount, "foreign_id": i.Me}
+		if _, err := s.Where(record).Delete(&Origin{}); err != nil {
+			return fmt.Errorf("recording that the account was imported: %w", err)
+		}
+	} else {
 		brought, err := AccountBrought(s, i.Source, i.Me)
 		if err != nil {
 			return fmt.Errorf("looking up whether the account was imported before: %w", err)
 		}
 		if brought {
 			return ErrAgain
-		}
-	}
-	if i.Again {
-		// In place of the record of the import before.
-		record := builder.Eq{"source": i.Source, "kind": kindAccount, "foreign_id": i.Me}
-		if _, err := s.Where(record).Delete(&Origin{}); err != nil {
-			return fmt.Errorf("recording that the account was imported: %w", err)
 		}
 	}
 	if _, err := s.Insert(&Origin{Source: i.Source, Kind: kindAccount, ForeignID: i.Me, UserID: importerID}); err != nil {

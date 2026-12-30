@@ -169,17 +169,11 @@ var criaAccountBrought = func(todoistUser string) (bool, error) {
 // one than has the tasks.
 func (s *sync) criaProjectsOnce() {
 	seen := make(map[string]bool, len(s.Projects))
-	once := s.Projects[:0:0]
-	for _, p := range s.Projects {
-		if p != nil && seen[p.ID] {
-			continue
-		}
-		if p != nil {
-			seen[p.ID] = true
-		}
-		once = append(once, p)
-	}
-	s.Projects = once
+	s.Projects = criaKeep(s.Projects, func(p *project) bool {
+		again := seen[p.ID]
+		seen[p.ID] = true
+		return !again
+	})
 }
 
 // criaOnce ends the import of an account that was imported before, unless
@@ -293,8 +287,7 @@ func (s *sync) criaBefore(u *user.User, headers map[string]string, count *int64)
 		// "is_shared". Whichever it is, and should it be neither one day: a
 		// project that two people are in is shared.
 		p.Shared = p.Shared || p.CriaIsShared || len(c.members[p.ID]) > 1
-		// Once, also when Todoist lists it twice.
-		if p.Shared && !p.IsDeleted && !slices.Contains(shared, p.ID) {
+		if p.Shared && !p.IsDeleted {
 			shared = append(shared, p.ID)
 		}
 	}
@@ -558,20 +551,14 @@ func (c *criaImport) project(p *project, into *models.ProjectWithTasksAndBuckets
 	if c == nil {
 		return
 	}
-	// Once each: criaProjectsOnce saw to that.
-	if c.lists[p.ID] == nil {
-		c.lists[p.ID] = into
-		c.order = append(c.order, p)
-	}
+	// Each comes once: criaProjectsOnce saw to that.
+	c.lists[p.ID] = into
+	c.order = append(c.order, p)
 	// The account's inbox becomes the person's inbox here (imported.Import.Inbox).
 	if p.CriaInbox && !p.Shared && !p.IsDeleted && !p.IsArchived && c.plan.Inbox == nil {
 		c.plan.Inbox = &into.Project
 	}
 	if !p.Shared || p.IsDeleted || c.apart[p.ID] {
-		return
-	}
-	// Once each, as above.
-	if _, twice := c.created[p.ID]; twice {
 		return
 	}
 	created := &imported.Project{ID: p.ID, Members: c.members[p.ID], Local: &into.Project}
