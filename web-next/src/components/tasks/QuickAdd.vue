@@ -36,9 +36,9 @@
 			<!-- Where the server has a language model: it reads the line, said the way anyone would say it. -->
 			<CButton
 				v-if="aiReady && !preview"
-				:class="{'@max-md:hidden': !line.trim()}"
+				:class="{'@max-md:hidden': !hasLine}"
 				:busy="asking"
-				:disabled="!line.trim() || busy || listening"
+				:disabled="!hasLine || busy || listening"
 				aria-label="Read it with AI"
 				title="Read it with AI"
 				data-ai="ask"
@@ -47,11 +47,11 @@
 				AI
 			</CButton>
 			<CButton
-				:class="{'@max-md:hidden': !line.trim()}"
+				:class="{'@max-md:hidden': !hasLine}"
 				look="primary"
 				type="submit"
 				:busy="busy && !asking && !writing"
-				:disabled="!line.trim() || goesTo === undefined || asking || writing || listening"
+				:disabled="!hasLine || goesTo === undefined || asking || writing || listening"
 			>
 				{{ tasksRead > 1 ? `Add all ${tasksRead}` : 'Add' }}
 			</CButton>
@@ -107,7 +107,7 @@
 			</button>
 		</p>
 		<p
-			v-if="line.trim() && goesTo === undefined"
+			v-if="hasLine && goesTo === undefined"
 			:id="id + '-nowhere'"
 			class="text-sm text-muted"
 		>
@@ -513,6 +513,9 @@ const {can: canSay, listening, writing, mic} = useDictation({
 	},
 })
 
+// There is something in the box to add: the one place that says so.
+const hasLine = computed(() => line.value.trim() !== '')
+
 // While what the model read is checked there is nothing to say.
 const micShows = computed(() => canSay.value && !preview.value)
 
@@ -530,6 +533,9 @@ function onBeforeInput(event: Event): void {
 	} else if (inputType === 'insertFromPaste' && data && BREAK.test(data)) {
 		event.preventDefault()
 		const box = event.target as HTMLTextAreaElement
+		// Put in by hand, which the browser's undo doesn't know of: Ctrl+Z
+		// doesn't take such a paste back. Accepted, for one line of text that
+		// is cleared with one key.
 		box.setRangeText(onOneLine(data), box.selectionStart, box.selectionEnd, 'end')
 		line.value = box.value
 	}
