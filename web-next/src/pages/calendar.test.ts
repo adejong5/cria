@@ -1,11 +1,13 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {enableAutoUnmount, flushPromises, mount, type VueWrapper} from '@vue/test-utils'
 import {QueryClient, VueQueryPlugin} from '@tanstack/vue-query'
+import {defineComponent} from 'vue'
 import {createMemoryHistory, createRouter} from 'vue-router'
 import {setupClient} from '@/client/http'
 import {resetSession, startSession} from '@/auth/session'
 import {makeToken} from '@/auth/testToken'
 import {TOKEN_KEY} from '@/auth/token'
+import {useAddTask} from '@/client/queries/tasks'
 import {useToasts} from '@/components/ui/toasts'
 import {standInDialogs} from '@/lists/testServer'
 import CalendarPage from '@/pages/CalendarPage.vue'
@@ -225,7 +227,8 @@ describe('the calendar', () => {
 		expect(asksFor(sent, '/calendar/events')).toHaveLength(1)
 		// Two hours more than the week on each side, for all-day events of calendars far away.
 		expect(asksFor(sent, '/calendar/events')[0]).toBe(`/calendar/events?from=${encodeURIComponent('2026-12-20T22:00:00.000Z')}&to=${encodeURIComponent('2026-12-28T02:00:00.000Z')}`)
-		const tasksAsked = () => asksFor(sent, '/tasks?').length
+		// The tasks of a week, not the ones without a date beside it.
+		const tasksAsked = () => asksFor(sent, '/tasks?').filter(each => !each.includes('filter_include_nulls')).length
 		expect(tasksAsked()).toBe(1)
 
 		await wrapper.find('[data-week-after]').trigger('click')
@@ -392,6 +395,237 @@ describe('the calendar', () => {
 		const {wrapper} = await open(world)
 		expect(due(wrapper)).toEqual(['Water the plants', 'Wrap presents', 'Bake'])
 		expect(hours(wrapper)).toEqual(['2026-12-22: Call the plumber@900'])
+	})
+})
+
+describe('planning a task on the calendar', () => {
+	/** The home of the tests above, with tasks that have no date. */
+	const undated = (more: Partial<World> = {}, google = account()): World => {
+		const world = home(google, more)
+		world.tasks.push(
+			{id: 20, title: 'Fix the gate', project_id: 2},
+			{id: 21, title: 'Renew the passport', project_id: 1, priority: 4},
+		)
+		return world
+	}
+	const tray = (wrapper: VueWrapper) => wrapper.findAll('[data-tray] li[data-task]').map(each => each.find('a').text())
+	const row = (wrapper: VueWrapper, id: number) => wrapper.find(`li[data-task="${id}"]`)
+
+	/** Drags a task onto a day, to so many minutes after midnight. */
+	async function dragTo(wrapper: VueWrapper, id: number, day: string, minutes: number) {
+		const column = wrapper.find(`section[data-day="${day}"]`)
+		column.element.getBoundingClientRect = () => ({top: 100, height: 1440} as DOMRect)
+		await row(wrapper, id).trigger('dragstart')
+		await column.trigger('dragover', {clientY: 100 + minutes})
+		return column
+	}
+	const field = (wrapper: VueWrapper, name: string) => dialog(wrapper).find<HTMLInputElement>(`[data-plan-${name}]`)
+	const fields = (wrapper: VueWrapper) => ['day', 'start', 'length', 'end'].map(each => field(wrapper, each).element.value)
+
+	it('has the tasks without a date in a tray, the most urgent first, and none that is someone else\'s', async () => {
+		const world = undated()
+		world.tasks.push({id: 22, title: 'Theirs', project_id: 2, assignees: [{id: 5, username: 'kim'}]}, {id: 23, title: 'Finished', project_id: 2, done: true})
+		const {wrapper} = await open(world)
+		expect(tray(wrapper)).toEqual(['Renew the passport', 'Fix the gate'])
+	})
+
+	it('has a task that is added without a date while it shows', async () => {
+		const world = undated()
+		const {wrapper, queryClient} = await open(world)
+		const adding = mount(defineComponent({setup: () => ({add: useAddTask()}), render: () => null}), {global: {plugins: [[VueQueryPlugin, {queryClient}]]}})
+		await adding.vm.add.mutateAsync({list: 2, title: 'Paint the fence'})
+		await flushPromises()
+		expect(tray(wrapper)).toContain('Paint the fence')
+	})
+
+	it('leaves what is to buy in a store out of the tray', async () => {
+		const world = undated({departments: [{id: 1, project_id: 3, title: 'Dairy', position: 1}]})
+		world.lists.push(taskList(3, 'Shop'))
+		// More urgent than the rest: they would fill the first page.
+		world.perPage = 2
+		world.tasks.push({id: 24, title: 'Milk', project_id: 3, priority: 5}, {id: 25, title: 'Eggs', project_id: 3, priority: 5})
+		const {wrapper, sent} = await open(world)
+		expect(tray(wrapper)).toEqual(['Renew the passport', 'Fix the gate'])
+		// Asked once for all lists, not for each.
+		expect(asksFor(sent, '/stores')).toHaveLength(1)
+		expect(asksFor(sent, '/projects/')).toEqual([])
+	})
+
+	it('asks for no page with nothing but other people\'s tasks', async () => {
+		const world = undated()
+		world.perPage = 2
+		world.tasks.push(...[31, 32, 33, 34].map(id => ({id, title: `Theirs ${id}`, project_id: 2, priority: 5, assignees: [{id: 5, username: 'kim'}]})))
+		const {wrapper} = await open(world)
+		// On the first page, with no other asked for.
+		expect(tray(wrapper)).toEqual(['Renew the passport', 'Fix the gate'])
+		expect(wrapper.find('[data-tray]').text()).not.toContain('Show more')
+	})
+
+	it('says so when every task has a date', async () => {
+		const {wrapper} = await open(home(account()))
+		expect(wrapper.find('[data-tray-empty]').text()).toBe('Every task has a date.')
+	})
+
+	it('asks before it gives a dragged task the time it was let go at, and then saves it with its end', async () => {
+		const world = undated()
+		const {wrapper, sent} = await open(world)
+		const column = await dragTo(wrapper, 20, '2026-12-24', 14 * 60 + 7)
+		expect(wrapper.find('[data-landing]').text()).toBe('2:00 PM')
+		await column.trigger('drop')
+		await row(wrapper, 20).trigger('dragend')
+		expect(wrapper.find('[data-landing]').exists()).toBe(false)
+		expect(dialog(wrapper).text()).toContain('Fix the gate')
+		expect(fields(wrapper)).toEqual(['2026-12-24', '14:00', '30', '14:30'])
+		expect(dialog(wrapper).find('[data-plan-google]').text()).toBe('It goes on your Google Calendar too.')
+		// Nothing is saved before it is confirmed.
+		expect(sent).toEqual([])
+
+		await field(wrapper, 'length').setValue('90')
+		expect(fields(wrapper)).toEqual(['2026-12-24', '14:00', '90', '15:30'])
+		await dialog(wrapper).find('form').trigger('submit')
+		await flushPromises()
+		// With a time and an end: what the server makes the event from.
+		expect(sent).toEqual([
+			{method: 'PATCH', path: '/tasks/20/schedule', body: [{op: 'add', path: '/has_time', value: true}, {op: 'add', path: '/timezone', value: 'UTC'}]},
+			{method: 'PATCH', path: '/tasks/20', body: [{op: 'add', path: '/due_date', value: '2026-12-24T14:00:00.000Z'}, {op: 'add', path: '/end_date', value: '2026-12-24T15:30:00.000Z'}]},
+		])
+		expect(dialog(wrapper)).toBeUndefined()
+		expect(tray(wrapper)).toEqual(['Renew the passport'])
+		expect(hours(wrapper)).toContain('2026-12-24: Fix the gate@840')
+		expect(toasts()).toEqual(['Planned: Tomorrow, 2:00 PM to 3:30 PM'])
+
+		// And it can be taken back.
+		useToasts().toasts.value[0]!.action!.run()
+		await flushPromises()
+		expect(tray(wrapper)).toEqual(['Renew the passport', 'Fix the gate'])
+		expect(world.schedules![20]).toMatchObject({has_time: false})
+		expect(hours(wrapper)).toEqual(['2026-12-22: Call the plumber@900'])
+	})
+
+	/** Takes hold of an entry of the week, `under` minutes below its start, and drags it to a time. */
+	async function moveTo(wrapper: VueWrapper, id: number, under: number, length: number, day: string, minutes: number) {
+		const entry = wrapper.find(`li[data-entry="task:${id}"]`)
+		entry.element.getBoundingClientRect = () => ({top: 0, height: length} as DOMRect)
+		await entry.trigger('dragstart', {clientY: under})
+		const column = wrapper.find(`section[data-day="${day}"]`)
+		column.element.getBoundingClientRect = () => ({top: 100, height: 1440} as DOMRect)
+		await column.trigger('dragover', {clientY: 100 + minutes + under})
+		await column.trigger('drop')
+		await entry.trigger('dragend')
+		await flushPromises()
+	}
+
+	it('moves a task that has a time at once, as long as it was, and can put it back', async () => {
+		const world = undated()
+		Object.assign(world.tasks[0]!, {end_date: '2026-12-22T16:30:00Z'})
+		world.schedules![1] = {has_time: true, timezone: 'Europe/Berlin'}
+		const {wrapper, sent} = await open(world)
+		await moveTo(wrapper, 1, 40, 90, '2026-12-24', 600)
+		expect(dialog(wrapper)).toBeUndefined()
+		// Its time zone is left as it is.
+		expect(sent).toEqual([{method: 'PATCH', path: '/tasks/1', body: [
+			{op: 'add', path: '/due_date', value: '2026-12-24T10:00:00.000Z'},
+			{op: 'add', path: '/end_date', value: '2026-12-24T11:30:00.000Z'},
+		]}])
+		expect(hours(wrapper)).toEqual(['2026-12-24: Call the plumber@600'])
+		expect(toasts()).toEqual(['Moved: Tomorrow, 10:00 AM to 11:30 AM'])
+		useToasts().toasts.value[0]!.action!.run()
+		await flushPromises()
+		expect(hours(wrapper)).toEqual(['2026-12-22: Call the plumber@900'])
+		expect(world.tasks[0]).toMatchObject({end_date: '2026-12-22T16:30:00.000Z'})
+	})
+
+	it('gives a task with a time and no end 30 minutes when it is moved, and sends nothing when it is let go where it was', async () => {
+		const world = undated()
+		const {wrapper, sent} = await open(world)
+		await moveTo(wrapper, 1, 5, 30, '2026-12-22', 900)
+		expect(sent).toEqual([])
+		await moveTo(wrapper, 1, 5, 30, '2026-12-22', 960)
+		expect(world.tasks[0]).toMatchObject({due_date: '2026-12-22T16:00:00.000Z', end_date: '2026-12-22T16:30:00.000Z'})
+	})
+
+	it('puts a task back when the server refuses its new time, and says so', async () => {
+		const {wrapper} = await open(undated({refuses: () => true}))
+		await moveTo(wrapper, 1, 0, 30, '2026-12-24', 600)
+		expect(hours(wrapper)).toEqual(['2026-12-22: Call the plumber@900'])
+		expect(toasts()).toEqual(['Forbidden'])
+	})
+
+	it('doesn\'t let an event be dragged that is no task\'s, nor a task the person can only read', async () => {
+		const world = undated({}, account([event('l', 'Lunch', '2026-12-23T12:00:00Z', '2026-12-23T13:00:00Z')]))
+		world.lists.push(taskList(4, 'Read only', 0))
+		world.tasks[0]!.project_id = 4
+		const {wrapper} = await open(world)
+		expect(wrapper.findAll('section[data-day] li[data-entry]').map(each => each.attributes('draggable'))).toEqual(['false', 'false'])
+	})
+
+	it('keeps the length when the start changes, and changes it with the end', async () => {
+		const {wrapper} = await open(undated())
+		await (await dragTo(wrapper, 20, '2026-12-24', 600)).trigger('drop')
+		await field(wrapper, 'start').setValue('11:00')
+		expect(fields(wrapper)).toEqual(['2026-12-24', '11:00', '30', '11:30'])
+		await field(wrapper, 'end').setValue('11:50')
+		expect(fields(wrapper)).toEqual(['2026-12-24', '11:00', '50', '11:50'])
+		await field(wrapper, 'start').setValue('23:30')
+		expect(dialog(wrapper).find('[data-plan-says]').text()).toBe('Tomorrow, 11:30 PM to Friday 12:20 AM')
+		// Emptied: put back.
+		await field(wrapper, 'start').setValue('')
+		expect(fields(wrapper)[1]).toBe('23:30')
+	})
+
+	it('saves the time as the clocks where the person is have it', async () => {
+		const world = undated({zone: 'America/New_York'})
+		const {wrapper} = await open(world)
+		await (await dragTo(wrapper, 20, '2026-12-24', 600)).trigger('drop')
+		await dialog(wrapper).find('form').trigger('submit')
+		await flushPromises()
+		expect(world.tasks.find(each => each.id === 20)).toMatchObject({due_date: '2026-12-24T15:00:00.000Z', end_date: '2026-12-24T15:30:00.000Z'})
+		expect(world.schedules![20]).toMatchObject({has_time: true, timezone: 'America/New_York'})
+	})
+
+	it('is done with a button too, on the chosen day, also for a task due that day without a time', async () => {
+		const {wrapper, sent} = await open(undated(), '/calendar?day=2026-12-24')
+		await row(wrapper, 20).find('[data-plan]').trigger('click')
+		expect(fields(wrapper)).toEqual(['2026-12-24', '09:00', '30', '09:30'])
+		await dialog(wrapper).findAll('button').find(each => each.text() === 'Cancel')!.trigger('click')
+		expect(sent).toEqual([])
+		expect(row(wrapper, 3).find('[data-plan]').attributes('aria-label')).toBe('Plan Buy a tree')
+		await row(wrapper, 3).find('[data-plan]').trigger('click')
+		expect(dialog(wrapper).text()).toContain('Buy a tree')
+		await dialog(wrapper).find('form').trigger('submit')
+		await flushPromises()
+		expect(hours(wrapper)).toContain('2026-12-24: Buy a tree@540')
+	})
+
+	it('stays open with what was chosen when the server refuses, and says so', async () => {
+		const {wrapper} = await open(undated({refuses: () => true}))
+		await (await dragTo(wrapper, 20, '2026-12-24', 600)).trigger('drop')
+		await dialog(wrapper).find('form').trigger('submit')
+		await flushPromises()
+		expect(dialog(wrapper).find('[role="alert"]').text()).toBe('Forbidden')
+		expect(fields(wrapper)).toEqual(['2026-12-24', '10:00', '30', '10:30'])
+		expect(tray(wrapper)).toContain('Fix the gate')
+	})
+
+	it('says when the task won\'t be on Google Calendar, or goes on someone else\'s', async () => {
+		const world = undated({}, {calendars: []})
+		world.tasks.push({id: 25, title: 'Shared', project_id: 2, created_by: {id: 5, username: 'kim'}})
+		const {wrapper} = await open(world)
+		await row(wrapper, 20).find('[data-plan]').trigger('click')
+		expect(dialog(wrapper).find('[data-plan-google]').text()).toContain('your Google account isn\'t linked')
+		await row(wrapper, 25).find('[data-plan]').trigger('click')
+		expect(dialog(wrapper).find('[data-plan-google]').text()).toContain('of whoever made the task')
+	})
+
+	it('isn\'t offered for a task the person can only read, and nothing else that is dragged lands', async () => {
+		const world = undated()
+		world.lists.push(taskList(4, 'Read only', 0))
+		world.tasks.push({id: 26, title: 'Look', project_id: 4})
+		const {wrapper} = await open(world)
+		expect(row(wrapper, 26).find('[data-plan]').exists()).toBe(false)
+		expect(row(wrapper, 26).attributes('draggable')).toBe('false')
+		await wrapper.find('section[data-day="2026-12-24"]').trigger('dragover', {clientY: 10})
+		expect(wrapper.find('[data-landing]').exists()).toBe(false)
 	})
 })
 

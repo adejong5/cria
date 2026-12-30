@@ -81,6 +81,10 @@ type criaDepartmentsBody struct {
 	Body []*criaStoreDepartment
 }
 
+type criaStores struct {
+	ProjectIDs []int64 `json:"project_ids" nullable:"false" doc:"The ids of the projects that have departments."`
+}
+
 type criaDepartmentSuggestInput struct {
 	ProjectID int64  `path:"project" doc:"The numeric id of the project."`
 	Title     string `query:"title" required:"true" minLength:"1" maxLength:"250" doc:"The title of the task, like \"milk\"."`
@@ -109,6 +113,14 @@ type criaTaskDepartmentUpdateInput struct {
 func RegisterCriaDepartmentRoutes(api huma.API) {
 	tags := []string{"cria"}
 
+	Register(api, huma.Operation{
+		OperationID: "cria-stores-list",
+		Summary:     "List which projects are stores",
+		Description: "The ids of the projects with departments, of those the user can read: which lists are shopping lists, in one request. Not paginated.",
+		Method:      http.MethodGet,
+		Path:        "/stores",
+		Tags:        tags,
+	}, criaStoresList)
 	Register(api, huma.Operation{
 		OperationID: "cria-departments-list",
 		Summary:     "List a project's departments",
@@ -252,6 +264,20 @@ func criaInProject[T any](ctx context.Context, projectID int64, change func(s *x
 		return out, translateDomainError(err)
 	}
 	return out, nil
+}
+
+func criaStoresList(ctx context.Context, _ *struct{}) (*singleBody[criaStores], error) {
+	a, err := authFromCtx(ctx)
+	if err != nil {
+		return nil, err
+	}
+	s := db.NewReadSession()
+	defer s.Close()
+	ids, err := departments.Stores(s, a)
+	if err != nil {
+		return nil, translateDomainError(err)
+	}
+	return &singleBody[criaStores]{Body: &criaStores{ProjectIDs: ids}}, nil
 }
 
 func criaDepartmentsList(ctx context.Context, in *criaDepartmentsInput) (*criaDepartmentsBody, error) {

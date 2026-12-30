@@ -46,6 +46,9 @@ export function departmentsKey(list: number | undefined) {
 	return ['departments', list] as const
 }
 
+/** The key of which lists are stores. */
+export const STORES = ['stores'] as const
+
 /** The key of which department each open task of a list is in. */
 export function placedKey(list: number | undefined) {
 	return [...departmentsKey(list), 'tasks'] as const
@@ -65,6 +68,14 @@ export function isTaskDepartment(query: Pick<Query, 'queryKey'>): boolean {
 /** The key of the open tasks due in a week, in a time zone. */
 export function weekKey(week: string, zone: string) {
 	return [...TASKS, 'week', week, zone] as const
+}
+
+/** The key of the open tasks without a date. */
+export const UNDATED = [...TASKS, 'undated'] as const
+
+/** Whether a key is of the tasks without a date. */
+export function isUndated(key: readonly unknown[]): boolean {
+	return key[0] === TASKS[0] && key[1] === UNDATED[1]
 }
 
 /** The key of the person's link to Google; everything read through it is held under it. */

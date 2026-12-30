@@ -30,6 +30,7 @@ import (
 	"code.vikunja.io/api/pkg/events"
 	"code.vikunja.io/api/pkg/migration"
 	"code.vikunja.io/api/pkg/models"
+	"code.vikunja.io/api/pkg/web"
 
 	"github.com/ThreeDotsLabs/watermill/message"
 	"src.techknowlogick.com/xormigrate"
@@ -224,6 +225,18 @@ func List(s *xorm.Session, projectID int64) ([]*Department, error) {
 	list := []*Department{}
 	err := s.Where("project_id = ?", projectID).Asc("position", "id").Find(&list)
 	return list, err
+}
+
+// Stores returns the ids of the projects that have departments and that a
+// can read, in the order of their ids.
+func Stores(s *xorm.Session, a web.Auth) ([]int64, error) {
+	readable, err := models.CriaReadableProjectsCond(s, a, "project_id")
+	if err != nil {
+		return nil, err
+	}
+	stores := []int64{}
+	err = s.Table((&Department{}).TableName()).Where(readable).Distinct("project_id").Asc("project_id").Find(&stores)
+	return stores, err
 }
 
 // Get returns one department of a project.

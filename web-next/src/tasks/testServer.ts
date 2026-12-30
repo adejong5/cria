@@ -251,9 +251,9 @@ export function taskList(id: number, title: string, may = 2): StoredList {
 }
 
 /** The parts of the filter language that the app uses. */
-function passes(task: StoredTask, filter: string): boolean {
+function passes(task: StoredTask, filter: string, nulls = false): boolean {
 	return filter.split('&&').map(part => part.trim()).filter(Boolean).every(part => {
-		const [, field, how, value] = /^(\w+)\s*(=|<|>=|in)\s*'?([^']*)'?$/.exec(part) ?? []
+		const [, field, how, value] = /^(\w+)\s*(=|<|>=|not in|in)\s*'?([^']*)'?$/.exec(part) ?? []
 		if (field === 'done') {
 			return Boolean(task.done) === (value === 'true')
 		}
@@ -262,19 +262,23 @@ function passes(task: StoredTask, filter: string): boolean {
 			return (task.labels ?? []).some(label => among.includes(String(label.id)))
 		}
 		if (field === 'assignees' && how === 'in') {
-			return (task.assignees ?? []).some(person => among.includes(person.username))
+			// As the server does: a task of nobody is found too when those without are asked for.
+			return (nulls && !task.assignees?.length) || (task.assignees ?? []).some(person => among.includes(person.username))
 		}
 		if (field === 'priority' && value) {
 			const priority = task.priority ?? 0
 			return how === 'in' ? among.includes(String(priority)) : how === '>=' ? priority >= Number(value) : how === '=' && priority === Number(value)
 		}
+		if (field === 'project' && how === 'not in') {
+			return !among.includes(String(task.project_id))
+		}
 		if (field === 'project' && how === '=') {
 			return task.project_id === Number(value)
 		}
 		if (field === 'due_date' && value) {
-			// As the server does: a task without a date is in no range of dates.
+			// As the server does: a task without a date is in no range of dates, unless those are asked for too.
 			if (!task.due_date || task.due_date === NO_DATE) {
-				return false
+				return nulls
 			}
 			const due = Date.parse(task.due_date)
 			return how === '<' ? due < Date.parse(value) : due >= Date.parse(value)
@@ -352,7 +356,7 @@ export function server(world: World) {
 		const sortBy = url.searchParams.getAll('sort_by')
 		const orderBy = url.searchParams.getAll('order_by')
 		const found = from
-			.filter(task => passes(task, url.searchParams.get('filter') ?? ''))
+			.filter(task => passes(task, url.searchParams.get('filter') ?? '', url.searchParams.get('filter_include_nulls') === 'true'))
 			.sort((a, b) => {
 				for (const [index, field] of sortBy.entries()) {
 					const by = compare(a, b, field) * (orderBy[index] === 'desc' ? -1 : 1)
@@ -476,6 +480,9 @@ export function server(world: World) {
 		if (get && path === '/projects') {
 			// As the server does: the saved filters are listed too, each under an id below -1.
 			return json({items: [...world.lists, ...filters.map(each => ({id: -each.id - 1, title: each.title, max_permission: 2, views: each.noView ? [] : [{id: each.id + 500, view_kind: 'list'}]}))], page: 1, total_pages: 1})
+		}
+		if (get && path === '/stores') {
+			return json({project_ids: [...new Set((world.departments ?? []).map(each => each.project_id))]})
 		}
 		if (parts[0] === 'projects' && parts[2] === 'departments') {
 			const departments = (world.departments ??= [])

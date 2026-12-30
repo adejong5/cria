@@ -265,6 +265,22 @@ func TestCriaDepartments(t *testing.T) {
 		assert.Equal(t, []string{"Bakery", "Produce"}, list(t))
 	})
 
+	t.Run("which projects are stores", func(t *testing.T) {
+		// Project 1 has departments by now; project 3 is the owner's too and has none.
+		// Only who can read a project is told.
+		var got struct {
+			ProjectIDs []int64 `json:"project_ids"`
+		}
+		do(t, http.MethodGet, "/api/v2/stores", "", owner, http.StatusOK, &got)
+		assert.Contains(t, got.ProjectIDs, int64(1))
+		assert.NotContains(t, got.ProjectIDs, int64(3))
+		got.ProjectIDs = nil
+		do(t, http.MethodGet, "/api/v2/stores", "", stranger, http.StatusOK, &got)
+		assert.NotNil(t, got.ProjectIDs)
+		assert.NotContains(t, got.ProjectIDs, int64(1))
+		do(t, http.MethodGet, "/api/v2/stores", "", "", http.StatusUnauthorized, nil)
+	})
+
 	t.Run("someone who can only read the project", func(t *testing.T) {
 		const theirs = "/api/v2/projects/9/departments"
 		do(t, http.MethodGet, theirs, "", owner, http.StatusOK, nil)

@@ -5,7 +5,7 @@ import {WEEK_FRESH_FOR} from '@/calendar/week'
 import {changesTo} from '@/client/changes'
 import type {Task as ApiTask, JsonPatchOp, LabelWritable, PaginatedTask, Schedule, UserWritable} from '@/client/generated/types.gen'
 import {placeNew} from '@/client/queries/departments'
-import {eventKey, foundKey, isFound, isLabelled, isOne, labelledKey, oneKey, TASKS, weekKey} from '@/client/queries/keys'
+import {eventKey, foundKey, isFound, isLabelled, isOne, isUndated, labelledKey, oneKey, TASKS, UNDATED, weekKey} from '@/client/queries/keys'
 import {LABELS, makeLabel} from '@/client/queries/labels'
 import {settleBehind, taskChanged} from '@/client/queries/settling'
 import {inItsTurn, type Owed, settle} from '@/client/queries/turns'
@@ -241,6 +241,39 @@ export function useWeekTasks(week: MaybeRefOrGetter<Day>, zone: MaybeRefOrGetter
 }
 
 /**
+ * The open tasks without a date, in every list, the most urgent first and
+ * then the newest: a page at a time. The server's filter has no word for
+ * "none": it is asked for what is due before there was anything to do,
+ * and for what has no date with it. The same goes for the assignees: with
+ * `person`, a username, it is their tasks and those of nobody. The tasks
+ * of the lists in `without` are left out. All by the server, so that a page
+ * isn't filled with what isn't shown. As long as `without` is undefined,
+ * nothing is asked.
+ */
+export function useUndatedTasks(without: MaybeRefOrGetter<readonly number[] | undefined>, person: MaybeRefOrGetter<string | undefined>) {
+	settling(useQueryClient())
+	return useInfiniteQuery({
+		queryKey: computed(() => [...UNDATED, toValue(without) ?? [], toValue(person)] as const),
+		queryFn: async ({pageParam, queryKey: [, , lists, who]}) => pageOf((await tasksList({query: {
+			page: pageParam,
+			filter: [
+				OPEN,
+				'due_date < \'1971-01-01T00:00:00Z\'',
+				...(who ? [`assignees in ${who}`] : []),
+				...(lists.length ? [`project not in ${lists.join(',')}`] : []),
+			].join(' && '),
+			filter_include_nulls: true,
+			expand,
+			sort_by: ['priority', 'id'],
+			order_by: ['desc', 'desc'],
+		}})).data),
+		initialPageParam: 1,
+		getNextPageParam: nextPage,
+		enabled: computed(() => toValue(without) !== undefined),
+	})
+}
+
+/**
  * The tasks a saved filter finds: all of them, finished ones too where
  * the filter doesn't leave them out. Asked as the classic app asks, so
  * that both show the same tasks in the same order: of the filter's list
@@ -267,11 +300,15 @@ export function useFilterTasks(project: MaybeRefOrGetter<number | undefined>, vi
 	})
 }
 
+/** Among the fields goesBy is asked about: the task was just made, and has no date. */
+const NEW = 'new'
+
 /**
  * Whether a screen that shows now lists tasks by one of these fields,
  * besides a task's list, its dates and whether it is done: a saved
  * filter (which can go by any field), a label's tasks (by their labels),
- * or a list that is narrowed to one of them. Only
+ * the tasks without a date (by their priority, whose they are, and that
+ * one is NEW), or a list that is narrowed to one of them. Only
  * what shows counts: what is merely kept from an earlier screen is asked
  * for again when it is looked at next.
  */
@@ -279,6 +316,7 @@ export function goesBy(queries: QueryClient, fields: readonly string[]): boolean
 	const any = (among: readonly string[]) => among.some(field => fields.includes(field))
 	return queries.getQueryCache().findAll({queryKey: TASKS, type: 'active'}).some(({queryKey: key}) =>
 		isFound(key)
+		|| (isUndated(key) && any([NEW, 'priority', 'assignees']))
 		|| (isLabelled(key) && any(['labels']))
 		|| key.some(part => isNarrowed(part) && any(part.by)))
 }
@@ -637,7 +675,7 @@ export function useAddTask() {
 			}
 			// A task with a date is on Today or the calendar too. And it is added from any screen: one
 			// that shows now may list it by what it was given (a label's tasks, a saved filter).
-			const given = [...(labels?.length ? ['labels'] : []), ...(people?.length ? ['assignees'] : []), ...(priority ? ['priority'] : [])]
+			const given = [NEW, ...(labels?.length ? ['labels'] : []), ...(people?.length ? ['assignees'] : []), ...(priority ? ['priority'] : [])]
 			ended(queries, due || goesBy(queries, given) ? TASKS : ofList(list))
 		},
 	})

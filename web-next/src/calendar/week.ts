@@ -19,6 +19,8 @@ export interface Entry {
 	location?: string
 	/** The task it is, or was made for. */
 	task?: number
+	/** It can be dragged to another time. */
+	movable?: boolean
 	/** Where it is at Google, for one that is no task's. */
 	link?: string
 }
