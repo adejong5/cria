@@ -78,8 +78,9 @@ type project struct {
 	IsArchived bool   `json:"is_archived"`
 	IsFavorite bool   `json:"is_favorite"`
 
-	// cria: what Todoist's answers call "shared".
+	// cria: what Todoist's answers call "shared", and whether it is the account's inbox.
 	CriaIsShared bool `json:"is_shared"`
+	CriaInbox    bool `json:"inbox_project"`
 }
 
 type dueDate struct {
@@ -907,7 +908,8 @@ func (m *Migration) Migrate(u *user.User) (err error) {
 	log.Debugf("[Todoist Migration] Start inserting data for user %d", u.ID)
 
 	// cria: with Cria's part in the same transaction: shared projects are shared, and their tasks assigned.
-	err = migration.CriaInsertFromStructure(fullVikunjaHierachie, u, spool, syncResponse.criaAfter(u))
+	// And without upstream's project above the others: each is where it was in Todoist.
+	err = migration.CriaInsertFromStructure(syncResponse.criaTopLevel(fullVikunjaHierachie), u, spool, syncResponse.criaAfter(u))
 	if err != nil {
 		return
 	}

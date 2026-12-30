@@ -24,6 +24,7 @@ import (
 
 	"code.vikunja.io/api/pkg/config"
 	"code.vikunja.io/api/pkg/cria/criatest"
+	"code.vikunja.io/api/pkg/cria/departments"
 	"code.vikunja.io/api/pkg/cria/imported"
 	"code.vikunja.io/api/pkg/db"
 	"code.vikunja.io/api/pkg/events"
@@ -82,11 +83,10 @@ func household() (*imported.Import, []*models.ProjectWithTasksAndBuckets) {
 // import's transaction.
 func run(t *testing.T, plan *imported.Import, created []*models.ProjectWithTasksAndBuckets, importer int64) imported.Result {
 	t.Helper()
-	var res imported.Result
-	require.NoError(t, migration.CriaInsertFromStructure(created, &user.User{ID: importer}, nil, func(s *xorm.Session) (err error) {
-		res, err = plan.Finish(s, importer)
-		return err
-	}))
+	// These tests import an account as often as they like: TestAccountOnce is about that.
+	plan.Again = true
+	res, err := finish(plan, created, importer)
+	require.NoError(t, err)
 	return res
 }
 
@@ -112,10 +112,8 @@ func here(t *testing.T, source string, importer int64, me string, ids ...string)
 // refused is an import whose shared part finds things changed.
 func refused(t *testing.T, plan *imported.Import, importer int64) {
 	t.Helper()
-	err := migration.CriaInsertFromStructure(nil, &user.User{ID: importer}, nil, func(s *xorm.Session) error {
-		_, err := plan.Finish(s, importer)
-		return err
-	})
+	plan.Again = true
+	_, err := finish(plan, nil, importer)
 	require.ErrorIs(t, err, imported.ErrChanged)
 }
 
@@ -1172,5 +1170,209 @@ func TestSecondImportCreates(t *testing.T) {
 		res := add(t, plan)
 		assert.Equal(t, imported.Result{Shares: 1, LeftOut: len(plan.Here[0].Tasks)}, res)
 		assert.Equal(t, int64(3), inList(t, list.Local.ID))
+	})
+}
+
+// finish runs a plan as it is, in an import that creates those projects.
+func finish(plan *imported.Import, created []*models.ProjectWithTasksAndBuckets, importer int64) (res imported.Result, err error) {
+	err = migration.CriaInsertFromStructure(created, &user.User{ID: importer}, nil, func(s *xorm.Session) (err error) {
+		res, err = plan.Finish(s, importer)
+		return err
+	})
+	return res, err
+}
+
+func TestAccountOnce(t *testing.T) {
+	lists := func(t *testing.T, title string) int64 {
+		t.Helper()
+		s := db.NewReadSession()
+		defer s.Close()
+		n, err := s.Where("title = ?", title).Count(&models.Project{})
+		require.NoError(t, err)
+		return n
+	}
+	own := func() (*imported.Import, []*models.ProjectWithTasksAndBuckets) {
+		return &imported.Import{Source: "service", Me: "a"}, []*models.ProjectWithTasksAndBuckets{{Project: models.Project{Title: "Mine alone"}}}
+	}
+
+	setup(t)
+	plan, created := own()
+	_, err := finish(plan, created, first)
+	require.NoError(t, err)
+	r := db.NewReadSession()
+	brought, err := imported.AccountBrought(r, "service", "a")
+	require.NoError(t, err)
+	assert.True(t, brought)
+	other, err := imported.AccountBrought(r, "service", "b")
+	r.Close()
+	require.NoError(t, err)
+	assert.False(t, other)
+
+	// The same account again, by the same person or another: nothing of it is saved.
+	for _, importer := range []int64{first, second} {
+		plan, created = own()
+		_, err = finish(plan, created, importer)
+		require.ErrorIs(t, err, imported.ErrAgain)
+	}
+	assert.Equal(t, int64(1), lists(t, "Mine alone"))
+
+	// Another account, and one that names nobody, come.
+	for _, me := range []string{"b", ""} {
+		plan, created = own()
+		plan.Me = me
+		_, err = finish(plan, created, second)
+		require.NoError(t, err)
+	}
+	assert.Equal(t, int64(3), lists(t, "Mine alone"))
+
+	// Where the server allows it, it comes again.
+	plan, created = own()
+	plan.Again = true
+	_, err = finish(plan, created, first)
+	require.NoError(t, err)
+	assert.Equal(t, int64(4), lists(t, "Mine alone"))
+
+	// That it was imported is forgotten with the person who imported it.
+	s := db.NewSession()
+	defer s.Close()
+	deleted, err := user.GetUserByID(s, first)
+	require.NoError(t, err)
+	require.NoError(t, models.DeleteUser(s, deleted))
+	require.NoError(t, s.Commit())
+	brought, err = imported.AccountBrought(s, "service", "a")
+	require.NoError(t, err)
+	assert.False(t, brought)
+	kept, err := s.Where("kind = ? AND foreign_id = ?", "account", "a").Count(&imported.Origin{})
+	require.NoError(t, err)
+	assert.Zero(t, kept, "no record of the account is kept")
+	plan, created = own()
+	_, err = finish(plan, created, second)
+	require.NoError(t, err)
+}
+
+func TestInbox(t *testing.T) {
+	// The person's inbox: their default list.
+	inboxOf := func(t *testing.T, userID int64) int64 {
+		t.Helper()
+		s := db.NewReadSession()
+		defer s.Close()
+		u, err := user.GetUserByID(s, userID)
+		require.NoError(t, err)
+		return u.DefaultProjectID
+	}
+	// A new list of the person's own, made their inbox.
+	fresh := func(t *testing.T, userID int64) int64 {
+		t.Helper()
+		s := db.NewSession()
+		defer s.Close()
+		project := &models.Project{Title: "Inbox"}
+		require.NoError(t, project.Create(s, &user.User{ID: userID}))
+		_, err := s.ID(userID).Cols("default_project_id").Update(&user.User{DefaultProjectID: project.ID})
+		require.NoError(t, err)
+		require.NoError(t, s.Commit())
+		return project.ID
+	}
+	live := func(t *testing.T, projectID int64) bool {
+		t.Helper()
+		s := db.NewReadSession()
+		defer s.Close()
+		_, err := models.GetProjectSimpleByID(s, projectID)
+		if models.IsErrProjectDoesNotExist(err) {
+			return false
+		}
+		require.NoError(t, err)
+		return true
+	}
+	bring := func(t *testing.T) (imported.Result, int64) {
+		t.Helper()
+		list := &models.ProjectWithTasksAndBuckets{
+			Project: models.Project{Title: "Inbox"},
+			Tasks:   []*models.TaskWithComments{{Task: models.Task{Title: "From the old inbox"}}},
+		}
+		res, err := finish(&imported.Import{Source: "service", Me: "a", Inbox: &list.Project}, []*models.ProjectWithTasksAndBuckets{list}, first)
+		require.NoError(t, err)
+		return res, list.ID
+	}
+
+	t.Run("takes the place of an empty inbox, which goes to the trash", func(t *testing.T) {
+		setup(t)
+		old := fresh(t, first)
+		res, brought := bring(t)
+		assert.True(t, res.Inbox)
+		assert.Equal(t, brought, inboxOf(t, first))
+		assert.False(t, live(t, old))
+	})
+
+	t.Run("is the inbox of someone who has none", func(t *testing.T) {
+		setup(t)
+		s := db.NewSession()
+		_, err := s.ID(first).Cols("default_project_id").Update(&user.User{})
+		require.NoError(t, err)
+		require.NoError(t, s.Commit())
+		s.Close()
+		res, brought := bring(t)
+		assert.True(t, res.Inbox)
+		assert.Equal(t, brought, inboxOf(t, first))
+	})
+
+	for name, use := range map[string]func(t *testing.T, s *xorm.Session, inbox int64){
+		"a task": func(t *testing.T, s *xorm.Session, inbox int64) {
+			require.NoError(t, (&models.Task{Title: "Kept", ProjectID: inbox}).Create(s, &user.User{ID: first}))
+		},
+		"a task in the trash": func(t *testing.T, s *xorm.Session, inbox int64) {
+			task := &models.Task{Title: "Kept", ProjectID: inbox}
+			require.NoError(t, task.Create(s, &user.User{ID: first}))
+			require.NoError(t, task.Delete(s, &user.User{ID: first}))
+		},
+		"a list under it": func(t *testing.T, s *xorm.Session, inbox int64) {
+			require.NoError(t, (&models.Project{Title: "Under", ParentProjectID: &inbox}).Create(s, &user.User{ID: first}))
+		},
+		"a share": func(t *testing.T, s *xorm.Session, inbox int64) {
+			_, err := s.Insert(&models.ProjectUser{ProjectID: inbox, UserID: second, Permission: models.PermissionRead})
+			require.NoError(t, err)
+		},
+		"a share by link": func(t *testing.T, s *xorm.Session, inbox int64) {
+			_, err := s.Insert(&models.LinkSharing{ProjectID: inbox, Hash: "inbox-by-link", Permission: models.PermissionRead, SharedByID: first})
+			require.NoError(t, err)
+		},
+		"a store's departments": func(t *testing.T, s *xorm.Session, inbox int64) {
+			_, err := departments.Create(s, inbox, "Dairy")
+			require.NoError(t, err)
+		},
+		"a webhook": func(t *testing.T, s *xorm.Session, inbox int64) {
+			_, err := s.Insert(&models.Webhook{ProjectID: inbox, TargetURL: "https://example.com/hook", Events: []string{"task.created"}, CreatedByID: first})
+			require.NoError(t, err)
+		},
+		"being archived": func(t *testing.T, s *xorm.Session, inbox int64) {
+			_, err := s.ID(inbox).Cols("is_archived").Update(&models.Project{IsArchived: true})
+			require.NoError(t, err)
+		},
+	} {
+		t.Run("leaves an inbox with "+name+" as it is, and is a list beside it", func(t *testing.T) {
+			setup(t)
+			old := fresh(t, first)
+			s := db.NewSession()
+			use(t, s, old)
+			require.NoError(t, s.Commit())
+			s.Close()
+			res, brought := bring(t)
+			assert.False(t, res.Inbox)
+			assert.Equal(t, old, inboxOf(t, first))
+			assert.True(t, live(t, old))
+			assert.True(t, live(t, brought))
+		})
+	}
+
+	t.Run("leaves an inbox that is someone else's list", func(t *testing.T) {
+		setup(t)
+		old := fresh(t, second)
+		s := db.NewSession()
+		_, err := s.ID(first).Cols("default_project_id").Update(&user.User{DefaultProjectID: old})
+		require.NoError(t, err)
+		require.NoError(t, s.Commit())
+		s.Close()
+		res, _ := bring(t)
+		assert.False(t, res.Inbox)
+		assert.Equal(t, old, inboxOf(t, first))
 	})
 }

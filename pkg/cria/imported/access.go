@@ -22,7 +22,11 @@ import (
 	"strings"
 	"time"
 
+	"code.vikunja.io/api/pkg/cria"
+	"code.vikunja.io/api/pkg/db"
+	"code.vikunja.io/api/pkg/log"
 	"code.vikunja.io/api/pkg/models"
+	"code.vikunja.io/api/pkg/user"
 
 	"xorm.io/builder"
 	"xorm.io/xorm"
@@ -40,6 +44,150 @@ const LetInFor = 30 * 24 * time.Hour
 // saved, from what it saw when it started: someone else's import, or a
 // change of sharing, came between. Nothing of it is saved.
 var ErrChanged = errors.New("a shared list changed while it was imported: nothing was imported, import again")
+
+// ErrAtOnce is what the later of two imports of one account that ran at
+// the same time ends with, where the account may be imported again.
+// Nothing of it is saved.
+var ErrAtOnce = errors.New("another import of this account ran at the same time: nothing was imported, import again")
+
+// ErrAgain is what an import ends with when the account it reads was
+// imported before: its lists would all come a second time. Nothing of it
+// is saved. An importer adds what allows it again for its service.
+var ErrAgain = errors.New("this account was imported before: nothing was imported")
+
+// AccountBrought tells whether an account of a service was imported
+// before, by a person who is still here (the record goes with the
+// person): me is what the service calls the person.
+func AccountBrought(s *xorm.Session, source, me string) (bool, error) {
+	return s.Where(builder.Eq{"source": source, "kind": kindAccount, "foreign_id": me}).Exist(&Origin{})
+}
+
+// account remembers that the account was imported, in the import's
+// transaction, and ends the import with ErrAgain where it was before and
+// that is not allowed. Of two imports of one account at once, the second
+// fails on the record of the first.
+func (i *Import) account(s *xorm.Session, importerID int64) error {
+	if i.Me == "" {
+		return nil
+	}
+	if i.Again {
+		// In place of the record of the import before.
+		record := builder.Eq{"source": i.Source, "kind": kindAccount, "foreign_id": i.Me}
+		if _, err := s.Where(record).Delete(&Origin{}); err != nil {
+			return fmt.Errorf("recording that the account was imported: %w", err)
+		}
+	} else {
+		brought, err := AccountBrought(s, i.Source, i.Me)
+		if err != nil {
+			return fmt.Errorf("looking up whether the account was imported before: %w", err)
+		}
+		if brought {
+			return ErrAgain
+		}
+	}
+	if _, err := s.Insert(&Origin{Source: i.Source, Kind: kindAccount, ForeignID: i.Me, UserID: importerID}); err != nil {
+		if db.IsUniqueConstraintError(err, "cria_import_origins") {
+			// Another import of the account, at the same time, was first.
+			// Where a second one is allowed, the next try is it.
+			if i.Again {
+				return ErrAtOnce
+			}
+			return ErrAgain
+		}
+		return fmt.Errorf("recording that the account was imported: %w", err)
+	}
+	return nil
+}
+
+// takeInbox makes the project the import created for the account's inbox
+// the person's inbox here, in place of the one they have, which is
+// deleted (to the trash, like any list). Only an inbox nothing would be
+// lost with is replaced: the person's own, not archived, with no task in
+// it (none in the trash either), no list under it, no webhook on it,
+// nothing of Cria's own set up for it (a store's departments) and shared
+// with nobody.
+// Any other stays the inbox, and the imported one is a list like the
+// others, called what the service calls it. A person who has no inbox
+// gets the imported one.
+func (i *Import) takeInbox(s *xorm.Session, importerID int64, res *Result) error {
+	if i.Inbox == nil || i.Inbox.ID == 0 {
+		return nil
+	}
+	importer, err := user.GetUserByID(s, importerID)
+	if err != nil {
+		return fmt.Errorf("reading who imports, for their inbox: %w", err)
+	}
+	if old := importer.DefaultProjectID; old != 0 && old != i.Inbox.ID {
+		project, err := models.GetProjectSimpleByID(s, old)
+		switch {
+		case models.IsErrProjectDoesNotExist(err):
+			// Gone: the person has no inbox.
+		case err != nil:
+			return fmt.Errorf("reading the inbox %d the person has: %w", old, err)
+		default:
+			spare, err := spareInbox(s, project, importerID)
+			if err != nil {
+				return fmt.Errorf("looking whether the inbox %d is empty: %w", old, err)
+			}
+			if !spare {
+				return nil
+			}
+			if err := project.Delete(s, importer); err != nil {
+				return fmt.Errorf("deleting the empty inbox %d: %w", old, err)
+			}
+		}
+	}
+	if _, err := s.ID(importerID).Cols("default_project_id").Update(&user.User{DefaultProjectID: i.Inbox.ID}); err != nil {
+		return fmt.Errorf("making project %d the person's inbox: %w", i.Inbox.ID, err)
+	}
+	res.Inbox = true
+	log.Infof("[Cria import] %s, user %d: the imported inbox, project %d, is their inbox now", i.Source, importerID, i.Inbox.ID)
+	return nil
+}
+
+// spareInbox tells whether nothing is lost with a person's inbox: see takeInbox.
+func spareInbox(s *xorm.Session, project *models.Project, ownerID int64) (bool, error) {
+	if project.OwnerID != ownerID || project.IsArchived {
+		return false, nil
+	}
+	// Nobody adds a task to it between this look and its deletion: one who
+	// creates a task takes the same lock.
+	if err := models.CriaLockProject(s, project.ID); err != nil {
+		return false, err
+	}
+	for _, in := range []struct {
+		of     any
+		column string
+		// Read with a lock: on MySQL any other read sees the tables as
+		// they were when the import's transaction began, and would miss
+		// what came since. Where the column has an index: a read that
+		// locks rows of a table without one would hold all of that table
+		// until the import ends. A share by link that came during the
+		// import is the one thing MySQL may miss.
+		locked bool
+	}{
+		// Each by upstream's own model, and whatever the model leaves out
+		// by itself is read too: a task in the trash counts.
+		{&models.Task{}, "project_id", true},
+		{&models.Project{}, "parent_project_id", true},
+		{&models.ProjectUser{}, "project_id", true},
+		{&models.TeamProject{}, "project_id", true},
+		{&models.LinkSharing{}, "project_id", false},
+		{&models.Webhook{}, "project_id", true},
+	} {
+		var ids []int64
+		q := s.Table(in.of).Unscoped().Where(builder.Eq{in.column: project.ID}).Cols("id").Limit(1)
+		if in.locked {
+			q = cria.Locking(q)
+		}
+		if err := q.Find(&ids); err != nil || len(ids) > 0 {
+			return false, err
+		}
+	}
+	// And what Cria's own packages keep for a project: a store's departments.
+	holds, err := models.CriaProjectHolds(s, project.ID)
+	return !holds, err
+}
 
 // SharedProjectsFor tells, of a service's shared projects, which are here already for
 // the person who imports: its id there to the project's id here. Those are

@@ -23,6 +23,7 @@ import (
 	"strings"
 	"time"
 
+	"code.vikunja.io/api/pkg/config"
 	"code.vikunja.io/api/pkg/cria/imported"
 	"code.vikunja.io/api/pkg/cria/schedule"
 	"code.vikunja.io/api/pkg/db"
@@ -113,6 +114,10 @@ type criaImport struct {
 	// The shared projects that are here already, by Todoist's id. A task
 	// of one that upstream still converts is one no import brought.
 	here map[string]*imported.Project
+	// Every project upstream converts, by Todoist's id, and in the order
+	// it converts them: for where each goes (cria_top.go).
+	lists map[string]*models.ProjectWithTasksAndBuckets
+	order []*project
 	// Of those, the ones that are archived here. An archived project takes
 	// no writing: the tasks of it that no import brought go to a project
 	// of the person's own, archived too, which upstream creates like any
@@ -139,6 +144,65 @@ var criaProjectsHere = func(todoistIDs []string, u *user.User, me string) (here 
 	s := db.NewReadSession()
 	defer s.Close()
 	return imported.SharedProjectsFor(s, criaSource, todoistIDs, u.ID, me)
+}
+
+// criaKeyAgain is the setting that lets a Todoist account that was
+// imported before be imported again. Without upstream's project above
+// them, the lists of an import are among the person's others: a second
+// import of the same account would bring every one of them again, with
+// no one list to delete to be rid of them.
+const criaKeyAgain = config.Key("cria.todoist.again")
+
+// criaAccountBrought tells whether that Todoist account was imported
+// before. A variable so that a test can answer without a database.
+var criaAccountBrought = func(todoistUser string) (bool, error) {
+	s := db.NewReadSession()
+	defer s.Close()
+	return imported.AccountBrought(s, criaSource, todoistUser)
+}
+
+// criaProjectsOnce leaves one of each project in what is converted: the
+// first, where Todoist names one twice. Upstream's conversion creates a
+// project for each time, and gives the tasks, sections and whatever else
+// goes by the project's id to the last; what Cria knows of a project (its
+// place, that it is the inbox, who it is shared with) would be of another
+// one than has the tasks.
+func (s *sync) criaProjectsOnce() {
+	seen := make(map[string]bool, len(s.Projects))
+	s.Projects = criaKeep(s.Projects, func(p *project) bool {
+		again := seen[p.ID]
+		seen[p.ID] = true
+		return !again
+	})
+}
+
+// criaOnce ends the import of an account that was imported before, unless
+// the server allows it again. It runs as soon as Todoist said whose
+// account it is, before anything more is asked of it: reading an
+// account's completed tasks takes many requests, and the imports of
+// other people wait meanwhile. The saving asks once more, when the import
+// has its turn (imported.Import.Finish).
+func (s *sync) criaOnce() error {
+	if s.User == nil || s.User.ID == "" || criaKeyAgain.GetBool() {
+		return nil
+	}
+	brought, err := criaAccountBrought(s.User.ID)
+	if err != nil {
+		return fmt.Errorf("looking up whether the account was imported before: %w", err)
+	}
+	if brought {
+		return criaSayAgain(imported.ErrAgain)
+	}
+	return nil
+}
+
+// criaSayAgain adds to the error of an account imported before what
+// allows it again here: the person reads it as why their import failed.
+func criaSayAgain(err error) error {
+	if errors.Is(err, imported.ErrAgain) {
+		return fmt.Errorf("%w (the server's setting %s allows it again)", err, criaKeyAgain)
+	}
+	return err
 }
 
 // criaTasksBrought tells which of Todoist's tasks an earlier import
@@ -183,7 +247,10 @@ func (s *sync) criaBefore(u *user.User, headers map[string]string, count *int64)
 		zones:   schedule.Zones{},
 		all:     map[string]*models.TaskWithComments{},
 		names:   map[string]string{},
+		lists:   map[string]*models.ProjectWithTasksAndBuckets{},
 	}
+	c.plan.Again = criaKeyAgain.GetBool()
+	s.criaProjectsOnce()
 	for _, person := range s.Collaborators {
 		if person != nil && person.ID != "" {
 			c.names[person.ID] = strings.TrimSpace(person.FullName)
@@ -220,8 +287,7 @@ func (s *sync) criaBefore(u *user.User, headers map[string]string, count *int64)
 		// "is_shared". Whichever it is, and should it be neither one day: a
 		// project that two people are in is shared.
 		p.Shared = p.Shared || p.CriaIsShared || len(c.members[p.ID]) > 1
-		// Once, also when Todoist lists it twice.
-		if p.Shared && !p.IsDeleted && !slices.Contains(shared, p.ID) {
+		if p.Shared && !p.IsDeleted {
 			shared = append(shared, p.ID)
 		}
 	}
@@ -482,11 +548,17 @@ func (s *sync) criaNameLabels() {
 
 // project runs for each project upstream converts.
 func (c *criaImport) project(p *project, into *models.ProjectWithTasksAndBuckets) {
-	if c == nil || !p.Shared || p.IsDeleted || c.apart[p.ID] {
+	if c == nil {
 		return
 	}
-	// Named twice by the service: the first one counts, and has the tasks.
-	if _, twice := c.created[p.ID]; twice {
+	// Each comes once: criaProjectsOnce saw to that.
+	c.lists[p.ID] = into
+	c.order = append(c.order, p)
+	// The account's inbox becomes the person's inbox here (imported.Import.Inbox).
+	if p.CriaInbox && !p.Shared && !p.IsDeleted && !p.IsArchived && c.plan.Inbox == nil {
+		c.plan.Inbox = &into.Project
+	}
+	if !p.Shared || p.IsDeleted || c.apart[p.ID] {
 		return
 	}
 	created := &imported.Project{ID: p.ID, Members: c.members[p.ID], Local: &into.Project}
@@ -527,6 +599,6 @@ func (s *sync) criaAfter(u *user.User) func(tx *xorm.Session) error {
 		log.Infof("[Cria import] %s, user %d: read %d completed tasks, passed over %d that an earlier import brought to shared projects that are here and has %d tasks for those projects that none seems to have brought, %d shared projects, %d tasks due at a time, %d repeat rules and %d repeats it has no rule for, %d reminders and %d it has nothing for",
 			criaSource, u.ID, s.completed, counts.unasked, counts.created, counts.shared, counts.timed, counts.rules, counts.unread, counts.reminders, counts.lost)
 		_, err := s.cria.plan.Finish(tx, u.ID)
-		return err
+		return criaSayAgain(err)
 	}
 }

@@ -109,6 +109,10 @@ type criaCompletedPage struct {
 // it is known which shared projects are here, whose tasks are not asked
 // for.
 func (s *sync) criaCompleted(headers map[string]string, count *int64) (read bool, err error) {
+	// First of all, with the first answer in hand: not an account that was imported before.
+	if err := s.criaOnce(); err != nil {
+		return false, err
+	}
 	s.fromLists = map[string]bool{}
 	have := make(map[string]bool, len(s.Items))
 	for _, i := range s.Items {

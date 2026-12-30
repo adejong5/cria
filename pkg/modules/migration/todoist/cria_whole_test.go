@@ -25,6 +25,7 @@ import (
 	"testing"
 	"time"
 
+	"code.vikunja.io/api/pkg/cria/imported"
 	"code.vikunja.io/api/pkg/db"
 	"code.vikunja.io/api/pkg/events"
 	"code.vikunja.io/api/pkg/files"
@@ -177,8 +178,13 @@ func criaServe(t *testing.T, accounts map[string]*criaAccount, sharedIDs []strin
 					states = append(states, map[string]any{"project_id": id, "user_id": person, "state": "active"})
 				}
 			}
+			// A list under the account's own one, told before it and placed after another of its kind.
+			projects = append(projects, map[string]any{"id": "under-" + account.id, "name": "Under the own of " + account.id, "parent_id": account.own[0], "child_order": 2})
+			// One of the account's own under a shared one: in Todoist that shares nothing of it.
+			projects = append(projects, map[string]any{"id": "below-" + account.id, "name": "Under a shared one, of " + account.id, "parent_id": sharedIDs[0], "child_order": 1})
 			for _, id := range account.own {
-				projects = append(projects, map[string]any{"id": id, "name": "Own of " + account.id})
+				// The account's inbox.
+				projects = append(projects, map[string]any{"id": id, "name": "Own of " + account.id, "inbox_project": true, "child_order": 9})
 			}
 			write(w, map[string]any{
 				"user":                map[string]any{"id": account.id, "joined_at": time.Now().Add(-800 * 24 * time.Hour).UTC().Format(time.RFC3339), "tz_info": map[string]string{"timezone": "America/Chicago"}},
@@ -262,6 +268,23 @@ func TestCriaWholeImport(t *testing.T) {
 		require.NoError(t, err)
 		return n
 	}
+	// User 2 gets an empty inbox of their own, as someone new has. User 1 gets one with a task in it.
+	inboxBefore, spare := map[int64]int64{}, map[int64]bool{2: true}
+	func() {
+		s := db.NewSession()
+		defer s.Close()
+		inbox := &models.Project{Title: "Inbox"}
+		require.NoError(t, inbox.Create(s, &user.User{ID: 2}))
+		_, err := s.ID(2).Cols("default_project_id").Update(&user.User{DefaultProjectID: inbox.ID})
+		require.NoError(t, err)
+		used := &models.Project{Title: "Inbox"}
+		require.NoError(t, used.Create(s, &user.User{ID: 1}))
+		require.NoError(t, (&models.Task{Title: "Was here before", ProjectID: used.ID}).Create(s, &user.User{ID: 1}))
+		_, err = s.ID(1).Cols("default_project_id").Update(&user.User{DefaultProjectID: used.ID})
+		require.NoError(t, err)
+		inboxBefore[1], inboxBefore[2] = used.ID, inbox.ID
+		require.NoError(t, s.Commit())
+	}()
 	before := count(t, "1 = 1")
 
 	for n, person := range []int64{1, 2} {
@@ -316,6 +339,55 @@ func TestCriaWholeImport(t *testing.T) {
 			assert.Equal(t, int64(1), assigned, "assigned to the person it is for")
 		}
 	}
+	// No project of the import's own making is above the lists: each is
+	// where it was in Todoist, and the account's inbox is the person's.
+	above, err := s.Where("title = ?", "Migrated from todoist").Count(&models.Project{})
+	require.NoError(t, err)
+	assert.Zero(t, above)
+	top, err := s.Where("title LIKE ? AND parent_project_id <> 0", "Shared %").Count(&models.Project{})
+	require.NoError(t, err)
+	assert.Zero(t, top, "a shared list is at the top")
+	for _, person := range []int64{1, 2} {
+		id := "u" + strconv.FormatInt(person, 10)
+		own, under := &models.Project{}, &models.Project{}
+		has, err := s.Where("title = ?", "Own of "+id).Get(own)
+		require.NoError(t, err)
+		require.True(t, has)
+		has, err = s.Where("title = ?", "Under the own of "+id).Get(under)
+		require.NoError(t, err)
+		require.True(t, has)
+		assert.True(t, own.ParentProjectID == nil || *own.ParentProjectID == 0)
+		require.NotNil(t, under.ParentProjectID)
+		assert.Equal(t, own.ID, *under.ParentProjectID, "a list under another stays under it")
+		assert.Equal(t, person, own.OwnerID)
+		// What was under a shared list is at the top, and the other person is not let into it:
+		// under the shared list they would be, and the list could not be joined.
+		below := &models.Project{}
+		has, err = s.Where("title = ?", "Under a shared one, of "+id).Get(below)
+		require.NoError(t, err)
+		require.True(t, has)
+		assert.True(t, below.ParentProjectID == nil || *below.ParentProjectID == 0)
+		can, _, err := below.CanRead(s, &user.User{ID: 3 - person})
+		require.NoError(t, err)
+		assert.False(t, can, "one's own list is one's own")
+		was := inboxBefore[person]
+		importer, err := user.GetUserByID(s, person)
+		require.NoError(t, err)
+		if spare[person] {
+			assert.Equal(t, own.ID, importer.DefaultProjectID, "the account's inbox is the person's inbox")
+		} else {
+			assert.Equal(t, was, importer.DefaultProjectID, "an inbox with something in it stays")
+		}
+	}
+	// The same account a second time: nothing comes.
+	// And nothing more is asked of Todoist than whose account it is.
+	tasks, asked := count(t, "1 = 1"), *requests
+	err = (&Migration{Code: "u1"}).Migrate(&user.User{ID: 1})
+	require.ErrorIs(t, err, imported.ErrAgain)
+	assert.Contains(t, err.Error(), "cria.todoist.again", "it says what allows it")
+	assert.Equal(t, tasks, count(t, "1 = 1"))
+	assert.LessOrEqual(t, *requests-asked, 2, "the token and the first answer")
+
 	shares, err := s.Where("user_id = ?", 2).Count(&models.ProjectUser{})
 	require.NoError(t, err)
 	assert.GreaterOrEqual(t, shares, int64(shared), "the second person was let into each")

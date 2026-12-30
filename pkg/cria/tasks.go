@@ -32,7 +32,7 @@ import (
 // run one after the other. It fails for a task that doesn't exist.
 func LockTask(s *xorm.Session, taskID int64) (*models.Task, error) {
 	task := &models.Task{}
-	has, err := locking(s.Where("id = ?", taskID)).Get(task)
+	has, err := Locking(s.Where("id = ?", taskID)).Get(task)
 	if err != nil {
 		return nil, err
 	}
@@ -46,7 +46,7 @@ func LockTask(s *xorm.Session, taskID int64) (*models.Task, error) {
 // changes to what hangs off one project (its departments) run one after the
 // other. It fails for a project that doesn't exist or is in the trash.
 func LockProject(s *xorm.Session, projectID int64) error {
-	has, err := locking(s.Where("id = ?", projectID)).Cols("id").Get(&models.Project{})
+	has, err := Locking(s.Where("id = ?", projectID)).Cols("id").Get(&models.Project{})
 	if err != nil {
 		return err
 	}
@@ -60,7 +60,7 @@ func LockProject(s *xorm.Session, projectID int64) error {
 // changes to what hangs off one user (their settings) run one after the
 // other. It fails for a user who doesn't exist.
 func LockUser(s *xorm.Session, userID int64) error {
-	has, err := locking(s.Where("id = ?", userID)).Cols("id").Get(&user.User{})
+	has, err := Locking(s.Where("id = ?", userID)).Cols("id").Get(&user.User{})
 	if err != nil {
 		return err
 	}
@@ -70,11 +70,11 @@ func LockUser(s *xorm.Session, userID int64) error {
 	return nil
 }
 
-// locking makes the query lock the rows it reads. As upstream's
+// Locking makes the query lock the rows it reads. As upstream's
 // lockingSession: xorm rejects FOR UPDATE on SQLite, which lets one
 // transaction write at a time anyway; use db.NewWriteSession there so that
 // the transaction takes its turn before it reads.
-func locking(q *xorm.Session) *xorm.Session {
+func Locking(q *xorm.Session) *xorm.Session {
 	if t := db.Type(); t == schemas.MYSQL || t == schemas.POSTGRES {
 		return q.ForUpdate()
 	}

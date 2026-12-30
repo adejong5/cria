@@ -50,6 +50,9 @@ const (
 	// project's id there, a slash and the person's.
 	// It is gone once it let them in.
 	kindMember = "member"
+	// An account of the service that was imported: ForeignID is what the
+	// service calls the person, and there is no project.
+	kindAccount = "account"
 )
 
 // Origin says what a project or a task was, where it was imported from.
@@ -89,8 +92,13 @@ func init() {
 		},
 	})
 	models.AddCriaUserDeleted(func(s *xorm.Session, userID int64) error {
-		// The rows stay: a shared project of a deleted user goes to someone
-		// else, and is still where it came from.
+		// That the person imported an account says something of them only,
+		// and is of no use without them: it goes with them.
+		if _, err := s.Where("user_id = ? AND kind = ?", userID, kindAccount).Delete(&Origin{}); err != nil {
+			return err
+		}
+		// The other rows stay: a shared project of a deleted user goes to
+		// someone else, and is still where it came from.
 		_, err := s.Where("user_id = ?", userID).Cols("user_id").Update(&Origin{})
 		return err
 	})
@@ -238,6 +246,12 @@ type Import struct {
 	New []*Project
 	// The shared projects that were here already, which it left alone.
 	Here []*Project
+	// The project this import created for the account's inbox, with its id
+	// once it is saved; nil when the account has none. It becomes the
+	// person's inbox here (takeInbox).
+	Inbox *models.Project
+	// Whether an account that was imported before may be imported again.
+	Again bool
 	// Of the tasks this import created, shared or not: when they are due,
 	// and their comments (dated.go).
 	Dated    []*Dated
@@ -263,6 +277,8 @@ type Result struct {
 	// Tasks the import created that got their schedule, and the comments
 	// it created.
 	Schedules, Comments int
+	// Whether the account's inbox became the person's inbox here.
+	Inbox bool
 }
 
 // Finish does Cria's part of an import, in the import's own transaction,
@@ -281,6 +297,12 @@ type Result struct {
 // another person's on theirs would be given that person's lists.
 func (i *Import) Finish(s *xorm.Session, importerID int64) (Result, error) {
 	var res Result
+	if err := i.account(s, importerID); err != nil {
+		return res, err
+	}
+	if err := i.takeInbox(s, importerID, &res); err != nil {
+		return res, fmt.Errorf("making the imported inbox the inbox of user %d: %w", importerID, err)
+	}
 	// An import nothing is shared in: nothing more to read or write.
 	if len(i.New) == 0 && len(i.Here) == 0 {
 		err := i.saveOwn(s, importerID, &res)

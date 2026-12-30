@@ -189,6 +189,28 @@ func criaTaskPurged(s *xorm.Session, taskID int64) error {
 	return nil
 }
 
+var criaProjectHolds []func(s *xorm.Session, projectID int64) (bool, error)
+
+// AddCriaProjectHolds registers a function that tells whether Cria has
+// rows of its own for a project that a person set up there, and that
+// would be lost with it. Call it only from an init() function.
+func AddCriaProjectHolds(f func(s *xorm.Session, projectID int64) (bool, error)) {
+	criaProjectHolds = append(criaProjectHolds, f)
+}
+
+// CriaProjectHolds tells whether any of Cria's packages has something of
+// its own for the project: one that looks empty by upstream's tables is
+// not, then.
+func CriaProjectHolds(s *xorm.Session, projectID int64) (bool, error) {
+	for _, f := range criaProjectHolds {
+		holds, err := f(s, projectID)
+		if err != nil || holds {
+			return holds, err
+		}
+	}
+	return false, nil
+}
+
 var criaProjectDuplicated []func(s *xorm.Session, oldProjectID, newProjectID int64, newTaskIDs map[int64]int64) error
 
 // AddCriaProjectDuplicated registers a function that runs, in the
@@ -714,4 +736,14 @@ func criaSubscribeImplicitly(s *xorm.Session, userID int64, taskIDs []int64) err
 // one place that says how many that is.
 func CriaChunks[T any](all []T) [][]T {
 	return slices.Collect(slices.Chunk(all, 500))
+}
+
+// CriaLockProject makes whoever creates, moves, trashes or restores a task
+// of the project wait until this transaction ends, and waits for one who
+// is at it now: upstream takes the same lock for each of those, on the
+// project's views (lockProjectViewsForPositionUpdate). For looking
+// whether a project has tasks and acting on the answer in one piece.
+func CriaLockProject(s *xorm.Session, projectID int64) error {
+	_, err := lockProjectViewsForPositionUpdate(s, projectID)
+	return err
 }

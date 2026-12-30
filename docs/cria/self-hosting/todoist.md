@@ -21,6 +21,12 @@ Whoever runs Cria needs to turn on the Todoist importer. Create an app in the [T
 2. Sign in to Todoist and allow access.
 3. Wait for the import to finish. Large accounts can take a few minutes.
 
+Your lists come where they were in Todoist: at the top, or under the list they were under there, in Todoist's order, after the lists you have. An archived project comes archived. A shared list is always at the top, and so is a list that was under a shared one: in Cria, whoever can see a list can see the lists under it, and Todoist shares each project by itself.
+
+Your Todoist Inbox becomes your inbox in Cria, with everything in it. The inbox you had is deleted if it was empty: no task in it, none of it in the trash, no list under it, no webhook or store departments on it, and not shared. If it has something in it, it stays your inbox, and Todoist's comes as a list called Inbox beside your other lists.
+
+An account is imported once. A second import of the same Todoist account, by you or by anyone else, ends without bringing anything, because every list would come a second time. To import it again all the same (after deleting what the first import brought, say), whoever runs Cria sets `cria.todoist.again` for that import. See [configuration](../config.md). Cria knows this of imports made with a version that has this rule: an account imported with an older version is not refused.
+
 ## What comes over
 
 <Status milestone="cutover" />
@@ -57,7 +63,7 @@ A few things to know:
 - Someone who can't be let in gets the project as a list of their own instead, with everything in it, not shared with anyone. That happens to someone who joined the project in Todoist after the first import, whose invitation there was still open, who comes after the 30 days, whom the list's owner has meanwhile given read-only access in Cria, or when the list has a list under it in Cria that Todoist doesn't share with them as well, or one in the trash: access to a list is access to all under it.
 - A task that an import brought, and that was moved to another list in Cria since or is in the trash, is not brought again by the next person's import. One that was deleted for good is: Cria no longer knows it was here.
 - A subtask that the next person's import adds is linked to its parent only if that import adds the parent too. A subtask from another project comes with the parent that import adds, into the parent's list.
-- Importing the same account twice still creates its private projects twice. Shared ones stay single.
+- A shared list comes at the top of the first person's lists, wherever it was in Todoist. The next person sees it among the lists shared with them. A list that was under a shared one comes at the top as well, with what was under it still under it.
 - An archived shared list is shared with the next person too, so that they see it in the archive. Nothing is added to it: an archived list takes no changes. The tasks of it that no import brought yet come as an archived list of the next person's own, with the same name, so that they are not lost.
 - Access that an import gave is given once. If the list's owner takes it away again, importing again doesn't bring it back.
 - If the shared part of an import fails, nothing of that import is saved, and it can be tried again. That is also what happens when two people import at the same moment: one of the imports fails, and works when tried again.
