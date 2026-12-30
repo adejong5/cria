@@ -1,6 +1,6 @@
-import {expect, test} from '@playwright/test'
+import {expect, type Locator, test} from '@playwright/test'
 import {criaTaskScheduleRead, projectTasksList, tasksRead} from '../src/client/generated'
-import {checkOff, days, fillSignIn, inboxOf, newPerson, newTask, saved, signIn} from './support'
+import {checkOff, days, fillSignIn, inboxOf, isPhone, newPerson, newTask, saved, signIn} from './support'
 
 test('a task typed into the add bar is understood, shown, and gone once checked off', async ({page}) => {
 	const {today} = days()
@@ -163,4 +163,92 @@ test('checking off a task far down a long list leaves the page where it is', asy
 	expect(await pageAt()).toEqual([0, 0])
 	// A row shorter, so at most a row further up.
 	expect(Math.abs(await main.evaluate(part => part.scrollTop) - before)).toBeLessThanOrEqual(Math.ceil(height))
+})
+
+test('the box that adds a task has the microphone in it, and the full width where there is little room', async ({page}) => {
+	// As on a server with a language model and speech-to-text: all the buttons there can be.
+	await page.route('**/api/v2/ai', route => route.fulfill({json: {ready: true, speech: true}}))
+	const person = await newPerson()
+	await signIn(page, person)
+
+	const form = page.locator('main form')
+	const field = form.getByRole('textbox')
+	const mic = form.getByRole('button', {name: 'Say it'})
+	const add = form.getByRole('button', {name: 'Add', exact: true})
+	const ai = form.getByRole('button', {name: 'Read it with AI'})
+	const boxOf = async (of: Locator) => (await of.boundingBox())!
+
+	async function micIsInside() {
+		const box = await boxOf(field)
+		const inside = await boxOf(mic)
+		expect(inside.x).toBeGreaterThan(box.x)
+		expect(inside.x + inside.width).toBeLessThanOrEqual(box.x + box.width)
+		expect(inside.y).toBeGreaterThanOrEqual(box.y)
+		expect(inside.y + inside.height).toBeLessThanOrEqual(box.y + box.height)
+	}
+
+	/** The box alone in its row, and the buttons below it once there is something in it. */
+	async function isStacked() {
+		await expect(mic).toBeVisible()
+		const empty = await boxOf(field)
+		const whole = await boxOf(form)
+		expect(empty.width).toBe(whole.width)
+		// To the pixel, give or take what a font or a zoom rounds differently.
+		expect(Math.abs(whole.height - empty.height)).toBeLessThanOrEqual(1)
+		await expect(add).toBeHidden()
+		await micIsInside()
+
+		await field.fill('Call the plumber about the kitchen sink tomorrow at 5pm')
+		const typed = await boxOf(field)
+		expect(typed.width).toBe(whole.width)
+		expect(typed.height).toBeGreaterThan(empty.height)
+		for (const button of [mic, ai, add]) {
+			expect((await boxOf(button)).height).toBeGreaterThanOrEqual(44)
+		}
+		await micIsInside()
+		expect((await boxOf(ai)).y).toBeGreaterThanOrEqual(typed.y + typed.height)
+		expect((await boxOf(add)).y).toBeGreaterThanOrEqual(typed.y + typed.height)
+
+		await field.press('Enter')
+		await expect(field).toHaveValue('')
+		await expect(add).toBeHidden()
+	}
+
+	if (isPhone(page)) {
+		await isStacked()
+		return
+	}
+
+	// A computer: one row, and a long line wraps clear of the microphone.
+	await expect(mic).toBeVisible()
+	const empty = await boxOf(field)
+	await field.fill('Call the plumber about the kitchen sink and the bathroom tap and the garden hose tomorrow at 5pm')
+	const long = await boxOf(field)
+	expect(long.height).toBeGreaterThan(empty.height)
+	expect(await field.evaluate(box => box.scrollWidth - box.clientWidth)).toBe(0)
+	for (const button of [ai, add]) {
+		const at = await boxOf(button)
+		expect(at.x).toBeGreaterThan(long.x + long.width)
+		expect(Math.abs(at.y + at.height - (long.y + long.height))).toBeLessThanOrEqual(1)
+	}
+	await micIsInside()
+
+	// The calendar's day is a narrow column there.
+	await page.getByRole('link', {name: 'Calendar'}).click()
+	await expect(page.getByRole('heading', {level: 1, name: 'Calendar'})).toBeVisible()
+	await isStacked()
+})
+
+test('lines pasted into the add bar become one, with the cursor after them', async ({page, context}) => {
+	await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+	const person = await newPerson()
+	await signIn(page, person)
+
+	const field = page.locator('main form').getByRole('textbox')
+	await field.fill('Milk and eggs')
+	await field.evaluate((box: HTMLTextAreaElement) => box.setSelectionRange(5, 5))
+	await page.evaluate(() => navigator.clipboard.writeText('bread\nbutter '))
+	await field.press('ControlOrMeta+V')
+	await expect(field).toHaveValue('Milk bread butter and eggs')
+	expect(await field.evaluate((box: HTMLTextAreaElement) => box.selectionStart)).toBe('Milk bread butter '.length)
 })
