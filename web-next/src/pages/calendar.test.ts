@@ -92,6 +92,8 @@ const dialog = (wrapper: VueWrapper) => wrapper.findAll('dialog').find(each => e
 beforeEach(() => {
 	standInDialogs()
 	localStorage.clear()
+	// Whether the Android app sent the person is remembered there.
+	sessionStorage.clear()
 	resetFolded()
 	resetSession()
 	setupClient()
@@ -101,7 +103,10 @@ beforeEach(() => {
 	wide(true)
 })
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+	vi.restoreAllMocks()
+	vi.unstubAllGlobals()
+})
 
 describe('the calendar', () => {
 	it('shows the week of today, as the person\'s weeks start', async () => {
@@ -441,7 +446,6 @@ describe('the Google Calendar settings', () => {
 	})
 
 	it('show the way back to someone the Android app sent, also after Google', async () => {
-		sessionStorage.clear()
 		let {wrapper} = await open(home({calendars: []}), '/settings/calendar')
 		expect(wrapper.find('[data-from-app]').exists()).toBe(false)
 		wrapper.unmount();
@@ -453,8 +457,16 @@ describe('the Google Calendar settings', () => {
 		// Back from Google the address says how it went, and no longer where from.
 		({wrapper} = await open(home(account()), '/settings/calendar?google=linked'))
 		expect(wrapper.find('[data-outcome]').text()).toBe('Your Google account is linked.')
-		expect(wrapper.find('[data-back-to-app]').exists()).toBe(true)
-		sessionStorage.clear()
+		const back = wrapper.find('[data-back-to-app]')
+		expect(back.exists()).toBe(true)
+
+		// The app follows one link once: each tap has its own.
+		const first = back.attributes('href')
+		vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 5000)
+		back.element.addEventListener('click', event => event.preventDefault())
+		await back.trigger('click')
+		expect(back.attributes('href')).toMatch(/^vikunja-cria:\/\/google-linked\?at=\w+$/)
+		expect(back.attributes('href')).not.toBe(first)
 	})
 
 	it('are where the server sends the browser back to after Google', async () => {

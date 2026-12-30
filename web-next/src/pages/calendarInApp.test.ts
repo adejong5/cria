@@ -30,6 +30,7 @@ beforeEach(() => {
 afterEach(() => {
 	openOutsideWith(address => window.location.assign(address))
 	vi.restoreAllMocks()
+	// The stand-in server is a stubbed fetch.
 	vi.unstubAllGlobals()
 })
 
@@ -39,7 +40,8 @@ async function open() {
 	await flushPromises()
 	const router = createRouter({history: createMemoryHistory(), routes: [
 		{path: '/settings/calendar', name: 'calendar-settings', component: CalendarSettingsPage},
-		{path: '/calendar', name: 'calendar', component: CalendarSettingsPage},
+		// The page links there.
+		{path: '/calendar', name: 'calendar', component: {template: '<div />'}},
 	]})
 	await router.push('/settings/calendar?from=app')
 	const wrapper = mount(CalendarSettingsPage, {

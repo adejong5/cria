@@ -30,9 +30,10 @@
 		>
 			<span class="text-sm text-muted">You came here from the Cria app.</span>
 			<a
-				:href="wayBack"
+				:href="backToApp()"
 				class="text-sm font-medium text-primary-text underline"
 				data-back-to-app
+				@click="freshWayBack"
 			>Back to the app</a>
 		</p>
 
@@ -114,7 +115,7 @@
 				</CButton>
 			</div>
 			<p class="text-sm text-muted">
-				{{ IN_APP ? 'Linking happens on your server\'s site, which opens in a browser on top of the app. You may have to sign in there first. Come back here when it is done.' : 'Linking opens Google and comes back here. It has to finish within 10 minutes, in this browser.' }}
+				{{ HOW_LINKING_GOES }}
 			</p>
 
 			<!-- Which calendars the week shows. -->
@@ -267,8 +268,14 @@ const OUTCOMES: Record<string, {good: boolean, text: string}> = {
 }
 const outcome = ref<{good: boolean, text: string}>()
 // On the server's site: the Android app sent the person here, and they are shown the way back.
-const fromApp = ref(!IN_APP && cameFromApp(route.query.from))
-const wayBack = backToApp()
+const fromApp = !IN_APP && cameFromApp(route.query.from)
+// The app follows one link once: each tap goes back by a link of its own.
+function freshWayBack(event: MouseEvent): void {
+	(event.currentTarget as HTMLAnchorElement).href = backToApp()
+}
+const HOW_LINKING_GOES = IN_APP
+	? 'Linking happens on your server\'s site, which opens in a browser on top of the app. You may have to sign in there first. Come back here when it is done.'
+	: 'Linking opens Google and comes back here. It has to finish within 10 minutes, in this browser.'
 // In the Android app: back from the server's site, where the link may have changed.
 const backInApp = () => {
 	if (document.visibilityState === 'visible') {
