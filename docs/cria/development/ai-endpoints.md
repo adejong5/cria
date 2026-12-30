@@ -138,9 +138,9 @@ Nothing is saved by asking. The app puts the new task in the suggested departmen
 
 ## How long a task takes
 
-`duration.Guess` (`pkg/cria/duration`) asks the model how long a task takes, from its title, notes, list and labels. The answer's schema is an enum: one of the lengths the app offers when a task is planned, `none` for a thing to buy, or `unsure`. Nothing calls it yet: it is here with its test set, so that a model can be tried first.
+`duration.Guess` (`pkg/cria/duration`) asks the model how long a task takes, from its title, notes, list and labels. The answer's schema has two enums, in this order: what kind of entry it is (a thing to buy, something to do, or unclear), then one of the lengths the app offers when a task is planned. A thing to buy gets no length, and an unclear entry no estimate. The kind is asked first because a small model that is only asked for a length gives none for most short titles. Nothing calls it yet: it is here with its test set, so that a model can be tried first.
 
-`TestLiveDurations` is the test set. A length counts as right within one step of the one wanted, and the last lines compare the model with taking half an hour for everything. To try it on tasks of your own, name a JSON file of them; keep it out of the repository.
+`TestLiveDurations` is the test set. A length counts as right within one step of the one wanted. Its last lines say how many of the tasks that want a length got one, how many of those were near, how many were taken for a thing to buy, and how far off the model is next to taking half an hour for everything. It stops at the first question that gets no answer. To try it on tasks of your own, name a JSON file of them; keep it out of the repository.
 
 ```sh
 CRIA_AI_LIVE_URL=http://127.0.0.1:11434 CRIA_AI_LIVE_MODEL=<model> CRIA_DURATION_LIVE_TASKS=<file> go test ./pkg/cria/duration/ -run Live -v

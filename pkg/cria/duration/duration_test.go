@@ -41,10 +41,12 @@ func TestGuess(t *testing.T) {
 		says string
 		want duration.Estimate
 	}{
-		"a length":                      {`{"minutes":"45"}`, duration.Estimate{Minutes: 45}},
-		"a thing to buy":                {`{"minutes":"none"}`, duration.Estimate{None: true}},
-		"it can't tell":                 {`{"minutes":"unsure"}`, duration.Estimate{}},
-		"a length that isn't a choice":  {`{"minutes":"37"}`, duration.Estimate{}},
+		"a length":                      {`{"kind":"do","minutes":"45"}`, duration.Estimate{Minutes: 45}},
+		"a thing to buy":                {`{"kind":"buy","minutes":"15"}`, duration.Estimate{None: true}},
+		"it can't tell":                 {`{"kind":"unclear","minutes":"15"}`, duration.Estimate{}},
+		"a length that isn't a choice":  {`{"kind":"do","minutes":"37"}`, duration.Estimate{}},
+		"a kind that isn't a choice":    {`{"kind":"chore","minutes":"45"}`, duration.Estimate{}},
+		"a length without a kind":       {`{"minutes":"45"}`, duration.Estimate{}},
 		"something else than was asked": {`about an hour`, duration.Estimate{}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -56,7 +58,7 @@ func TestGuess(t *testing.T) {
 	}
 
 	t.Run("the task is told as data, cut to size, apart from the instructions", func(t *testing.T) {
-		says(`{"minutes":"60"}`)
+		says(`{"kind":"do","minutes":"60"}`)
 		_, err := duration.Guess(ctx, 1, duration.Task{
 			Title: " Mow the lawn ", Notes: strings.Repeat("n", 5000), List: "House", Labels: make([]string, 40),
 		})
@@ -71,7 +73,8 @@ func TestGuess(t *testing.T) {
 		assert.Equal(t, "House", told.List)
 		assert.Len(t, told.Notes, 800)
 		assert.Len(t, told.Labels, 10)
-		assert.Contains(t, string(asked.Format), `"240","none","unsure"`)
+		assert.Contains(t, string(asked.Format), `"buy","do","unclear"`)
+		assert.Contains(t, string(asked.Format), `"180","240"]`)
 	})
 
 	t.Run("a task without a title is not asked about", func(t *testing.T) {

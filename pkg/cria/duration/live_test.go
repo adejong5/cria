@@ -100,6 +100,31 @@ var household = []liveCase{
 	// Something to do with a thing that can be bought.
 	a("Return the milk frother", "30"),
 	a("Defrost the chicken", "15"),
+	// As people write them: a word or two, no verb, abbreviations, typos.
+	a("dishes", "15"),
+	a("hoover", "30"),
+	a("Gutters", "90"),
+	a("oil change", "60"),
+	a("post office", "30"),
+	a("recycling out", "15"),
+	a("windows inside/outside", "90"),
+	a("Sam re: invoice", "15"),
+	a("follow up w/ Kim", "15"),
+	a("email Lee - quote for the fence", "15"),
+	a("call plumber?", "15"),
+	a("check smoke alarms", "15"),
+	a("renew passport - forms + photo", "60"),
+	a("update the price list", "45"),
+	a("fertilise lawn", "45"),
+	a("defrost freezer", "60"),
+	a("cofee filters", none),
+	a("2x extension leads", none),
+	a("socks", none),
+	a("Bin bags (large)", none),
+	// A heading for other tasks, a word that names nothing to do.
+	a("Garden:", unsure),
+	a("Work", unsure),
+	a("Ideas", unsure),
 	// No telling.
 	a("Renovate the bathroom", unsure),
 	a("Kim", unsure),
@@ -159,7 +184,10 @@ func TestLiveDurations(t *testing.T) {
 		cases = ownTasks(t, name)
 	}
 	score := aitest.NewScore(t)
-	var lengths, near, exact, off, usualNear, usualOff, things, thingsRight, asked int
+	// Of the tasks that want a length: how many got one, how many of those
+	// near it, and how many were taken for a thing to buy, which is the
+	// worst of it: such a task is never offered a length again.
+	var lengths, answered, near, exact, off, taken, usualNear, usualOff, things, thingsRight, asked int
 	var took, longest time.Duration
 
 	for _, each := range aitest.Part(t, cases) {
@@ -168,9 +196,10 @@ func TestLiveDurations(t *testing.T) {
 		began := time.Now()
 		got, err := duration.Guess(context.Background(), 0, each.Task)
 		if err != nil {
-			// One answer that didn't come leaves the rest of the set to be asked.
-			t.Errorf("NO ANSWER %s: %s", each.Title, err)
-			continue
+			// A model server that others use too is left alone once it
+			// doesn't answer: what was asked so far is still counted.
+			t.Errorf("NO ANSWER %s: %s. Stopped here", each.Title, err)
+			break
 		}
 		// The first question may have to wait for the model to be loaded.
 		if spent := time.Since(began); asked > 1 {
@@ -205,6 +234,9 @@ func TestLiveDurations(t *testing.T) {
 			if stepsOff(want, usual) <= 1 {
 				usualNear++
 			}
+			if got.None {
+				taken++
+			}
 			// Without an estimate a task gets the usual length: that is how far off it is then.
 			minutes := got.Minutes
 			if minutes == 0 {
@@ -212,6 +244,9 @@ func TestLiveDurations(t *testing.T) {
 			}
 			steps := stepsOff(want, minutes)
 			off += steps
+			if got.Minutes > 0 {
+				answered++
+			}
 			if got.Minutes > 0 && steps == 0 {
 				exact++
 			}
@@ -227,8 +262,8 @@ func TestLiveDurations(t *testing.T) {
 		t.Logf("THINGS TO BUY: %d of %d without a length", thingsRight, things)
 	}
 	if lengths > 0 {
-		t.Logf("LENGTHS: %d of %d within a step, %d exact, %.2f steps off on average", near, lengths, exact, float64(off)/float64(lengths))
-		t.Logf("ALWAYS %d: %d of %d within a step, %.2f steps off on average", usual, usualNear, lengths, float64(usualOff)/float64(lengths))
+		t.Logf("LENGTHS: %d of %d got one, %d of those within a step and %d exact; %d taken for a thing to buy", answered, lengths, near, exact, taken)
+		t.Logf("STEPS OFF on average, with %d where there was no length: %.2f. With %d for everything: %.2f, and %d of %d within a step", usual, float64(off)/float64(lengths), usual, float64(usualOff)/float64(lengths), usualNear, lengths)
 	}
 	if asked > 1 {
 		t.Logf("TIME: %s an answer on average, %s the longest, without the first", (took / time.Duration(asked-1)).Round(10*time.Millisecond), longest.Round(10*time.Millisecond))
