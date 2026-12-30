@@ -29,3 +29,6 @@ func Forget(kind string) {
 func Waiting(s *xorm.Session, kind string) (int64, error) {
 	return s.Where("kind = ?", kind).Count(&Job{})
 }
+
+// ForgetSlow has it be as if the model's last answer came in time.
+func ForgetSlow() { slow.Store(false) }

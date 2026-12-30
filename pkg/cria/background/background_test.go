@@ -19,6 +19,7 @@ package background_test
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -47,6 +48,7 @@ func start(t *testing.T, handler background.Handler) *aitest.Fake {
 	f := aitest.Start(t)
 	aitest.Quiet(t)
 	background.Register(kind, handler)
+	background.ForgetSlow()
 	t.Cleanup(func() { background.Forget(kind) })
 	return f
 }
@@ -93,15 +95,33 @@ func TestWork(t *testing.T) {
 		assert.Empty(t, jobs(t))
 	})
 
-	t.Run("a job that is added again is there once, and starts anew", func(t *testing.T) {
-		start(t, func(context.Context, int64) error { return errors.New("no") })
+	t.Run("a job that is added again is done once, and starts anew", func(t *testing.T) {
+		calls := 0
+		fails := true
+		start(t, func(context.Context, int64) error {
+			calls++
+			if fails {
+				return errors.New("no")
+			}
+			return nil
+		})
 		add(t, 1)
 		background.Work()
 		require.Len(t, jobs(t), 1)
 		assert.Equal(t, 1, jobs(t)[0].Tries)
+		// Added again, twice: it needn't wait for its next try, and has all its tries.
 		add(t, 1, 1)
-		require.Len(t, jobs(t), 1)
-		assert.Equal(t, 0, jobs(t)[0].Tries)
+		add(t, 1)
+		background.Work()
+		assert.Equal(t, 2, calls)
+		all := jobs(t)
+		require.Len(t, all, 1)
+		assert.Equal(t, 1, all[0].Tries)
+		fails = false
+		due(t)
+		background.Work()
+		assert.Equal(t, 3, calls)
+		assert.Empty(t, jobs(t))
 	})
 
 	t.Run("nothing is done while a person has asked within the quiet time", func(t *testing.T) {
@@ -200,24 +220,42 @@ func TestWork(t *testing.T) {
 		assert.Zero(t, all[1].Tries)
 	})
 
-	t.Run("a model that doesn't answer in time costs the job a try and ends the run", func(t *testing.T) {
+	t.Run("a model that doesn't answer in time costs one job a try, and no job after it", func(t *testing.T) {
 		calls := 0
 		f := start(t, func(ctx context.Context, _ int64) error { calls++; return asks(ctx) })
 		aitest.Timeout(t, 1)
 		release := make(chan struct{})
-		defer close(release)
+		var answers atomic.Bool
 		f.Set(func(f *aitest.Fake) {
 			f.Answer = func(aitest.Asked) ai.Message {
-				<-release
+				if !answers.Load() {
+					<-release
+				}
 				return aitest.Text("{}")
 			}
 		})
 		add(t, 1, 2)
+		// The first job is the one that may be too much for the model: it loses a try, and the run ends.
 		background.Work()
 		assert.Equal(t, 1, calls)
 		all := jobs(t)
 		require.Len(t, all, 2)
-		assert.Equal(t, 1, all[0].Tries+all[1].Tries, "the job that was asked about, and not the other")
+		assert.Equal(t, 1, all[0].Tries)
+		assert.Zero(t, all[1].Tries)
+		// The next gets none either: that is the server, and costs nothing.
+		background.Work()
+		background.Work()
+		assert.Equal(t, 3, calls)
+		all = jobs(t)
+		require.Len(t, all, 2)
+		assert.Equal(t, 1, all[0].Tries)
+		assert.Zero(t, all[1].Tries)
+		// Once it answers again, the jobs are done.
+		answers.Store(true)
+		close(release)
+		due(t)
+		background.Work()
+		assert.Empty(t, jobs(t))
 	})
 
 	t.Run("a model that fails at what a job asks costs that job a try, and the next is done", func(t *testing.T) {
@@ -287,7 +325,9 @@ func TestOff(t *testing.T) {
 		assert.Zero(t, calls)
 		assert.Len(t, jobs(t), 1)
 	})
+}
 
+func TestAdd(t *testing.T) {
 	t.Run("many are added at once", func(t *testing.T) {
 		start(t, func(context.Context, int64) error { return nil })
 		many := make([]int64, 1200)
