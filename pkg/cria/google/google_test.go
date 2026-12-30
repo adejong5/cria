@@ -265,6 +265,13 @@ func TestLinkInApp(t *testing.T) {
 
 	assert.Equal(t, google.OutcomeDenied, google.CompleteInApp(ctx, me, state, begun.BrowserKey, "", "access_denied"))
 
+	// Too late: still the app's to hear of, and the app hears that it is.
+	late, err := google.AppStateFor(me, time.Now().Add(-time.Second), "key")
+	require.NoError(t, err)
+	assert.True(t, google.ForApp(late))
+	assert.Equal(t, google.OutcomeExpired, google.CompleteInApp(ctx, me, late, "key", "code-1", ""))
+	assert.Zero(t, f.Exchanges, "Google wasn't asked")
+
 	// The stand-in holds the challenge of the consent given last.
 	begun, err = google.BeginInApp(me)
 	require.NoError(t, err)

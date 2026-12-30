@@ -206,6 +206,15 @@ func stateMAC(payload []byte) ([]byte, error) {
 // openState checks a state's signature and age. Whose it is, the caller
 // checks with heldBy.
 func openState(state string) (*linkState, bool) {
+	st, ok := signedState(state)
+	if !ok || time.Now().Unix() > st.Expires {
+		return nil, false
+	}
+	return st, true
+}
+
+// signedState checks a state's signature only: it may be too old.
+func signedState(state string) (*linkState, bool) {
 	payloadPart, macPart, ok := strings.Cut(state, ".")
 	if !ok {
 		return nil, false
@@ -226,9 +235,6 @@ func openState(state string) (*linkState, bool) {
 	if err := json.Unmarshal(payload, st); err != nil {
 		return nil, false
 	}
-	if time.Now().Unix() > st.Expires {
-		return nil, false
-	}
 	return st, true
 }
 
@@ -237,11 +243,12 @@ func (st *linkState) heldBy(key string) bool {
 	return key != "" && hmac.Equal([]byte(hashOf(key)), []byte(st.Browser))
 }
 
-// ForApp says whether state is of a linking the Android app started, and
-// still in time. Such a one is not finished where Google sends the browser:
-// what Google answered goes to the app, at AppLink.
+// ForApp says whether state is of a linking the Android app started. Such
+// a one is not finished where Google sends the browser: what Google
+// answered goes to the app, at AppLink. Also when it comes too late: the
+// app is where the person hears of that, from CompleteInApp.
 func ForApp(state string) bool {
-	st, ok := openState(state)
+	st, ok := signedState(state)
 	return ok && st.App
 }
 

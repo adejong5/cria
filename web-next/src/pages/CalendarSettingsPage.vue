@@ -247,7 +247,11 @@ const OUTCOMES: Record<string, {good: boolean, text: string}> = {
 	linked: {good: true, text: 'Your Google account is linked.'},
 	denied: {good: false, text: 'Nothing was linked: Google was told no.'},
 	scopes: {good: false, text: 'Nothing was linked: Cria needs both calendar permissions. Link again, and leave both ticked at Google.'},
-	expired: {good: false, text: 'Nothing was linked: it took longer than 10 minutes, or ended in another browser. Start again here.'},
+	// In the Android app there is no other browser to end in: what came
+	// back was late, or not the answer to the linking begun here.
+	expired: {good: false, text: IN_APP
+		? 'Nothing was linked: it took longer than 10 minutes, or what came back wasn\'t for the linking started here. Start again here.'
+		: 'Nothing was linked: it took longer than 10 minutes, or ended in another browser. Start again here.'},
 	failed: {good: false, text: 'Linking didn\'t work. Try again.'},
 }
 const outcome = ref<{good: boolean, text: string}>()
