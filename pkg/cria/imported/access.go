@@ -103,8 +103,9 @@ func (i *Import) account(s *xorm.Session, importerID int64) error {
 // the person's inbox here, in place of the one they have, which is
 // deleted (to the trash, like any list). Only an inbox nothing would be
 // lost with is replaced: the person's own, not archived, with no task in
-// it (none in the trash either), no list under it, no webhook on it and
-// shared with nobody.
+// it (none in the trash either), no list under it, no webhook on it,
+// nothing of Cria's own set up for it (a store's departments) and shared
+// with nobody.
 // Any other stays the inbox, and the imported one is a list like the
 // others, called what the service calls it. A person who has no inbox
 // gets the imported one.
@@ -183,7 +184,9 @@ func spareInbox(s *xorm.Session, project *models.Project, ownerID int64) (bool, 
 			return false, err
 		}
 	}
-	return true, nil
+	// And what Cria's own packages keep for a project: a store's departments.
+	holds, err := models.CriaProjectHolds(s, project.ID)
+	return !holds, err
 }
 
 // SharedProjectsFor tells, of a service's shared projects, which are here already for

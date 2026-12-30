@@ -24,6 +24,7 @@ import (
 
 	"code.vikunja.io/api/pkg/config"
 	"code.vikunja.io/api/pkg/cria/criatest"
+	"code.vikunja.io/api/pkg/cria/departments"
 	"code.vikunja.io/api/pkg/cria/imported"
 	"code.vikunja.io/api/pkg/db"
 	"code.vikunja.io/api/pkg/events"
@@ -82,13 +83,10 @@ func household() (*imported.Import, []*models.ProjectWithTasksAndBuckets) {
 // import's transaction.
 func run(t *testing.T, plan *imported.Import, created []*models.ProjectWithTasksAndBuckets, importer int64) imported.Result {
 	t.Helper()
-	var res imported.Result
 	// These tests import an account as often as they like: TestAccountOnce is about that.
 	plan.Again = true
-	require.NoError(t, migration.CriaInsertFromStructure(created, &user.User{ID: importer}, nil, func(s *xorm.Session) (err error) {
-		res, err = plan.Finish(s, importer)
-		return err
-	}))
+	res, err := finish(plan, created, importer)
+	require.NoError(t, err)
 	return res
 }
 
@@ -115,10 +113,7 @@ func here(t *testing.T, source string, importer int64, me string, ids ...string)
 func refused(t *testing.T, plan *imported.Import, importer int64) {
 	t.Helper()
 	plan.Again = true
-	err := migration.CriaInsertFromStructure(nil, &user.User{ID: importer}, nil, func(s *xorm.Session) error {
-		_, err := plan.Finish(s, importer)
-		return err
-	})
+	_, err := finish(plan, nil, importer)
 	require.ErrorIs(t, err, imported.ErrChanged)
 }
 
@@ -1338,6 +1333,10 @@ func TestInbox(t *testing.T) {
 		},
 		"a share by link": func(t *testing.T, s *xorm.Session, inbox int64) {
 			_, err := s.Insert(&models.LinkSharing{ProjectID: inbox, Hash: "inbox-by-link", Permission: models.PermissionRead, SharedByID: first})
+			require.NoError(t, err)
+		},
+		"a store's departments": func(t *testing.T, s *xorm.Session, inbox int64) {
+			_, err := departments.Create(s, inbox, "Dairy")
 			require.NoError(t, err)
 		},
 		"a webhook": func(t *testing.T, s *xorm.Session, inbox int64) {

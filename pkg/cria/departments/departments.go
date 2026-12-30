@@ -110,6 +110,11 @@ func init() {
 		},
 	})
 	models.AddCriaProjectDuplicated(duplicateProject)
+	// A project with departments is a store someone set up, also when it
+	// has no task in it.
+	models.AddCriaProjectHolds(func(s *xorm.Session, projectID int64) (bool, error) {
+		return s.Where("project_id = ?", projectID).Exist(&Department{})
+	})
 
 	for _, name := range []string{
 		(&models.TaskUpdatedEvent{}).Name(),

@@ -189,6 +189,28 @@ func criaTaskPurged(s *xorm.Session, taskID int64) error {
 	return nil
 }
 
+var criaProjectHolds []func(s *xorm.Session, projectID int64) (bool, error)
+
+// AddCriaProjectHolds registers a function that tells whether Cria has
+// rows of its own for a project that a person set up there, and that
+// would be lost with it. Call it only from an init() function.
+func AddCriaProjectHolds(f func(s *xorm.Session, projectID int64) (bool, error)) {
+	criaProjectHolds = append(criaProjectHolds, f)
+}
+
+// CriaProjectHolds tells whether any of Cria's packages has something of
+// its own for the project: one that looks empty by upstream's tables is
+// not, then.
+func CriaProjectHolds(s *xorm.Session, projectID int64) (bool, error) {
+	for _, f := range criaProjectHolds {
+		holds, err := f(s, projectID)
+		if err != nil || holds {
+			return holds, err
+		}
+	}
+	return false, nil
+}
+
 var criaProjectDuplicated []func(s *xorm.Session, oldProjectID, newProjectID int64, newTaskIDs map[int64]int64) error
 
 // AddCriaProjectDuplicated registers a function that runs, in the
