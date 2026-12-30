@@ -21,7 +21,6 @@ package departments
 
 import (
 	"encoding/json"
-	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -231,18 +230,13 @@ func List(s *xorm.Session, projectID int64) ([]*Department, error) {
 // Stores returns the ids of the projects that have departments and that a
 // can read, in the order of their ids.
 func Stores(s *xorm.Session, a web.Auth) ([]int64, error) {
-	stores := []int64{}
-	if err := s.Table((&Department{}).TableName()).Distinct("project_id").Asc("project_id").Find(&stores); err != nil {
-		return nil, err
-	}
-	if len(stores) == 0 {
-		return stores, nil
-	}
-	readable, err := models.CriaReadableProjects(s, a, stores)
+	readable, err := models.CriaReadableProjectsCond(s, a, "project_id")
 	if err != nil {
 		return nil, err
 	}
-	return slices.DeleteFunc(stores, func(id int64) bool { return !readable[id] }), nil
+	stores := []int64{}
+	err = s.Table((&Department{}).TableName()).Where(readable).Distinct("project_id").Asc("project_id").Find(&stores)
+	return stores, err
 }
 
 // Get returns one department of a project.

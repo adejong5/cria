@@ -336,6 +336,12 @@ func CriaSharedProjects(s *xorm.Session, projectIDs []int64) (map[int64]bool, er
 	return shared, nil
 }
 
+// CriaReadableProjectsCond is a condition that a column has the id of a
+// project a can read, by the check the task and project lists use.
+func CriaReadableProjectsCond(s *xorm.Session, a web.Auth, column string) (builder.Cond, error) {
+	return accessibleProjectIDsCond(s, a, column)
+}
+
 // CriaReadableProjects reports which of the given projects a can read. It is
 // the batch form of Project.CanRead and runs the same check, so the two can't
 // disagree. A project that doesn't exist, or is in the trash, is not readable.

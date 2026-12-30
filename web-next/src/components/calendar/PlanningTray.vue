@@ -42,7 +42,7 @@
 				:aria-labelledby="id"
 			>
 				<PlannableRow
-					v-for="item in nest(rows)"
+					v-for="item in placed"
 					:key="item.row.task.id"
 					:row="item.row"
 					v-bind="item.bind"
@@ -104,6 +104,7 @@ const stores = useStores()
 const rows = computed(() => stores.isPending.value ? [] : undated.value.filter(row => !stores.data.value?.has(row.task.project_id ?? 0)))
 
 const {nest, fold} = useNesting()
+const placed = computed(() => nest(rows.value))
 const {names, mayCheck} = useListNames()
 const checking = useChecking()
 </script>
