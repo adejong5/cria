@@ -143,22 +143,15 @@ func ownTasks(t *testing.T, name string) (cases []liveCase) {
 		if each.Want != "" && each.Want != none && each.Want != unsure {
 			minutes, err := strconv.Atoi(each.Want)
 			require.NoError(t, err, "task %d wants %q", i+1, each.Want)
-			require.Positive(t, minutes, "task %d wants %q", i+1, each.Want)
+			require.Positive(t, duration.Nearest(minutes), "task %d wants %q, which is no length", i+1, each.Want)
 		}
 	}
 	return cases
 }
 
-// stepOf is where a length is among the lengths: the nearest one's place.
-func stepOf(minutes int) int {
-	near := 0
-	for i, each := range duration.Lengths {
-		if max(each-minutes, minutes-each) < max(duration.Lengths[near]-minutes, minutes-duration.Lengths[near]) {
-			near = i
-		}
-	}
-	return near
-}
+// stepOf is where a length is among the lengths: the place of the one it
+// is rounded to.
+func stepOf(minutes int) int { return slices.Index(duration.Lengths, duration.Nearest(minutes)) }
 
 // stepsOff is how many lengths lie between two.
 func stepsOff(one, other int) int {

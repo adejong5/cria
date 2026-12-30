@@ -112,8 +112,10 @@ func Guess(ctx context.Context, who int64, task Task) (Estimate, error) {
 	task.Notes = ai.Told(task.Notes, maxNotes)
 	task.List = ai.Told(task.List, maxName)
 	labels := make([]string, 0, min(len(task.Labels), maxLabels))
-	for _, label := range task.Labels[:min(len(task.Labels), maxLabels)] {
-		labels = append(labels, ai.Told(label, maxName))
+	for _, label := range task.Labels {
+		if label = ai.Told(label, maxName); label != "" && len(labels) < maxLabels {
+			labels = append(labels, label)
+		}
 	}
 	task.Labels = labels
 	asked, err := json.Marshal(task)

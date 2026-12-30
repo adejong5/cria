@@ -19,6 +19,7 @@ package duration_test
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -64,7 +65,7 @@ func TestGuess(t *testing.T) {
 	t.Run("the task is told as data, cut to size, apart from the instructions", func(t *testing.T) {
 		says(`{"kind":"do","minutes":60}`)
 		_, err := duration.Guess(ctx, 1, duration.Task{
-			Title: " Mow the lawn ", Notes: strings.Repeat("n", 5000), List: "House", Labels: make([]string, 40),
+			Title: " Mow the lawn ", Notes: strings.Repeat("n", 5000), List: "House", Labels: append([]string{"", "  "}, slices.Repeat([]string{" outside "}, 40)...),
 		})
 		require.NoError(t, err)
 		var asked aitest.Asked
@@ -76,7 +77,7 @@ func TestGuess(t *testing.T) {
 		assert.Equal(t, "Mow the lawn", told.Title)
 		assert.Equal(t, "House", told.List)
 		assert.Len(t, told.Notes, 800)
-		assert.Len(t, told.Labels, 10)
+		assert.Equal(t, slices.Repeat([]string{"outside"}, 10), told.Labels, "none that is empty, and ten at the most")
 		assert.Contains(t, string(asked.Format), `"buy","do","unclear"`)
 		assert.Contains(t, string(asked.Format), `"minutes":{"type":"integer"}`)
 	})
