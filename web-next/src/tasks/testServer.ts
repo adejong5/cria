@@ -477,6 +477,9 @@ export function server(world: World) {
 			// As the server does: the saved filters are listed too, each under an id below -1.
 			return json({items: [...world.lists, ...filters.map(each => ({id: -each.id - 1, title: each.title, max_permission: 2, views: each.noView ? [] : [{id: each.id + 500, view_kind: 'list'}]}))], page: 1, total_pages: 1})
 		}
+		if (get && path === '/stores') {
+			return json({project_ids: [...new Set((world.departments ?? []).map(each => each.project_id))]})
+		}
 		if (parts[0] === 'projects' && parts[2] === 'departments') {
 			const departments = (world.departments ??= [])
 			const within = (world.inDepartment ??= {})

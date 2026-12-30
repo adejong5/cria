@@ -139,9 +139,11 @@
 				:zone="zone"
 				:now="clock"
 				:entries="entries"
-				:dropping="dragged !== null"
+				:dropping="dragged?.length ?? null"
 				@select="go"
 				@drop="onDrop"
+				@pick="pickEntry"
+				@release="dragged = null"
 			/>
 
 			<div class="flex shrink-0 flex-col gap-6 xl:w-80">
@@ -190,7 +192,7 @@
 							:may-plan="mayCheck(item.row)"
 							@fold="fold"
 							@check="checking.set(item.row, $event)"
-							@pick="dragged = item.row"
+							@pick="pick(item.row)"
 							@release="dragged = null"
 							@plan="plan(item.row)"
 						/>
@@ -203,7 +205,7 @@
 					/>
 				</section>
 				<PlanningTray
-					@pick="dragged = $event"
+					@pick="pick"
 					@release="dragged = null"
 					@plan="plan"
 				/>
@@ -227,7 +229,8 @@
 import {computed, ref, shallowRef, useId, watch} from 'vue'
 import {RouterLink, useRouter} from 'vue-router'
 import {useSession} from '@/auth/session'
-import {offeredTime, USUAL_LENGTH} from '@/calendar/plan'
+import {offeredTime, sayStretch, type Stretch, stretchOf, USUAL_LENGTH} from '@/calendar/plan'
+import {usePlanning} from '@/calendar/planning'
 import {daysOf, type Entry, weekOf} from '@/calendar/week'
 import {sayProblem} from '@/client/problem'
 import {askedTooOften, type Missing, needsLinkingAgain, notLinked, sayGoogleProblem, useGoogle, useLinkChecked, useWeekEvents} from '@/client/queries/calendar'
@@ -239,6 +242,7 @@ import WeekGrid from '@/components/calendar/WeekGrid.vue'
 import MoreTasks from '@/components/tasks/MoreTasks.vue'
 import QuickAdd from '@/components/tasks/QuickAdd.vue'
 import CButton from '@/components/ui/CButton.vue'
+import {useToasts} from '@/components/ui/toasts'
 import {useScreen} from '@/layouts/screen'
 import {useWide} from '@/layouts/wide'
 import {useChecking} from '@/tasks/checking'
@@ -318,6 +322,8 @@ const rows = computed(() => ownOnly(rowsFrom(tasks.data.value?.pages, zone.value
 	.filter(row => row.due !== null && !row.task.done))
 const timed = computed(() => rows.value.filter(row => row.due!.time !== null))
 
+const {names, mayCheck} = useListNames()
+
 const entries = computed<Entry[]>(() => {
 	const shown = new Set(timed.value.map(row => row.task.id))
 	return [
@@ -331,6 +337,7 @@ const entries = computed<Entry[]>(() => {
 				end: end && end.getTime() > start.getTime() ? end : new Date(start.getTime() + USUAL_LENGTH * 60_000),
 				allDay: false,
 				task: row.task.id,
+				movable: mayCheck(row),
 			}
 		}),
 		// A task with a time has an event in the calendar: where the task shows, its event doesn't beside it.
@@ -341,13 +348,15 @@ const entries = computed<Entry[]>(() => {
 const {nest, fold} = useNesting()
 const dayRows = computed(() => nest(dueOn(rows.value.filter(row => row.due!.time === null), selected.value)))
 const timedThatDay = computed(() => timed.value.some(row => row.due!.day === selected.value))
-const {names, mayCheck} = useListNames()
 const checking = useChecking()
 
 // Giving a task a time: it is dragged onto the week, or its button is pressed, and a dialog asks before anything is saved.
-const dragged = shallowRef<Row | null>(null)
+// One that has a time is moved to the new one at once, as long as it was, and can be put back.
+const dragged = shallowRef<{row: Row, length: number} | null>(null)
 const planning = shallowRef<{key: number, row: Row, from: {day: Day, minutes: number}} | null>(null)
 const asking = ref(false)
+const give = usePlanning()
+const toasts = useToasts()
 
 function plan(row: Row, day = selected.value, minutes = offeredTime(day, clock.value, zone.value)): void {
 	planning.value = {key: (planning.value?.key ?? 0) + 1, row, from: {day, minutes}}
@@ -355,10 +364,34 @@ function plan(row: Row, day = selected.value, minutes = offeredTime(day, clock.v
 }
 
 function onDrop(day: Day, minutes: number): void {
-	const row = dragged.value
+	const drag = dragged.value
 	dragged.value = null
+	if (drag && drag.row.due?.time) {
+		void move(drag.row, stretchOf(day, minutes, drag.length, zone.value))
+	} else if (drag) {
+		plan(drag.row, day, minutes)
+	}
+}
+
+function pick(row: Row, length = USUAL_LENGTH): void {
+	dragged.value = {row, length}
+}
+
+function pickEntry(entry: Entry): void {
+	const row = timed.value.find(each => each.task.id === entry.task)
 	if (row) {
-		plan(row, day, minutes)
+		pick(row, Math.round((entry.end.getTime() - entry.start.getTime()) / 60_000))
+	}
+}
+
+async function move(row: Row, to: Stretch): Promise<void> {
+	if (to.start.getTime() === row.due?.instant.getTime()) {
+		return
+	}
+	try {
+		await give(row, to, zone.value, `Moved: ${sayStretch(to, zone.value, today.value)}`)
+	} catch (error) {
+		toasts.show(sayProblem(error, 'The task couldn\'t be moved.'), {problem: true})
 	}
 }
 

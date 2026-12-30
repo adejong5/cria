@@ -109,16 +109,14 @@
 
 <script setup lang="ts">
 import {computed, ref, useId} from 'vue'
-import {LENGTHS, lengthUntil, sayLength, stretchOf, USUAL_LENGTH} from '@/calendar/plan'
+import {LENGTHS, lengthUntil, sayLength, sayStretch, stretchOf, USUAL_LENGTH} from '@/calendar/plan'
+import {usePlanning} from '@/calendar/planning'
 import {sayProblem} from '@/client/problem'
-import {type Fields, type Timing, useChangeTask} from '@/client/queries/task'
 import CButton from '@/components/ui/CButton.vue'
 import CDialog from '@/components/ui/CDialog.vue'
-import {useToasts} from '@/components/ui/toasts'
-import {type Day, dayIn, dayLabel, isDay, minutesIn, timeIn} from '@/tasks/days'
+import {type Day, isDay, minutesIn} from '@/tasks/days'
 import {clockOf, minutesOf} from '@/tasks/edit'
 import type {Row} from '@/tasks/rows'
-import {instantOf} from '@/tasks/task'
 
 /**
  * Asks when a task is to be done, before it is given that time: from
@@ -141,8 +139,7 @@ const open = defineModel<boolean>('open', {default: false})
 const FIELD = 'min-h-tap w-full min-w-0 rounded-control border border-border-strong bg-surface px-3 text-base font-normal text-text'
 
 const id = useId()
-const changes = useChangeTask()
-const toasts = useToasts()
+const give = usePlanning()
 
 const day = ref<Day>(props.from.day)
 const minutes = ref(props.from.minutes)
@@ -151,13 +148,7 @@ const stretch = computed(() => stretchOf(day.value, minutes.value, length.value,
 // A length that came from the end that was given is among the choices too.
 const lengths = computed(() => [...new Set([...LENGTHS, length.value])].sort((a, b) => a - b))
 
-/** A stretch as it is said: "Tomorrow, 2:00 PM to 3:00 PM", with the day it ends when that is another. */
-const says = computed(() => {
-	const {start, end} = stretch.value
-	const lastDay = dayIn(end, props.zone)
-	const ends = `${lastDay === day.value ? '' : `${dayLabel(lastDay, props.today)} `}${timeIn(end, props.zone)}`
-	return `${dayLabel(day.value, props.today)}, ${timeIn(start, props.zone)} to ${ends}`
-})
+const says = computed(() => sayStretch(stretch.value, props.zone, props.today))
 
 // A field that is emptied has no time to go by: it is put back to what it was.
 function setDay(field: HTMLInputElement): void {
@@ -195,16 +186,10 @@ async function save(): Promise<void> {
 	if (busy.value) {
 		return
 	}
-	const {task, schedule} = props.row
-	const {start, end} = stretch.value
-	const said = says.value
-	// As it was, for taking it back.
-	const before: Fields = {due_date: instantOf(task.due_date)?.toISOString() ?? null, end_date: instantOf(task.end_date)?.toISOString() ?? null}
-	const timing: Timing = {has_time: schedule?.has_time === true, timezone: schedule?.timezone ?? ''}
 	busy.value = true
 	problem.value = ''
 	try {
-		await changes.set(task.id, {due_date: start.toISOString(), end_date: end.toISOString()}, {has_time: true, timezone: props.zone})
+		await give(props.row, stretch.value, props.zone, `Planned: ${says.value}`)
 	} catch (error) {
 		problem.value = sayProblem(error, 'The task couldn\'t be planned. Try again.')
 		return
@@ -212,10 +197,5 @@ async function save(): Promise<void> {
 		busy.value = false
 	}
 	open.value = false
-	toasts.show(`Planned: ${said}`, {action: {label: 'Undo', run: () => {
-		changes.set(task.id, before, timing).catch((error: unknown) => {
-			toasts.show(sayProblem(error, 'That couldn\'t be undone.'), {problem: true})
-		})
-	}}})
 }
 </script>

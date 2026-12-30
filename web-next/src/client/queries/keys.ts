@@ -46,6 +46,9 @@ export function departmentsKey(list: number | undefined) {
 	return ['departments', list] as const
 }
 
+/** The key of which lists are stores. */
+export const STORES = ['stores'] as const
+
 /** The key of which department each open task of a list is in. */
 export function placedKey(list: number | undefined) {
 	return [...departmentsKey(list), 'tasks'] as const

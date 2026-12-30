@@ -42,6 +42,8 @@ The **Planning tray** on the calendar page has your open tasks without a date, f
 2. Check the day, start, duration and end. A new duration moves the end, and a new end changes the duration.
 3. Choose **Save**. The task gets that time and leaves the tray. **Undo** puts it back.
 
+To move a task that has a time, drag it to another time in the week. It moves at once and lasts as long as before, or 30 minutes if it had no end. **Undo** puts it back. Only tasks can be dragged, not other calendar events.
+
 Tasks due on the chosen day without a time can be planned the same way. With a linked Google account, a planned task becomes an event, as described next.
 
 ## Timed tasks become events

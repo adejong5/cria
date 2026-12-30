@@ -2,7 +2,7 @@ import {expect, test} from '@playwright/test'
 import {criaTaskScheduleRead, tasksRead} from '../src/client/generated'
 import {days, inboxOf, isPhone, newPerson, newTask, saved, signIn} from './support'
 
-test('a task without a date is planned from the tray, for as long as was said', async ({page}) => {
+test('a task without a date is planned from the tray, for as long as was said, and dragged to another time', async ({page}) => {
 	const {tomorrow} = days()
 	const person = await newPerson()
 	const inbox = await inboxOf(person)
@@ -40,10 +40,20 @@ test('a task without a date is planned from the tray, for as long as was said', 
 	await expect(page.locator(`section[data-day="${tomorrow}"] li[data-entry="task:${task}"]`)).toBeVisible()
 	await expect(page.getByText('Planned: Tomorrow, 10:00 AM to 11:00 AM')).toBeVisible()
 
+	if (!isPhone(page)) {
+		// Dragged on, by its middle: two hours later, as long as before.
+		const entry = page.locator(`li[data-entry="task:${task}"]`)
+		const column = page.locator(`section[data-day="${tomorrow}"]`)
+		const box = (await column.boundingBox())!
+		await saved(page, `/tasks/${task}`, () => entry.dragTo(column, {targetPosition: {x: box.width / 2, y: box.height * 12.5 / 24 + 2}}))
+		await expect(page.getByText('Moved: Tomorrow, 12:00 PM to 1:00 PM')).toBeVisible()
+	}
+	const at = isPhone(page) ? ['10', '11'] : ['12', '13']
+
 	// As the server has it: a time and an end, which its calendar event is made from.
 	await expect.poll(async () => {
 		const {due_date: due, end_date: end} = (await tasksRead({client: person.client, path: {task}})).data
 		return [due, end]
-	}).toEqual([`${tomorrow}T10:00:00Z`, `${tomorrow}T11:00:00Z`])
+	}).toEqual(at.map(hour => `${tomorrow}T${hour}:00:00Z`))
 	expect((await criaTaskScheduleRead({client: person.client, path: {task}})).data).toMatchObject({has_time: true, timezone: 'UTC'})
 })

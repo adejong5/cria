@@ -1278,6 +1278,17 @@ export type CriaStoreDepartment = {
     readonly updated?: string;
 };
 
+export type CriaStores = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    /**
+     * The ids of the projects that have departments.
+     */
+    project_ids?: Array<number>;
+};
+
 export type CriaTaskCalendarEvent = {
     /**
      * A URL to the JSON Schema for this object.
@@ -5679,6 +5690,13 @@ export type CriaStoreDepartmentWritable = {
      * The department's name, like "Dairy". Unique in its project, whatever the case. Spaces around it are dropped.
      */
     title?: string;
+};
+
+export type CriaStoresWritable = {
+    /**
+     * The ids of the projects that have departments.
+     */
+    project_ids?: Array<number>;
 };
 
 export type CriaTaskCalendarEventWritable = {
@@ -12234,6 +12252,31 @@ export type AuthLinkShareResponses = {
 };
 
 export type AuthLinkShareResponse = AuthLinkShareResponses[keyof AuthLinkShareResponses];
+
+export type CriaStoresListData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/stores';
+};
+
+export type CriaStoresListErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type CriaStoresListError = CriaStoresListErrors[keyof CriaStoresListErrors];
+
+export type CriaStoresListResponses = {
+    /**
+     * OK
+     */
+    200: CriaStores;
+};
+
+export type CriaStoresListResponse = CriaStoresListResponses[keyof CriaStoresListResponses];
 
 export type SubscriptionsDeleteData = {
     body?: never;

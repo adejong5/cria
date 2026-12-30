@@ -21,7 +21,7 @@
 			{{ sayProblem(tasks.error.value, 'The tasks without a date couldn\'t be loaded.') }}
 		</p>
 		<p
-			v-if="tasks.isPending.value || asking"
+			v-if="tasks.isPending.value || stores.isPending.value"
 			class="px-1 text-muted"
 			role="status"
 		>
@@ -99,10 +99,9 @@ const tasks = useUndatedTasks()
 // One that was just given a date is held until the tasks are asked for again: it is gone from here at once.
 const undated = computed(() => ownOnly(rowsFrom(tasks.data.value?.pages, zone.value), user.value?.id)
 	.filter(row => row.due === null && !row.task.done))
-const stores = useStores(() => undated.value.map(row => row.task.project_id ?? 0))
-/** Whether a list is a store isn't known of every list yet. Its tasks wait for that. */
-const asking = computed(() => undated.value.some(row => stores.value.get(row.task.project_id ?? 0) === undefined))
-const rows = computed(() => undated.value.filter(row => stores.value.get(row.task.project_id ?? 0) === false))
+// Until it is known which lists are stores, nothing shows. When that can't be asked, no list is taken as one.
+const stores = useStores()
+const rows = computed(() => stores.isPending.value ? [] : undated.value.filter(row => !stores.data.value?.has(row.task.project_id ?? 0)))
 
 const {nest, fold} = useNesting()
 const {names, mayCheck} = useListNames()

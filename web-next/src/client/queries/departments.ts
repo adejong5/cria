@@ -1,5 +1,5 @@
 import {computed, type MaybeRefOrGetter, toValue} from 'vue'
-import {type QueryClient, useQueries, useQuery, useQueryClient} from '@tanstack/vue-query'
+import {type QueryClient, useQuery, useQueryClient} from '@tanstack/vue-query'
 import {
 	criaDepartmentsCreate,
 	criaDepartmentsDelete,
@@ -8,13 +8,14 @@ import {
 	criaDepartmentsSuggest,
 	criaDepartmentsTasks,
 	criaDepartmentsUpdate,
+	criaStoresList,
 	criaTaskDepartmentDelete,
 	criaTaskDepartmentRead,
 	criaTaskDepartmentUpdate,
 } from '@/client/generated/sdk.gen'
 import type {CriaStoreDepartment} from '@/client/generated/types.gen'
 import {everyPage} from '@/client/pages'
-import {departmentsKey, isTaskDepartment, placedKey, taskDepartmentKey} from '@/client/queries/keys'
+import {departmentsKey, isTaskDepartment, placedKey, STORES, taskDepartmentKey} from '@/client/queries/keys'
 
 // A list with departments is a store: its tasks are what to buy, and its
 // departments are in the order the store is walked.
@@ -54,21 +55,12 @@ export function useDepartments(list: MaybeRefOrGetter<number | undefined>, wante
 	})
 }
 
-/**
- * Whether each of some lists is a store, by the list's id. A list that
- * isn't known of yet isn't in it; one that couldn't be asked about is
- * taken as none.
- */
-export function useStores(lists: MaybeRefOrGetter<readonly number[]>) {
-	const ids = computed(() => [...new Set(toValue(lists))].sort((a, b) => a - b))
-	return useQueries({
-		queries: computed(() => ids.value.map(id => ({
-			queryKey: departmentsKey(id),
-			queryFn: () => ask(id),
-			staleTime: FRESH_FOR,
-		}))),
-		combine: answers => new Map(answers.flatMap((answer, index): [number, boolean][] =>
-			answer.isPending || ids.value[index] === undefined ? [] : [[ids.value[index], (answer.data?.length ?? 0) > 0]])),
+/** The ids of the lists that are stores, of all the person can see, in one request. */
+export function useStores() {
+	return useQuery({
+		queryKey: STORES,
+		queryFn: async () => new Set((await criaStoresList()).data.project_ids),
+		staleTime: FRESH_FOR,
 	})
 }
 
@@ -273,6 +265,8 @@ export function useDepartmentChanges(list: MaybeRefOrGetter<number>) {
 			throw new Error('The server made a department without saying which.')
 		}
 		hold(held => [...held.filter(each => each.id !== made.id), made])
+		// Its first makes the list a store.
+		void queries.invalidateQueries({queryKey: STORES})
 		return made
 	}
 
@@ -285,6 +279,8 @@ export function useDepartmentChanges(list: MaybeRefOrGetter<number>) {
 	async function remove(department: Department): Promise<void> {
 		await criaDepartmentsDelete({path: {project: toValue(list), department: department.id}})
 		hold(held => held.filter(each => each.id !== department.id))
+		// Without its last the list is no store.
+		void queries.invalidateQueries({queryKey: STORES})
 		// Which task is in which, too: for the list, and for each task whose panel holds it.
 		void queries.invalidateQueries({queryKey: placedKey(toValue(list))})
 		void queries.invalidateQueries({predicate: isTaskDepartment})

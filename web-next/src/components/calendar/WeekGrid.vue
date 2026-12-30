@@ -96,7 +96,7 @@
 					<div
 						v-if="landing?.day === column.day"
 						class="pointer-events-none absolute inset-x-0 z-20 overflow-hidden rounded-control border-2 border-dashed border-primary bg-primary-soft px-1 text-xs font-medium leading-tight text-primary-text"
-						:style="{top: `${landing.minutes / DAY * 100}%`, height: `${Math.min(USUAL_LENGTH, DAY - landing.minutes) / DAY * 100}%`}"
+						:style="{top: `${landing.minutes / DAY * 100}%`, height: `${Math.min(Math.max(dropping ?? 0, SHORTEST), DAY - landing.minutes) / DAY * 100}%`}"
 						aria-hidden="true"
 						data-landing
 					>
@@ -124,6 +124,10 @@
 							:data-entry="block.entry.key"
 							:data-from="block.from"
 							:data-to="block.to"
+							:draggable="mayDrag(block)"
+							:class="[mayDrag(block) ? 'cursor-grab' : '', held === block.entry.key ? 'opacity-50' : '']"
+							@dragstart="onDragStart($event, block)"
+							@dragend="onDragEnd"
 						>
 							<EntryLink
 								:entry="block.entry"
@@ -149,15 +153,16 @@
 <script setup lang="ts">
 import {computed, onMounted, ref, useTemplateRef, watch} from 'vue'
 import EntryLink from '@/components/calendar/EntryLink.vue'
-import {timeAt, USUAL_LENGTH} from '@/calendar/plan'
-import {allDaySpan, barsOn, blocksOn, DAY, type Entry} from '@/calendar/week'
+import {timeAt} from '@/calendar/plan'
+import {allDaySpan, barsOn, type Block, blocksOn, DAY, type Entry, SHORTEST} from '@/calendar/week'
 import {type Day, dateLabel, dayHeading, instantAt, minutesIn, timeIn, weekdayName} from '@/tasks/days'
 
 /**
  * A week of entries: the days across, the hours down, all-day events in
  * a row on top. `days` are the days it has columns for: the whole week,
  * or on a narrow screen the chosen day alone. A task that is dragged from
- * beside it can be let go at a time.
+ * beside it can be let go at a time, and one that is in it can be dragged
+ * to another.
  */
 const props = defineProps<{
 	/** The week's seven days. */
@@ -171,13 +176,17 @@ const props = defineProps<{
 	now: Date
 	/** What is in the week: events, and tasks with a time. */
 	entries: readonly Entry[]
-	/** A task is being dragged, that can be let go here. */
-	dropping?: boolean
+	/** How many minutes the task lasts that is being dragged and can be let go here. Null: none is. */
+	dropping: number | null
 }>()
 const emit = defineEmits<{
 	select: [day: Day]
 	/** The dragged task was let go at a time of a day, in minutes after midnight. */
 	drop: [day: Day, minutes: number]
+	/** An entry of the week is being dragged. */
+	pick: [entry: Entry]
+	/** It no longer is, wherever it was let go. */
+	release: []
 }>()
 
 const whole = computed(() => props.days.length > 1)
@@ -217,14 +226,44 @@ watch(() => props.dropping, () => {
 	landing.value = null
 })
 
+// The entry that is dragged, and how many minutes under its start it was taken hold of: it starts that much above the pointer.
+const held = ref<string | null>(null)
+let grabbed = 0
+
+/** Not by the part that goes on from the day before: its start isn't there. */
+function mayDrag(block: Block): boolean {
+	return block.entry.movable === true && !block.before
+}
+
+function onDragStart(event: DragEvent, block: Block): void {
+	if (!mayDrag(block)) {
+		return
+	}
+	const box = (event.currentTarget as HTMLElement).getBoundingClientRect()
+	grabbed = Math.max(0, (event.clientY - box.top) / (box.height || 1) * (block.to - block.from))
+	held.value = block.entry.key
+	// Some browsers drag nothing that has no data. Not as text: a field it is let go over would take it.
+	event.dataTransfer?.setData('application/x-cria-task', String(block.entry.task))
+	if (event.dataTransfer) {
+		event.dataTransfer.effectAllowed = 'move'
+	}
+	emit('pick', block.entry)
+}
+
+function onDragEnd(): void {
+	grabbed = 0
+	held.value = null
+	emit('release')
+}
+
 function onDragOver(event: DragEvent, day: Day): void {
-	if (!props.dropping) {
+	if (props.dropping === null) {
 		return
 	}
 	// Saying so is what allows the drop.
 	event.preventDefault()
 	const box = (event.currentTarget as HTMLElement).getBoundingClientRect()
-	const minutes = timeAt((event.clientY - box.top) / (box.height || 1))
+	const minutes = timeAt((event.clientY - box.top) / (box.height || 1) - grabbed / DAY)
 	// The browser says "over" many times a second: the week is drawn again only when the time changes.
 	if (landing.value?.day !== day || landing.value.minutes !== minutes) {
 		landing.value = {day, minutes}
@@ -240,7 +279,7 @@ function onDragLeave(event: DragEvent): void {
 
 function onDrop(event: DragEvent): void {
 	const at = landing.value
-	if (!props.dropping || !at) {
+	if (props.dropping === null || !at) {
 		return
 	}
 	event.preventDefault()

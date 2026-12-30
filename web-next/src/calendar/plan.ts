@@ -1,4 +1,4 @@
-import {addDays, type Day, dayIn, instantAt, minutesIn} from '@/tasks/days'
+import {addDays, type Day, dayIn, dayLabel, instantAt, minutesIn, timeIn} from '@/tasks/days'
 import {DAY} from '@/calendar/week'
 
 // Planning a task: a stretch of time for it in the week. It starts on a
@@ -25,8 +25,14 @@ export function offeredTime(day: Day, now: Date, zone: string): number {
 	return day === dayIn(now, zone) ? Math.min(DAY - 30, (Math.floor(minutesIn(now, zone) / 30) + 1) * 30) : 9 * 60
 }
 
-/** When a stretch starts and ends. */
-export function stretchOf(day: Day, minutes: number, length: number, zone: string): {start: Date, end: Date} {
+/** When something starts and ends. */
+export interface Stretch {
+	start: Date
+	end: Date
+}
+
+/** The stretch that starts at a time of a day and lasts so many minutes. */
+export function stretchOf(day: Day, minutes: number, length: number, zone: string): Stretch {
 	const start = instantAt(day, minutes, zone)
 	return {start, end: new Date(start.getTime() + length * 60_000)}
 }
@@ -39,6 +45,13 @@ export function lengthUntil(day: Day, minutes: number, end: number, zone: string
 	const start = instantAt(day, minutes, zone).getTime()
 	const until = instantAt(end > minutes ? day : addDays(day, 1), end, zone).getTime()
 	return Math.round((until - start) / 60_000)
+}
+
+/** A stretch as it is said: "Tomorrow, 2:00 PM to 3:00 PM", with the day it ends when that is another. */
+export function sayStretch({start, end}: Stretch, zone: string, today: Day): string {
+	const day = dayIn(start, zone)
+	const last = dayIn(end, zone)
+	return `${dayLabel(day, today)}, ${timeIn(start, zone)} to ${last === day ? '' : `${dayLabel(last, today)} `}${timeIn(end, zone)}`
 }
 
 /** A length in words: 45 min, 1 h, 1 h 30 min. */

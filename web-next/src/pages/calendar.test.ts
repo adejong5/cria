@@ -442,8 +442,11 @@ describe('planning a task on the calendar', () => {
 		const world = undated({departments: [{id: 1, project_id: 3, title: 'Dairy', position: 1}]})
 		world.lists.push(taskList(3, 'Shop'))
 		world.tasks.push({id: 24, title: 'Milk', project_id: 3})
-		const {wrapper} = await open(world)
+		const {wrapper, sent} = await open(world)
 		expect(tray(wrapper)).toEqual(['Renew the passport', 'Fix the gate'])
+		// Asked once for all lists, not for each.
+		expect(asksFor(sent, '/stores')).toHaveLength(1)
+		expect(asksFor(sent, '/projects/')).toEqual([])
 	})
 
 	it('says so when every task has a date', async () => {
@@ -485,6 +488,63 @@ describe('planning a task on the calendar', () => {
 		expect(tray(wrapper)).toEqual(['Renew the passport', 'Fix the gate'])
 		expect(world.schedules![20]).toMatchObject({has_time: false})
 		expect(hours(wrapper)).toEqual(['2026-12-22: Call the plumber@900'])
+	})
+
+	/** Takes hold of an entry of the week, `under` minutes below its start, and drags it to a time. */
+	async function moveTo(wrapper: VueWrapper, id: number, under: number, length: number, day: string, minutes: number) {
+		const entry = wrapper.find(`li[data-entry="task:${id}"]`)
+		entry.element.getBoundingClientRect = () => ({top: 0, height: length} as DOMRect)
+		await entry.trigger('dragstart', {clientY: under})
+		const column = wrapper.find(`section[data-day="${day}"]`)
+		column.element.getBoundingClientRect = () => ({top: 100, height: 1440} as DOMRect)
+		await column.trigger('dragover', {clientY: 100 + minutes + under})
+		await column.trigger('drop')
+		await entry.trigger('dragend')
+		await flushPromises()
+	}
+
+	it('moves a task that has a time at once, as long as it was, and can put it back', async () => {
+		const world = undated()
+		Object.assign(world.tasks[0]!, {end_date: '2026-12-22T16:30:00Z'})
+		world.schedules![1] = {has_time: true, timezone: 'Europe/Berlin'}
+		const {wrapper, sent} = await open(world)
+		await moveTo(wrapper, 1, 40, 90, '2026-12-24', 600)
+		expect(dialog(wrapper)).toBeUndefined()
+		// Its time zone is left as it is.
+		expect(sent).toEqual([{method: 'PATCH', path: '/tasks/1', body: [
+			{op: 'add', path: '/due_date', value: '2026-12-24T10:00:00.000Z'},
+			{op: 'add', path: '/end_date', value: '2026-12-24T11:30:00.000Z'},
+		]}])
+		expect(hours(wrapper)).toEqual(['2026-12-24: Call the plumber@600'])
+		expect(toasts()).toEqual(['Moved: Tomorrow, 10:00 AM to 11:30 AM'])
+		useToasts().toasts.value[0]!.action!.run()
+		await flushPromises()
+		expect(hours(wrapper)).toEqual(['2026-12-22: Call the plumber@900'])
+		expect(world.tasks[0]).toMatchObject({end_date: '2026-12-22T16:30:00.000Z'})
+	})
+
+	it('gives a task with a time and no end 30 minutes when it is moved, and sends nothing when it is let go where it was', async () => {
+		const world = undated()
+		const {wrapper, sent} = await open(world)
+		await moveTo(wrapper, 1, 5, 30, '2026-12-22', 900)
+		expect(sent).toEqual([])
+		await moveTo(wrapper, 1, 5, 30, '2026-12-22', 960)
+		expect(world.tasks[0]).toMatchObject({due_date: '2026-12-22T16:00:00.000Z', end_date: '2026-12-22T16:30:00.000Z'})
+	})
+
+	it('puts a task back when the server refuses its new time, and says so', async () => {
+		const {wrapper} = await open(undated({refuses: () => true}))
+		await moveTo(wrapper, 1, 0, 30, '2026-12-24', 600)
+		expect(hours(wrapper)).toEqual(['2026-12-22: Call the plumber@900'])
+		expect(toasts()).toEqual(['Forbidden'])
+	})
+
+	it('doesn\'t let an event be dragged that is no task\'s, nor a task the person can only read', async () => {
+		const world = undated({}, account([event('l', 'Lunch', '2026-12-23T12:00:00Z', '2026-12-23T13:00:00Z')]))
+		world.lists.push(taskList(4, 'Read only', 0))
+		world.tasks[0]!.project_id = 4
+		const {wrapper} = await open(world)
+		expect(wrapper.findAll('section[data-day] li[data-entry]').map(each => each.attributes('draggable'))).toEqual(['false', 'false'])
 	})
 
 	it('keeps the length when the start changes, and changes it with the end', async () => {
