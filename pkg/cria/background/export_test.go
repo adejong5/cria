@@ -16,9 +16,16 @@
 
 package background
 
+import "xorm.io/xorm"
+
 // Forget takes a kind's handler away, for a test that registers it anew.
 func Forget(kind string) {
 	mu.Lock()
 	defer mu.Unlock()
 	delete(handlers, kind)
+}
+
+// Waiting is how many jobs of a kind are in the queue.
+func Waiting(s *xorm.Session, kind string) (int64, error) {
+	return s.Where("kind = ?", kind).Count(&Job{})
 }

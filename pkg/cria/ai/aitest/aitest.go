@@ -210,10 +210,11 @@ func Timeout(t testing.TB, seconds int) {
 }
 
 // Quiet has it be as if no person ever asked the model: work nobody waits
-// for (ai.Request.Background) is asked at once, until a person asks.
+// for (ai.Request.Background) is asked at once, until a person asks. After
+// the test a person has just asked, as for a test that didn't call this.
 func Quiet(t testing.TB) {
 	t.Helper()
-	ai.StandInQuiet()
+	t.Cleanup(ai.StandInQuiet())
 }
 
 // Score counts how much of a test set a model got right, and says it at

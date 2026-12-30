@@ -158,11 +158,17 @@ off: `cria.LockTask`, `cria.LockProject`, `cria.LockUser`. Use
 Register a job with `models.AddCriaCron` from the feature's `init()`. The server
 schedules it once its cron runs (one `// cria:` line in `pkg/initialize/init.go`).
 
-A job doesn't wait on another server. `pkg/cria/push` shows it: its job for
+A job that only notifies doesn't wait on another server. `pkg/cria/push` shows it: its job for
 overdue reminders only finds who is due one and dispatches an event for each,
 and the listener sends the push. Who is due comes from upstream's own query,
 exported as `models.CriaOverdueTasks` (`pkg/models/cria_hooks.go`), so pushes
 and upstream's mails can't disagree and upstream's job is left as it is.
+
+A job whose work is to ask another server, one thing after another, may wait on
+it: `taskevents.Work` writes to Google, `background.Work` asks the language
+model. Such a job keeps to three rules. A compare-and-swap at its start has a
+second run at the same time do nothing. Each thing has a time limit of its own.
+And a run starts nothing new after about a minute: the next run goes on.
 
 Compare stored times in Go, not in SQL: how a time is stored depends on the
 database and its time zone.

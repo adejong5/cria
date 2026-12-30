@@ -488,11 +488,17 @@ func StandInTimeout(seconds int) (restore func()) {
 }
 
 // StandInQuiet has it be as if no person ever asked the model, for a test
-// of work nobody waits for. See package aitest.
-func StandInQuiet() {
+// of work nobody waits for, and returns the way back: to when one last
+// did, by then. See package aitest.
+func StandInQuiet() (restore func()) {
 	modelLine.mu.Lock()
 	modelLine.last = time.Time{}
 	modelLine.mu.Unlock()
+	return func() {
+		modelLine.mu.Lock()
+		modelLine.last = time.Now()
+		modelLine.mu.Unlock()
+	}
 }
 
 // Names are the names of things, each once and none empty, as the model is

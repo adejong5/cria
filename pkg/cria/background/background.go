@@ -316,8 +316,3 @@ func failed(job *Job) error {
 	}
 	return err
 }
-
-// Waiting is how many jobs of a kind are in the queue.
-func Waiting(s *xorm.Session, kind string) (int64, error) {
-	return s.Where("kind = ?", kind).Count(&Job{})
-}
