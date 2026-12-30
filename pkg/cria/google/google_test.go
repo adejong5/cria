@@ -237,6 +237,43 @@ func TestLinkRefused(t *testing.T) {
 	})
 }
 
+func TestLinkInApp(t *testing.T) {
+	db.LoadAndAssertFixtures(t)
+	f := googletest.Start(t)
+	begun, err := google.BeginInApp(me)
+	require.NoError(t, err)
+	state := f.Consent(t, begun.URL)
+	assert.True(t, google.ForApp(state))
+
+	inBrowser, err := google.Begin(me)
+	require.NoError(t, err)
+	browserState := f.Consent(t, inBrowser.URL)
+	assert.False(t, google.ForApp(browserState))
+	for _, bad := range []string{"", "x", "a.b", state + "A"} {
+		assert.False(t, google.ForApp(bad), bad)
+	}
+
+	// Each kind is finished its own way only.
+	assert.Equal(t, google.OutcomeExpired, google.Complete(ctx, state, begun.BrowserKey, "code-1", ""))
+	assert.Equal(t, google.OutcomeExpired, google.CompleteInApp(ctx, me, browserState, inBrowser.BrowserKey, "code-1", ""))
+	// By the one who began it, with the key.
+	assert.Equal(t, google.OutcomeExpired, google.CompleteInApp(ctx, other, state, begun.BrowserKey, "code-1", ""))
+	assert.Equal(t, google.OutcomeExpired, google.CompleteInApp(ctx, me, state, "", "code-1", ""))
+	assert.Equal(t, google.OutcomeExpired, google.CompleteInApp(ctx, me, state, inBrowser.BrowserKey, "code-1", ""))
+	assert.Zero(t, f.Exchanges, "Google wasn't asked")
+	assert.Nil(t, account(t, me))
+
+	assert.Equal(t, google.OutcomeDenied, google.CompleteInApp(ctx, me, state, begun.BrowserKey, "", "access_denied"))
+
+	// The stand-in holds the challenge of the consent given last.
+	begun, err = google.BeginInApp(me)
+	require.NoError(t, err)
+	state = f.Consent(t, begun.URL)
+	assert.Equal(t, google.OutcomeLinked, google.CompleteInApp(ctx, me, state, begun.BrowserKey, "code-1", ""))
+	require.NotNil(t, account(t, me))
+	assert.Nil(t, account(t, other))
+}
+
 func TestLinkAgain(t *testing.T) {
 	db.LoadAndAssertFixtures(t)
 	f := googletest.Start(t)

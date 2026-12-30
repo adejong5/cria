@@ -1,11 +1,12 @@
 import type {RouteRecordRaw} from 'vue-router'
 import {IN_APP} from '@/app/mode'
 
-/** The screens only the Android app has: which server, and the way back from signing in there. */
+/** The screens only the Android app has: which server, and the ways back from signing in there and from linking a Google account. */
 const appRoutes: RouteRecordRaw[] = IN_APP
 	? [
 		{path: '/server', name: 'server', component: () => import('@/pages/app/ServerPage.vue'), meta: {public: true, title: 'Server'}},
 		{path: '/signed-in', name: 'signed-in', component: () => import('@/pages/app/SignedInPage.vue'), meta: {public: true, title: 'Signing in'}},
+		{path: '/google-linked', name: 'google-linked', component: () => import('@/pages/app/GoogleLinkedPage.vue'), meta: {title: 'Google Calendar'}},
 	]
 	: []
 

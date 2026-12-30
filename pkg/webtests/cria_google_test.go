@@ -21,6 +21,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 
 	"code.vikunja.io/api/pkg/config"
@@ -214,6 +215,102 @@ func TestCriaGoogle(t *testing.T) {
 		assert.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
 		rec = humaRequest(t, e, http.MethodGet, "/api/v2/google", "", me, "")
 		assert.Contains(t, rec.Body.String(), `"needs_relink":true`)
+	})
+}
+
+// The Android app keeps no cookies and opens Google outside itself: it
+// holds the key, and finishes the linking itself.
+func TestCriaGoogleInApp(t *testing.T) {
+	e, err := setupTestEnv()
+	require.NoError(t, err)
+	me := humaTokenFor(t, &testuser1)
+	other := humaTokenFor(t, &testuser2)
+	f := googletest.Start(t)
+
+	start := func(t *testing.T) (key, state string) {
+		t.Helper()
+		rec := humaRequest(t, e, http.MethodPost, "/api/v2/google/auth-url?app=true", "", me, "")
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		assert.Empty(t, rec.Result().Cookies(), "the app keeps none")
+		assert.Empty(t, rec.Header().Values("Set-Cookie"))
+		var body struct {
+			URL string `json:"url"`
+			Key string `json:"key"`
+		}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+		require.NotEmpty(t, body.Key)
+		return body.Key, f.Consent(t, body.URL)
+	}
+	finish := func(t *testing.T, token, state, key, code string) string {
+		t.Helper()
+		sent, err := json.Marshal(map[string]string{"state": state, "key": key, "code": code})
+		require.NoError(t, err)
+		rec := humaRequest(t, e, http.MethodPost, "/api/v2/google/link", string(sent), token, "")
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		var body struct {
+			Outcome string `json:"outcome"`
+		}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+		return body.Outcome
+	}
+	linked := func(t *testing.T, token string) bool {
+		t.Helper()
+		rec := humaRequest(t, e, http.MethodGet, "/api/v2/google", "", token, "")
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		return strings.Contains(rec.Body.String(), `"linked":true`)
+	}
+
+	t.Run("finishing needs a login", func(t *testing.T) {
+		rec := humaRequest(t, e, http.MethodPost, "/api/v2/google/link", `{"state":"x","key":"y"}`, "", "")
+		assert.Equal(t, http.StatusUnauthorized, rec.Code, rec.Body.String())
+	})
+
+	key, state := start(t)
+
+	t.Run("Google's redirect opens the app, and links nothing", func(t *testing.T) {
+		location, _ := criaGoogleReturn(t, e, nil, url.Values{"state": {state}, "code": {"code-1"}})
+		assert.Equal(t, google.AppLink+"?"+url.Values{"state": {state}, "code": {"code-1"}}.Encode(), location)
+		// Nor with the key as a cookie: the app's linking is the app's to finish.
+		location, _ = criaGoogleReturn(t, e, &http.Cookie{Name: "cria_google_link", Value: key}, url.Values{"state": {state}, "code": {"code-1"}})
+		assert.True(t, strings.HasPrefix(location, google.AppLink+"?"), location)
+		location, _ = criaGoogleReturn(t, e, nil, url.Values{"state": {state}, "error": {"access_denied"}})
+		assert.Equal(t, google.AppLink+"?"+url.Values{"state": {state}, "error": {"access_denied"}}.Encode(), location)
+		assert.False(t, linked(t, me))
+		assert.Zero(t, f.Exchanges, "Google wasn't asked")
+	})
+
+	t.Run("only the one who started it finishes it, with the key", func(t *testing.T) {
+		assert.Equal(t, "expired", finish(t, other, state, key, "code-1"), "someone else, with all of it")
+		assert.Equal(t, "expired", finish(t, me, state, "another key", "code-1"))
+		otherKey, _ := start(t)
+		assert.Equal(t, "expired", finish(t, me, state, otherKey, "code-1"), "the key of another linking")
+		assert.False(t, linked(t, me))
+		assert.False(t, linked(t, other))
+		assert.Zero(t, f.Exchanges, "Google wasn't asked")
+	})
+
+	t.Run("a linking begun in a browser is not finished here", func(t *testing.T) {
+		cookie, browserState := criaGoogleStart(t, e, f, me)
+		assert.Equal(t, "expired", finish(t, me, browserState, cookie.Value, "code-1"))
+		assert.False(t, linked(t, me))
+	})
+
+	t.Run("the person says no", func(t *testing.T) {
+		sent, err := json.Marshal(map[string]string{"state": state, "key": key, "error": "access_denied"})
+		require.NoError(t, err)
+		rec := humaRequest(t, e, http.MethodPost, "/api/v2/google/link", string(sent), me, "")
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		assert.Contains(t, rec.Body.String(), `"outcome":"denied"`)
+	})
+
+	t.Run("the app finishes", func(t *testing.T) {
+		// Consent was last given to another linking: Google's stand-in
+		// holds one challenge at a time.
+		key, state := start(t)
+		assert.Equal(t, "linked", finish(t, me, state, key, "code-1"))
+		assert.True(t, linked(t, me))
+		assert.False(t, linked(t, other))
+		assert.Equal(t, "failed", finish(t, me, state, key, "code-1"), "a code works once")
 	})
 }
 

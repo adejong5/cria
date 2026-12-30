@@ -2,6 +2,7 @@ import {App} from '@capacitor/app'
 import {Browser} from '@capacitor/browser'
 import {Capacitor} from '@capacitor/core'
 import type {Router} from 'vue-router'
+import {LINKED_LINK} from '@/app/linking'
 import {openOutsideWith} from '@/app/outside'
 import {type Opened, openedBy} from '@/app/push'
 import {APP_LINK} from '@/app/signIn'
@@ -10,11 +11,14 @@ import {keep, kept} from '@/app/storage'
 /**
  * What the Android app does that a page in a browser can't: open the
  * server's site in a browser on top of the app, be opened by the link that
- * a sign-in comes back with or that a tapped notification carries, and
- * answer the device's back button. Loaded
+ * a sign-in or the linking of a Google account comes back with or that a
+ * tapped notification carries, and answer the device's back button. Loaded
  * by the app build alone, and at work only inside the app: the same build
  * run in a browser (development, the end-to-end tests) has none of it.
  */
+
+/** The app's own links: each leads to the page of its name. The app's manifest names them too. */
+const OWN_LINKS = [APP_LINK, LINKED_LINK]
 
 /**
  * The page of the app that a link into the app leads to, with what the
@@ -24,13 +28,14 @@ export function pageOf(link: string): string | null {
 	// Read as text, not as a URL: a browser older than the app's newest
 	// finds no host in an address with a scheme of the app's own, and the
 	// app runs in whatever browser the phone has.
-	if (!link.startsWith(APP_LINK)) {
+	const own = OWN_LINKS.find(each => link.startsWith(each))
+	if (own === undefined) {
 		return null
 	}
-	const page = APP_LINK.slice(APP_LINK.indexOf('://') + 3)
+	const page = own.slice(own.indexOf('://') + 3)
 	// What follows the page: nothing, or what the link carries. Anything
 	// else is another address that only begins the same way.
-	let rest = link.slice(APP_LINK.length)
+	let rest = link.slice(own.length)
 	if (rest.startsWith('/')) {
 		rest = rest.slice(1)
 	}
@@ -90,7 +95,7 @@ export async function setupShell(
 	// the last one followed is kept on the device. Its code was spent when
 	// it was followed, and is of no use to anyone.
 	const follow = (link: string) => {
-		// A notification was tapped, or a sign-in comes back. Each kind
+		// A notification was tapped, or a sign-in or a linking comes back. Each kind
 		// remembers its own last link: a tapped notification in between
 		// doesn't make the link of a sign-in look new.
 		const opened = openedBy(link)
@@ -119,7 +124,7 @@ export async function setupShell(
 			return
 		}
 		keep(FOLLOWED_KEY, link)
-		// The browser the sign-in happened in has done its part.
+		// The browser it happened in has done its part.
 		void Browser.close().catch(() => undefined)
 		void router.replace(page)
 	}

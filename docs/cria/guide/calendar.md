@@ -6,7 +6,7 @@ Link your Google account once, and Cria can show your calendars and put timed ta
 
 ## Linking your Google account
 
-Open **Settings** (in the sidebar, or under **More** on a phone), then **Google Calendar**, and choose **Link a Google account**. Google asks what Cria may do; leave both calendar permissions ticked. You come back to the same page, which says how it went. Linking has to finish within 10 minutes, in the browser you started it in.
+Open **Settings** (in the sidebar, or under **More** on a phone), then **Google Calendar**, and choose **Link a Google account**. Google asks what Cria may do; leave both calendar permissions ticked. You come back to the same page, which says how it went. Linking has to finish within 10 minutes, in the browser you started it in. In the Android app, Google opens in a browser on top of the app, and you come back to the app when you are done there.
 
 The page says what linking does before you do it:
 

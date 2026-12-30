@@ -38,6 +38,19 @@
                 <data android:scheme="vikunja-cria" android:host="signed-in" />
             </intent-filter>
 
+            <!--
+              The way back from linking a Google account: the server sends
+              the browser to vikunja-cria://google-linked with what Google
+              answered, and the app finishes the linking itself
+              (web-next/src/app/linking.ts).
+            -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="vikunja-cria" android:host="google-linked" />
+            </intent-filter>
+
         </activity>
 
         <!--

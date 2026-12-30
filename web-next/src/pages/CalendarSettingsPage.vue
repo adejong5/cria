@@ -86,7 +86,7 @@
 			<div class="flex flex-wrap gap-3">
 				<CButton
 					:look="status.linked && !status.needs_relink ? 'quiet' : 'primary'"
-					:busy="link.isPending.value || leaving"
+					:busy="link.isPending.value || leaving || starting"
 					data-link
 					@click="begin"
 				>
@@ -101,7 +101,7 @@
 				</CButton>
 			</div>
 			<p class="text-sm text-muted">
-				Linking opens Google and comes back here. It has to finish within 10 minutes, in this browser.
+				{{ IN_APP ? 'Linking opens Google in a browser and comes back here. It has to finish within 10 minutes.' : 'Linking opens Google and comes back here. It has to finish within 10 minutes, in this browser.' }}
 			</p>
 
 			<!-- Which calendars the week shows. -->
@@ -219,6 +219,8 @@
 <script setup lang="ts">
 import {computed, onMounted, ref, useId, watch} from 'vue'
 import {RouterLink, useRoute, useRouter} from 'vue-router'
+import {IN_APP} from '@/app/mode'
+import {openOutside} from '@/app/outside'
 import {ApiProblem, sayProblem} from '@/client/problem'
 import {sayGoogleProblem, useCalendars, useGoogle, useGoogleChanges, useLinkChecked} from '@/client/queries/calendar'
 import CButton from '@/components/ui/CButton.vue'
@@ -266,9 +268,24 @@ useLinkChecked(() => calendars.error.value)
 const failed = ref('')
 // On the way to Google: the button stays busy until the page is left.
 const leaving = ref(false)
+// In the Android app: while the server is asked. The app's page stays.
+const starting = ref(false)
 async function begin(): Promise<void> {
 	failed.value = ''
 	outcome.value = undefined
+	if (IN_APP) {
+		// Google opens in a browser on top of the app, and its answer
+		// comes back to the app by a link of its own (app/linking.ts).
+		starting.value = true
+		try {
+			openOutside(await (await import('@/app/linking')).beginLinking())
+		} catch (error) {
+			failed.value = sayProblem(error, 'Linking couldn\'t be started. Try again.')
+		} finally {
+			starting.value = false
+		}
+		return
+	}
 	try {
 		const address = await link.mutateAsync()
 		leaving.value = true
