@@ -135,3 +135,23 @@ The model answers one question at a time for the whole server, so a guess is kep
 Nothing is saved by asking. The app puts the new task in the suggested department with the same request a person's choice makes, which is what the store then remembers, and it leaves a task alone that the person has placed meanwhile. When the person places it while that request is already on its way, theirs is sent after it has arrived, so the server has their choice last.
 
 `TestLiveGuess` in `pkg/cria/departments` is the test set: grocery items and the department each belongs in, and two tasks that are no groceries.
+
+## How long a task takes
+
+`duration.Guess` (`pkg/cria/duration`) asks the model how long a task takes, from its title, notes, list and labels. The answer's schema is an enum: one of the lengths the app offers when a task is planned, `none` for a thing to buy, or `unsure`. Nothing calls it yet: it is here with its test set, so that a model can be tried first.
+
+`TestLiveDurations` is the test set. A length counts as right within one step of the one wanted, and the last lines compare the model with taking half an hour for everything. To try it on tasks of your own, name a JSON file of them; keep it out of the repository.
+
+```sh
+CRIA_AI_LIVE_URL=http://127.0.0.1:11434 CRIA_AI_LIVE_MODEL=<model> CRIA_DURATION_LIVE_TASKS=<file> go test ./pkg/cria/duration/ -run Live -v
+```
+
+```json
+[
+  {"title": "Clean the gutters", "notes": "", "list": "House", "labels": ["outside"], "want": "90"},
+  {"title": "Oat milk", "want": "none"},
+  {"title": "Sort the photos"}
+]
+```
+
+`want` is minutes, `none` or `unsure`. A task without it is asked about and its answer shown, but not counted.
