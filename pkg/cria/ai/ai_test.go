@@ -579,3 +579,27 @@ func TestChatBackground(t *testing.T) {
 		require.ErrorIs(t, <-failed, ai.ErrNotQuiet)
 	})
 }
+
+func TestChatSlow(t *testing.T) {
+	f := aitest.Start(t)
+	set(t, "cria.ai.timeout", 1)
+	release := make(chan struct{})
+	defer close(release)
+	f.Set(func(f *aitest.Fake) {
+		f.Answer = func(aitest.Asked) ai.Message {
+			<-release
+			return aitest.Text("{}")
+		}
+	})
+	_, err := ai.Chat(ctx, ai.Request{User: 1})
+	var unavailable *ai.ErrUnavailable
+	require.ErrorAs(t, err, &unavailable)
+	assert.True(t, unavailable.Slow)
+	assert.False(t, unavailable.Failed)
+
+	// A server that says no at once is not slow.
+	f.Set(func(f *aitest.Fake) { f.Status = 503 })
+	_, err = ai.Chat(ctx, ai.Request{User: 1})
+	require.ErrorAs(t, err, &unavailable)
+	assert.False(t, unavailable.Slow)
+}

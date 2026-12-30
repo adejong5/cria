@@ -286,7 +286,10 @@ func Chat(ctx context.Context, req Request) (*Message, error) {
 		}
 		log.Errorf("[Cria AI] Asking the model: %s", err)
 		var status *statusError
-		return nil, &ErrUnavailable{Failed: errors.As(err, &status) && status.code == http.StatusInternalServerError}
+		return nil, &ErrUnavailable{
+			Failed: errors.As(err, &status) && status.code == http.StatusInternalServerError,
+			Slow:   errors.Is(ctx.Err(), context.DeadlineExceeded),
+		}
 	}
 	// Only where a limit was set: a model that stops at one of its own has
 	// answered, as it always did.

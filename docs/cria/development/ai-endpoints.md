@@ -145,7 +145,7 @@ Work for the model that no person waits for goes through a queue, `pkg/cria/back
 - `background.Work` runs every minute and does the jobs one after another, only while no person has asked the model for `cria.ai.background.quiet` minutes.
 - A person who asks while a job is at the model ends it: the request to the model server is closed, the person's question is asked next, and `ai.Chat` returns `ai.ErrNotQuiet` to the handler, which returns it. The job stays in the queue as it was.
 - A model that can't be reached ends the run and leaves the job as it was: it is not the job's failure.
-- Any other error counts as a try, also a model that fails at what the job asked. A job is tried three times, later each time, and then given up.
+- Any other error counts as a try, also a model that fails at what the job asked or doesn't answer in `cria.ai.timeout`: that one ends the run as well. A job is tried three times, later each time, and then given up.
 - A job has five minutes of its own, whatever is left of the run: a model that has to be loaded first takes a while.
 
 The log names a job by its kind and ids, never by what it is about, and never with a handler's error text.

@@ -200,6 +200,26 @@ func TestWork(t *testing.T) {
 		assert.Zero(t, all[1].Tries)
 	})
 
+	t.Run("a model that doesn't answer in time costs the job a try and ends the run", func(t *testing.T) {
+		calls := 0
+		f := start(t, func(ctx context.Context, _ int64) error { calls++; return asks(ctx) })
+		aitest.Timeout(t, 1)
+		release := make(chan struct{})
+		defer close(release)
+		f.Set(func(f *aitest.Fake) {
+			f.Answer = func(aitest.Asked) ai.Message {
+				<-release
+				return aitest.Text("{}")
+			}
+		})
+		add(t, 1, 2)
+		background.Work()
+		assert.Equal(t, 1, calls)
+		all := jobs(t)
+		require.Len(t, all, 2)
+		assert.Equal(t, 1, all[0].Tries+all[1].Tries, "the job that was asked about, and not the other")
+	})
+
 	t.Run("a model that fails at what a job asks costs that job a try, and the next is done", func(t *testing.T) {
 		var did []int64
 		f := start(t, func(ctx context.Context, subject int64) error { did = append(did, subject); return asks(ctx) })

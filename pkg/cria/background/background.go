@@ -102,7 +102,8 @@ func init() {
 // Without an error the job is done, and so it is when the thing is gone.
 // An error that is ai.ErrNotQuiet leaves the job as it is, for the next
 // quiet time, and so does a model that can't be reached. Any other error
-// counts as a try: the job is tried again later, MaxTries times in all.
+// counts as a try, also a model that doesn't answer in time: the job is
+// tried again later, MaxTries times in all.
 // The error's text is not logged: it may say what the job is about.
 type Handler func(ctx context.Context, subject int64) error
 
@@ -152,8 +153,17 @@ func Add(s *xorm.Session, kind string, subjects ...int64) error {
 	// The table's name with the schema a PostgreSQL database may have.
 	table := s.Engine().TableName(&Job{}, true)
 	now := time.Now()
+	// Each thing once: a statement can't add and start anew the same row.
+	seen := make(map[int64]bool, len(subjects))
+	once := make([]int64, 0, len(subjects))
+	for _, subject := range subjects {
+		if !seen[subject] {
+			seen[subject] = true
+			once = append(once, subject)
+		}
+	}
 	// A few hundred at a time: a database takes only so many values in one statement.
-	for part := range slices.Chunk(subjects, atOnce) {
+	for part := range slices.Chunk(once, atOnce) {
 		values := make([]string, 0, len(part))
 		args := make([]any, 0, 1+len(part)*4)
 		args = append(args, "INSERT INTO "+table+" (kind, subject, tries, next_try, added, created) VALUES ")
@@ -251,10 +261,18 @@ func do(job *Job) (goOn bool) {
 		// A person asked, or the model was turned off meanwhile: the job
 		// is as it was.
 		return false
+	case errors.As(err, &unavailable) && unavailable.Slow:
+		// The model was asked and its time ran out. That may be this
+		// job's doing, which asks more than the model does in the time:
+		// it counts as a try, or the job would hold up the others for
+		// good. It may as well be the server's, so the run ends here.
+		log.Errorf("[Cria background] Job %d of kind %s about %d got no answer in time", job.ID, job.Kind, job.Subject)
+		_ = failed(job)
+		return false
 	case errors.As(err, &unavailable) && !unavailable.Failed && !unavailable.Cut:
-		// The model can't be reached or is busy. That is not the job's
-		// doing and no try of it: an hour without the model would give
-		// up one job after another. The next would get no answer either.
+		// The model can't be reached. That is not the job's doing and no
+		// try of it: an hour without the model would give up one job
+		// after another. The next would get no answer either.
 		log.Errorf("[Cria background] The model gave no answer: the queue waits")
 		return false
 	default:
