@@ -55,9 +55,7 @@ On top of it:
 - A route needs a login unless its path is added to upstream's list of public
   paths, from an `init()` in a `pkg/routes/cria_<feature>.go` file, and the
   operation has an empty `Security`. `GET /google/callback` is the only one:
-  Google sends the browser there without Cria's login. A linking the Android
-  app started is not finished there: the browser is sent on to the app's own
-  link, and the app finishes it, signed in, with `POST /google/link`.
+  Google sends the browser there without Cria's login.
 - A feature that calls an outside service keeps its addresses in variables and
   ships a stand-in for tests, like `pkg/cria/google/googletest`.
 

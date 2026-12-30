@@ -31,12 +31,6 @@ func StateFor(userID int64, expires time.Time, browserKey string) (string, error
 	return signState(&linkState{UserID: userID, Nonce: "nonce", Expires: expires.Unix(), Browser: hashOf(browserKey)})
 }
 
-// AppStateFor signs the state of a linking the Android app began, with the
-// given end.
-func AppStateFor(userID int64, expires time.Time, key string) (string, error) {
-	return signState(&linkState{UserID: userID, Nonce: "nonce", Expires: expires.Unix(), Browser: hashOf(key), App: true})
-}
-
 // ReasonOf is reasonOf.
 func ReasonOf(body io.Reader) string { return reasonOf(body) }
 

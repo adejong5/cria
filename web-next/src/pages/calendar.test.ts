@@ -440,6 +440,23 @@ describe('the Google Calendar settings', () => {
 		expect(router.currentRoute.value.fullPath).toBe('/settings/calendar')
 	})
 
+	it('show the way back to someone the Android app sent, also after Google', async () => {
+		sessionStorage.clear()
+		let {wrapper} = await open(home({calendars: []}), '/settings/calendar')
+		expect(wrapper.find('[data-from-app]').exists()).toBe(false)
+		wrapper.unmount();
+
+		({wrapper} = await open(home({calendars: []}), '/settings/calendar?from=app'))
+		expect(wrapper.find('[data-back-to-app]').attributes('href')).toMatch(/^vikunja-cria:\/\/google-linked\?at=\w+$/)
+		wrapper.unmount();
+
+		// Back from Google the address says how it went, and no longer where from.
+		({wrapper} = await open(home(account()), '/settings/calendar?google=linked'))
+		expect(wrapper.find('[data-outcome]').text()).toBe('Your Google account is linked.')
+		expect(wrapper.find('[data-back-to-app]').exists()).toBe(true)
+		sessionStorage.clear()
+	})
+
 	it('are where the server sends the browser back to after Google', async () => {
 		const router = createRouter({history: createMemoryHistory(), routes: appRoutes})
 		expect(router.resolve('/?google=linked').fullPath).toBe('/?google=linked')

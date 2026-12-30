@@ -11,8 +11,9 @@ import {keep, kept} from '@/app/storage'
 /**
  * What the Android app does that a page in a browser can't: open the
  * server's site in a browser on top of the app, be opened by the link that
- * a sign-in or the linking of a Google account comes back with or that a
- * tapped notification carries, and answer the device's back button. Loaded
+ * a sign-in comes back with, that leads back from linking a Google account
+ * or that a tapped notification carries, and answer the device's back
+ * button. Loaded
  * by the app build alone, and at work only inside the app: the same build
  * run in a browser (development, the end-to-end tests) has none of it.
  */
@@ -95,7 +96,7 @@ export async function setupShell(
 	// the last one followed is kept on the device. Its code was spent when
 	// it was followed, and is of no use to anyone.
 	const follow = (link: string) => {
-		// A notification was tapped, or a sign-in or a linking comes back. Each kind
+		// A notification was tapped, or a sign-in comes back. Each kind
 		// remembers its own last link: a tapped notification in between
 		// doesn't make the link of a sign-in look new.
 		const opened = openedBy(link)

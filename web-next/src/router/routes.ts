@@ -6,7 +6,9 @@ const appRoutes: RouteRecordRaw[] = IN_APP
 	? [
 		{path: '/server', name: 'server', component: () => import('@/pages/app/ServerPage.vue'), meta: {public: true, title: 'Server'}},
 		{path: '/signed-in', name: 'signed-in', component: () => import('@/pages/app/SignedInPage.vue'), meta: {public: true, title: 'Signing in'}},
-		{path: '/google-linked', name: 'google-linked', component: () => import('@/pages/app/GoogleLinkedPage.vue'), meta: {title: 'Google Calendar'}},
+		// The way back from the server's site, where a Google account is linked (app/linking.ts).
+		// What the link carries only tells one coming back from the next.
+		{path: '/google-linked', redirect: {name: 'calendar-settings', query: {}}},
 	]
 	: []
 

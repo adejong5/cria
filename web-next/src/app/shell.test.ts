@@ -77,9 +77,8 @@ describe('a link into the app', () => {
 		expect(pageOf('vikunja-cria://signed-in?code=c0de#part')).toBe('/signed-in?code=c0de')
 	})
 
-	it('leads to the page that finishes the linking of a Google account', () => {
-		expect(pageOf('vikunja-cria://google-linked?code=c0de&state=s')).toBe('/google-linked?code=c0de&state=s')
-		expect(pageOf('vikunja-cria://google-linked?error=access_denied&state=s')).toBe('/google-linked?error=access_denied&state=s')
+	it('leads back from linking a Google account on the server\'s site', () => {
+		expect(pageOf('vikunja-cria://google-linked?at=k2j4')).toBe('/google-linked?at=k2j4')
 	})
 
 	it('leads nowhere when it is not the app\'s own', () => {

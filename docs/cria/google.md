@@ -92,7 +92,7 @@ Pass the secret and the key from your deployment's secrets, not in `config.yml`.
 
 Each person links their own Google account. Google shows its consent screen; both calendar permissions have to stay ticked, or the account isn't linked. A person has one Google account linked at a time: linking another replaces it.
 
-Linking has to finish within 10 minutes, in the browser it was started in. From the Android app, Google opens in a browser on the phone and its answer comes back to the app, which finishes the linking itself.
+Linking has to finish within 10 minutes, in the browser it was started in. The Android app doesn't link itself: it opens this page of your server in a browser on the phone, where the person may have to sign in, and the page shows a link back to the app.
 
 Linking also means being invited to events: when a task with a time is assigned to someone with a linked account, they are invited to its event by that account's address. The address is then visible to the task's creator, to the event's other guests and to whoever can see the creator's calendar. There is no setting for it; someone who doesn't want that doesn't link.
 

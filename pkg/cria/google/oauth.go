@@ -103,9 +103,6 @@ type linkState struct {
 	// The hash of the key the starting browser got as a cookie. Only that
 	// browser can finish: a link someone else is sent doesn't work.
 	Browser string `json:"b"`
-	// Started by the Android app, which holds the key itself: it has no
-	// cookies, and Google's consent screen opens outside it.
-	App bool `json:"a,omitempty"`
 }
 
 // Begun is a linking that started.
@@ -113,25 +110,12 @@ type Begun struct {
 	// URL is Google's consent screen for this linking.
 	URL string
 	// BrowserKey goes to the browser as a cookie, and comes back to
-	// Complete. The Android app is handed it, and gives it to
-	// CompleteInApp.
+	// Complete.
 	BrowserKey string
 }
 
-// AppLink is where the browser is sent with what Google answered to a
-// linking the Android app started. It opens the app
-// (web-next/android/app/src/main/AndroidManifest.xml), which finishes the
-// linking with CompleteInApp.
-const AppLink = "vikunja-cria://google-linked"
-
-// Begin starts linking a Google account to the user, in a browser.
-func Begin(userID int64) (*Begun, error) { return begin(userID, false) }
-
-// BeginInApp starts linking a Google account to the user, from the Android
-// app.
-func BeginInApp(userID int64) (*Begun, error) { return begin(userID, true) }
-
-func begin(userID int64, app bool) (*Begun, error) {
+// Begin starts linking a Google account to the user.
+func Begin(userID int64) (*Begun, error) {
 	if !Enabled() {
 		return nil, &ErrNotConfigured{}
 	}
@@ -148,7 +132,6 @@ func begin(userID int64, app bool) (*Begun, error) {
 		Nonce:   nonce,
 		Expires: time.Now().Add(LinkingTime).Unix(),
 		Browser: hashOf(browserKey),
-		App:     app,
 	})
 	if err != nil {
 		return nil, err
@@ -203,18 +186,8 @@ func stateMAC(payload []byte) ([]byte, error) {
 	return mac.Sum(nil), nil
 }
 
-// openState checks a state's signature and age. Whose it is, the caller
-// checks with heldBy.
-func openState(state string) (*linkState, bool) {
-	st, ok := signedState(state)
-	if !ok || time.Now().Unix() > st.Expires {
-		return nil, false
-	}
-	return st, true
-}
-
-// signedState checks a state's signature only: it may be too old.
-func signedState(state string) (*linkState, bool) {
+// readState checks a state's signature, age and browser.
+func readState(state, browserKey string) (*linkState, bool) {
 	payloadPart, macPart, ok := strings.Cut(state, ".")
 	if !ok {
 		return nil, false
@@ -235,21 +208,13 @@ func signedState(state string) (*linkState, bool) {
 	if err := json.Unmarshal(payload, st); err != nil {
 		return nil, false
 	}
+	if time.Now().Unix() > st.Expires {
+		return nil, false
+	}
+	if browserKey == "" || !hmac.Equal([]byte(hashOf(browserKey)), []byte(st.Browser)) {
+		return nil, false
+	}
 	return st, true
-}
-
-// heldBy says whether key is the one the linking was started with.
-func (st *linkState) heldBy(key string) bool {
-	return key != "" && hmac.Equal([]byte(hashOf(key)), []byte(st.Browser))
-}
-
-// ForApp says whether state is of a linking the Android app started. Such
-// a one is not finished where Google sends the browser: what Google
-// answered goes to the app, at AppLink. Also when it comes too late: the
-// app is where the person hears of that, from CompleteInApp.
-func ForApp(state string) bool {
-	st, ok := signedState(state)
-	return ok && st.App
 }
 
 // verifierFor is the PKCE code verifier of a linking: made from its nonce
@@ -274,7 +239,7 @@ const (
 	// OutcomeDenied: the user said no at Google.
 	OutcomeDenied Outcome = "denied"
 	// OutcomeExpired: the linking took too long, or came back in another
-	// browser than it started in, or to another app or person.
+	// browser than it started in.
 	OutcomeExpired Outcome = "expired"
 	// OutcomeScopes: the user left out a permission Cria needs.
 	OutcomeScopes Outcome = "scopes"
@@ -282,35 +247,15 @@ const (
 	OutcomeFailed Outcome = "failed"
 )
 
-// Complete finishes a linking started in a browser, with what Google sent
-// that browser back with.
+// Complete finishes a linking with what Google sent the browser back with.
 func Complete(ctx context.Context, state, browserKey, code, googleError string) Outcome {
 	if !Enabled() {
 		return OutcomeFailed
 	}
-	st, ok := openState(state)
-	if !ok || st.App || !st.heldBy(browserKey) {
+	st, ok := readState(state, browserKey)
+	if !ok {
 		return OutcomeExpired
 	}
-	return finish(ctx, st, code, googleError)
-}
-
-// CompleteInApp finishes a linking the Android app started, for the user
-// the app is signed in as. key is the one BeginInApp handed the app: what
-// Google answered passes through a browser and a link any app on the phone
-// can claim, and is of no use without it.
-func CompleteInApp(ctx context.Context, userID int64, state, key, code, googleError string) Outcome {
-	if !Enabled() {
-		return OutcomeFailed
-	}
-	st, ok := openState(state)
-	if !ok || !st.App || st.UserID != userID || !st.heldBy(key) {
-		return OutcomeExpired
-	}
-	return finish(ctx, st, code, googleError)
-}
-
-func finish(ctx context.Context, st *linkState, code, googleError string) Outcome {
 	if googleError != "" || code == "" {
 		if googleError != "access_denied" {
 			log.Errorf("[Cria Google] Linking for user %d: Google answered %q", st.UserID, clip(googleError))

@@ -39,9 +39,9 @@
             </intent-filter>
 
             <!--
-              The way back from linking a Google account: the server sends
-              the browser to vikunja-cria://google-linked with what Google
-              answered, and the app finishes the linking itself
+              The way back from linking a Google account, which happens on
+              the server's site in a browser: its page there links to
+              vikunja-cria://google-linked, which carries nothing
               (web-next/src/app/linking.ts).
             -->
             <intent-filter>

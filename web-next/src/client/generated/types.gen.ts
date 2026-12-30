@@ -944,11 +944,7 @@ export type CriaGoogleAuthUrlBodyBody = {
      */
     readonly $schema?: string;
     /**
-     * Only with app: what to finish the linking with, in place of the cookie. Keep it on the device and send it nowhere but to POST /google/link.
-     */
-    key?: string;
-    /**
-     * Google's consent screen for this linking. Open it in the browser that made this request; the Android app opens it in a browser on the same phone.
+     * Google's consent screen for this linking. Open it in the browser that made this request.
      */
     url?: string;
 };
@@ -989,40 +985,6 @@ export type CriaGoogleCalendarsInputBody = {
      * The ids of the calendars to show in the week view, in place of the ones chosen before. Each must be one of the account's calendars. At most 50 different ones.
      */
     shown: Array<string> | null;
-};
-
-export type CriaGoogleLinkBodyBody = {
-    /**
-     * A URL to the JSON Schema for this object.
-     */
-    readonly $schema?: string;
-    /**
-     * How the linking went: linked, denied (you refused at Google), scopes (you left out a permission Cria needs), expired (too slow, or not the linking this app started as you) or failed.
-     */
-    outcome?: 'linked' | 'denied' | 'scopes' | 'expired' | 'failed';
-};
-
-export type CriaGoogleLinkInputBody = {
-    /**
-     * A URL to the JSON Schema for this object.
-     */
-    readonly $schema?: string;
-    /**
-     * Google's authorization code the app was opened with.
-     */
-    code?: string;
-    /**
-     * Google's error the app was opened with, when the person refused.
-     */
-    error?: string;
-    /**
-     * The key POST /google/auth-url answered with.
-     */
-    key: string;
-    /**
-     * The state the app was opened with.
-     */
-    state: string;
 };
 
 export type CriaGoogleStatus = {
@@ -5523,11 +5485,7 @@ export type CriaDepartmentSuggestionWritable = {
 
 export type CriaGoogleAuthUrlBodyBodyWritable = {
     /**
-     * Only with app: what to finish the linking with, in place of the cookie. Keep it on the device and send it nowhere but to POST /google/link.
-     */
-    key?: string;
-    /**
-     * Google's consent screen for this linking. Open it in the browser that made this request; the Android app opens it in a browser on the same phone.
+     * Google's consent screen for this linking. Open it in the browser that made this request.
      */
     url?: string;
 };
@@ -5537,32 +5495,6 @@ export type CriaGoogleCalendarsInputBodyWritable = {
      * The ids of the calendars to show in the week view, in place of the ones chosen before. Each must be one of the account's calendars. At most 50 different ones.
      */
     shown: Array<string> | null;
-};
-
-export type CriaGoogleLinkBodyBodyWritable = {
-    /**
-     * How the linking went: linked, denied (you refused at Google), scopes (you left out a permission Cria needs), expired (too slow, or not the linking this app started as you) or failed.
-     */
-    outcome?: 'linked' | 'denied' | 'scopes' | 'expired' | 'failed';
-};
-
-export type CriaGoogleLinkInputBodyWritable = {
-    /**
-     * Google's authorization code the app was opened with.
-     */
-    code?: string;
-    /**
-     * Google's error the app was opened with, when the person refused.
-     */
-    error?: string;
-    /**
-     * The key POST /google/auth-url answered with.
-     */
-    key: string;
-    /**
-     * The state the app was opened with.
-     */
-    state: string;
 };
 
 export type CriaGoogleStatusWritable = {
@@ -8544,12 +8476,7 @@ export type CriaGoogleStatusResponse = CriaGoogleStatusResponses[keyof CriaGoogl
 export type CriaGoogleAuthUrlData = {
     body?: never;
     path?: never;
-    query?: {
-        /**
-         * True from the Android app, which keeps no cookies and opens Google's consent screen in a browser outside itself. No cookie is set: the answer has a key in its place. Google's redirect then opens the app, which finishes with POST /google/link.
-         */
-        app?: boolean;
-    };
+    query?: never;
     url: '/google/auth-url';
 };
 
@@ -8658,31 +8585,6 @@ export type CriaGoogleCallbackResponses = {
 };
 
 export type CriaGoogleCallbackResponse = CriaGoogleCallbackResponses[keyof CriaGoogleCallbackResponses];
-
-export type CriaGoogleLinkData = {
-    body: CriaGoogleLinkInputBodyWritable;
-    path?: never;
-    query?: never;
-    url: '/google/link';
-};
-
-export type CriaGoogleLinkErrors = {
-    /**
-     * Error
-     */
-    default: VikunjaErrorModel;
-};
-
-export type CriaGoogleLinkError = CriaGoogleLinkErrors[keyof CriaGoogleLinkErrors];
-
-export type CriaGoogleLinkResponses = {
-    /**
-     * OK
-     */
-    200: CriaGoogleLinkBodyBody;
-};
-
-export type CriaGoogleLinkResponse = CriaGoogleLinkResponses[keyof CriaGoogleLinkResponses];
 
 export type HealthData = {
     body?: never;
