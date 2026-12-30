@@ -58,7 +58,8 @@ function onDragStart(event: DragEvent): void {
 		return
 	}
 	held.value = true
-	event.dataTransfer?.setData('text/plain', props.row.task.title ?? '')
+	// Some browsers drag nothing that has no data. Not as text: a field it is let go over would take it.
+	event.dataTransfer?.setData('application/x-cria-task', String(props.row.task.id))
 	if (event.dataTransfer) {
 		event.dataTransfer.effectAllowed = 'move'
 	}

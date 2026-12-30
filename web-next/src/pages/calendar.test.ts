@@ -1,11 +1,13 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {enableAutoUnmount, flushPromises, mount, type VueWrapper} from '@vue/test-utils'
 import {QueryClient, VueQueryPlugin} from '@tanstack/vue-query'
+import {defineComponent} from 'vue'
 import {createMemoryHistory, createRouter} from 'vue-router'
 import {setupClient} from '@/client/http'
 import {resetSession, startSession} from '@/auth/session'
 import {makeToken} from '@/auth/testToken'
 import {TOKEN_KEY} from '@/auth/token'
+import {useAddTask} from '@/client/queries/tasks'
 import {useToasts} from '@/components/ui/toasts'
 import {standInDialogs} from '@/lists/testServer'
 import CalendarPage from '@/pages/CalendarPage.vue'
@@ -425,6 +427,15 @@ describe('planning a task on the calendar', () => {
 		world.tasks.push({id: 22, title: 'Theirs', project_id: 2, assignees: [{id: 5, username: 'kim'}]}, {id: 23, title: 'Finished', project_id: 2, done: true})
 		const {wrapper} = await open(world)
 		expect(tray(wrapper)).toEqual(['Renew the passport', 'Fix the gate'])
+	})
+
+	it('has a task that is added without a date while it shows', async () => {
+		const world = undated()
+		const {wrapper, queryClient} = await open(world)
+		const adding = mount(defineComponent({setup: () => ({add: useAddTask()}), render: () => null}), {global: {plugins: [[VueQueryPlugin, {queryClient}]]}})
+		await adding.vm.add.mutateAsync({list: 2, title: 'Paint the fence'})
+		await flushPromises()
+		expect(tray(wrapper)).toContain('Paint the fence')
 	})
 
 	it('leaves what is to buy in a store out of the tray', async () => {

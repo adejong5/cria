@@ -290,12 +290,15 @@ export function useFilterTasks(project: MaybeRefOrGetter<number | undefined>, vi
 	})
 }
 
+/** Among the fields goesBy is asked about: the task was just made, and has no date. */
+const NEW = 'new'
+
 /**
  * Whether a screen that shows now lists tasks by one of these fields,
  * besides a task's list, its dates and whether it is done: a saved
  * filter (which can go by any field), a label's tasks (by their labels),
- * the tasks without a date (a new one is among them whatever it was
- * given), or a list that is narrowed to one of them. Only
+ * the tasks without a date (by their priority, whose they are, and that
+ * one is NEW), or a list that is narrowed to one of them. Only
  * what shows counts: what is merely kept from an earlier screen is asked
  * for again when it is looked at next.
  */
@@ -303,7 +306,7 @@ export function goesBy(queries: QueryClient, fields: readonly string[]): boolean
 	const any = (among: readonly string[]) => among.some(field => fields.includes(field))
 	return queries.getQueryCache().findAll({queryKey: TASKS, type: 'active'}).some(({queryKey: key}) =>
 		isFound(key)
-		|| isUndated(key)
+		|| (isUndated(key) && any([NEW, 'priority', 'assignees']))
 		|| (isLabelled(key) && any(['labels']))
 		|| key.some(part => isNarrowed(part) && any(part.by)))
 }
@@ -662,7 +665,7 @@ export function useAddTask() {
 			}
 			// A task with a date is on Today or the calendar too. And it is added from any screen: one
 			// that shows now may list it by what it was given (a label's tasks, a saved filter).
-			const given = [...(labels?.length ? ['labels'] : []), ...(people?.length ? ['assignees'] : []), ...(priority ? ['priority'] : [])]
+			const given = [NEW, ...(labels?.length ? ['labels'] : []), ...(people?.length ? ['assignees'] : []), ...(priority ? ['priority'] : [])]
 			ended(queries, due || goesBy(queries, given) ? TASKS : ofList(list))
 		},
 	})
