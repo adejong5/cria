@@ -243,13 +243,15 @@ func TestWork(t *testing.T) {
 		assert.Equal(t, 1, all[0].Tries)
 		assert.Zero(t, all[1].Tries)
 		// The next gets none either: that is the server, and costs nothing.
+		// It waits all the same, so that it doesn't stay first for good.
 		background.Work()
 		background.Work()
-		assert.Equal(t, 3, calls)
+		assert.Equal(t, 2, calls)
 		all = jobs(t)
 		require.Len(t, all, 2)
 		assert.Equal(t, 1, all[0].Tries)
 		assert.Zero(t, all[1].Tries)
+		assert.WithinDuration(t, time.Now().Add(5*time.Minute), all[1].NextTry, time.Minute)
 		// Once it answers again, the jobs are done.
 		answers.Store(true)
 		close(release)

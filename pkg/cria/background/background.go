@@ -281,9 +281,12 @@ func do(job *Job) (goOn bool) {
 		// good. It may as well be a server that says nothing, and then
 		// the next job gets no answer either: a second time in a row
 		// counts for nothing, or a stall would give up job after job.
-		// Either way the run ends here.
+		// Either way the job waits, so that another is asked about next,
+		// and the run ends here.
 		log.Errorf("[Cria background] Job %d of kind %s about %d got no answer in time", job.ID, job.Kind, job.Subject)
-		if !was {
+		if was {
+			_ = later(job, job.Tries)
+		} else {
 			_ = failed(job)
 		}
 		return false
@@ -318,21 +321,32 @@ func finish(job *Job) error {
 // failed counts a try, and sets when the next one is or gives the job up.
 func failed(job *Job) error {
 	tries := job.Tries + 1
-	givenUp := false
-	err := cria.InWriteSession(func(s *xorm.Session) error {
-		if tries >= MaxTries {
-			removed, err := s.ID(job.ID).Delete(&Job{})
-			givenUp = removed > 0
-			return err
-		}
-		_, err := s.ID(job.ID).Cols("tries", "next_try").Update(&Job{Tries: tries, NextTry: time.Now().Add(retryAfter[min(tries, len(retryAfter))-1])})
+	if tries < MaxTries {
+		return later(job, tries)
+	}
+	var removed int64
+	err := cria.InWriteSession(func(s *xorm.Session) (err error) {
+		removed, err = s.ID(job.ID).Delete(&Job{})
 		return err
 	})
 	if err != nil {
-		log.Errorf("[Cria background] Counting a try of job %d: %s", job.ID, err)
+		log.Errorf("[Cria background] Removing job %d: %s", job.ID, err)
 	}
-	if givenUp {
+	if removed > 0 {
 		log.Errorf("[Cria background] Job %d of kind %s about %d failed %d times: it is given up", job.ID, job.Kind, job.Subject, tries)
+	}
+	return err
+}
+
+// later has a job wait for its next try, with so many tries counted.
+func later(job *Job, tries int) error {
+	wait := retryAfter[min(max(tries, 1), len(retryAfter))-1]
+	err := cria.InWriteSession(func(s *xorm.Session) error {
+		_, err := s.ID(job.ID).Cols("tries", "next_try").Update(&Job{Tries: tries, NextTry: time.Now().Add(wait)})
+		return err
+	})
+	if err != nil {
+		log.Errorf("[Cria background] Setting the next try of job %d: %s", job.ID, err)
 	}
 	return err
 }
