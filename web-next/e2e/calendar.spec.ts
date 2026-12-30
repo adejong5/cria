@@ -1,5 +1,5 @@
 import {expect, test} from '@playwright/test'
-import {criaDepartmentsCreate, criaTaskScheduleRead, tasksRead} from '../src/client/generated'
+import {criaDepartmentsCreate, criaTaskScheduleRead, projectUsersCreate, taskAssigneesCreate, tasksRead, userShow} from '../src/client/generated'
 import {days, inboxOf, isPhone, newList, newPerson, newTask, saved, signIn} from './support'
 
 test('a task without a date is planned from the tray, for as long as was said, and dragged to another time', async ({page}) => {
@@ -12,8 +12,17 @@ test('a task without a date is planned from the tray, for as long as was said, a
 	const shop = await newList(person, 'Shop')
 	await criaDepartmentsCreate({client: person.client, path: {project: shop}, body: {title: 'Dairy'}})
 	await newTask(person, shop, 'Milk')
+	// Nor is what someone else is to do in a list they share.
+	const other = await newPerson()
+	const shared = await newList(person, 'Shared')
+	await projectUsersCreate({client: person.client, path: {project: shared}, body: {username: other.username, permission: 1}})
+	const theirs = await newTask(person, shared, 'Theirs')
+	await taskAssigneesCreate({client: person.client, path: {task: theirs}, body: {user_id: (await userShow({client: other.client})).data.id!}})
 	await signIn(page, person)
+	const asked = page.waitForResponse(answer => answer.url().includes('/api/v2/tasks?') && answer.url().includes('filter_include_nulls=true'))
 	await page.goto(`/calendar?day=${tomorrow}`)
+	// All of that is the server's doing: its pages have only what the tray shows.
+	expect((await (await asked).json() as {items: {title: string}[]}).items.map(each => each.title)).toEqual(['Fix the gate'])
 
 	const tray = page.locator('[data-tray]')
 	const row = tray.locator('li[data-task]', {hasText: 'Fix the gate'})

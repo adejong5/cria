@@ -244,17 +244,24 @@ export function useWeekTasks(week: MaybeRefOrGetter<Day>, zone: MaybeRefOrGetter
  * The open tasks without a date, in every list, the most urgent first and
  * then the newest: a page at a time. The server's filter has no word for
  * "none": it is asked for what is due before there was anything to do,
- * and for what has no date with it. The tasks of the lists in `without`
- * are left out by the server, so that they take no room in a page. As
- * long as that is undefined, nothing is asked.
+ * and for what has no date with it. The same goes for the assignees: with
+ * `person`, a username, it is their tasks and those of nobody. The tasks
+ * of the lists in `without` are left out. All by the server, so that a page
+ * isn't filled with what isn't shown. As long as `without` is undefined,
+ * nothing is asked.
  */
-export function useUndatedTasks(without: MaybeRefOrGetter<readonly number[] | undefined>) {
+export function useUndatedTasks(without: MaybeRefOrGetter<readonly number[] | undefined>, person: MaybeRefOrGetter<string | undefined>) {
 	settling(useQueryClient())
 	return useInfiniteQuery({
-		queryKey: computed(() => [...UNDATED, toValue(without) ?? []] as const),
-		queryFn: async ({pageParam, queryKey: [, , lists]}) => pageOf((await tasksList({query: {
+		queryKey: computed(() => [...UNDATED, toValue(without) ?? [], toValue(person)] as const),
+		queryFn: async ({pageParam, queryKey: [, , lists, who]}) => pageOf((await tasksList({query: {
 			page: pageParam,
-			filter: `${OPEN} && due_date < '1971-01-01T00:00:00Z'${lists.length ? ` && project not in ${lists.join(',')}` : ''}`,
+			filter: [
+				OPEN,
+				'due_date < \'1971-01-01T00:00:00Z\'',
+				...(who ? [`assignees in ${who}`] : []),
+				...(lists.length ? [`project not in ${lists.join(',')}`] : []),
+			].join(' && '),
 			filter_include_nulls: true,
 			expand,
 			sort_by: ['priority', 'id'],

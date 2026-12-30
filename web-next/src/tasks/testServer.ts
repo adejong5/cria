@@ -262,7 +262,8 @@ function passes(task: StoredTask, filter: string, nulls = false): boolean {
 			return (task.labels ?? []).some(label => among.includes(String(label.id)))
 		}
 		if (field === 'assignees' && how === 'in') {
-			return (task.assignees ?? []).some(person => among.includes(person.username))
+			// As the server does: a task of nobody is found too when those without are asked for.
+			return (nulls && !task.assignees?.length) || (task.assignees ?? []).some(person => among.includes(person.username))
 		}
 		if (field === 'priority' && value) {
 			const priority = task.priority ?? 0

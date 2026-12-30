@@ -451,12 +451,14 @@ describe('planning a task on the calendar', () => {
 		expect(asksFor(sent, '/projects/')).toEqual([])
 	})
 
-	it('goes past pages with nothing but other people\'s tasks', async () => {
+	it('asks for no page with nothing but other people\'s tasks', async () => {
 		const world = undated()
 		world.perPage = 2
 		world.tasks.push(...[31, 32, 33, 34].map(id => ({id, title: `Theirs ${id}`, project_id: 2, priority: 5, assignees: [{id: 5, username: 'kim'}]})))
 		const {wrapper} = await open(world)
+		// On the first page, with no other asked for.
 		expect(tray(wrapper)).toEqual(['Renew the passport', 'Fix the gate'])
+		expect(wrapper.find('[data-tray]').text()).not.toContain('Show more')
 	})
 
 	it('says so when every task has a date', async () => {

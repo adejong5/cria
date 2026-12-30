@@ -67,13 +67,14 @@
 </template>
 
 <script setup lang="ts">
-import {computed, useId, watch} from 'vue'
+import {computed, useId} from 'vue'
 import {useSession} from '@/auth/session'
 import {sayProblem} from '@/client/problem'
 import {useStores} from '@/client/queries/departments'
 import {useUndatedTasks} from '@/client/queries/tasks'
 import PlannableRow from '@/components/calendar/PlannableRow.vue'
 import MoreTasks from '@/components/tasks/MoreTasks.vue'
+import {canAskFor} from '@/filters/narrow'
 import {useChecking} from '@/tasks/checking'
 import {useListNames} from '@/tasks/listNames'
 import {useNesting} from '@/tasks/nesting'
@@ -97,16 +98,14 @@ const {zone, today} = useNow()
 
 // Until it is known which lists are stores, no task is asked for. When that can't be asked, no list is taken as one.
 const stores = useStores()
-const tasks = useUndatedTasks(() => stores.isPending.value ? undefined : [...stores.data.value ?? []].sort((a, b) => a - b))
+const tasks = useUndatedTasks(
+	() => stores.isPending.value ? undefined : [...stores.data.value ?? []].sort((a, b) => a - b),
+	// A name the filter can't say isn't asked for: then only `ownOnly` leaves out what is someone else's.
+	() => user.value?.username && canAskFor(user.value.username) ? user.value.username : undefined,
+)
 // One that was just given a date is held until the tasks are asked for again: it is gone from here at once.
 const rows = computed(() => ownOnly(rowsFrom(tasks.data.value?.pages, zone.value), user.value?.id)
 	.filter(row => row.due === null && !row.task.done))
-// Pages with nothing but other people's tasks are gone past.
-watch(() => !rows.value.length && tasks.hasNextPage.value && !tasks.isFetching.value && !tasks.isError.value, on => {
-	if (on) {
-		void tasks.fetchNextPage()
-	}
-}, {immediate: true})
 
 const {nest, fold} = useNesting()
 const placed = computed(() => nest(rows.value))
