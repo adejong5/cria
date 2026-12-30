@@ -30,7 +30,7 @@
 		>
 			<span class="text-sm text-muted">You came here from the Cria app.</span>
 			<a
-				:href="backToApp()"
+				:href="wayBack"
 				class="text-sm font-medium text-primary-text underline"
 				data-back-to-app
 				@click="freshWayBack"
@@ -234,7 +234,7 @@
 import {computed, onBeforeUnmount, onMounted, ref, useId, watch} from 'vue'
 import {RouterLink, useRoute, useRouter} from 'vue-router'
 import {IN_APP} from '@/app/mode'
-import {backToApp, cameFromApp, linkingPage} from '@/app/linking'
+import {backToApp, cameFromApp, linkingPage, rememberFromApp} from '@/app/linking'
 import {openOutside} from '@/app/outside'
 import {serverAddress} from '@/app/server'
 import {ApiProblem, sayProblem} from '@/client/problem'
@@ -268,26 +268,29 @@ const OUTCOMES: Record<string, {good: boolean, text: string}> = {
 }
 const outcome = ref<{good: boolean, text: string}>()
 // On the server's site: the Android app sent the person here, and they are shown the way back.
-const fromApp = !IN_APP && cameFromApp(route.query.from)
+if (!IN_APP) {
+	rememberFromApp(route.query.from)
+}
+const fromApp = !IN_APP && cameFromApp()
 // The app follows one link once: each tap goes back by a link of its own.
-function freshWayBack(event: MouseEvent): void {
-	(event.currentTarget as HTMLAnchorElement).href = backToApp()
+// The tap itself follows the one that was there, and leaves the next.
+const wayBack = ref(backToApp())
+function freshWayBack(): void {
+	wayBack.value = backToApp()
 }
 const HOW_LINKING_GOES = IN_APP
 	? 'Linking happens on your server\'s site, which opens in a browser on top of the app. You may have to sign in there first. Come back here when it is done.'
 	: 'Linking opens Google and comes back here. It has to finish within 10 minutes, in this browser.'
-// In the Android app: back from the server's site, where the link may have changed.
-const backInApp = () => {
-	if (document.visibilityState === 'visible') {
-		void again()
+if (IN_APP) {
+	// Back from the server's site, where the link may have changed.
+	const backInApp = () => {
+		if (document.visibilityState === 'visible') {
+			void again()
+		}
 	}
+	onMounted(() => document.addEventListener('visibilitychange', backInApp))
+	onBeforeUnmount(() => document.removeEventListener('visibilitychange', backInApp))
 }
-onMounted(() => {
-	if (IN_APP) {
-		document.addEventListener('visibilitychange', backInApp)
-	}
-})
-onBeforeUnmount(() => document.removeEventListener('visibilitychange', backInApp))
 onMounted(async () => {
 	const how = route.query.google
 	if (typeof how !== 'string') {

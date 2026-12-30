@@ -465,6 +465,7 @@ describe('the Google Calendar settings', () => {
 		vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 5000)
 		back.element.addEventListener('click', event => event.preventDefault())
 		await back.trigger('click')
+		await flushPromises()
 		expect(back.attributes('href')).toMatch(/^vikunja-cria:\/\/google-linked\?at=\w+$/)
 		expect(back.attributes('href')).not.toBe(first)
 	})

@@ -270,6 +270,23 @@ describe('the app\'s shell', () => {
 		expect(router.pushed).toEqual(['/tasks/7'])
 	})
 
+	it('does not take a sign-in\'s link for a new one after coming back from linking a Google account', async () => {
+		const router = aRouter()
+		native.launchUrl = 'vikunja-cria://signed-in?code=c0de&state=s'
+		await setupShell(router)
+		opens('vikunja-cria://google-linked?at=1')
+		expect(router.went).toEqual(['/signed-in?code=c0de&state=s', '/google-linked?at=1'])
+
+		// Rebuilt from the list of recent apps: Android hands the first link over again.
+		const rebuilt = aRouter()
+		await setupShell(rebuilt)
+		expect(rebuilt.went).toEqual([])
+		// Each way back is followed once, and the next one again.
+		opens('vikunja-cria://google-linked?at=1')
+		opens('vikunja-cria://google-linked?at=2')
+		expect(rebuilt.went).toEqual(['/google-linked?at=2'])
+	})
+
 	it('follows no link of a notification that leads anywhere but where a notification can', async () => {
 		const router = aRouter()
 		await setupShell(router, undefined, notes())

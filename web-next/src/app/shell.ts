@@ -18,8 +18,18 @@ import {keep, kept} from '@/app/storage'
  * run in a browser (development, the end-to-end tests) has none of it.
  */
 
-/** The app's own links: each leads to the page of its name. The app's manifest names them too. */
-const OWN_LINKS = [APP_LINK, LINKED_LINK]
+/**
+ * The app's own links: each leads to the page of its name. The app's
+ * manifest names them too. Each kind remembers the last one followed under
+ * a key of its own (see `follow`).
+ */
+const OWN_LINKS = [
+	{link: APP_LINK, followed: 'cria.followed'},
+	{link: LINKED_LINK, followed: 'cria.came-back'},
+]
+
+/** Which of the app's own links an address begins as. */
+const ownOf = (link: string) => OWN_LINKS.find(each => link.startsWith(each.link))
 
 /**
  * The page of the app that a link into the app leads to, with what the
@@ -29,7 +39,7 @@ export function pageOf(link: string): string | null {
 	// Read as text, not as a URL: a browser older than the app's newest
 	// finds no host in an address with a scheme of the app's own, and the
 	// app runs in whatever browser the phone has.
-	const own = OWN_LINKS.find(each => link.startsWith(each))
+	const own = ownOf(link)?.link
 	if (own === undefined) {
 		return null
 	}
@@ -60,8 +70,7 @@ export function goBack(canGoBack: boolean, history: Pick<History, 'back'>, minim
 	}
 }
 
-const FOLLOWED_KEY = 'cria.followed'
-/** The same for the link of the last notification that was tapped. */
+/** The link of the last notification that was tapped: as each of the app's own links, followed once. */
 const OPENED_KEY = 'cria.opened'
 
 /** Sets the app's shell up. Once, when the app starts. */
@@ -96,9 +105,10 @@ export async function setupShell(
 	// the last one followed is kept on the device. Its code was spent when
 	// it was followed, and is of no use to anyone.
 	const follow = (link: string) => {
-		// A notification was tapped, or a sign-in comes back. Each kind
-		// remembers its own last link: a tapped notification in between
-		// doesn't make the link of a sign-in look new.
+		// A notification was tapped, a sign-in comes back, or the person
+		// does from linking a Google account. Each kind remembers its own
+		// last link: another kind in between doesn't make the link of a
+		// sign-in look new.
 		const opened = openedBy(link)
 		if (opened !== null) {
 			if (link === kept(OPENED_KEY)) {
@@ -117,14 +127,12 @@ export async function setupShell(
 			}).catch(() => undefined)
 			return
 		}
-		if (link === kept(FOLLOWED_KEY)) {
-			return
-		}
+		const own = ownOf(link)
 		const page = pageOf(link)
-		if (page === null) {
+		if (own === undefined || page === null || link === kept(own.followed)) {
 			return
 		}
-		keep(FOLLOWED_KEY, link)
+		keep(own.followed, link)
 		// The browser it happened in has done its part.
 		void Browser.close().catch(() => undefined)
 		void router.replace(page)

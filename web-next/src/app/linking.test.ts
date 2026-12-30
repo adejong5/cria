@@ -1,5 +1,5 @@
 import {beforeEach, describe, expect, it} from 'vitest'
-import {backToApp, cameFromApp, LINKED_LINK, linkingPage} from '@/app/linking'
+import {backToApp, cameFromApp, LINKED_LINK, linkingPage, rememberFromApp} from '@/app/linking'
 import {pageOf} from '@/app/shell'
 
 beforeEach(() => sessionStorage.clear())
@@ -10,11 +10,15 @@ describe('linking a Google account from the app', () => {
 	})
 
 	it('is remembered by the server\'s page for the browser tab', () => {
-		expect(cameFromApp(undefined)).toBe(false)
-		expect(cameFromApp('elsewhere')).toBe(false)
-		expect(cameFromApp('app')).toBe(true)
+		expect(cameFromApp()).toBe(false)
+		rememberFromApp('elsewhere')
+		rememberFromApp(undefined)
+		expect(cameFromApp()).toBe(false)
+		rememberFromApp('app')
+		expect(cameFromApp()).toBe(true)
 		// Google's consent screen lies in between: the address no longer says it.
-		expect(cameFromApp(undefined)).toBe(true)
+		rememberFromApp(undefined)
+		expect(cameFromApp()).toBe(true)
 	})
 
 	it('leads back by a link of the app\'s own, another each time', () => {

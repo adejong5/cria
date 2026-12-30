@@ -33,17 +33,27 @@ export function linkingPage(server: string): string {
 const FROM_APP_KEY = 'cria.from-app'
 
 /**
- * On the server's site: whether the person came to this browser tab from
- * the app. Remembered for the tab, since Google's consent screen lies
- * between coming and the way back.
+ * On the server's site: remembers, for the browser tab, that the address
+ * says the person came from the app. Google's consent screen lies between
+ * coming and the way back, and the address no longer says it then.
  */
-export function cameFromApp(from: unknown): boolean {
+export function rememberFromApp(from: unknown): void {
+	if (from !== 'app') {
+		return
+	}
 	try {
-		if (from === 'app') {
-			sessionStorage.setItem(FROM_APP_KEY, '1')
-		}
+		sessionStorage.setItem(FROM_APP_KEY, '1')
+	} catch {
+		// A tab that keeps nothing shows no way back after Google: the
+		// browser tab can still be closed.
+	}
+}
+
+/** On the server's site: whether the person came to this browser tab from the app. */
+export function cameFromApp(): boolean {
+	try {
 		return sessionStorage.getItem(FROM_APP_KEY) === '1'
 	} catch {
-		return from === 'app'
+		return false
 	}
 }
