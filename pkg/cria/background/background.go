@@ -167,9 +167,13 @@ func Add(s *xorm.Session, kind string, subjects ...int64) error {
 		if err := s.Table(&Job{}).Where("kind = ?", kind).In("subject", part).Cols("subject").Find(&has); err != nil {
 			return err
 		}
+		known := make(map[int64]bool, len(has))
+		for _, subject := range has {
+			known[subject] = true
+		}
 		jobs := make([]*Job, 0, len(part))
 		for _, subject := range part {
-			if !slices.Contains(has, subject) {
+			if !known[subject] {
 				jobs = append(jobs, &Job{Kind: kind, Subject: subject, NextTry: now})
 			}
 		}

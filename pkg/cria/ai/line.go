@@ -51,9 +51,11 @@ type ownLine struct {
 	waiting int
 }
 
-// NewLine makes a line that lets one through at a time.
+// NewLine makes a line that lets one through at a time. It counts as one a
+// person has just asked: a server that was restarted may have someone in
+// the middle of planning, and the quiet time starts over.
 func NewLine() *Line {
-	return &Line{turn: make(chan struct{}, 1), own: map[int64]*ownLine{}}
+	return &Line{turn: make(chan struct{}, 1), own: map[int64]*ownLine{}, last: time.Now()}
 }
 
 // Enter waits for the turn of a person's request (user 0: the server's

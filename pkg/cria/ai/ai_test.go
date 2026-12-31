@@ -449,22 +449,26 @@ func TestLineHold(t *testing.T) {
 
 func TestLineQuiet(t *testing.T) {
 	line := ai.NewLine()
-	require.True(t, line.Quiet(time.Hour), "nobody ever asked")
+	require.False(t, line.Quiet(time.Hour), "a new line counts as just asked")
+	// A quiet time short enough to wait for.
+	const short = 20 * time.Millisecond
+	time.Sleep(short + 10*time.Millisecond)
+	require.True(t, line.Quiet(short))
 
 	t.Run("work nobody waits for gets the turn, and nothing else of its kind does meanwhile", func(t *testing.T) {
-		quiet, leave, err := line.EnterQuiet(ctx, time.Hour)
+		quiet, leave, err := line.EnterQuiet(ctx, short)
 		require.NoError(t, err)
 		require.NoError(t, quiet.Err())
-		_, _, err = line.EnterQuiet(ctx, time.Hour)
+		_, _, err = line.EnterQuiet(ctx, 0)
 		require.ErrorIs(t, err, ai.ErrNotQuiet)
 		assert.False(t, line.Quiet(0))
 		leave()
 		leave()
-		assert.True(t, line.Quiet(time.Hour), "it counts as nobody's asking")
+		assert.True(t, line.Quiet(short), "it counts as nobody's asking")
 	})
 
 	t.Run("a person who asks ends it, and gets the turn when it lets go", func(t *testing.T) {
-		quiet, leave, err := line.EnterQuiet(ctx, time.Hour)
+		quiet, leave, err := line.EnterQuiet(ctx, short)
 		require.NoError(t, err)
 		entered := make(chan func(), 1)
 		go func() {
@@ -502,7 +506,7 @@ func TestLineQuiet(t *testing.T) {
 
 	t.Run("a person who gives up waiting still counts as having asked", func(t *testing.T) {
 		line := ai.NewLine()
-		quiet, leave, err := line.EnterQuiet(ctx, time.Hour)
+		quiet, leave, err := line.EnterQuiet(ctx, 0)
 		require.NoError(t, err)
 		gone, cancel := context.WithCancel(ctx)
 		left := make(chan error, 1)
