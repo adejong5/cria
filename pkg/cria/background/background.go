@@ -281,7 +281,7 @@ const (
 // couldn't be reached.
 func unreachable() {
 	if down.wait == 0 {
-		log.Errorf("[Cria background] The model can't be reached: the queue waits until it can")
+		log.Errorf("[Cria background] The model can't be reached or doesn't answer: the queue waits until it does")
 	}
 	down.wait = min(max(2*down.wait, firstWait), mostWait)
 	down.until = time.Now().Add(down.wait)
@@ -337,7 +337,7 @@ func do(job *Job) (goOn bool) {
 		slow.Store(late)
 	}
 	// Whatever else came of it, the model server was there.
-	if !errors.Is(err, ai.ErrNotQuiet) && !isUnreachable(err) {
+	if !errors.Is(err, ai.ErrNotQuiet) && !isUnreachable(err) && !late {
 		down.wait = 0
 	}
 	switch {
@@ -356,10 +356,13 @@ func do(job *Job) (goOn bool) {
 		// counts for nothing, or a stall would give up job after job.
 		// Either way the job waits, so that another is asked about next,
 		// and the run ends here.
-		log.Errorf("[Cria background] Job %d of kind %s about %d got no answer in time", job.ID, job.Kind, job.Subject)
 		if was {
+			// The server is there and says nothing: the queue waits for
+			// it as for one that can't be reached.
+			unreachable()
 			_ = later(job, job.Tries)
 		} else {
+			log.Errorf("[Cria background] Job %d of kind %s about %d got no answer in time", job.ID, job.Kind, job.Subject)
 			_ = failed(job)
 		}
 		return false

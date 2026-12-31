@@ -254,10 +254,12 @@ func TestWork(t *testing.T) {
 		assert.Equal(t, 1, all[0].Tries)
 		assert.Zero(t, all[1].Tries)
 		// The next gets none either: that is the server, and costs nothing.
-		// It waits all the same, so that it doesn't stay first for good.
+		// It waits all the same, so that it doesn't stay first for good,
+		// and so does the queue, as for a server that can't be reached.
 		background.Work()
 		background.Work()
 		assert.Equal(t, 2, calls)
+		assert.Equal(t, 5*time.Minute, background.AskAgain())
 		all = jobs(t)
 		require.Len(t, all, 2)
 		assert.Equal(t, 1, all[0].Tries)
