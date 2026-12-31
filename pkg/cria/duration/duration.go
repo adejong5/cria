@@ -22,14 +22,20 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"time"
 
 	"code.vikunja.io/api/pkg/cria/ai"
 )
 
-// Lengths are the lengths a task is estimated at, in minutes: the ones the
-// app offers when a task is planned.
-var Lengths = []int{15, 30, 45, 60, 90, 120, 180, 240}
+// lengths are the lengths a task is estimated at, in minutes, the shortest
+// first: the ones the app offers when a task is planned. They are LENGTHS
+// in web-next/src/calendar/plan.ts: change the two together.
+var lengths = []int{15, 30, 45, 60, 90, 120, 180, 240}
+
+// Lengths are the lengths a task is estimated at, in minutes, the shortest
+// first.
+func Lengths() []int { return slices.Clone(lengths) }
 
 // What the model says a task is, before it says how long it takes. It is
 // asked for this first: a small model that is only asked for a length
@@ -113,7 +119,10 @@ func Guess(ctx context.Context, who int64, task Task) (Estimate, error) {
 	task.List = ai.Told(task.List, maxName)
 	labels := make([]string, 0, min(len(task.Labels), maxLabels))
 	for _, label := range task.Labels {
-		if label = ai.Told(label, maxName); label != "" && len(labels) < maxLabels {
+		if len(labels) == maxLabels {
+			break
+		}
+		if label = ai.Told(label, maxName); label != "" {
 			labels = append(labels, label)
 		}
 	}
@@ -174,8 +183,8 @@ func nearest(minutes int) int {
 	if minutes <= 0 || minutes > mostMinutes {
 		return 0
 	}
-	near := Lengths[0]
-	for _, each := range Lengths {
+	near := lengths[0]
+	for _, each := range lengths {
 		if max(each-minutes, minutes-each) < max(near-minutes, minutes-near) {
 			near = each
 		}

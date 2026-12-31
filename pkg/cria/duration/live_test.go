@@ -151,7 +151,7 @@ func ownTasks(t *testing.T, name string) (cases []liveCase) {
 
 // stepOf is where a length is among the lengths: the place of the one it
 // is rounded to.
-func stepOf(minutes int) int { return slices.Index(duration.Lengths, duration.Nearest(minutes)) }
+func stepOf(minutes int) int { return slices.Index(duration.Lengths(), duration.Nearest(minutes)) }
 
 // stepsOff is how many lengths lie between two.
 func stepsOff(one, other int) int {
@@ -162,7 +162,7 @@ func TestStepsOff(t *testing.T) {
 	for _, each := range [][3]int{{30, 30, 0}, {45, 30, 1}, {15, 60, 3}, {20, 15, 0}, {480, 180, 1}} {
 		require.Equal(t, each[2], stepsOff(each[0], each[1]), "%d and %d", each[0], each[1])
 	}
-	require.True(t, slices.IsSorted(duration.Lengths))
+	require.True(t, slices.IsSorted(duration.Lengths()))
 }
 
 // TestLiveDurations is the test set for estimating how long tasks take. A
