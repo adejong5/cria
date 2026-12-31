@@ -346,16 +346,23 @@ func do(job *Job) (goOn bool) {
 	}
 }
 
-// finish takes a job that is done out of the queue: unless it was added
-// again meanwhile, which started it anew.
-func finish(job *Job) error {
-	err := cria.InWriteSession(func(s *xorm.Session) error {
-		_, err := s.Where("id = ? AND added = ?", job.ID, job.Added).Delete(&Job{})
+// remove takes a job out of the queue and says whether it was there:
+// unless it was added again meanwhile, which started it anew.
+func remove(job *Job) (removed bool, err error) {
+	err = cria.InWriteSession(func(s *xorm.Session) error {
+		rows, err := s.Where("id = ? AND added = ?", job.ID, job.Added).Delete(&Job{})
+		removed = rows > 0
 		return err
 	})
 	if err != nil {
 		log.Errorf("[Cria background] Removing job %d: %s", job.ID, err)
 	}
+	return removed, err
+}
+
+// finish takes a job that is done out of the queue.
+func finish(job *Job) error {
+	_, err := remove(job)
 	return err
 }
 
@@ -365,15 +372,8 @@ func failed(job *Job) error {
 	if tries < MaxTries {
 		return later(job, tries)
 	}
-	var removed int64
-	err := cria.InWriteSession(func(s *xorm.Session) (err error) {
-		removed, err = s.Where("id = ? AND added = ?", job.ID, job.Added).Delete(&Job{})
-		return err
-	})
-	if err != nil {
-		log.Errorf("[Cria background] Removing job %d: %s", job.ID, err)
-	}
-	if removed > 0 {
+	removed, err := remove(job)
+	if removed {
 		log.Errorf("[Cria background] Job %d of kind %s about %d failed %d times: it is given up", job.ID, job.Kind, job.Subject, tries)
 	}
 	return err
