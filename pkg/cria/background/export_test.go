@@ -16,7 +16,11 @@
 
 package background
 
-import "xorm.io/xorm"
+import (
+	"time"
+
+	"xorm.io/xorm"
+)
 
 // Forget takes a kind's handler away, for a test that registers it anew.
 func Forget(kind string) {
@@ -30,5 +34,16 @@ func Waiting(s *xorm.Session, kind string) (int64, error) {
 	return s.Where("kind = ?", kind).Count(&Job{})
 }
 
-// ForgetSlow has it be as if the model's last answer came in time.
-func ForgetSlow() { slow.Store(false) }
+// ForgetSlow has it be as if the model's last answer came in time, and as
+// if it could be reached.
+func ForgetSlow() {
+	slow.Store(false)
+	down.wait, down.until = 0, time.Time{}
+}
+
+// AskAgain has the queue not wait any longer for a model that couldn't
+// be reached, and says how long it would have.
+func AskAgain() time.Duration {
+	down.until = time.Time{}
+	return down.wait
+}

@@ -208,18 +208,27 @@ func TestWork(t *testing.T) {
 		assert.Len(t, jobs(t), 1)
 	})
 
-	t.Run("a model that can't be reached ends the run and costs no job a try", func(t *testing.T) {
+	t.Run("a model that can't be reached costs no job a try, and is asked again later each time", func(t *testing.T) {
 		calls := 0
 		f := start(t, func(ctx context.Context, _ int64) error { calls++; return asks(ctx) })
 		f.Set(func(f *aitest.Fake) { f.Status = 503 })
 		add(t, 1, 2)
 		background.Work()
 		background.Work()
-		assert.Equal(t, 2, calls, "the first job again, a run later")
+		assert.Equal(t, 1, calls, "not again a minute later")
+		assert.Equal(t, 5*time.Minute, background.AskAgain())
+		background.Work()
+		assert.Equal(t, 2, calls, "the first job again")
+		assert.Equal(t, 10*time.Minute, background.AskAgain())
 		all := jobs(t)
 		require.Len(t, all, 2)
 		assert.Zero(t, all[0].Tries)
 		assert.Zero(t, all[1].Tries)
+		// Once it is there again, the jobs are done, and the next outage starts with a short wait.
+		f.Set(func(f *aitest.Fake) { f.Status = 0 })
+		background.Work()
+		assert.Empty(t, jobs(t))
+		assert.Zero(t, background.AskAgain())
 	})
 
 	t.Run("a model that doesn't answer in time costs one job a try, and no job after it", func(t *testing.T) {

@@ -230,6 +230,9 @@ func Work() {
 	}
 	defer working.Store(false)
 	started := time.Now()
+	if started.Before(down.until) {
+		return
+	}
 	for time.Since(started) < workTime && ai.Quiet() {
 		job, err := next(time.Now())
 		if err != nil {
@@ -258,6 +261,31 @@ func next(now time.Time) (*Job, error) {
 
 // slow is set while the model's last answer to the queue didn't come in time.
 var slow atomic.Bool
+
+// down is how the queue waits for a model that can't be reached: longer
+// each time, from a few minutes to an hour, and with one line in the log
+// for the whole of it. Only a run reads and writes it, one at a time.
+var down struct {
+	// wait is how long the queue last waited, or 0 while the model answers.
+	wait time.Duration
+	// until is when the model is asked again.
+	until time.Time
+}
+
+const (
+	firstWait = 5 * time.Minute
+	mostWait  = time.Hour
+)
+
+// unreachable has the queue wait before it asks a model again that
+// couldn't be reached.
+func unreachable() {
+	if down.wait == 0 {
+		log.Errorf("[Cria background] The model can't be reached: the queue waits until it can")
+	}
+	down.wait = min(max(2*down.wait, firstWait), mostWait)
+	down.until = time.Now().Add(down.wait)
+}
 
 // newest makes a job the one row of its kind about its thing: the newest,
 // which is how the thing was last changed, without the older ones.
@@ -308,6 +336,10 @@ func do(job *Job) (goOn bool) {
 	if err == nil || late {
 		slow.Store(late)
 	}
+	// Whatever else came of it, the model server was there.
+	if !errors.Is(err, ai.ErrNotQuiet) && !isUnreachable(err) {
+		down.wait = 0
+	}
 	switch {
 	case err == nil:
 		return finish(job) == nil
@@ -331,11 +363,11 @@ func do(job *Job) (goOn bool) {
 			_ = failed(job)
 		}
 		return false
-	case errors.As(err, &unavailable) && !unavailable.Failed && !unavailable.Cut:
+	case isUnreachable(err):
 		// The model can't be reached. That is not the job's doing and no
 		// try of it: an hour without the model would give up one job
 		// after another. The next would get no answer either.
-		log.Errorf("[Cria background] The model gave no answer: the queue waits")
+		unreachable()
 		return false
 	default:
 		// The job's own failure, also where the model failed at what this
@@ -391,4 +423,11 @@ func later(job *Job, tries int) error {
 		log.Errorf("[Cria background] Setting the next try of job %d: %s", job.ID, err)
 	}
 	return err
+}
+
+// isUnreachable says whether an error is the model server's not being
+// there: not its failing at what it was asked, and not its being slow.
+func isUnreachable(err error) bool {
+	var unavailable *ai.ErrUnavailable
+	return errors.As(err, &unavailable) && !unavailable.Failed && !unavailable.Cut && !unavailable.Slow
 }
