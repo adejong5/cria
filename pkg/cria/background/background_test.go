@@ -109,9 +109,11 @@ func TestWork(t *testing.T) {
 		background.Work()
 		require.Len(t, jobs(t), 1)
 		assert.Equal(t, 1, jobs(t)[0].Tries)
-		// Added again, twice: it needn't wait for its next try, and has all its tries.
+		// Added again, twice: it needn't wait for its next try, has all its tries, and is one row still.
 		add(t, 1, 1)
 		add(t, 1)
+		require.Len(t, jobs(t), 1)
+		assert.Zero(t, jobs(t)[0].Tries)
 		background.Work()
 		assert.Equal(t, 2, calls)
 		all := jobs(t)
@@ -258,6 +260,49 @@ func TestWork(t *testing.T) {
 		due(t)
 		background.Work()
 		assert.Empty(t, jobs(t))
+	})
+
+	t.Run("two rows of a kind about a thing are one job: the newest", func(t *testing.T) {
+		calls := 0
+		start(t, func(context.Context, int64) error { calls++; return nil })
+		// As two changes at the very same time leave them.
+		require.NoError(t, cria.InWriteSession(func(s *xorm.Session) error {
+			_, err := s.Insert(&[]*background.Job{
+				{Kind: kind, Subject: 1, Tries: 2, NextTry: time.Now()},
+				{Kind: kind, Subject: 1, NextTry: time.Now()},
+			})
+			return err
+		}))
+		background.Work()
+		assert.Equal(t, 1, calls)
+		assert.Empty(t, jobs(t))
+	})
+
+	t.Run("a person who asks between two timeouts doesn't make the second one count", func(t *testing.T) {
+		f := start(t, func(ctx context.Context, _ int64) error { return asks(ctx) })
+		aitest.Timeout(t, 1)
+		release := make(chan struct{})
+		defer close(release)
+		f.Set(func(f *aitest.Fake) {
+			f.Answer = func(q aitest.Asked) ai.Message {
+				if len(q.Messages) > 0 && q.Messages[0].Content == "job" {
+					<-release
+				}
+				return aitest.Text("{}")
+			}
+		})
+		add(t, 1, 2)
+		background.Work()
+		// A person asks, and the queue is not worked meanwhile.
+		_, err := ai.Chat(context.Background(), ai.Request{User: 1})
+		require.NoError(t, err)
+		background.Work()
+		aitest.Quiet(t)
+		background.Work()
+		all := jobs(t)
+		require.Len(t, all, 2)
+		assert.Equal(t, 1, all[0].Tries)
+		assert.Zero(t, all[1].Tries)
 	})
 
 	t.Run("a model that fails at what a job asks costs that job a try, and the next is done", func(t *testing.T) {

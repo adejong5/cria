@@ -60,10 +60,11 @@ const (
 // often it has been tried.
 var retryAfter = []time.Duration{5 * time.Minute, time.Hour}
 
-// Job is one piece of work in the queue. A thing that changes while its
-// job waits gets another row, which costs the change one insert and can't
-// fail on anybody else's: the newest row of a kind about a thing is its
-// job, and the older ones go when it is looked at.
+// Job is one piece of work in the queue. There is one row of a kind about
+// a thing, but for two changes of the thing at the very same time, which
+// may leave two: no unique key holds them apart, so that a change can't
+// fail on another's row. The newest is the job then, and the older ones
+// go when it is looked at.
 type Job struct {
 	ID int64 `xorm:"bigint autoincr not null pk"`
 	// Kind names what is to be done, and Subject what it is to be done
@@ -74,6 +75,9 @@ type Job struct {
 	Tries int `xorm:"int not null default 0"`
 	// NextTry is when it may be done: at once, or later after a failure.
 	NextTry time.Time `xorm:"not null index"`
+	// Added counts how often it started anew: a job that did while it
+	// was being done is not done with.
+	Added   int64     `xorm:"bigint not null default 0"`
 	Created time.Time `xorm:"created not null"`
 }
 
@@ -144,16 +148,35 @@ func Add(s *xorm.Session, kind string, subjects ...int64) error {
 	}
 	now := time.Now()
 	seen := make(map[int64]bool, len(subjects))
-	jobs := make([]*Job, 0, len(subjects))
+	once := make([]int64, 0, len(subjects))
 	for _, subject := range subjects {
 		if !seen[subject] {
 			seen[subject] = true
-			jobs = append(jobs, &Job{Kind: kind, Subject: subject, NextTry: now})
+			once = append(once, subject)
 		}
 	}
 	// A few hundred at a time: a database takes only so many values in one statement.
-	for part := range slices.Chunk(jobs, atOnce) {
-		if _, err := s.Insert(&part); err != nil {
+	for part := range slices.Chunk(once, atOnce) {
+		// The jobs that are there start anew, and only the others are
+		// added: the table has a row for each thing, not for each change.
+		there := s.Where("kind = ?", kind).In("subject", part)
+		if _, err := there.Incr("added").Cols("tries", "next_try").Update(&Job{NextTry: now}); err != nil {
+			return err
+		}
+		var has []int64
+		if err := s.Table(&Job{}).Where("kind = ?", kind).In("subject", part).Cols("subject").Find(&has); err != nil {
+			return err
+		}
+		jobs := make([]*Job, 0, len(part))
+		for _, subject := range part {
+			if !slices.Contains(has, subject) {
+				jobs = append(jobs, &Job{Kind: kind, Subject: subject, NextTry: now})
+			}
+		}
+		if len(jobs) == 0 {
+			continue
+		}
+		if _, err := s.Insert(&jobs); err != nil {
 			return err
 		}
 	}
@@ -179,12 +202,19 @@ var working atomic.Bool
 const (
 	// workTime is how long one run starts jobs for: the next run goes on.
 	workTime = 50 * time.Second
-	// jobTime is how long one job may take. It is the job's own time, not
-	// what is left of the run's: a model that has to be loaded first
-	// takes longer than a run, and a job cut short every minute would
-	// hold up all the others for good.
-	jobTime = 5 * time.Minute
+	// spareTime is what a job has over the time the model may take for
+	// one answer, for its reading and writing.
+	spareTime = time.Minute
+	// leastJobTime is the least a job has, however short the model's time.
+	leastJobTime = 5 * time.Minute
 )
+
+// jobTime is how long one job may take. It is the job's own time, not
+// what is left of the run's: a model that has to be loaded first takes
+// longer than a run, and a job cut short every minute would hold up all
+// the others for good. It is more than the model has for an answer, so
+// that a model that is too slow is told by the model's time running out.
+func jobTime() time.Duration { return max(leastJobTime, ai.Timeout()+spareTime) }
 
 // Work does the jobs that are due, one after another, the oldest first,
 // for as long as no person asks the model. It runs every minute; a second
@@ -261,12 +291,19 @@ func do(job *Job) (goOn bool) {
 		log.Warningf("[Cria background] No handler for a job of kind %s: it is removed", job.Kind)
 		return finish(job) == nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), jobTime)
+	ctx, cancel := context.WithTimeout(context.Background(), jobTime())
 	err = handler(ctx, job.Subject)
 	cancel()
 	var unavailable *ai.ErrUnavailable
 	var notConfigured *ai.ErrNotConfigured
-	was := slow.Swap(errors.As(err, &unavailable) && unavailable.Slow)
+	// Out of time: the model's for an answer, or the job's own.
+	late := errors.As(err, &unavailable) && unavailable.Slow || errors.Is(err, context.DeadlineExceeded)
+	// Only an answer and a missing one say how the model is doing: a
+	// person who asks in between doesn't.
+	was := slow.Load()
+	if err == nil || late {
+		slow.Store(late)
+	}
 	switch {
 	case err == nil:
 		return finish(job) == nil
@@ -274,7 +311,7 @@ func do(job *Job) (goOn bool) {
 		// A person asked, or the model was turned off meanwhile: the job
 		// is as it was.
 		return false
-	case errors.As(err, &unavailable) && unavailable.Slow:
+	case late:
 		// The model was asked and its time ran out. That may be this
 		// job's doing, which asks more than the model does in the time:
 		// it counts as a try, or the job would hold up the others for
@@ -305,11 +342,11 @@ func do(job *Job) (goOn bool) {
 	}
 }
 
-// finish takes a job that is done out of the queue. One that was added
-// again meanwhile has a newer row, which stays.
+// finish takes a job that is done out of the queue: unless it was added
+// again meanwhile, which started it anew.
 func finish(job *Job) error {
 	err := cria.InWriteSession(func(s *xorm.Session) error {
-		_, err := s.ID(job.ID).Delete(&Job{})
+		_, err := s.Where("id = ? AND added = ?", job.ID, job.Added).Delete(&Job{})
 		return err
 	})
 	if err != nil {
@@ -326,7 +363,7 @@ func failed(job *Job) error {
 	}
 	var removed int64
 	err := cria.InWriteSession(func(s *xorm.Session) (err error) {
-		removed, err = s.ID(job.ID).Delete(&Job{})
+		removed, err = s.Where("id = ? AND added = ?", job.ID, job.Added).Delete(&Job{})
 		return err
 	})
 	if err != nil {
@@ -342,7 +379,8 @@ func failed(job *Job) error {
 func later(job *Job, tries int) error {
 	wait := retryAfter[min(max(tries, 1), len(retryAfter))-1]
 	err := cria.InWriteSession(func(s *xorm.Session) error {
-		_, err := s.ID(job.ID).Cols("tries", "next_try").Update(&Job{Tries: tries, NextTry: time.Now().Add(wait)})
+		// Not one that was added again meanwhile: that one started anew.
+		_, err := s.Where("id = ? AND added = ?", job.ID, job.Added).Cols("tries", "next_try").Update(&Job{Tries: tries, NextTry: time.Now().Add(wait)})
 		return err
 	})
 	if err != nil {
