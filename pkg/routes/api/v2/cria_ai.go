@@ -33,6 +33,10 @@ import (
 	"code.vikunja.io/api/pkg/models"
 	"code.vikunja.io/api/pkg/user"
 
+	// The queue of work nobody waits for has no route: this links it into
+	// the server, with its table and its cron job.
+	_ "code.vikunja.io/api/pkg/cria/background"
+
 	"github.com/danielgtaylor/huma/v2"
 	"xorm.io/xorm"
 )

@@ -48,6 +48,7 @@ const (
 	keyModel       = config.Key("cria.ai.model")
 	keyContextSize = config.Key("cria.ai.contextsize")
 	keyTimeout     = config.Key("cria.ai.timeout")
+	keyQuiet       = config.Key("cria.ai.background.quiet")
 )
 
 const (
@@ -102,6 +103,24 @@ func ContextSize() int {
 	}
 	return size
 }
+
+// DefaultQuiet is how long no person must have asked the model before work
+// nobody waits for is given to it, when no time is set.
+const DefaultQuiet = 10 * time.Minute
+
+// QuietTime is how long no person must have asked the model before work
+// nobody waits for is given to it: someone who has just asked is likely to
+// ask again.
+func QuietTime() time.Duration {
+	if minutes := keyQuiet.GetInt(); minutes > 0 {
+		return time.Duration(minutes) * time.Minute
+	}
+	return DefaultQuiet
+}
+
+// Quiet says whether work nobody waits for could be given to the model
+// now: no person has asked it for the quiet time.
+func Quiet() bool { return modelLine.Quiet(QuietTime()) }
 
 // Timeout is how long one answer may take.
 func Timeout() time.Duration {
@@ -166,6 +185,12 @@ type Request struct {
 	// asked has left: for an answer that is kept for others. One that is
 	// still waiting its turn is dropped when who asked leaves, as any is.
 	Finish bool
+	// Background is for work nobody waits for. It is asked only when no
+	// person has asked the model for the quiet time (QuietTime), without
+	// waiting, and dropped as soon as a person asks: both fail with
+	// ErrNotQuiet, which is no failure of the model's and isn't logged.
+	// User and Finish count for nothing with it.
+	Background bool
 }
 
 // The line for the model: it answers one question after another, and a
@@ -196,13 +221,24 @@ func Chat(ctx context.Context, req Request) (*Message, error) {
 		log.Errorf("[Cria AI] The model was busy for too long")
 		return nil, &ErrUnavailable{}
 	}
-	leave, err := modelLine.Enter(ctx, req.User)
-	if err != nil {
-		return busy()
+	var leave func()
+	if req.Background {
+		// A person who asks is the end of this context, and so of the
+		// request to the model server: it stops writing when the
+		// connection closes.
+		var err error
+		if ctx, leave, err = modelLine.EnterQuiet(ctx, QuietTime()); err != nil {
+			return nil, err
+		}
+	} else {
+		var err error
+		if leave, err = modelLine.Enter(ctx, req.User); err != nil {
+			return busy()
+		}
 	}
 	defer leave()
 	// The model is asked from here on.
-	if req.Finish {
+	if req.Finish && !req.Background {
 		asker = context.WithoutCancel(asker)
 		ctx, cancel = context.WithDeadline(asker, deadline)
 		defer cancel()
@@ -242,12 +278,18 @@ func Chat(ctx context.Context, req Request) (*Message, error) {
 		DoneReason string `json:"done_reason"`
 	}
 	if err := call(ctx, http.MethodPost, base+"/api/chat", body, &answer); err != nil {
+		if req.Background && errors.Is(context.Cause(ctx), ErrNotQuiet) {
+			return nil, ErrNotQuiet
+		}
 		if gone := asker.Err(); gone != nil {
 			return nil, gone
 		}
 		log.Errorf("[Cria AI] Asking the model: %s", err)
 		var status *statusError
-		return nil, &ErrUnavailable{Failed: errors.As(err, &status) && status.code == http.StatusInternalServerError}
+		return nil, &ErrUnavailable{
+			Failed: errors.As(err, &status) && status.code == http.StatusInternalServerError,
+			Slow:   errors.Is(ctx.Err(), context.DeadlineExceeded),
+		}
 	}
 	// Only where a limit was set: a model that stops at one of its own has
 	// answered, as it always did.
@@ -443,6 +485,20 @@ func StandInTimeout(seconds int) (restore func()) {
 	old := keyTimeout.GetInt()
 	keyTimeout.Set(seconds)
 	return func() { keyTimeout.Set(old) }
+}
+
+// StandInQuiet has it be as if no person ever asked the model, for a test
+// of work nobody waits for, and returns the way back: to when one last
+// did, by then. See package aitest.
+func StandInQuiet() (restore func()) {
+	modelLine.mu.Lock()
+	modelLine.last = time.Time{}
+	modelLine.mu.Unlock()
+	return func() {
+		modelLine.mu.Lock()
+		modelLine.last = time.Now()
+		modelLine.mu.Unlock()
+	}
 }
 
 // Names are the names of things, each once and none empty, as the model is

@@ -75,6 +75,10 @@ type ErrUnavailable struct {
 	// Cut is set where the model was still writing when its answer was as
 	// long as it may be (Request.Most): what there is of it is no answer.
 	Cut bool
+	// Slow is set where the model was asked and hadn't answered when the
+	// time for it was up: a model that is too slow for what was asked,
+	// or a server that says nothing at all.
+	Slow bool
 }
 
 func (*ErrUnavailable) Error() string { return "the language model gave no answer, try again later" }

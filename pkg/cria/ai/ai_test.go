@@ -446,3 +446,164 @@ func TestLineHold(t *testing.T) {
 	require.ErrorIs(t, err, ai.ErrOneAtATime)
 	other.Leave()
 }
+
+func TestLineQuiet(t *testing.T) {
+	line := ai.NewLine()
+	require.False(t, line.Quiet(time.Hour), "a new line counts as just asked")
+	// A quiet time short enough to wait for.
+	const short = 20 * time.Millisecond
+	time.Sleep(short + 10*time.Millisecond)
+	require.True(t, line.Quiet(short))
+
+	t.Run("work nobody waits for gets the turn, and nothing else of its kind does meanwhile", func(t *testing.T) {
+		quiet, leave, err := line.EnterQuiet(ctx, short)
+		require.NoError(t, err)
+		require.NoError(t, quiet.Err())
+		_, _, err = line.EnterQuiet(ctx, 0)
+		require.ErrorIs(t, err, ai.ErrNotQuiet)
+		assert.False(t, line.Quiet(0))
+		leave()
+		leave()
+		assert.True(t, line.Quiet(short), "it counts as nobody's asking")
+	})
+
+	t.Run("a person who asks ends it, and gets the turn when it lets go", func(t *testing.T) {
+		quiet, leave, err := line.EnterQuiet(ctx, short)
+		require.NoError(t, err)
+		entered := make(chan func(), 1)
+		go func() {
+			leavePerson, err := line.Enter(ctx, 1)
+			assert.NoError(t, err)
+			entered <- leavePerson
+		}()
+		select {
+		case <-quiet.Done():
+		case <-time.After(5 * time.Second):
+			t.Fatal("the work was not told to stop")
+		}
+		require.ErrorIs(t, context.Cause(quiet), ai.ErrNotQuiet)
+		select {
+		case <-entered:
+			t.Fatal("two had the turn at once")
+		case <-time.After(20 * time.Millisecond):
+		}
+		leave()
+		leavePerson := <-entered
+
+		// While a person has the turn, and for the quiet time after, there is none.
+		_, _, err = line.EnterQuiet(ctx, 0)
+		require.ErrorIs(t, err, ai.ErrNotQuiet)
+		leavePerson()
+		_, _, err = line.EnterQuiet(ctx, time.Hour)
+		require.ErrorIs(t, err, ai.ErrNotQuiet)
+		assert.False(t, line.Quiet(time.Hour))
+		time.Sleep(30 * time.Millisecond)
+		assert.True(t, line.Quiet(20*time.Millisecond))
+		_, leave, err = line.EnterQuiet(ctx, 20*time.Millisecond)
+		require.NoError(t, err)
+		leave()
+	})
+
+	t.Run("a person who gives up waiting still counts as having asked", func(t *testing.T) {
+		line := ai.NewLine()
+		quiet, leave, err := line.EnterQuiet(ctx, 0)
+		require.NoError(t, err)
+		gone, cancel := context.WithCancel(ctx)
+		left := make(chan error, 1)
+		go func() {
+			_, err := line.Enter(gone, 1)
+			left <- err
+		}()
+		// They are waiting once the work is told to stop.
+		<-quiet.Done()
+		cancel()
+		require.ErrorIs(t, <-left, context.Canceled)
+		leave()
+		assert.False(t, line.Quiet(time.Hour))
+	})
+}
+
+func TestChatBackground(t *testing.T) {
+	f := aitest.Start(t)
+	background := ai.Request{Background: true, Messages: []ai.Message{{Role: "user", Content: "x"}}}
+
+	t.Run("it is asked when nobody has asked for the quiet time", func(t *testing.T) {
+		aitest.Quiet(t)
+		f.Set(func(f *aitest.Fake) { f.Answer = func(aitest.Asked) ai.Message { return aitest.Text("done") } })
+		answer, err := ai.Chat(ctx, background)
+		require.NoError(t, err)
+		assert.Equal(t, "done", answer.Content)
+		assert.True(t, ai.Quiet(), "its own asking is nobody's")
+	})
+
+	t.Run("it is not asked after a person has, and doesn't wait", func(t *testing.T) {
+		_, err := ai.Chat(ctx, ai.Request{User: 1})
+		require.NoError(t, err)
+		assert.False(t, ai.Quiet())
+		before := f.Questions()
+		started := time.Now()
+		_, err = ai.Chat(ctx, background)
+		require.ErrorIs(t, err, ai.ErrNotQuiet)
+		assert.Equal(t, before, f.Questions())
+		assert.Less(t, time.Since(started), time.Second)
+	})
+
+	t.Run("the quiet time is a setting, in minutes", func(t *testing.T) {
+		assert.Equal(t, 10*time.Minute, ai.QuietTime())
+		set(t, "cria.ai.background.quiet", 3)
+		assert.Equal(t, 3*time.Minute, ai.QuietTime())
+	})
+
+	t.Run("a person who asks meanwhile ends it at once and is answered", func(t *testing.T) {
+		aitest.Quiet(t)
+		asked := make(chan struct{}, 1)
+		release := make(chan struct{})
+		defer close(release)
+		f.Set(func(f *aitest.Fake) {
+			f.Answer = func(asked_ aitest.Asked) ai.Message {
+				// The background question is held, as by a model that is writing.
+				if asked_.Messages[0].Content == "x" {
+					asked <- struct{}{}
+					<-release
+				}
+				return aitest.Text("for the person")
+			}
+		})
+		failed := make(chan error, 1)
+		go func() {
+			_, err := ai.Chat(ctx, background)
+			failed <- err
+		}()
+		<-asked
+		started := time.Now()
+		answer, err := ai.Chat(ctx, ai.Request{User: 1, Messages: []ai.Message{{Role: "user", Content: "person"}}})
+		require.NoError(t, err)
+		assert.Equal(t, "for the person", answer.Content)
+		assert.Less(t, time.Since(started), 2*time.Second)
+		require.ErrorIs(t, <-failed, ai.ErrNotQuiet)
+	})
+}
+
+func TestChatSlow(t *testing.T) {
+	f := aitest.Start(t)
+	set(t, "cria.ai.timeout", 1)
+	release := make(chan struct{})
+	defer close(release)
+	f.Set(func(f *aitest.Fake) {
+		f.Answer = func(aitest.Asked) ai.Message {
+			<-release
+			return aitest.Text("{}")
+		}
+	})
+	_, err := ai.Chat(ctx, ai.Request{User: 1})
+	var unavailable *ai.ErrUnavailable
+	require.ErrorAs(t, err, &unavailable)
+	assert.True(t, unavailable.Slow)
+	assert.False(t, unavailable.Failed)
+
+	// A server that says no at once is not slow.
+	f.Set(func(f *aitest.Fake) { f.Status = 503 })
+	_, err = ai.Chat(ctx, ai.Request{User: 1})
+	require.ErrorAs(t, err, &unavailable)
+	assert.False(t, unavailable.Slow)
+}
