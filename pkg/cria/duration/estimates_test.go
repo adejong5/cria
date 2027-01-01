@@ -20,6 +20,7 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
+	"time"
 
 	"code.vikunja.io/api/pkg/config"
 	"code.vikunja.io/api/pkg/cria"
@@ -375,6 +376,39 @@ func TestFill(t *testing.T) {
 	duration.Fill()
 	assert.Empty(t, queued(t))
 
+	t.Run("a task that changed while no estimates were made", func(t *testing.T) {
+		m := start(t, 30)
+		created(t, 1)
+		created(t, 3)
+		background.Work()
+		require.Len(t, m.asked, 2)
+		// Both estimates are older than their tasks; only task 1 has new words.
+		write(t, func(s *xorm.Session) error {
+			old := time.Date(2010, 1, 1, 0, 0, 0, 0, time.UTC)
+			if _, err := s.Where("task_id IN (1, 3)").Cols("updated").NoAutoTime().Update(&duration.Saved{Updated: old}); err != nil {
+				return err
+			}
+			_, err := s.ID(1).Cols("title").NoAutoTime().Update(&models.Task{Title: "Other words"})
+			return err
+		})
+		duration.Fill()
+		assert.Contains(t, queued(t), int64(1))
+		assert.Contains(t, queued(t), int64(3))
+		write(t, func(s *xorm.Session) error {
+			_, err := s.Where("kind = ? AND subject NOT IN (1, 3)", duration.Kind).Delete(&background.Job{})
+			return err
+		})
+		background.Work()
+		require.Len(t, m.asked, 3)
+		assert.Equal(t, "Other words", m.asked[2].Title)
+
+		// Task 3 was not asked about, and is not queued again.
+		duration.FillAgain()
+		duration.Fill()
+		assert.NotContains(t, queued(t), int64(1))
+		assert.NotContains(t, queued(t), int64(3))
+	})
+
 	t.Run("more tasks than one lot", func(t *testing.T) {
 		start(t, 30)
 		many := make([]*models.Task, 0, duration.FillAtOnce+5)
@@ -399,7 +433,12 @@ func TestHooks(t *testing.T) {
 	t.Run("a copy of a task has its estimate, and isn't asked about", func(t *testing.T) {
 		write(t, func(s *xorm.Session) error {
 			// Task 3 has no estimate: its copy has none either.
-			return duration.Duplicate(s, map[int64]int64{1: 901, 3: 903})
+			copies := map[int64]int64{1: 901, 3: 903}
+			// More tasks than one statement takes.
+			for id := int64(2000); id < 2000+2*duration.FillAtOnce; id++ {
+				copies[id] = id + 10000
+			}
+			return duration.Duplicate(s, copies)
 		})
 		estimate, has := saved(t, 901)
 		assert.True(t, has)

@@ -144,7 +144,7 @@ On a server set to (`cria.ai.estimates.enabled`), every open task gets an estima
 
 - `duration.Listener` adds a task's job when the task is created, when its title or description changes, and when it comes back from the trash. When a list comes back from the trash, it adds the list's open tasks. An estimate is kept with a hash of those words, so a change of anything else adds nothing, and a job about a task whose words haven't changed asks nothing.
 - The job reads the task, asks the model without a session open, and saves the answer in `cria_task_estimates`: a length, no length (a thing to buy), or neither where the model couldn't tell. A task that is done, in the trash, in a list that is in the trash, or gone is left alone. The model is also told the task's list and labels, but a task that only moves or gets a label is not asked about again.
-- `duration.Fill` queues every open task without an estimate, once after the server has started: the tasks from before, and those whose job was given up. A few hundred at a time, each lot in its own transaction.
+- `duration.Fill` queues every open task without an estimate, and every one that changed after its estimate was made, once after the server has started: the tasks from before, those that changed while no estimates were made, and those whose job was given up. A job about a task whose words are the same asks nothing and marks the estimate as new as the task. A few hundred at a time, each lot in its own transaction.
 - A copy of a task gets the task's estimate. A task deleted for good loses its estimate and its job.
 - `duration.Get` reads a task's estimate. No route gives it out yet, and the app doesn't use it.
 

@@ -21,6 +21,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -179,13 +180,14 @@ func (l *Listener) Handle(msg *message.Message) error {
 	if task == nil || task.ID == 0 || task.Done {
 		return nil
 	}
-	asked := askedOf(task.Title, task.Description)
+	// Most changes of a task are not of its words: those only read.
+	r := db.NewReadSession()
+	same, err := r.Where("task_id = ? AND asked = ?", task.ID, askedOf(task.Title, task.Description)).Exist(&Saved{})
+	r.Close()
+	if err != nil || same {
+		return err
+	}
 	return cria.InWriteSession(func(s *xorm.Session) error {
-		// Most changes of a task are not of its words.
-		same, err := s.Where("task_id = ? AND asked = ?", task.ID, asked).Exist(&Saved{})
-		if err != nil || same {
-			return err
-		}
 		return background.Add(s, Kind, task.ID)
 	})
 }
@@ -198,9 +200,20 @@ func estimate(ctx context.Context, taskID int64) error {
 	if !Enabled() {
 		return nil
 	}
-	task, asked, err := read(taskID)
-	if err != nil || task == nil {
+	task, asked, same, err := read(taskID)
+	if err != nil {
 		return err
+	}
+	if same {
+		// The estimate is as new as the task again: Fill, which goes by
+		// when each last changed, leaves the task alone from here on.
+		return cria.InWriteSession(func(s *xorm.Session) error {
+			_, err := s.Where("task_id = ?", taskID).Cols("updated").Update(&Saved{})
+			return err
+		})
+	}
+	if task == nil {
+		return nil
 	}
 	// No session is held while the model is asked.
 	said, err := guess(ctx, 0, *task, true)
@@ -229,8 +242,9 @@ func estimate(ctx context.Context, taskID int64) error {
 }
 
 // read is what the model is told of a task, with what tells its words
-// (askedOf). The task is nil where there is nothing to ask.
-func read(taskID int64) (*Task, string, error) {
+// (askedOf). The task is nil where there is nothing to ask, and same says
+// that this is because the saved estimate is of the task's words.
+func read(taskID int64) (tells *Task, asked string, same bool, err error) {
 	s := db.NewReadSession()
 	defer s.Close()
 
@@ -238,32 +252,31 @@ func read(taskID int64) (*Task, string, error) {
 	task := &models.Task{}
 	has, err := s.Where("id = ?", taskID).Cols("id", "title", "description", "done", "project_id").Get(task)
 	if err != nil || !has || task.Done {
-		return nil, "", err
+		return nil, "", false, err
 	}
-	asked := askedOf(task.Title, task.Description)
-	same, err := s.Where("task_id = ? AND asked = ?", taskID, asked).Exist(&Saved{})
-	if err != nil || same {
-		return nil, "", err
-	}
-
 	// A list in the trash is not found either, and its tasks are not
 	// asked about: the trash keeps a list's tasks as they are.
 	list := &models.Project{}
 	has, err = s.Where("id = ?", task.ProjectID).Cols("id", "title").Get(list)
 	if err != nil || !has {
-		return nil, "", err
+		return nil, "", false, err
 	}
-	tells := told(task.Title, task.Description)
-	tells.List = list.Title
+	asked = askedOf(task.Title, task.Description)
+	same, err = s.Where("task_id = ? AND asked = ?", taskID, asked).Exist(&Saved{})
+	if err != nil || same {
+		return nil, "", same, err
+	}
+	told := told(task.Title, task.Description)
+	told.List = list.Title
 	err = s.Table("labels").
 		Join("INNER", "label_tasks", "label_tasks.label_id = labels.id").
 		Where("label_tasks.task_id = ?", taskID).
 		Asc("labels.id").Limit(maxLabels).
-		Cols("labels.title").Find(&tells.Labels)
+		Cols("labels.title").Find(&told.Labels)
 	if err != nil {
-		return nil, "", err
+		return nil, "", false, err
 	}
-	return &tells, asked, nil
+	return &told, asked, false, nil
 }
 
 // duplicate gives the copies of tasks the estimates of the tasks they are
@@ -273,19 +286,25 @@ func duplicate(s *xorm.Session, newTaskIDs map[int64]int64) error {
 	for oldID := range newTaskIDs {
 		oldIDs = append(oldIDs, oldID)
 	}
-	var estimates []*Saved
-	if err := s.Where(builder.In("task_id", oldIDs)).Find(&estimates); err != nil {
-		return err
+	// A few hundred at a time: a list that is copied can have more tasks
+	// than a database takes values in one statement.
+	for part := range slices.Chunk(oldIDs, fillAtOnce) {
+		var estimates []*Saved
+		if err := s.Where(builder.In("task_id", part)).Find(&estimates); err != nil {
+			return err
+		}
+		if len(estimates) == 0 {
+			continue
+		}
+		copies := make([]*Saved, 0, len(estimates))
+		for _, each := range estimates {
+			copies = append(copies, &Saved{TaskID: newTaskIDs[each.TaskID], Minutes: each.Minutes, None: each.None, Asked: each.Asked})
+		}
+		if _, err := s.Insert(&copies); err != nil {
+			return err
+		}
 	}
-	if len(estimates) == 0 {
-		return nil
-	}
-	copies := make([]*Saved, 0, len(estimates))
-	for _, each := range estimates {
-		copies = append(copies, &Saved{TaskID: newTaskIDs[each.TaskID], Minutes: each.Minutes, None: each.None, Asked: each.Asked})
-	}
-	_, err := s.Insert(&copies)
-	return err
+	return nil
 }
 
 // purge removes what is kept for a task that is deleted for good.
@@ -299,9 +318,10 @@ func purge(s *xorm.Session, taskID int64) error {
 var filled atomic.Bool
 
 // Fill puts every open task without an estimate in the queue, once after
-// the server has started: the tasks that were there before the server
-// estimated any, those of a time it had no model, and those whose job was
-// given up. From then on the Listener keeps up.
+// the server has started, and every one that changed after its estimate
+// was made: the tasks that were there before the server estimated any,
+// those of a time it had no model or wasn't set to estimate, and those
+// whose job was given up. From then on the Listener keeps up.
 func Fill() {
 	if !Enabled() || !filled.CompareAndSwap(false, true) {
 		return
@@ -313,21 +333,22 @@ func Fill() {
 	}
 }
 
-// queueOpen puts the open tasks without an estimate in the queue: those
-// of one list, or with 0 of all lists. The trash's tasks and lists are
+// queueOpen puts the open tasks without an estimate in the queue, and
+// those that changed after theirs was made: those of one list, or with 0
+// of all lists. Whether a task's words changed is the job's to tell. The trash's tasks and lists are
 // left out. A few hundred tasks at a time, each lot in a transaction of
 // its own: a server can have very many.
 func queueOpen(projectID int64) error {
-	estimated := builder.Select("task_id").From((&Saved{}).TableName())
 	for last := int64(0); ; {
 		var ids []int64
 		err := cria.InWriteSession(func(s *xorm.Session) error {
 			tasks := s.Table("tasks").
 				Join("INNER", "projects", "projects.id = tasks.project_id").
+				Join("LEFT", "cria_task_estimates", "cria_task_estimates.task_id = tasks.id").
 				Where("tasks.id > ? AND tasks.done = ?", last, false).
 				And(builder.IsNull{"tasks.deleted_at"}).
 				And(builder.IsNull{"projects.deleted_at"}).
-				And(builder.NotIn("tasks.id", estimated))
+				And("cria_task_estimates.task_id IS NULL OR tasks.updated > cria_task_estimates.updated")
 			if projectID != 0 {
 				tasks = tasks.And("tasks.project_id = ?", projectID)
 			}
