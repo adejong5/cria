@@ -92,7 +92,6 @@ func queued(t *testing.T) []int64 {
 	return ids
 }
 
-// saved is the estimate that is kept for a task, whoever it is given out to.
 // usersQueued are the ids of the people whose tasks a job is to look up.
 func usersQueued(t *testing.T) []int64 {
 	t.Helper()
@@ -103,6 +102,7 @@ func usersQueued(t *testing.T) []int64 {
 	return ids
 }
 
+// saved is the estimate that is kept for a task, whoever it is given out to.
 func saved(t *testing.T, taskID int64) (duration.Estimate, bool) {
 	t.Helper()
 	s := db.NewReadSession()
