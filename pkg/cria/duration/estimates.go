@@ -266,17 +266,17 @@ func read(taskID int64) (tells *Task, asked string, same bool, err error) {
 	if err != nil || same {
 		return nil, "", same, err
 	}
-	told := told(task.Title, task.Description)
-	told.List = list.Title
+	// As it is stored: guess cuts it to size.
+	tells = &Task{Title: task.Title, Notes: cria.PlainText(task.Description), List: list.Title}
 	err = s.Table("labels").
 		Join("INNER", "label_tasks", "label_tasks.label_id = labels.id").
 		Where("label_tasks.task_id = ?", taskID).
 		Asc("labels.id").Limit(maxLabels).
-		Cols("labels.title").Find(&told.Labels)
+		Cols("labels.title").Find(&tells.Labels)
 	if err != nil {
 		return nil, "", false, err
 	}
-	return &told, asked, false, nil
+	return tells, asked, false, nil
 }
 
 // duplicate gives the copies of tasks the estimates of the tasks they are
@@ -348,6 +348,10 @@ func queueOpen(projectID int64) error {
 				Where("tasks.id > ? AND tasks.done = ?", last, false).
 				And(builder.IsNull{"tasks.deleted_at"}).
 				And(builder.IsNull{"projects.deleted_at"}).
+				// Two stored times are compared by the database, which is
+				// safe here: xorm wrote both, the same way. They are to the
+				// second, and a change in the second of the estimate is
+				// missed: the Listener has queued that one.
 				And("cria_task_estimates.task_id IS NULL OR tasks.updated > cria_task_estimates.updated")
 			if projectID != 0 {
 				tasks = tasks.And("tasks.project_id = ?", projectID)
