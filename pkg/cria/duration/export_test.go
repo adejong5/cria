@@ -18,3 +18,13 @@ package duration
 
 // Nearest is nearest, for the tests.
 var Nearest = nearest
+
+// The queue's handler and the task hooks, for the tests.
+var (
+	DoJob     = estimate
+	Duplicate = duplicate
+	Purge     = purge
+)
+
+// FillAgain has Fill run as it does after the server has started.
+func FillAgain() { filled.Store(false) }

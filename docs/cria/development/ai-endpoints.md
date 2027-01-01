@@ -138,7 +138,15 @@ Nothing is saved by asking. The app puts the new task in the suggested departmen
 
 ## How long a task takes
 
-`duration.Guess` (`pkg/cria/duration`) asks the model how long a task takes, from its title, notes, list and labels. The answer's schema has two parts, in this order: what kind of entry it is (a thing to buy, something to do, or unclear), then a number of minutes, which is rounded to the nearest of the lengths the app offers when a task is planned. A thing to buy gets no length, and an unclear entry no estimate. The minutes are a number and not a choice among the lengths: a model that means 20 and may only write 15 or 240 writes 240, which begins the same. The kind is asked first because a small model that is only asked for a length gives none for most short titles. Nothing calls it yet: it is here with its test set, so that a model can be tried first.
+`duration.Guess` (`pkg/cria/duration`) asks the model how long a task takes, from its title, notes, list and labels. The answer's schema has two parts, in this order: what kind of entry it is (a thing to buy, something to do, or unclear), then a number of minutes, which is rounded to the nearest of the lengths the app offers when a task is planned. A thing to buy gets no length, and an unclear entry no estimate. The minutes are a number and not a choice among the lengths: a model that means 20 and may only write 15 or 240 writes 240, which begins the same. The kind is asked first because a small model that is only asked for a length gives none for most short titles.
+
+Every open task gets an estimate, as work nobody waits for (see below): jobs of the kind `duration`, about a task.
+
+- `duration.Listener` adds a task's job when the task is created, and when its title or description changes. An estimate is kept with a hash of those words, so a change of anything else adds nothing, and a job about a task whose words haven't changed asks nothing.
+- The job reads the task, asks the model without a session open, and saves the answer in `cria_task_estimates`: a length, no length (a thing to buy), or neither where the model couldn't tell. A task that is done, in the trash or gone is left alone. The model is also told the task's list and labels, but a task that only moves or gets a label is not asked about again.
+- `duration.Fill` queues every open task without an estimate, once after the server has started: the tasks from before, and those whose job was given up.
+- A copy of a task gets the task's estimate. A task deleted for good loses its estimate and its job.
+- `duration.Get` reads a task's estimate. No route gives it out yet, and the app doesn't use it.
 
 `TestLiveDurations` is the test set. A length counts as right within one step of the one wanted. Its last lines say how many of the tasks that want a length got one, how many of those were near, how many were taken for a thing to buy, and how far off the model is next to taking half an hour for everything. It stops at the first question that gets no answer. To try it on tasks of your own, name a JSON file of them; keep it out of the repository.
 

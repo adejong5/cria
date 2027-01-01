@@ -1,0 +1,319 @@
+// Cria: Built on Vikunja.
+// Copyright 2026-present Cria contributors. All rights reserved.
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU Affero General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+package duration_test
+
+import (
+	"context"
+	"encoding/json"
+	"testing"
+
+	"code.vikunja.io/api/pkg/cria"
+	"code.vikunja.io/api/pkg/cria/ai"
+	"code.vikunja.io/api/pkg/cria/ai/aitest"
+	"code.vikunja.io/api/pkg/cria/background"
+	"code.vikunja.io/api/pkg/cria/duration"
+	"code.vikunja.io/api/pkg/db"
+	"code.vikunja.io/api/pkg/events"
+	"code.vikunja.io/api/pkg/models"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"xorm.io/xorm"
+)
+
+// model is the stand-in model of a test, with what it was asked.
+type model struct {
+	*aitest.Fake
+	asked []duration.Task
+}
+
+// start gives the test upstream's fixtures, an empty queue and a stand-in
+// model nobody has asked, which says every task takes so many minutes.
+func start(t *testing.T, minutes int) *model {
+	t.Helper()
+	db.LoadAndAssertFixtures(t)
+	m := &model{Fake: aitest.Start(t)}
+	aitest.Quiet(t)
+	duration.FillAgain()
+	said, err := json.Marshal(map[string]any{"kind": "do", "minutes": minutes})
+	require.NoError(t, err)
+	m.Set(func(f *aitest.Fake) {
+		f.Answer = func(asked aitest.Asked) ai.Message {
+			var task duration.Task
+			if assert.Len(t, asked.Messages, 2) {
+				assert.NoError(t, json.Unmarshal([]byte(asked.Messages[1].Content), &task))
+			}
+			m.asked = append(m.asked, task)
+			return aitest.Text(string(said))
+		}
+	})
+	return m
+}
+
+func write(t *testing.T, change func(s *xorm.Session) error) {
+	t.Helper()
+	require.NoError(t, cria.InWriteSession(change))
+}
+
+// queued are the ids of the tasks the queue has a job about.
+func queued(t *testing.T) []int64 {
+	t.Helper()
+	s := db.NewReadSession()
+	defer s.Close()
+	var ids []int64
+	require.NoError(t, s.Table(&background.Job{}).Where("kind = ?", duration.Kind).Asc("subject").Cols("subject").Find(&ids))
+	return ids
+}
+
+func saved(t *testing.T, taskID int64) (duration.Estimate, bool) {
+	t.Helper()
+	s := db.NewReadSession()
+	defer s.Close()
+	estimate, has, err := duration.Get(s, taskID)
+	require.NoError(t, err)
+	return estimate, has
+}
+
+// task is a task as it is stored.
+func task(t *testing.T, id int64) *models.Task {
+	t.Helper()
+	s := db.NewReadSession()
+	defer s.Close()
+	found := &models.Task{}
+	has, err := s.Where("id = ?", id).Get(found)
+	require.NoError(t, err)
+	require.True(t, has)
+	return found
+}
+
+func created(t *testing.T, id int64) {
+	t.Helper()
+	events.TestListener(t, &models.TaskCreatedEvent{Task: task(t, id)}, &duration.Listener{On: "task.created"})
+}
+
+func updated(t *testing.T, id int64) {
+	t.Helper()
+	events.TestListener(t, &models.TaskUpdatedEvent{Task: task(t, id)}, &duration.Listener{On: "task.updated"})
+}
+
+func TestEstimates(t *testing.T) {
+	t.Run("a new task is asked about when the model has time, and its estimate is kept", func(t *testing.T) {
+		m := start(t, 40)
+		created(t, 1)
+		assert.Equal(t, []int64{1}, queued(t))
+		_, has := saved(t, 1)
+		assert.False(t, has)
+
+		background.Work()
+		assert.Empty(t, queued(t))
+		estimate, has := saved(t, 1)
+		assert.True(t, has)
+		assert.Equal(t, duration.Estimate{Minutes: 45}, estimate)
+		// The model is told the task's words, its list and its labels.
+		assert.Equal(t, []duration.Task{{Title: "task #1", Notes: "Lorem Ipsum", List: "Test1", Labels: []string{"Label #4 - visible via other task"}}}, m.asked)
+	})
+
+	t.Run("a task that is done gets no job", func(t *testing.T) {
+		start(t, 30)
+		created(t, 2)
+		updated(t, 2)
+		assert.Empty(t, queued(t))
+	})
+
+	t.Run("only a change of a task's words asks again", func(t *testing.T) {
+		m := start(t, 30)
+		created(t, 1)
+		background.Work()
+		require.Len(t, m.asked, 1)
+
+		// Another change: its priority.
+		write(t, func(s *xorm.Session) error {
+			_, err := s.ID(1).Cols("priority").Update(&models.Task{Priority: 3})
+			return err
+		})
+		updated(t, 1)
+		assert.Empty(t, queued(t))
+
+		write(t, func(s *xorm.Session) error {
+			_, err := s.ID(1).Cols("title").Update(&models.Task{Title: "Paint the fence for 3 hours"})
+			return err
+		})
+		m.Set(func(f *aitest.Fake) {
+			answer := f.Answer
+			f.Answer = func(asked aitest.Asked) ai.Message {
+				answer(asked)
+				return aitest.Text(`{"kind":"do","minutes":180}`)
+			}
+		})
+		updated(t, 1)
+		assert.Equal(t, []int64{1}, queued(t))
+		background.Work()
+		require.Len(t, m.asked, 2)
+		assert.Equal(t, "Paint the fence for 3 hours", m.asked[1].Title)
+		estimate, _ := saved(t, 1)
+		assert.Equal(t, duration.Estimate{Minutes: 180}, estimate)
+
+		write(t, func(s *xorm.Session) error {
+			_, err := s.ID(1).Cols("description").Update(&models.Task{Description: "<p>Both sides</p>"})
+			return err
+		})
+		updated(t, 1)
+		assert.Equal(t, []int64{1}, queued(t))
+		background.Work()
+		require.Len(t, m.asked, 3)
+		assert.Equal(t, "Both sides", m.asked[2].Notes)
+	})
+
+	t.Run("a job about a task whose estimate is of its words asks nothing", func(t *testing.T) {
+		m := start(t, 30)
+		created(t, 1)
+		background.Work()
+		write(t, func(s *xorm.Session) error { return background.Add(s, duration.Kind, 1) })
+		background.Work()
+		assert.Empty(t, queued(t))
+		assert.Len(t, m.asked, 1)
+	})
+
+	t.Run("a thing to buy, and a task the model can't tell of, are kept as such and not asked about again", func(t *testing.T) {
+		m := start(t, 30)
+		m.Set(func(f *aitest.Fake) {
+			f.Answer = func(aitest.Asked) ai.Message { return aitest.Text(`{"kind":"buy","minutes":15}`) }
+		})
+		created(t, 1)
+		background.Work()
+		estimate, has := saved(t, 1)
+		assert.True(t, has)
+		assert.Equal(t, duration.Estimate{None: true}, estimate)
+
+		m.Set(func(f *aitest.Fake) {
+			f.Answer = func(aitest.Asked) ai.Message { return aitest.Text(`{"kind":"unclear","minutes":15}`) }
+		})
+		created(t, 3)
+		background.Work()
+		estimate, has = saved(t, 3)
+		assert.True(t, has)
+		assert.Equal(t, duration.Estimate{}, estimate)
+		updated(t, 3)
+		assert.Empty(t, queued(t))
+	})
+
+	t.Run("a task that is done, in the trash or gone by the time of its job is not asked about", func(t *testing.T) {
+		m := start(t, 30)
+		write(t, func(s *xorm.Session) error {
+			if _, err := s.ID(3).Delete(&models.Task{}); err != nil {
+				return err
+			}
+			return background.Add(s, duration.Kind, 2, 3, 999999)
+		})
+		background.Work()
+		assert.Empty(t, queued(t))
+		assert.Empty(t, m.asked)
+		for _, id := range []int64{2, 3, 999999} {
+			_, has := saved(t, id)
+			assert.False(t, has)
+		}
+	})
+
+	t.Run("a model that fails saves nothing, and the job is tried again", func(t *testing.T) {
+		m := start(t, 30)
+		m.Set(func(f *aitest.Fake) { f.Status = 500 })
+		require.Error(t, duration.DoJob(context.Background(), 1))
+		_, has := saved(t, 1)
+		assert.False(t, has)
+
+		created(t, 1)
+		background.Work()
+		assert.Equal(t, []int64{1}, queued(t))
+	})
+
+	t.Run("while a person has just asked, nothing is asked", func(t *testing.T) {
+		m := start(t, 30)
+		asked := 0
+		m.Set(func(f *aitest.Fake) {
+			f.Answer = func(aitest.Asked) ai.Message {
+				asked++
+				return aitest.Text("hello")
+			}
+		})
+		_, err := ai.Chat(context.Background(), ai.Request{User: 1, Messages: []ai.Message{{Role: "user", Content: "hello"}}})
+		require.NoError(t, err)
+		require.ErrorIs(t, duration.DoJob(context.Background(), 1), ai.ErrNotQuiet)
+		assert.Equal(t, 1, asked)
+	})
+
+	t.Run("without a model nothing is queued", func(t *testing.T) {
+		db.LoadAndAssertFixtures(t)
+		duration.FillAgain()
+		created(t, 1)
+		duration.Fill()
+		assert.Empty(t, queued(t))
+	})
+}
+
+func TestFill(t *testing.T) {
+	m := start(t, 30)
+	created(t, 1)
+	background.Work()
+	require.Len(t, m.asked, 1)
+
+	// The open tasks that aren't in the trash and have no estimate.
+	s := db.NewReadSession()
+	var open []int64
+	require.NoError(t, s.Table(&models.Task{}).Where("done = ? AND id <> ?", false, 1).Asc("id").Cols("id").Find(&open))
+	s.Close()
+	require.NotEmpty(t, open)
+
+	duration.Fill()
+	assert.Equal(t, open, queued(t))
+	assert.NotContains(t, queued(t), int64(2))
+
+	// Once: the listener keeps up from then on.
+	write(t, func(s *xorm.Session) error { return background.Remove(s, duration.Kind, open...) })
+	duration.Fill()
+	assert.Empty(t, queued(t))
+}
+
+func TestHooks(t *testing.T) {
+	m := start(t, 90)
+	created(t, 1)
+	background.Work()
+	require.Len(t, m.asked, 1)
+
+	t.Run("a copy of a task has its estimate, and isn't asked about", func(t *testing.T) {
+		write(t, func(s *xorm.Session) error {
+			// Task 3 has no estimate: its copy has none either.
+			return duration.Duplicate(s, map[int64]int64{1: 901, 3: 903})
+		})
+		estimate, has := saved(t, 901)
+		assert.True(t, has)
+		assert.Equal(t, duration.Estimate{Minutes: 90}, estimate)
+		_, has = saved(t, 903)
+		assert.False(t, has)
+	})
+
+	t.Run("a task that is deleted for good leaves nothing", func(t *testing.T) {
+		write(t, func(s *xorm.Session) error {
+			if err := background.Add(s, duration.Kind, 1); err != nil {
+				return err
+			}
+			return duration.Purge(s, 1)
+		})
+		_, has := saved(t, 1)
+		assert.False(t, has)
+		assert.Empty(t, queued(t))
+	})
+}

@@ -111,10 +111,13 @@ type Estimate struct {
 // user the question is asked for, or 0 for the server itself (see
 // ai.Request). Nothing is saved.
 func Guess(ctx context.Context, who int64, task Task) (Estimate, error) {
+	return guess(ctx, who, task, false)
+}
+
+// cut is a task as the model is told it: each part without spaces around
+// it and cut to its size, and no more labels than it is told.
+func cut(task Task) Task {
 	task.Title = ai.Told(task.Title, maxTitle)
-	if task.Title == "" {
-		return Estimate{}, nil
-	}
 	task.Notes = ai.Told(task.Notes, maxNotes)
 	task.List = ai.Told(task.List, maxName)
 	labels := make([]string, 0, min(len(task.Labels), maxLabels))
@@ -127,15 +130,27 @@ func Guess(ctx context.Context, who int64, task Task) (Estimate, error) {
 		}
 	}
 	task.Labels = labels
+	return task
+}
+
+// guess is Guess, for a person or as work nobody waits for: quietly, it
+// is asked only while no person asks, and gives way to one who does
+// (ai.ErrNotQuiet).
+func guess(ctx context.Context, who int64, task Task, quietly bool) (Estimate, error) {
+	task = cut(task)
+	if task.Title == "" {
+		return Estimate{}, nil
+	}
 	asked, err := json.Marshal(task)
 	if err != nil {
 		return Estimate{}, fmt.Errorf("duration: write the question: %w", err)
 	}
 
 	answer, err := ai.Chat(ctx, ai.Request{
-		User:  who,
-		Limit: guessTime,
-		Most:  guessTokens,
+		User:       who,
+		Background: quietly,
+		Limit:      guessTime,
+		Most:       guessTokens,
 		Messages: []ai.Message{
 			{Role: "system", Content: prompt},
 			{Role: "user", Content: string(asked)},
