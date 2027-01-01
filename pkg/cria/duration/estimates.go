@@ -111,15 +111,14 @@ func init() {
 	models.AddCriaCron("* * * * *", Fill)
 }
 
-// Get is the estimate saved for a task, and whether there is one.
-// Permissions are the caller's to check.
+// Get is the estimate of a task, and whether there is one to go by: see
+// Many for the tasks that have none. Permissions are the caller's to check.
 func Get(s *xorm.Session, taskID int64) (Estimate, bool, error) {
-	saved := &Saved{}
-	has, err := s.Where("task_id = ?", taskID).Get(saved)
-	if err != nil || !has {
+	found, err := Many(s, []int64{taskID})
+	if err != nil || len(found) == 0 {
 		return Estimate{}, false, err
 	}
-	return Estimate{Minutes: saved.Minutes, None: saved.None}, true, nil
+	return Estimate{Minutes: found[0].Minutes, None: found[0].None}, true, nil
 }
 
 // askedOf tells a task's own words, as the model is told them, in a few
@@ -163,6 +162,9 @@ func (l *Listener) Handle(msg *message.Message) error {
 			Title       string `json:"title"`
 			Description string `json:"description"`
 			Done        bool   `json:"done"`
+			CreatedBy   *struct {
+				ID int64 `json:"id"`
+			} `json:"created_by"`
 		} `json:"task"`
 	}
 	if err := json.Unmarshal(msg.Payload, &event); err != nil {
@@ -180,13 +182,21 @@ func (l *Listener) Handle(msg *message.Message) error {
 	if task == nil || task.ID == 0 || task.Done {
 		return nil
 	}
-	// Most changes of a task are not of its words: those only read.
+	// Most changes of a task are not of its words: those only read. So
+	// does the task of someone who wants no estimates, where the event
+	// says who made it: the job looks again, at the task itself.
 	r := db.NewReadSession()
+	defer r.Close()
+	if task.CreatedBy != nil {
+		if wanted, err := Wanted(r, task.CreatedBy.ID); err != nil || !wanted {
+			return err
+		}
+	}
 	same, err := r.Where("task_id = ? AND asked = ?", task.ID, askedOf(task.Title, task.Description)).Exist(&Saved{})
-	r.Close()
 	if err != nil || same {
 		return err
 	}
+	r.Close()
 	return cria.InWriteSession(func(s *xorm.Session) error {
 		return background.Add(s, Kind, task.ID)
 	})

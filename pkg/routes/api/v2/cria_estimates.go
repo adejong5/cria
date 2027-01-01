@@ -57,7 +57,7 @@ func RegisterCriaEstimateRoutes(api huma.API) {
 	Register(api, huma.Operation{
 		OperationID: "cria-task-estimates-list",
 		Summary:     "Get how long several tasks are estimated to take",
-		Description: "The server's language model guesses how long each open task takes from its title, notes, list and labels, by itself, some time after the task is made or its words change. This returns what it guessed, for a client to offer as the length when the task is planned: a suggestion, which the person's own choice replaces. Returns an estimate for each requested task you can read that has one, in the order asked. Left out: tasks you can't read or that don't exist, tasks the model hasn't got to yet, tasks that are done, tasks made by someone who wants none, and every task on a server that makes no estimates.",
+		Description: "The server's language model guesses how long each open task takes from its title, notes, list and labels, by itself, some time after the task is made or its words change. This returns what it guessed, for a client to offer as the length when the task is planned: a suggestion, which the person's own choice replaces. Returns an estimate for each requested task you can read that has one, in the order asked. Left out: tasks you can't read or that don't exist, tasks the model hasn't got to yet, tasks that are done or in the trash, tasks made by someone who wants none, and every task on a server that makes no estimates.",
 		Method:      http.MethodGet,
 		Path:        "/tasks/estimates",
 		Tags:        tags,

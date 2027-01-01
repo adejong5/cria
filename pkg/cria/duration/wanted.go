@@ -74,11 +74,13 @@ func Wanted(s *xorm.Session, userID int64) (bool, error) {
 // Someone who wants none loses the estimates of their tasks at once;
 // someone who wants them again gets them as the model has time.
 func SetWanted(userID int64, wanted bool) error {
+	changed := false
 	err := cria.InWriteSession(func(s *xorm.Session) error {
 		no, err := s.Where("user_id = ?", userID).Exist(&Unwanted{})
 		if err != nil || no == !wanted {
 			return err
 		}
+		changed = true
 		if wanted {
 			_, err = s.Where("user_id = ?", userID).Delete(&Unwanted{})
 			return err
@@ -92,7 +94,9 @@ func SetWanted(userID int64, wanted bool) error {
 		_, err = s.Where(builder.In("task_id", theirs)).Delete(&Saved{})
 		return err
 	})
-	if err != nil || !wanted || !Enabled() {
+	// Only someone who wanted none until now has tasks to catch up on:
+	// said again, it looks through no tasks.
+	if err != nil || !changed || !wanted || !Enabled() {
 		return err
 	}
 	return queueOpen(builder.Eq{"tasks.created_by_id": userID})
@@ -106,12 +110,23 @@ type OfTask struct {
 }
 
 // Many are the estimates of tasks, in the order asked. A task without an
-// estimate is left out. Permissions are the caller's to check.
+// estimate is left out, and so is one that is done, whose estimate is of
+// no use any more, and one made by someone who wants none: an estimate
+// that was saved at the moment they said so is not given out.
+// Permissions are the caller's to check.
 func Many(s *xorm.Session, taskIDs []int64) ([]*OfTask, error) {
 	byTask := make(map[int64]*Saved, len(taskIDs))
 	for part := range slices.Chunk(taskIDs, fillAtOnce) {
 		var saved []*Saved
-		if err := s.Where(builder.In("task_id", part)).Find(&saved); err != nil {
+		err := s.Table(&Saved{}).
+			Join("INNER", "tasks", "tasks.id = cria_task_estimates.task_id").
+			Where(builder.In("cria_task_estimates.task_id", part)).
+			And("tasks.done = ?", false).
+			And(builder.IsNull{"tasks.deleted_at"}).
+			And(builder.NotIn("tasks.created_by_id", unwanted())).
+			Cols("cria_task_estimates.task_id", "cria_task_estimates.minutes", "cria_task_estimates.no_length").
+			Find(&saved)
+		if err != nil {
 			return nil, err
 		}
 		for _, each := range saved {

@@ -31,6 +31,7 @@ import (
 	"code.vikunja.io/api/pkg/db"
 	"code.vikunja.io/api/pkg/events"
 	"code.vikunja.io/api/pkg/models"
+	"code.vikunja.io/api/pkg/user"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -388,9 +389,10 @@ func TestWanted(t *testing.T) {
 		for _, id := range ids {
 			assert.Equal(t, int64(1), task(t, id).CreatedByID)
 		}
-		// Said twice, it is as said once.
+		// Said twice, it is as said once, and looks through no tasks.
+		write(t, func(s *xorm.Session) error { return background.Remove(s, duration.Kind, ids...) })
 		require.NoError(t, duration.SetWanted(1, true))
-		assert.Equal(t, ids, queued(t))
+		assert.Empty(t, queued(t))
 	})
 
 	t.Run("the estimates of tasks, in the order asked", func(t *testing.T) {
@@ -403,6 +405,39 @@ func TestWanted(t *testing.T) {
 		got, err := duration.Many(s, []int64{5, 999, 4, 3, 2})
 		require.NoError(t, err)
 		assert.Equal(t, []*duration.OfTask{{TaskID: 5}, {TaskID: 4, None: true}, {TaskID: 3, Minutes: 45}}, got)
+	})
+
+	t.Run("not of a task that is done, nor of one whose maker wants none, whatever is saved", func(t *testing.T) {
+		// Task 2 is done. User 1 made task 3.
+		write(t, func(s *xorm.Session) error {
+			_, err := s.Insert(&duration.Saved{TaskID: 2, Minutes: 30})
+			return err
+		})
+		require.NoError(t, duration.SetWanted(1, false))
+		// As a job does that read the task before they said so.
+		write(t, func(s *xorm.Session) error {
+			_, err := s.Insert(&duration.Saved{TaskID: 3, Minutes: 45})
+			return err
+		})
+		s := db.NewReadSession()
+		defer s.Close()
+		got, err := duration.Many(s, []int64{2, 3})
+		require.NoError(t, err)
+		assert.Empty(t, got)
+		_, has, err := duration.Get(s, 3)
+		require.NoError(t, err)
+		assert.False(t, has)
+	})
+
+	t.Run("a change of a task whose maker wants none queues nothing", func(t *testing.T) {
+		write(t, func(s *xorm.Session) error {
+			_, err := s.Where("kind = ?", duration.Kind).Delete(&background.Job{})
+			return err
+		})
+		changed := task(t, 1)
+		changed.CreatedBy = &user.User{ID: 1}
+		events.TestListener(t, &models.TaskUpdatedEvent{Task: changed}, &duration.Listener{On: "task.updated"})
+		assert.Empty(t, queued(t))
 	})
 }
 
