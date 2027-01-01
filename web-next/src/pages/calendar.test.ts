@@ -408,6 +408,11 @@ describe('planning a task on the calendar', () => {
 		)
 		return world
 	}
+	/** Adds a task without a date to list 2, as the add bar does. */
+	async function addTask(queryClient: QueryClient, title: string): Promise<void> {
+		const adding = mount(defineComponent({setup: () => ({add: useAddTask()}), render: () => null}), {global: {plugins: [[VueQueryPlugin, {queryClient}]]}})
+		await adding.vm.add.mutateAsync({list: 2, title})
+	}
 	const tray = (wrapper: VueWrapper) => wrapper.findAll('[data-tray] li[data-task]').map(each => each.find('a').text())
 	const row = (wrapper: VueWrapper, id: number) => wrapper.find(`li[data-task="${id}"]`)
 
@@ -432,8 +437,7 @@ describe('planning a task on the calendar', () => {
 	it('has a task that is added without a date while it shows', async () => {
 		const world = undated()
 		const {wrapper, queryClient} = await open(world)
-		const adding = mount(defineComponent({setup: () => ({add: useAddTask()}), render: () => null}), {global: {plugins: [[VueQueryPlugin, {queryClient}]]}})
-		await adding.vm.add.mutateAsync({list: 2, title: 'Paint the fence'})
+		await addTask(queryClient, 'Paint the fence')
 		await flushPromises()
 		expect(tray(wrapper)).toContain('Paint the fence')
 	})
@@ -629,13 +633,26 @@ describe('planning a task on the calendar', () => {
 		expect(fields(wrapper)).toEqual(['2026-12-24', '14:00', '120', '16:00'])
 	})
 
+	it('asks the server only about the tasks it hasn\'t said anything of lately', async () => {
+		const world = undated({ai: {ready: true, estimates: {20: 90}}})
+		const {wrapper, sent, queryClient} = await open(world)
+		await addTask(queryClient, 'Paint the fence')
+		await flushPromises()
+		expect(tray(wrapper)).toContain('Paint the fence')
+		const lots = sent.asked
+			.filter(each => each.startsWith('/tasks/estimates?'))
+			.map(each => new URLSearchParams(each.slice(each.indexOf('?'))).get('task_ids')!.split(',').map(Number))
+		// The tray's tasks once, then the new one alone.
+		expect(lots.flat().filter(id => id === 20)).toHaveLength(1)
+		expect(lots.at(-1)).toHaveLength(1)
+		expect(lots.at(-1)).not.toContain(20)
+	})
+
 	it('asks for no estimates on a server without a language model', async () => {
-		const asked = vi.spyOn(globalThis, 'fetch')
-		const {wrapper} = await open(undated())
+		const {wrapper, sent} = await open(undated())
 		await row(wrapper, 20).find('[data-plan]').trigger('click')
 		expect(field(wrapper, 'length').element.value).toBe('30')
-		expect(asked.mock.calls.some(([input]) => String(input instanceof Request ? input.url : input).includes('/tasks/estimates'))).toBe(false)
-		asked.mockRestore()
+		expect(sent.asked.some(each => each.startsWith('/tasks/estimates'))).toBe(false)
 	})
 
 	it('stays open with what was chosen when the server refuses, and says so', async () => {

@@ -76,8 +76,8 @@ func Wanted(s *xorm.Session, userID int64) (bool, error) {
 func SetWanted(userID int64, wanted bool) error {
 	changed := false
 	err := cria.InWriteSession(func(s *xorm.Session) error {
-		no, err := s.Where("user_id = ?", userID).Exist(&Unwanted{})
-		if err != nil || no == !wanted {
+		was, err := Wanted(s, userID)
+		if err != nil || was == wanted {
 			return err
 		}
 		changed = true

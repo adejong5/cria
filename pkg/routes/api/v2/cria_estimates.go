@@ -129,7 +129,7 @@ func criaTaskEstimatesList(ctx context.Context, in *criaEstimatesInput) (*criaEs
 	if !duration.Enabled() {
 		return &criaEstimatesBody{Body: []*duration.OfTask{}}, nil
 	}
-	s := db.NewSession()
+	s := db.NewReadSession()
 	defer s.Close()
 
 	readable, _, err := criaReadableTasks(s, a, in.TaskIDs)

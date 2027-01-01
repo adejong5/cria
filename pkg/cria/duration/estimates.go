@@ -241,7 +241,8 @@ func estimate(ctx context.Context, taskID int64) error {
 	if err != nil {
 		return err
 	}
-	return cria.InWriteSession(func(s *xorm.Session) error {
+	maker := int64(0)
+	err = cria.InWriteSession(func(s *xorm.Session) error {
 		// A task that went in the meantime gets no row: nothing would
 		// remove it.
 		// Neither does the task of someone who said meanwhile that they
@@ -254,6 +255,7 @@ func estimate(ctx context.Context, taskID int64) error {
 		if wanted, err := Wanted(s, made.CreatedByID); err != nil || !wanted {
 			return err
 		}
+		maker = made.CreatedByID
 		saved := &Saved{TaskID: taskID, Minutes: said.Minutes, None: said.None, Asked: asked}
 		has, err := s.Where("task_id = ?", taskID).Exist(&Saved{})
 		if err != nil {
@@ -264,6 +266,20 @@ func estimate(ctx context.Context, taskID int64) error {
 			return err
 		}
 		_, err = s.Insert(saved)
+		return err
+	})
+	if err != nil || maker == 0 {
+		return err
+	}
+	// Someone who said they want none while this was being saved has
+	// deleted their estimates without seeing this one, and this didn't
+	// see that they said so. Now that both are done it shows: the
+	// estimate goes.
+	return cria.InWriteSession(func(s *xorm.Session) error {
+		if wanted, err := Wanted(s, maker); err != nil || wanted {
+			return err
+		}
+		_, err := s.Where("task_id = ?", taskID).Delete(&Saved{})
 		return err
 	})
 }

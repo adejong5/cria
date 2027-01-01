@@ -6,6 +6,13 @@ import {useAi} from '@/client/queries/ai'
 /** How many tasks the server takes in one request. */
 const AT_ONCE = 250
 
+/** How long what the server said of a task is gone by, before the task is asked about again. */
+const FRESH = 60_000
+
+/** What the server last said of each task that was asked about: its minutes, 0 for none, and when it said so. */
+type Known = Map<number, {minutes: number, at: number}>
+const knownKey = ['estimates', 'known'] as const
+
 /**
  * How long the server's language model guesses each of some tasks takes,
  * in minutes, by the task's id: what a task is planned for unless the
@@ -13,35 +20,45 @@ const AT_ONCE = 250
  * a length: the model hasn't got to it, couldn't tell, or it is a thing
  * to buy. Nothing is asked of a server without a model, and a server that
  * can't be asked has no estimates: planning goes on without them.
+ *
+ * A list's tasks come and go, and each time only the tasks are asked
+ * about that the server hasn't said anything of lately.
  */
 export function useEstimates(tasks: MaybeRefOrGetter<readonly number[]>): ComputedRef<ReadonlyMap<number, number>> {
 	const {ready} = useAi()
+	const queries = useQueryClient()
 	const ids = computed(() => [...new Set(toValue(tasks))].sort((a, b) => a - b))
 	const estimates = useQuery({
-		queryKey: ['estimates', ids] as const,
+		queryKey: ['estimates', 'of', ids] as const,
 		enabled: () => ready.value && ids.value.length > 0,
-		queryFn: async ({queryKey: [, asked]}) => {
+		queryFn: async ({queryKey: [, , asked]}) => {
+			const known: Known = queries.getQueryData<Known>(knownKey) ?? new Map()
+			const now = Date.now()
+			const missing = asked.filter(id => now - (known.get(id)?.at ?? -FRESH) >= FRESH)
 			const lots: number[][] = []
-			for (let from = 0; from < asked.length; from += AT_ONCE) {
-				lots.push(asked.slice(from, from + AT_ONCE))
+			for (let from = 0; from < missing.length; from += AT_ONCE) {
+				lots.push(missing.slice(from, from + AT_ONCE))
 			}
 			const answers = await Promise.all(lots.map(async lot => (await criaTaskEstimatesList({query: {task_ids: lot}})).data ?? []))
-			return answers.flat()
+			for (const id of missing) {
+				known.set(id, {minutes: 0, at: now})
+			}
+			for (const each of answers.flat()) {
+				if (each.task_id !== undefined) {
+					known.set(each.task_id, {minutes: each.minutes ?? 0, at: now})
+				}
+			}
+			queries.setQueryData(knownKey, known)
+			return asked.map(id => ({id, minutes: known.get(id)?.minutes ?? 0}))
 		},
 		// The rows of a list come and go: what was known of the others stays meanwhile.
 		placeholderData: keepPreviousData,
-		staleTime: 60_000,
+		staleTime: FRESH,
 		retry: false,
 	})
-	return computed(() => {
-		const lengths = new Map<number, number>()
-		for (const each of estimates.data.value ?? []) {
-			if (each.task_id !== undefined && each.minutes) {
-				lengths.set(each.task_id, each.minutes)
-			}
-		}
-		return lengths
-	})
+	return computed(() => new Map((estimates.data.value ?? [])
+		.filter(each => each.minutes > 0)
+		.map(each => [each.id, each.minutes])))
 }
 
 /** What a person has said of estimates: `enabled` is the server's, `wanted` their own. */
@@ -74,7 +91,9 @@ export function useSaveEstimateSettings() {
 		},
 		onSuccess: saved => {
 			queries.setQueryData(settingsKey, saved)
-			void queries.invalidateQueries({queryKey: ['estimates']})
+			// What was known of any task no longer holds.
+			queries.removeQueries({queryKey: knownKey})
+			void queries.invalidateQueries({queryKey: ['estimates', 'of']})
 		},
 	})
 }
