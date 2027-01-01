@@ -1,5 +1,5 @@
 import {computed, type ComputedRef, type MaybeRefOrGetter, toValue} from 'vue'
-import {keepPreviousData, type QueryClient, useMutation, useQuery, useQueryClient} from '@tanstack/vue-query'
+import {keepPreviousData, useMutation, useQuery, useQueryClient} from '@tanstack/vue-query'
 import {criaAiEstimatesRead, criaAiEstimatesUpdate, criaTaskEstimatesList} from '@/client/generated/sdk.gen'
 import {useAi} from '@/client/queries/ai'
 
@@ -9,17 +9,8 @@ const AT_ONCE = 250
 /** How long what the server said of a task is gone by, before the task is asked about again. */
 const FRESH = 60_000
 
-/**
- * What the server last said of each task that was asked about: its
- * minutes, 0 for none, and when it said so. `since` counts up each time
- * all of it is forgotten: an answer that was asked for before that is
- * not kept.
- */
-interface Known {
-	tasks: ReadonlyMap<number, {minutes: number, at: number}>
-	since: number
-}
-const known = new WeakMap<QueryClient, Known>()
+/** What the server last said of one task: its minutes, 0 for none. Kept by the query cache, which forgets it when no list has asked of the task for a while. */
+const ofTask = (id: number) => ['estimate', id] as const
 
 /**
  * How long the server's language model guesses each of some tasks takes,
@@ -41,31 +32,21 @@ export function useEstimates(tasks: MaybeRefOrGetter<readonly number[]>): Comput
 	const estimates = useQuery({
 		queryKey: ['estimates', 'of', ids] as const,
 		enabled: () => settings.data.value?.enabled === true && ids.value.length > 0,
-		queryFn: async ({queryKey: [, , asked]}) => {
-			const before = known.get(queries) ?? {tasks: new Map(), since: 0}
+		queryFn: async ({queryKey: [, , asked], signal}) => {
 			const now = Date.now()
-			const missing = asked.filter(id => now - (before.tasks.get(id)?.at ?? -FRESH) >= FRESH)
+			const missing = asked.filter(id => now - (queries.getQueryState(ofTask(id))?.dataUpdatedAt ?? 0) >= FRESH)
 			const lots: number[][] = []
 			for (let from = 0; from < missing.length; from += AT_ONCE) {
 				lots.push(missing.slice(from, from + AT_ONCE))
 			}
-			const answers = await Promise.all(lots.map(async lot => (await criaTaskEstimatesList({query: {task_ids: lot}})).data ?? []))
-			// A copy with what was learned, on top of what is known by now: another list may have asked meanwhile.
-			const after = new Map(before.tasks)
+			const answers = (await Promise.all(lots.map(async lot => (await criaTaskEstimatesList({query: {task_ids: lot}, signal})).data ?? []))).flat()
+			// Given up meanwhile, as when the person's setting changed: what was answered is of before.
+			signal.throwIfAborted()
+			const said = new Map(answers.map(each => [each.task_id, each.minutes ?? 0]))
 			for (const id of missing) {
-				after.set(id, {minutes: 0, at: now})
+				queries.setQueryData(ofTask(id), said.get(id) ?? 0)
 			}
-			for (const each of answers.flat()) {
-				if (each.task_id !== undefined) {
-					after.set(each.task_id, {minutes: each.minutes ?? 0, at: now})
-				}
-			}
-			const current = known.get(queries) ?? before
-			// Not kept when all was forgotten while this was asked: it is of before.
-			if (current.since === before.since) {
-				known.set(queries, {tasks: new Map([...current.tasks, ...after]), since: before.since})
-			}
-			return asked.map(id => ({id, minutes: after.get(id)?.minutes ?? 0}))
+			return asked.map(id => ({id, minutes: queries.getQueryData<number>(ofTask(id)) ?? 0}))
 		},
 		// The rows of a list come and go: what was known of the others stays meanwhile.
 		placeholderData: keepPreviousData,
@@ -105,11 +86,11 @@ export function useSaveEstimateSettings() {
 			const saved = (await criaAiEstimatesUpdate({body: {wanted}})).data
 			return {enabled: saved.enabled === true, wanted: saved.wanted !== false}
 		},
-		onSuccess: saved => {
+		onSuccess: async saved => {
 			queries.setQueryData(settingsKey, saved)
 			// What was known of any task no longer holds, nor does an answer that is under way.
-			known.set(queries, {tasks: new Map(), since: (known.get(queries)?.since ?? 0) + 1})
-			void queries.cancelQueries({queryKey: ['estimates', 'of']})
+			await queries.cancelQueries({queryKey: ['estimates', 'of']})
+			queries.removeQueries({queryKey: ['estimate']})
 			void queries.invalidateQueries({queryKey: ['estimates', 'of']})
 		},
 	})

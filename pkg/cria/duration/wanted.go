@@ -22,6 +22,7 @@ import (
 
 	"code.vikunja.io/api/pkg/cria"
 	"code.vikunja.io/api/pkg/db"
+	"code.vikunja.io/api/pkg/log"
 	"code.vikunja.io/api/pkg/migration"
 	"code.vikunja.io/api/pkg/models"
 
@@ -109,7 +110,13 @@ func SetWanted(userID int64, wanted bool) error {
 	if err != nil || !changed || !wanted || !Enabled() {
 		return err
 	}
-	return queueOpen(builder.Eq{"tasks.created_by_id": userID})
+	// What they said is saved: tasks that couldn't be queued are not
+	// their error to be told of. Those are queued when the server next
+	// starts, or when they change.
+	if err := queueOpen(builder.Eq{"tasks.created_by_id": userID}); err != nil {
+		log.Errorf("[Cria duration] Queueing the tasks of user %d, who wants estimates again: %s", userID, err)
+	}
+	return nil
 }
 
 // OfTask is a task's estimate, as the API gives it out.
