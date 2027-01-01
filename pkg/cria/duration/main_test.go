@@ -17,15 +17,9 @@
 package duration_test
 
 import (
-	"os"
 	"testing"
 
-	"code.vikunja.io/api/pkg/config"
-	"code.vikunja.io/api/pkg/log"
+	"code.vikunja.io/api/pkg/cria/criatest"
 )
 
-func TestMain(m *testing.M) {
-	log.InitLogger()
-	config.InitDefaultConfig()
-	os.Exit(m.Run())
-}
+func TestMain(m *testing.M) { criatest.Main(m) }
