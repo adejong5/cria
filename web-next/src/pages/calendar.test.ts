@@ -408,6 +408,11 @@ describe('planning a task on the calendar', () => {
 		)
 		return world
 	}
+	/** Adds a task without a date to list 2, as the add bar does. */
+	async function addTask(queryClient: QueryClient, title: string): Promise<void> {
+		const adding = mount(defineComponent({setup: () => ({add: useAddTask()}), render: () => null}), {global: {plugins: [[VueQueryPlugin, {queryClient}]]}})
+		await adding.vm.add.mutateAsync({list: 2, title})
+	}
 	const tray = (wrapper: VueWrapper) => wrapper.findAll('[data-tray] li[data-task]').map(each => each.find('a').text())
 	const row = (wrapper: VueWrapper, id: number) => wrapper.find(`li[data-task="${id}"]`)
 
@@ -432,8 +437,7 @@ describe('planning a task on the calendar', () => {
 	it('has a task that is added without a date while it shows', async () => {
 		const world = undated()
 		const {wrapper, queryClient} = await open(world)
-		const adding = mount(defineComponent({setup: () => ({add: useAddTask()}), render: () => null}), {global: {plugins: [[VueQueryPlugin, {queryClient}]]}})
-		await adding.vm.add.mutateAsync({list: 2, title: 'Paint the fence'})
+		await addTask(queryClient, 'Paint the fence')
 		await flushPromises()
 		expect(tray(wrapper)).toContain('Paint the fence')
 	})
@@ -595,6 +599,74 @@ describe('planning a task on the calendar', () => {
 		await dialog(wrapper).find('form').trigger('submit')
 		await flushPromises()
 		expect(hours(wrapper)).toContain('2026-12-24: Buy a tree@540')
+	})
+
+	it('starts from how long the task is guessed to take, and saves the length the person picks', async () => {
+		// Task 20 is in the tray, task 3 due that day; task 21 is a thing to buy, which has no length.
+		const world = undated({ai: {ready: true, estimates: {20: 90, 3: 45, 21: 'none'}}})
+		const {wrapper} = await open(world, '/calendar?day=2026-12-24')
+		await row(wrapper, 20).find('[data-plan]').trigger('click')
+		expect(fields(wrapper)).toEqual(['2026-12-24', '09:00', '90', '10:30'])
+		expect(dialog(wrapper).find('[data-plan-estimate]').text()).toContain('1 h 30 min is a guess by AI')
+		await field(wrapper, 'length').setValue('45')
+		expect(dialog(wrapper).find('[data-plan-estimate]').text()).toBe('AI guessed 1 h 30 min.')
+		await dialog(wrapper).find('form').trigger('submit')
+		await flushPromises()
+		const planned = world.tasks.find(each => each.id === 20)!
+		expect(new Date(planned.end_date as string).getTime() - new Date(planned.due_date as string).getTime()).toBe(45 * 60_000)
+
+		await row(wrapper, 3).find('[data-plan]').trigger('click')
+		expect(fields(wrapper).slice(2)).toEqual(['45', '09:45'])
+		await dialog(wrapper).findAll('button').find(each => each.text() === 'Cancel')!.trigger('click')
+
+		await row(wrapper, 21).find('[data-plan]').trigger('click')
+		expect(fields(wrapper).slice(2)).toEqual(['30', '09:30'])
+		expect(dialog(wrapper).find('[data-plan-estimate]').exists()).toBe(false)
+	})
+
+	it('has the length of every task of a list, not only of the first', async () => {
+		// Both are in the tray, and asked about in one request.
+		const {wrapper, sent} = await open(undated({ai: {ready: true, estimates: {20: 90, 21: 120}}}))
+		expect(sent.asked.filter(each => each.startsWith('/tasks/estimates?')).map(each => decodeURIComponent(each))).toContain('/tasks/estimates?task_ids=20,21')
+		for (const [id, length] of [[20, '90'], [21, '120']] as const) {
+			await row(wrapper, id).find('[data-plan]').trigger('click')
+			expect(field(wrapper, 'length').element.value).toBe(length)
+			await dialog(wrapper).findAll('button').find(each => each.text() === 'Cancel')!.trigger('click')
+		}
+	})
+
+	it('drags a task as long as it is guessed to take', async () => {
+		const {wrapper} = await open(undated({ai: {ready: true, estimates: {20: 120}}}))
+		const column = await dragTo(wrapper, 20, '2026-12-24', 14 * 60)
+		expect(wrapper.find<HTMLElement>('[data-landing]').element.style.height).toBe(`${120 / 1440 * 100}%`)
+		await column.trigger('drop')
+		await row(wrapper, 20).trigger('dragend')
+		expect(fields(wrapper)).toEqual(['2026-12-24', '14:00', '120', '16:00'])
+	})
+
+	it('asks the server only about the tasks it hasn\'t said anything of lately', async () => {
+		const world = undated({ai: {ready: true, estimates: {20: 90}}})
+		const {wrapper, sent, queryClient} = await open(world)
+		await addTask(queryClient, 'Paint the fence')
+		await flushPromises()
+		expect(tray(wrapper)).toContain('Paint the fence')
+		const lots = sent.asked
+			.filter(each => each.startsWith('/tasks/estimates?'))
+			.map(each => new URLSearchParams(each.slice(each.indexOf('?'))).get('task_ids')!.split(',').map(Number))
+		// The tray's tasks once, then the new one alone.
+		expect(lots.flat().filter(id => id === 20)).toHaveLength(1)
+		expect(lots.at(-1)).toHaveLength(1)
+		expect(lots.at(-1)).not.toContain(20)
+	})
+
+	it('asks for no estimates on a server without a language model, nor on one that makes none', async () => {
+		for (const ai of [undefined, {ready: true}]) {
+			const {wrapper, sent} = await open(undated({ai}))
+			await row(wrapper, 20).find('[data-plan]').trigger('click')
+			expect(field(wrapper, 'length').element.value).toBe('30')
+			expect(sent.asked.some(each => each.startsWith('/tasks/estimates'))).toBe(false)
+			wrapper.unmount()
+		}
 	})
 
 	it('stays open with what was chosen when the server refuses, and says so', async () => {

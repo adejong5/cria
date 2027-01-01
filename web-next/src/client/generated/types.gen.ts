@@ -773,7 +773,7 @@ export type CriaAiScheduleInputBody = {
      */
     readonly $schema?: string;
     /**
-     * How long the time is to be, in minutes. Left out: an hour.
+     * How long the time is to be, in minutes. Left out: as long as the task is estimated to take, where the server has an estimate of it with a length, and an hour otherwise.
      */
     minutes?: number;
     /**
@@ -936,6 +936,21 @@ export type CriaDepartmentSuggestion = {
      * Where the suggestion is from: remembered by the project, or picked by the language model. Left out without a suggestion.
      */
     source?: 'remembered' | 'model';
+};
+
+export type CriaEstimateSettings = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    /**
+     * Whether this server has its language model estimate how long tasks take (the setting cria.ai.estimates.enabled, with a model set up). Where it doesn't, no task gets an estimate, whatever wanted says.
+     */
+    readonly enabled?: boolean;
+    /**
+     * Whether the tasks you make are estimated. True until you say otherwise. False: the tasks you made are no longer told to the model for an estimate, and the estimates they had are deleted. Tasks other people made, also in lists you share, go by what they want.
+     */
+    wanted?: boolean;
 };
 
 export type CriaGoogleAuthUrlBodyBody = {
@@ -2128,6 +2143,21 @@ export type MigrationTokenBody = {
      * The base url of the instance to import from.
      */
     url: string;
+};
+
+export type OfTask = {
+    /**
+     * How long the task takes, as the language model guessed from its words: 15, 30, 45, 60, 90, 120, 180 or 240 minutes. 0: no length, either because the task needs none (no_length) or because the model couldn't tell.
+     */
+    readonly minutes?: number;
+    /**
+     * True for a task that needs no length: a thing to buy.
+     */
+    readonly no_length?: boolean;
+    /**
+     * The task the estimate is of.
+     */
+    readonly task_id?: number;
 };
 
 export type OpenIdAuthInfo = {
@@ -5426,7 +5456,7 @@ export type CriaAiParseTaskInputBodyWritable = {
 
 export type CriaAiScheduleInputBodyWritable = {
     /**
-     * How long the time is to be, in minutes. Left out: an hour.
+     * How long the time is to be, in minutes. Left out: as long as the task is estimated to take, where the server has an estimate of it with a length, and an hour otherwise.
      */
     minutes?: number;
     /**
@@ -5492,6 +5522,13 @@ export type CriaDepartmentSuggestionWritable = {
      * Where the suggestion is from: remembered by the project, or picked by the language model. Left out without a suggestion.
      */
     source?: 'remembered' | 'model';
+};
+
+export type CriaEstimateSettingsWritable = {
+    /**
+     * Whether the tasks you make are estimated. True until you say otherwise. False: the tasks you made are no longer told to the model for an estimate, and the estimates they had are deleted. Tasks other people made, also in lists you share, go by what they want.
+     */
+    wanted?: boolean;
 };
 
 export type CriaGoogleAuthUrlBodyBodyWritable = {
@@ -7893,6 +7930,81 @@ export type CriaAiAskResponses = {
 };
 
 export type CriaAiAskResponse = CriaAiAskResponses[keyof CriaAiAskResponses];
+
+export type CriaAiEstimatesReadData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/ai/estimates';
+};
+
+export type CriaAiEstimatesReadErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type CriaAiEstimatesReadError = CriaAiEstimatesReadErrors[keyof CriaAiEstimatesReadErrors];
+
+export type CriaAiEstimatesReadResponses = {
+    /**
+     * OK
+     */
+    200: CriaEstimateSettings;
+};
+
+export type CriaAiEstimatesReadResponse = CriaAiEstimatesReadResponses[keyof CriaAiEstimatesReadResponses];
+
+export type PatchCriaAiEstimatesReadData = {
+    body: Array<JsonPatchOp> | null;
+    path?: never;
+    query?: never;
+    url: '/ai/estimates';
+};
+
+export type PatchCriaAiEstimatesReadErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type PatchCriaAiEstimatesReadError = PatchCriaAiEstimatesReadErrors[keyof PatchCriaAiEstimatesReadErrors];
+
+export type PatchCriaAiEstimatesReadResponses = {
+    /**
+     * OK
+     */
+    200: CriaEstimateSettings;
+};
+
+export type PatchCriaAiEstimatesReadResponse = PatchCriaAiEstimatesReadResponses[keyof PatchCriaAiEstimatesReadResponses];
+
+export type CriaAiEstimatesUpdateData = {
+    body: CriaEstimateSettingsWritable;
+    path?: never;
+    query?: never;
+    url: '/ai/estimates';
+};
+
+export type CriaAiEstimatesUpdateErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type CriaAiEstimatesUpdateError = CriaAiEstimatesUpdateErrors[keyof CriaAiEstimatesUpdateErrors];
+
+export type CriaAiEstimatesUpdateResponses = {
+    /**
+     * OK
+     */
+    200: CriaEstimateSettings;
+};
+
+export type CriaAiEstimatesUpdateResponse = CriaAiEstimatesUpdateResponses[keyof CriaAiEstimatesUpdateResponses];
 
 export type CriaAiParseTaskData = {
     body: CriaAiParseTaskInputBodyWritable;
@@ -12538,6 +12650,36 @@ export type TasksTrashCountResponses = {
 };
 
 export type TasksTrashCountResponse = TasksTrashCountResponses[keyof TasksTrashCountResponses];
+
+export type CriaTaskEstimatesListData = {
+    body?: never;
+    path?: never;
+    query: {
+        /**
+         * Comma-separated ids of the tasks, at most 250.
+         */
+        task_ids: Array<number> | null;
+    };
+    url: '/tasks/estimates';
+};
+
+export type CriaTaskEstimatesListErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type CriaTaskEstimatesListError = CriaTaskEstimatesListErrors[keyof CriaTaskEstimatesListErrors];
+
+export type CriaTaskEstimatesListResponses = {
+    /**
+     * OK
+     */
+    200: Array<OfTask> | null;
+};
+
+export type CriaTaskEstimatesListResponse = CriaTaskEstimatesListResponses[keyof CriaTaskEstimatesListResponses];
 
 export type CriaTaskSchedulesListData = {
     body?: never;

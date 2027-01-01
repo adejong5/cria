@@ -51,9 +51,9 @@
 					:may-plan="mayCheck(item.row)"
 					@fold="fold"
 					@check="checking.set(item.row, $event)"
-					@pick="emit('pick', item.row)"
+					@pick="emit('pick', item.row, estimates.get(item.row.task.id))"
 					@release="emit('release')"
-					@plan="emit('plan', item.row)"
+					@plan="emit('plan', item.row, estimates.get(item.row.task.id))"
 				/>
 			</ul>
 			<MoreTasks
@@ -71,6 +71,7 @@ import {computed, useId} from 'vue'
 import {useSession} from '@/auth/session'
 import {sayProblem} from '@/client/problem'
 import {useStores} from '@/client/queries/departments'
+import {useEstimates} from '@/client/queries/estimates'
 import {useUndatedTasks} from '@/client/queries/tasks'
 import PlannableRow from '@/components/calendar/PlannableRow.vue'
 import MoreTasks from '@/components/tasks/MoreTasks.vue'
@@ -84,12 +85,14 @@ import {ownOnly, type Row, rowsFrom} from '@/tasks/rows'
 /**
  * The person's open tasks without a date, in every list, to give a time
  * in the week. What is in a store's list is left out: it is bought on
- * the next visit, not planned one by one.
+ * the next visit, not planned one by one. A task that is dragged is as
+ * long as it is estimated to take, where it has an estimate.
  */
 const emit = defineEmits<{
-	pick: [row: Row]
+	/** With how long the task is guessed to take, where it has a guess. */
+	pick: [row: Row, estimate: number | undefined]
 	release: []
-	plan: [row: Row]
+	plan: [row: Row, estimate: number | undefined]
 }>()
 
 const id = useId()
@@ -106,6 +109,8 @@ const tasks = useUndatedTasks(
 // One that was just given a date is held until the tasks are asked for again: it is gone from here at once.
 const rows = computed(() => ownOnly(rowsFrom(tasks.data.value?.pages, zone.value), user.value?.id)
 	.filter(row => row.due === null && !row.task.done))
+
+const estimates = useEstimates(() => rows.value.map(row => row.task.id))
 
 const {nest, fold} = useNesting()
 const placed = computed(() => nest(rows.value))

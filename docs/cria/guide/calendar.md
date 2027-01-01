@@ -39,7 +39,7 @@ Without a linked account the calendar shows your tasks alone, and offers to link
 The **Planning tray** on the calendar page has your open tasks without a date, from every list. Items in a list with store departments are left out.
 
 1. Drag a task from the tray onto a time in the week. A dashed box shows where it would start, in steps of 15 minutes. You can also choose **Plan** beside the task, which works on a phone and with a keyboard.
-2. Check the day, start, duration and end. A new duration moves the end, and a new end changes the duration.
+2. Check the day, start, duration and end. A new duration moves the end, and a new end changes the duration. The duration starts at 30 minutes, or at Cria's guess of how long the task takes where the server [makes such guesses](/guide/voice-and-ai#how-long-tasks-take). The dialog says when it is a guess, and the duration you pick is the one that is saved.
 3. Choose **Save**. The task gets that time and leaves the tray. **Undo** puts it back.
 
 To move a task that has a time, drag it to another time in the week. It moves at once and lasts as long as before, or 30 minutes if it had no end. **Undo** puts it back. Only tasks can be dragged, not other calendar events.

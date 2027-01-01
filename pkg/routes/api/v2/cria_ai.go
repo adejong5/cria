@@ -24,6 +24,7 @@ import (
 	"code.vikunja.io/api/pkg/config"
 	"code.vikunja.io/api/pkg/cria/ai"
 	"code.vikunja.io/api/pkg/cria/ask"
+	"code.vikunja.io/api/pkg/cria/duration"
 	"code.vikunja.io/api/pkg/cria/findtime"
 	"code.vikunja.io/api/pkg/cria/schedule"
 	"code.vikunja.io/api/pkg/cria/sentence"
@@ -32,11 +33,6 @@ import (
 	"code.vikunja.io/api/pkg/log"
 	"code.vikunja.io/api/pkg/models"
 	"code.vikunja.io/api/pkg/user"
-
-	// The estimates of how long tasks take have no route yet: this links
-	// them into the server, with the queue of work nobody waits for that
-	// makes them, their tables and their cron jobs.
-	_ "code.vikunja.io/api/pkg/cria/duration"
 
 	"github.com/danielgtaylor/huma/v2"
 	"xorm.io/xorm"
@@ -64,7 +60,7 @@ type criaAnswer struct {
 type criaAIScheduleInput struct {
 	Body struct {
 		TaskID   int64  `json:"task_id" required:"true" minimum:"1" doc:"The task to find a time for."`
-		Minutes  int    `json:"minutes,omitempty" minimum:"15" maximum:"480" doc:"How long the time is to be, in minutes. Left out: an hour."`
+		Minutes  int    `json:"minutes,omitempty" minimum:"15" maximum:"480" doc:"How long the time is to be, in minutes. Left out: as long as the task is estimated to take, where the server has an estimate of it with a length, and an hour otherwise."`
 		Timezone string `json:"timezone,omitempty" maxLength:"64" doc:"The IANA time zone the user is in, for where a day starts and ends, and for the hours of people who haven't said where theirs are. Left out: the time zone in the user's settings."`
 	}
 }
@@ -342,9 +338,22 @@ func criaAISchedule(ctx context.Context, in *criaAIScheduleInput) (*singleBody[c
 			return nil, translateDomainError(err)
 		}
 	}
+	minutes := in.Body.Minutes
+	if minutes == 0 && duration.Enabled() {
+		// A length nobody named is the one the task is estimated at. Find
+		// checks that the task is the user's to change before it tells
+		// anything of it, and a length alone tells nothing.
+		s := db.NewReadSession()
+		estimate, _, err := duration.Get(s, in.Body.TaskID)
+		s.Close()
+		if err != nil {
+			return nil, translateDomainError(err)
+		}
+		minutes = estimate.Minutes
+	}
 	// No database session is held while calendars are read and the model is
 	// asked. Find says so itself when the server has no model.
-	times, err := findtime.Find(ctx, findtime.Asked{TaskID: in.Body.TaskID, User: u, Now: time.Now(), Zone: zone, Minutes: in.Body.Minutes})
+	times, err := findtime.Find(ctx, findtime.Asked{TaskID: in.Body.TaskID, User: u, Now: time.Now(), Zone: zone, Minutes: minutes})
 	if err != nil {
 		return nil, translateDomainError(err)
 	}

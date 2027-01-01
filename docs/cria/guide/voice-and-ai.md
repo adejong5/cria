@@ -62,7 +62,7 @@ Cria looks up the answer in your tasks, says it in a sentence or two, and lists 
 
 <Status />
 
-Open a task and tap **Find a time** under its due date. Cria suggests up to three times when everyone the task is given to is free (you, when it is yours or given to nobody, and the others who share their time with you), each with a few words on why, like "Daylight for work outdoors". Tap one and the task is due then, which also puts it on your [calendar](/guide/calendar).
+Open a task and tap **Find a time** under its due date. Cria suggests up to three times when everyone the task is given to is free (you, when it is yours or given to nobody, and the others who share their time with you), each with a few words on why, like "Daylight for work outdoors". Tap one and the task is due then, which also puts it on your [calendar](/guide/calendar). The times are as long as the task says it takes (from when it is due until it ends). For a task that doesn't say, they are as long as Cria [guesses it takes](#how-long-tasks-take), or an hour without a guess.
 
 What counts as taken, for each of those people:
 
@@ -86,3 +86,13 @@ Add "oat milk" to a store's list and Cria files it under the right department fo
 ## Typing still works
 
 The quick-add bar doesn't need the AI at all. It's instant, and works even when the AI server is off. See [Adding tasks](/guide/adding-tasks).
+
+## How long tasks take
+
+Some servers have the language model guess how long each open task takes. Whoever runs the server turns this on; it is off otherwise.
+
+- The guess is made from the task's title, notes, list and labels, some time after you make the task or change its words. The model does this when nobody is using it, so a new task may have no guess for a while.
+- It is one of 15, 30 or 45 minutes, or 1, 1½, 2, 3 or 4 hours. A thing to buy gets none, and neither does a task whose words don't tell.
+- It is used where a task is given a time: the [Plan dialog](/guide/calendar#planning-a-task) and dragging onto the week start from it, and Find a time looks for times that long. It is only where these start: the length you pick is the one that counts, and a task's own start and end always come first.
+- Only open tasks are looked at. A task that is done or in the trash is not.
+- To have none for the tasks you make, turn off **Estimate how long my tasks take** in [Settings](/guide/settings#how-long-tasks-take). The tasks you make are then no longer given to the model for this, and the guesses they had are deleted. Tasks other people make go by their own setting, also in a list you share. If you delete your account, the tasks you made that stay in other people's lists are still left alone: Cria keeps a note of your choice, which is nothing but your account's number.

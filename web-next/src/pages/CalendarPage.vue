@@ -221,6 +221,7 @@
 			:zone="zone"
 			:today="today"
 			:google="inGoogle"
+			:estimate="planning.estimate"
 		/>
 	</section>
 </template>
@@ -234,6 +235,7 @@ import {usePlanning} from '@/calendar/planning'
 import {daysOf, type Entry, weekOf} from '@/calendar/week'
 import {sayProblem} from '@/client/problem'
 import {askedTooOften, type Missing, needsLinkingAgain, notLinked, sayGoogleProblem, useGoogle, useLinkChecked, useWeekEvents} from '@/client/queries/calendar'
+import {useEstimates} from '@/client/queries/estimates'
 import {useWeekTasks} from '@/client/queries/tasks'
 import PlanDialog from '@/components/calendar/PlanDialog.vue'
 import PlannableRow from '@/components/calendar/PlannableRow.vue'
@@ -352,14 +354,18 @@ const checking = useChecking()
 
 // Giving a task a time: it is dragged onto the week, or its button is pressed, and a dialog asks before anything is saved.
 // One that has a time is moved to the new one at once, as long as it was, and can be put back.
-const dragged = shallowRef<{row: Row, length: number} | null>(null)
-const planning = shallowRef<{key: number, row: Row, from: {day: Day, minutes: number}} | null>(null)
+// `estimate` is how long the task is guessed to take, where it has a guess and no time of its own.
+const dragged = shallowRef<{row: Row, length: number, estimate?: number} | null>(null)
+const planning = shallowRef<{key: number, row: Row, from: {day: Day, minutes: number}, estimate?: number} | null>(null)
+// How long the tasks that can be planned from here are guessed to take: those due on the chosen day without a time.
+// The tray says its own.
+const estimates = useEstimates(() => dayRows.value.map(item => item.row.task.id))
 const asking = ref(false)
 const give = usePlanning()
 const toasts = useToasts()
 
-function plan(row: Row, day = selected.value, minutes = offeredTime(day, clock.value, zone.value)): void {
-	planning.value = {key: (planning.value?.key ?? 0) + 1, row, from: {day, minutes}}
+function plan(row: Row, estimate = estimates.value.get(row.task.id), day = selected.value, minutes = offeredTime(day, clock.value, zone.value)): void {
+	planning.value = {key: (planning.value?.key ?? 0) + 1, row, from: {day, minutes}, estimate}
 	asking.value = true
 }
 
@@ -369,18 +375,19 @@ function onDrop(day: Day, minutes: number): void {
 	if (drag && drag.row.due?.time) {
 		void move(drag.row, stretchOf(day, minutes, drag.length, zone.value))
 	} else if (drag) {
-		plan(drag.row, day, minutes)
+		plan(drag.row, drag.estimate, day, minutes)
 	}
 }
 
-function pick(row: Row, length = USUAL_LENGTH): void {
-	dragged.value = {row, length}
+// A task without a time of its own is as long as it is estimated to take, and half an hour without an estimate.
+function pick(row: Row, estimate = estimates.value.get(row.task.id)): void {
+	dragged.value = {row, length: estimate ?? USUAL_LENGTH, estimate}
 }
 
 function pickEntry(entry: Entry): void {
 	const row = timed.value.find(each => each.task.id === entry.task)
 	if (row) {
-		pick(row, Math.round((entry.end.getTime() - entry.start.getTime()) / 60_000))
+		dragged.value = {row, length: Math.round((entry.end.getTime() - entry.start.getTime()) / 60_000)}
 	}
 }
 

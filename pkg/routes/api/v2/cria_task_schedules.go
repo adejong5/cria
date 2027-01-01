@@ -19,7 +19,6 @@ package apiv2
 import (
 	"context"
 	"net/http"
-	"slices"
 	"time"
 
 	"code.vikunja.io/api/pkg/cria/schedule"
@@ -183,37 +182,13 @@ func criaTaskSchedulesList(ctx context.Context, in *criaSchedulesInput) (*criaSc
 	s := db.NewSession()
 	defer s.Close()
 
-	// One permission check for all the tasks' projects together. Trashed and missing
-	// tasks aren't found, so they are left out.
-	var tasks []*models.Task
-	if err := s.In("id", in.TaskIDs).Cols("id", "project_id", "due_date").Find(&tasks); err != nil {
-		return nil, translateDomainError(err)
-	}
-	projectOf := make(map[int64]int64, len(tasks))
-	due := make(map[int64]time.Time, len(tasks))
-	var projectIDs []int64
-	for _, task := range tasks {
-		projectOf[task.ID] = task.ProjectID
-		due[task.ID] = task.DueDate
-		if !slices.Contains(projectIDs, task.ProjectID) {
-			projectIDs = append(projectIDs, task.ProjectID)
-		}
-	}
-	canRead, err := models.CriaReadableProjects(s, a, projectIDs)
+	readable, tasks, err := criaReadableTasks(s, a, in.TaskIDs)
 	if err != nil {
 		return nil, translateDomainError(err)
 	}
-	readable := make([]int64, 0, len(tasks))
-	seen := make(map[int64]bool, len(in.TaskIDs))
-	for _, id := range in.TaskIDs {
-		projectID, found := projectOf[id]
-		if !found || seen[id] {
-			continue
-		}
-		seen[id] = true
-		if canRead[projectID] {
-			readable = append(readable, id)
-		}
+	due := make(map[int64]time.Time, len(tasks))
+	for id, task := range tasks {
+		due[id] = task.DueDate
 	}
 	schedules, err := schedule.GetMany(s, readable)
 	if err != nil {
