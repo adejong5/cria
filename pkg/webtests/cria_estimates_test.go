@@ -119,13 +119,7 @@ func TestCriaEstimateSettings(t *testing.T) {
 	// Their own tasks' estimates are gone, other people's are there.
 	rec = humaRequest(t, e, http.MethodGet, "/api/v2/tasks/estimates?task_ids=1,15", "", me, "")
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	var got []struct {
-		TaskID int64 `json:"task_id"`
-	}
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
-	for _, each := range got {
-		assert.NotEqual(t, int64(1), each.TaskID)
-	}
+	assert.JSONEq(t, `[{"task_id":15,"minutes":30,"no_length":false}]`, rec.Body.String())
 	// Someone else's setting is their own.
 	rec = humaRequest(t, e, http.MethodGet, path, "", humaTokenFor(t, &testuser2), "")
 	assert.JSONEq(t, `{"enabled":true,"wanted":true}`, withoutSchema(t, rec.Body.Bytes()))

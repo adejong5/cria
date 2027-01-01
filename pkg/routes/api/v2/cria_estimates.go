@@ -19,15 +19,11 @@ package apiv2
 import (
 	"context"
 	"net/http"
-	"slices"
 
 	"code.vikunja.io/api/pkg/cria/duration"
 	"code.vikunja.io/api/pkg/db"
-	"code.vikunja.io/api/pkg/models"
-	"code.vikunja.io/api/pkg/web"
 
 	"github.com/danielgtaylor/huma/v2"
-	"xorm.io/xorm"
 )
 
 type criaEstimatesInput struct {
@@ -81,43 +77,6 @@ func RegisterCriaEstimateRoutes(api huma.API) {
 }
 
 func init() { AddRouteRegistrar(RegisterCriaEstimateRoutes) }
-
-// criaReadableTasks are those of the tasks that the caller can read, in
-// the order asked and each once, with the tasks as far as they were read
-// (id, project and due date). One permission check for all the tasks'
-// projects together. Trashed and missing tasks aren't found, so they are
-// left out.
-func criaReadableTasks(s *xorm.Session, a web.Auth, ids []int64) (readable []int64, byID map[int64]*models.Task, err error) {
-	var tasks []*models.Task
-	if err := s.In("id", ids).Cols("id", "project_id", "due_date").Find(&tasks); err != nil {
-		return nil, nil, err
-	}
-	byID = make(map[int64]*models.Task, len(tasks))
-	var projectIDs []int64
-	for _, task := range tasks {
-		byID[task.ID] = task
-		if !slices.Contains(projectIDs, task.ProjectID) {
-			projectIDs = append(projectIDs, task.ProjectID)
-		}
-	}
-	canRead, err := models.CriaReadableProjects(s, a, projectIDs)
-	if err != nil {
-		return nil, nil, err
-	}
-	readable = make([]int64, 0, len(tasks))
-	seen := make(map[int64]bool, len(ids))
-	for _, id := range ids {
-		task, found := byID[id]
-		if !found || seen[id] {
-			continue
-		}
-		seen[id] = true
-		if canRead[task.ProjectID] {
-			readable = append(readable, id)
-		}
-	}
-	return readable, byID, nil
-}
 
 func criaTaskEstimatesList(ctx context.Context, in *criaEstimatesInput) (*criaEstimatesBody, error) {
 	a, err := authFromCtx(ctx)

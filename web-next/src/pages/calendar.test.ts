@@ -648,11 +648,14 @@ describe('planning a task on the calendar', () => {
 		expect(lots.at(-1)).not.toContain(20)
 	})
 
-	it('asks for no estimates on a server without a language model', async () => {
-		const {wrapper, sent} = await open(undated())
-		await row(wrapper, 20).find('[data-plan]').trigger('click')
-		expect(field(wrapper, 'length').element.value).toBe('30')
-		expect(sent.asked.some(each => each.startsWith('/tasks/estimates'))).toBe(false)
+	it('asks for no estimates on a server without a language model, nor on one that makes none', async () => {
+		for (const ai of [undefined, {ready: true}]) {
+			const {wrapper, sent} = await open(undated({ai}))
+			await row(wrapper, 20).find('[data-plan]').trigger('click')
+			expect(field(wrapper, 'length').element.value).toBe('30')
+			expect(sent.asked.some(each => each.startsWith('/tasks/estimates'))).toBe(false)
+			wrapper.unmount()
+		}
 	})
 
 	it('stays open with what was chosen when the server refuses, and says so', async () => {
