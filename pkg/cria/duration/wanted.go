@@ -94,6 +94,16 @@ func SetWanted(userID int64, wanted bool) error {
 		_, err = s.Where(builder.In("task_id", theirs)).Delete(&Saved{})
 		return err
 	})
+	if err != nil && !wanted {
+		// Said twice at once, the second finds the first's row in its way:
+		// then it is said, and the first has deleted the estimates.
+		s := db.NewReadSession()
+		now, again := Wanted(s, userID)
+		s.Close()
+		if again == nil && !now {
+			return nil
+		}
+	}
 	// Only someone who wanted none until now has tasks to catch up on:
 	// said again, it looks through no tasks.
 	if err != nil || !changed || !wanted || !Enabled() {

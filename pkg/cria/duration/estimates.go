@@ -182,24 +182,34 @@ func (l *Listener) Handle(msg *message.Message) error {
 	if task == nil || task.ID == 0 || task.Done {
 		return nil
 	}
-	// Most changes of a task are not of its words: those only read. So
-	// does the task of someone who wants no estimates, where the event
-	// says who made it: the job looks again, at the task itself.
-	r := db.NewReadSession()
-	defer r.Close()
+	maker := int64(0)
 	if task.CreatedBy != nil {
-		if wanted, err := Wanted(r, task.CreatedBy.ID); err != nil || !wanted {
-			return err
-		}
+		maker = task.CreatedBy.ID
 	}
-	same, err := r.Where("task_id = ? AND asked = ?", task.ID, askedOf(task.Title, task.Description)).Exist(&Saved{})
-	if err != nil || same {
+	// Read first, with that session closed before one is opened to write.
+	needs, err := needsJob(task.ID, maker, askedOf(task.Title, task.Description))
+	if err != nil || !needs {
 		return err
 	}
-	r.Close()
 	return cria.InWriteSession(func(s *xorm.Session) error {
 		return background.Add(s, Kind, task.ID)
 	})
+}
+
+// needsJob says whether a task that changed is to be asked about. Most
+// changes of a task are not of its words: those only read. So does the
+// task of someone who wants no estimates, where the event says who made
+// it (maker, or 0): the job looks again, at the task itself.
+func needsJob(taskID, maker int64, asked string) (bool, error) {
+	s := db.NewReadSession()
+	defer s.Close()
+	if maker != 0 {
+		if wanted, err := Wanted(s, maker); err != nil || !wanted {
+			return false, err
+		}
+	}
+	same, err := s.Where("task_id = ? AND asked = ?", taskID, asked).Exist(&Saved{})
+	return !same, err
 }
 
 // estimate is the queue's handler: it asks the model about one task and
@@ -328,9 +338,14 @@ func duplicate(s *xorm.Session, newTaskIDs map[int64]int64) error {
 		if err != nil {
 			return err
 		}
+		wanted := make(map[int64]struct{}, len(theirs))
+		for _, id := range theirs {
+			wanted[id] = struct{}{}
+		}
 		copies := make([]*Saved, 0, len(theirs))
 		for _, each := range estimates {
-			if id := newTaskIDs[each.TaskID]; slices.Contains(theirs, id) {
+			id := newTaskIDs[each.TaskID]
+			if _, has := wanted[id]; has {
 				copies = append(copies, &Saved{TaskID: id, Minutes: each.Minutes, None: each.None, Asked: each.Asked})
 			}
 		}

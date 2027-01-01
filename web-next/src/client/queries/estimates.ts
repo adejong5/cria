@@ -52,11 +52,11 @@ export interface EstimateSettings {
 
 const settingsKey = ['ai', 'estimates'] as const
 
-/** Whether the server estimates tasks, and whether the person wants theirs estimated. Asked once it is `wanted`. */
-export function useEstimateSettings(wanted: MaybeRefOrGetter<boolean> = true) {
+/** Whether the server estimates tasks, and whether the person wants theirs estimated. Asked once `ask` says so. */
+export function useEstimateSettings(ask: MaybeRefOrGetter<boolean> = true) {
 	return useQuery({
 		queryKey: settingsKey,
-		enabled: () => toValue(wanted),
+		enabled: () => toValue(ask),
 		queryFn: async (): Promise<EstimateSettings> => {
 			const {enabled, wanted} = (await criaAiEstimatesRead()).data
 			return {enabled: enabled === true, wanted: wanted !== false}

@@ -19,6 +19,7 @@ package duration_test
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"testing"
 	"time"
 
@@ -91,13 +92,15 @@ func queued(t *testing.T) []int64 {
 	return ids
 }
 
+// saved is the estimate that is kept for a task, whoever it is given out to.
 func saved(t *testing.T, taskID int64) (duration.Estimate, bool) {
 	t.Helper()
 	s := db.NewReadSession()
 	defer s.Close()
-	estimate, has, err := duration.Get(s, taskID)
+	row := &duration.Saved{}
+	has, err := s.Where("task_id = ?", taskID).Get(row)
 	require.NoError(t, err)
-	return estimate, has
+	return duration.Estimate{Minutes: row.Minutes, None: row.None}, has
 }
 
 // task is a task as it is stored.
@@ -531,12 +534,35 @@ func TestHooks(t *testing.T) {
 		write(t, func(s *xorm.Session) error {
 			// Task 3 has no estimate: its copy has none either.
 			copies := map[int64]int64{1: 4, 3: 5}
-			// More tasks than one statement takes.
-			for id := int64(2000); id < 2000+2*duration.FillAtOnce; id++ {
-				copies[id] = id + 10000
+			// More tasks than one statement takes, each with an estimate.
+			many := 2 * duration.FillAtOnce
+			tasks := make([]*models.Task, 0, 2*many)
+			estimates := make([]*duration.Saved, 0, many)
+			for i := range int64(many) {
+				from, to := 2000+i, 12000+i
+				tasks = append(tasks,
+					&models.Task{ID: from, Title: "one of many", ProjectID: 2, CreatedByID: 2, Index: from},
+					&models.Task{ID: to, Title: "one of many", ProjectID: 2, CreatedByID: 2, Index: to})
+				estimates = append(estimates, &duration.Saved{TaskID: from, Minutes: 15})
+				copies[from] = to
+			}
+			for part := range slices.Chunk(tasks, 100) {
+				if _, err := s.Insert(&part); err != nil {
+					return err
+				}
+			}
+			for part := range slices.Chunk(estimates, 100) {
+				if _, err := s.Insert(&part); err != nil {
+					return err
+				}
 			}
 			return duration.Duplicate(s, copies)
 		})
+		for _, id := range []int64{12000, 12000 + int64(duration.FillAtOnce), 12000 + 2*int64(duration.FillAtOnce) - 1} {
+			estimate, has := saved(t, id)
+			assert.True(t, has, id)
+			assert.Equal(t, 15, estimate.Minutes)
+		}
 		estimate, has := saved(t, 4)
 		assert.True(t, has)
 		assert.Equal(t, duration.Estimate{Minutes: 90}, estimate)
