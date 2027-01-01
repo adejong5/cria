@@ -93,6 +93,16 @@ func queued(t *testing.T) []int64 {
 }
 
 // saved is the estimate that is kept for a task, whoever it is given out to.
+// usersQueued are the ids of the people whose tasks a job is to look up.
+func usersQueued(t *testing.T) []int64 {
+	t.Helper()
+	s := db.NewReadSession()
+	defer s.Close()
+	var ids []int64
+	require.NoError(t, s.Table(&background.Job{}).Where("kind = ?", duration.KindUser).Asc("subject").Cols("subject").Find(&ids))
+	return ids
+}
+
 func saved(t *testing.T, taskID int64) (duration.Estimate, bool) {
 	t.Helper()
 	s := db.NewReadSession()
@@ -385,21 +395,35 @@ func TestWanted(t *testing.T) {
 		write(t, func(s *xorm.Session) error { return background.Remove(s, duration.Kind, ids...) })
 	})
 
-	t.Run("someone who wants them again gets them", func(t *testing.T) {
+	t.Run("someone who wants them again gets them, by a job that looks their tasks up", func(t *testing.T) {
 		require.NoError(t, duration.SetWanted(1, true))
-		ids := queued(t)
-		assert.Contains(t, ids, int64(1))
-		for _, id := range ids {
+		// Nothing is looked through while they wait for the answer.
+		assert.Empty(t, queued(t))
+		assert.Equal(t, []int64{1}, usersQueued(t))
+		asked := len(m.asked)
+		background.Work()
+		assert.Empty(t, usersQueued(t))
+		assert.Greater(t, len(m.asked), asked)
+		_, has := saved(t, 1)
+		assert.True(t, has)
+		// Only their own were looked up: the tasks of others are the backfill's.
+		s := db.NewReadSession()
+		var estimated []int64
+		require.NoError(t, s.Table(&duration.Saved{}).Cols("task_id").Find(&estimated))
+		s.Close()
+		for _, id := range estimated {
 			assert.Equal(t, int64(1), task(t, id).CreatedByID)
 		}
-		// Said twice, it is as said once, and looks through no tasks.
-		write(t, func(s *xorm.Session) error { return background.Remove(s, duration.Kind, ids...) })
+		// Said twice, it is as said once.
 		require.NoError(t, duration.SetWanted(1, true))
-		assert.Empty(t, queued(t))
+		assert.Empty(t, usersQueued(t))
 	})
 
 	t.Run("the estimates of tasks, in the order asked", func(t *testing.T) {
 		write(t, func(s *xorm.Session) error {
+			if _, err := s.Where("task_id > 0").Delete(&duration.Saved{}); err != nil {
+				return err
+			}
 			_, err := s.Insert(&duration.Saved{TaskID: 3, Minutes: 45}, &duration.Saved{TaskID: 4, None: true}, &duration.Saved{TaskID: 5})
 			return err
 		})
@@ -594,6 +618,6 @@ func TestHooks(t *testing.T) {
 		})
 		_, has := saved(t, 1)
 		assert.False(t, has)
-		assert.NotContains(t, queued(t), int64(1))
+		assert.Empty(t, queued(t))
 	})
 }

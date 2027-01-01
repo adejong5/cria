@@ -17,14 +17,14 @@
 package duration
 
 import (
+	"context"
 	"slices"
 	"time"
 
 	"code.vikunja.io/api/pkg/cria"
+	"code.vikunja.io/api/pkg/cria/background"
 	"code.vikunja.io/api/pkg/db"
-	"code.vikunja.io/api/pkg/log"
 	"code.vikunja.io/api/pkg/migration"
-	"code.vikunja.io/api/pkg/models"
 
 	"src.techknowlogick.com/xormigrate"
 	"xorm.io/builder"
@@ -53,10 +53,33 @@ func init() {
 
 	db.AddCriaTable(&Unwanted{})
 
-	models.AddCriaUserDeleted(func(s *xorm.Session, userID int64) error {
-		_, err := s.Where("user_id = ?", userID).Delete(&Unwanted{})
+	// The row of someone whose account is deleted stays: the tasks they
+	// made in lists that pass to others are still of their making, and
+	// are not told to the model because their account is gone. It holds
+	// nothing but the id, which no later account gets.
+
+	background.Register(KindUser, catchUp)
+}
+
+// KindUser is the kind of the queue's jobs that queue the open tasks of
+// someone who wants estimates again: a job is about a user, by their id.
+// It is kept in the database: don't change it.
+const KindUser = "duration.user"
+
+// catchUp is the queue's handler for KindUser. It asks the model nothing:
+// it looks through the tasks the person made, which can be many and is
+// not for the request in which they said so to wait for.
+func catchUp(_ context.Context, userID int64) error {
+	if !Enabled() {
+		return nil
+	}
+	s := db.NewReadSession()
+	wanted, err := Wanted(s, userID)
+	s.Close()
+	if err != nil || !wanted {
 		return err
-	})
+	}
+	return queueOpen(builder.Eq{"tasks.created_by_id": userID})
 }
 
 // unwanted are the people who want no estimates, for a query of tasks.
@@ -73,18 +96,24 @@ func Wanted(s *xorm.Session, userID int64) (bool, error) {
 
 // SetWanted saves whether a person wants the tasks they make estimated.
 // Someone who wants none loses the estimates of their tasks at once;
-// someone who wants them again gets them as the model has time.
+// someone who wants them again gets them as the model has time: a job of
+// the queue looks their tasks up.
 func SetWanted(userID int64, wanted bool) error {
-	changed := false
 	err := cria.InWriteSession(func(s *xorm.Session) error {
 		was, err := Wanted(s, userID)
 		if err != nil || was == wanted {
 			return err
 		}
-		changed = true
 		if wanted {
-			_, err = s.Where("user_id = ?", userID).Delete(&Unwanted{})
-			return err
+			if _, err = s.Where("user_id = ?", userID).Delete(&Unwanted{}); err != nil {
+				return err
+			}
+			// Nothing is added where no estimates are made: the tasks are
+			// found when the server is set to and starts.
+			if !Enabled() {
+				return nil
+			}
+			return background.Add(s, KindUser, userID)
 		}
 		if _, err := s.Insert(&Unwanted{UserID: userID}); err != nil {
 			return err
@@ -105,18 +134,7 @@ func SetWanted(userID int64, wanted bool) error {
 			return nil
 		}
 	}
-	// Only someone who wanted none until now has tasks to catch up on:
-	// said again, it looks through no tasks.
-	if err != nil || !changed || !wanted || !Enabled() {
-		return err
-	}
-	// What they said is saved: tasks that couldn't be queued are not
-	// their error to be told of. Those are queued when the server next
-	// starts, or when they change.
-	if err := queueOpen(builder.Eq{"tasks.created_by_id": userID}); err != nil {
-		log.Errorf("[Cria duration] Queueing the tasks of user %d, who wants estimates again: %s", userID, err)
-	}
-	return nil
+	return err
 }
 
 // OfTask is a task's estimate, as the API gives it out.

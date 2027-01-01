@@ -275,10 +275,14 @@ func estimate(ctx context.Context, taskID int64) error {
 	// deleted their estimates without seeing this one, and this didn't
 	// see that they said so. Now that both are done it shows: the
 	// estimate goes.
+	// Almost never: that is only read.
+	r := db.NewReadSession()
+	wanted, err := Wanted(r, maker)
+	r.Close()
+	if err != nil || wanted {
+		return err
+	}
 	return cria.InWriteSession(func(s *xorm.Session) error {
-		if wanted, err := Wanted(s, maker); err != nil || wanted {
-			return err
-		}
 		_, err := s.Where("task_id = ?", taskID).Delete(&Saved{})
 		return err
 	})
