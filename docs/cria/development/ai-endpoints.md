@@ -140,11 +140,11 @@ Nothing is saved by asking. The app puts the new task in the suggested departmen
 
 `duration.Guess` (`pkg/cria/duration`) asks the model how long a task takes, from its title, notes, list and labels. The answer's schema has two parts, in this order: what kind of entry it is (a thing to buy, something to do, or unclear), then a number of minutes, which is rounded to the nearest of the lengths the app offers when a task is planned. A thing to buy gets no length, and an unclear entry no estimate. The minutes are a number and not a choice among the lengths: a model that means 20 and may only write 15 or 240 writes 240, which begins the same. The kind is asked first because a small model that is only asked for a length gives none for most short titles.
 
-Every open task gets an estimate, as work nobody waits for (see below): jobs of the kind `duration`, about a task.
+On a server set to (`cria.ai.estimates.enabled`), every open task gets an estimate, as work nobody waits for (see below): jobs of the kind `duration`, about a task. It is off by default because it tells the model of the tasks of people who asked it nothing, and there is no setting of a person's own yet.
 
-- `duration.Listener` adds a task's job when the task is created, and when its title or description changes. An estimate is kept with a hash of those words, so a change of anything else adds nothing, and a job about a task whose words haven't changed asks nothing.
-- The job reads the task, asks the model without a session open, and saves the answer in `cria_task_estimates`: a length, no length (a thing to buy), or neither where the model couldn't tell. A task that is done, in the trash or gone is left alone. The model is also told the task's list and labels, but a task that only moves or gets a label is not asked about again.
-- `duration.Fill` queues every open task without an estimate, once after the server has started: the tasks from before, and those whose job was given up.
+- `duration.Listener` adds a task's job when the task is created, when its title or description changes, and when it comes back from the trash. When a list comes back from the trash, it adds the list's open tasks. An estimate is kept with a hash of those words, so a change of anything else adds nothing, and a job about a task whose words haven't changed asks nothing.
+- The job reads the task, asks the model without a session open, and saves the answer in `cria_task_estimates`: a length, no length (a thing to buy), or neither where the model couldn't tell. A task that is done, in the trash, in a list that is in the trash, or gone is left alone. The model is also told the task's list and labels, but a task that only moves or gets a label is not asked about again.
+- `duration.Fill` queues every open task without an estimate, once after the server has started: the tasks from before, and those whose job was given up. A few hundred at a time, each lot in its own transaction.
 - A copy of a task gets the task's estimate. A task deleted for good loses its estimate and its job.
 - `duration.Get` reads a task's estimate. No route gives it out yet, and the app doesn't use it.
 

@@ -24,6 +24,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"code.vikunja.io/api/pkg/config"
 	"code.vikunja.io/api/pkg/cria"
 	"code.vikunja.io/api/pkg/cria/background"
 	"code.vikunja.io/api/pkg/db"
@@ -42,6 +43,19 @@ import (
 // about a task, by its id (see pkg/cria/background). It is kept in the
 // database: don't change it.
 const Kind = "duration"
+
+// keyEnabled turns the estimates on, see docs/cria/config.md. They are off
+// unless it is set: they tell the model of every person's tasks, also of
+// people who never ask it anything, and nobody can yet say for themselves
+// that theirs are left out.
+const keyEnabled = config.Key("cria.ai.estimates.enabled")
+
+// Enabled says whether tasks are estimated: the server is set to, and the
+// queue of work nobody waits for is worked.
+func Enabled() bool { return keyEnabled.GetBool() && background.Enabled() }
+
+// fillAtOnce is how many tasks one transaction queues.
+const fillAtOnce = 500
 
 // Saved is the estimate the model made of a task, kept so that the task
 // is asked about once. Only open tasks get one. A task without a row
@@ -80,6 +94,10 @@ func init() {
 	for _, name := range []string{
 		(&models.TaskCreatedEvent{}).Name(),
 		(&models.TaskUpdatedEvent{}).Name(),
+		// A task in the trash gets no estimate, and neither do the tasks
+		// of a list in the trash: they are asked about when they are back.
+		(&models.TaskRestoredEvent{}).Name(),
+		(&models.ProjectRestoredEvent{}).Name(),
 	} {
 		events.RegisterListener(name, &Listener{On: name})
 	}
@@ -118,8 +136,9 @@ func told(title, description string) Task {
 	return cut(Task{Title: title, Notes: cria.PlainText(description)})
 }
 
-// Listener puts a task in the queue when it is created or its words
-// change. It runs on upstream's event queue, so that no save waits for it.
+// Listener puts a task in the queue when it is created, when its words
+// change and when it comes back from the trash, and a list's tasks when
+// the list comes back. It runs on upstream's event queue, so that no save waits for it.
 type Listener struct {
 	// The name of the event it listens to.
 	On string
@@ -128,12 +147,16 @@ type Listener struct {
 // Name defines the name for the listener
 func (l *Listener) Name() string { return "cria.duration." + l.On }
 
-// Handle is executed when a task was created or changed.
+// Handle is executed when a task was created, changed or restored, or a
+// project restored.
 func (l *Listener) Handle(msg *message.Message) error {
-	if !background.Enabled() {
+	if !Enabled() {
 		return nil
 	}
 	var event struct {
+		Project *struct {
+			ID int64 `json:"id"`
+		} `json:"project"`
 		Task *struct {
 			ID          int64  `json:"id"`
 			Title       string `json:"title"`
@@ -143,6 +166,12 @@ func (l *Listener) Handle(msg *message.Message) error {
 	}
 	if err := json.Unmarshal(msg.Payload, &event); err != nil {
 		return err
+	}
+	if l.On == (&models.ProjectRestoredEvent{}).Name() {
+		if event.Project == nil || event.Project.ID == 0 {
+			return nil
+		}
+		return queueOpen(event.Project.ID)
 	}
 	task := event.Task
 	// A task that is done needs no length any more: it gets one when it
@@ -165,6 +194,10 @@ func (l *Listener) Handle(msg *message.Message) error {
 // saves what it says. A task that is gone, in the trash or done is left
 // alone, and so is one whose words the saved estimate is of.
 func estimate(ctx context.Context, taskID int64) error {
+	// Turned off since the job was added: the model is told nothing.
+	if !Enabled() {
+		return nil
+	}
 	task, asked, err := read(taskID)
 	if err != nil || task == nil {
 		return err
@@ -213,10 +246,15 @@ func read(taskID int64) (*Task, string, error) {
 		return nil, "", err
 	}
 
-	tells := told(task.Title, task.Description)
-	if _, err := s.Table("projects").Where("id = ?", task.ProjectID).Cols("title").Get(&tells.List); err != nil {
+	// A list in the trash is not found either, and its tasks are not
+	// asked about: the trash keeps a list's tasks as they are.
+	list := &models.Project{}
+	has, err = s.Where("id = ?", task.ProjectID).Cols("id", "title").Get(list)
+	if err != nil || !has {
 		return nil, "", err
 	}
+	tells := told(task.Title, task.Description)
+	tells.List = list.Title
 	err = s.Table("labels").
 		Join("INNER", "label_tasks", "label_tasks.label_id = labels.id").
 		Where("label_tasks.task_id = ?", taskID).
@@ -265,24 +303,45 @@ var filled atomic.Bool
 // estimated any, those of a time it had no model, and those whose job was
 // given up. From then on the Listener keeps up.
 func Fill() {
-	if !background.Enabled() || !filled.CompareAndSwap(false, true) {
+	if !Enabled() || !filled.CompareAndSwap(false, true) {
 		return
 	}
-	err := cria.InWriteSession(func(s *xorm.Session) error {
-		var ids []int64
-		err := s.Table("tasks").
-			Where("tasks.done = ?", false).
-			And(builder.IsNull{"tasks.deleted_at"}).
-			And(builder.NotIn("tasks.id", builder.Select("task_id").From((&Saved{}).TableName()))).
-			Asc("tasks.id").Cols("tasks.id").Find(&ids)
-		if err != nil {
-			return err
-		}
-		return background.Add(s, Kind, ids...)
-	})
-	if err != nil {
+	if err := queueOpen(0); err != nil {
 		// The next minute's run tries again.
 		filled.Store(false)
 		log.Errorf("[Cria duration] Queueing the tasks without an estimate: %s", err)
+	}
+}
+
+// queueOpen puts the open tasks without an estimate in the queue: those
+// of one list, or with 0 of all lists. The trash's tasks and lists are
+// left out. A few hundred tasks at a time, each lot in a transaction of
+// its own: a server can have very many.
+func queueOpen(projectID int64) error {
+	estimated := builder.Select("task_id").From((&Saved{}).TableName())
+	for last := int64(0); ; {
+		var ids []int64
+		err := cria.InWriteSession(func(s *xorm.Session) error {
+			tasks := s.Table("tasks").
+				Join("INNER", "projects", "projects.id = tasks.project_id").
+				Where("tasks.id > ? AND tasks.done = ?", last, false).
+				And(builder.IsNull{"tasks.deleted_at"}).
+				And(builder.IsNull{"projects.deleted_at"}).
+				And(builder.NotIn("tasks.id", estimated))
+			if projectID != 0 {
+				tasks = tasks.And("tasks.project_id = ?", projectID)
+			}
+			if err := tasks.Asc("tasks.id").Limit(fillAtOnce).Cols("tasks.id").Find(&ids); err != nil {
+				return err
+			}
+			return background.Add(s, Kind, ids...)
+		})
+		if err != nil {
+			return err
+		}
+		if len(ids) < fillAtOnce {
+			return nil
+		}
+		last = ids[len(ids)-1]
 	}
 }

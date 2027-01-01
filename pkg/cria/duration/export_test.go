@@ -28,3 +28,6 @@ var (
 
 // FillAgain has Fill run as it does after the server has started.
 func FillAgain() { filled.Store(false) }
+
+// FillAtOnce is how many tasks Fill queues in one transaction.
+const FillAtOnce = fillAtOnce

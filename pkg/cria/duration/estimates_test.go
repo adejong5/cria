@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"testing"
 
+	"code.vikunja.io/api/pkg/config"
 	"code.vikunja.io/api/pkg/cria"
 	"code.vikunja.io/api/pkg/cria/ai"
 	"code.vikunja.io/api/pkg/cria/ai/aitest"
@@ -49,6 +50,7 @@ func start(t *testing.T, minutes int) *model {
 	m := &model{Fake: aitest.Start(t)}
 	aitest.Quiet(t)
 	duration.FillAgain()
+	on(t)
 	said, err := json.Marshal(map[string]any{"kind": "do", "minutes": minutes})
 	require.NoError(t, err)
 	m.Set(func(f *aitest.Fake) {
@@ -62,6 +64,14 @@ func start(t *testing.T, minutes int) *model {
 		}
 	})
 	return m
+}
+
+// on has the server be set to estimate tasks, for the test.
+func on(t *testing.T) {
+	t.Helper()
+	key := config.Key("cria.ai.estimates.enabled")
+	key.Set(true)
+	t.Cleanup(func() { key.Set(false) })
 }
 
 func write(t *testing.T, change func(s *xorm.Session) error) {
@@ -255,12 +265,81 @@ func TestEstimates(t *testing.T) {
 		assert.Equal(t, 1, asked)
 	})
 
+	t.Run("a task that comes back from the trash is asked about", func(t *testing.T) {
+		m := start(t, 30)
+		write(t, func(s *xorm.Session) error {
+			if _, err := s.ID(1).Delete(&models.Task{}); err != nil {
+				return err
+			}
+			return background.Add(s, duration.Kind, 1)
+		})
+		background.Work()
+		assert.Empty(t, queued(t))
+		assert.Empty(t, m.asked)
+
+		write(t, func(s *xorm.Session) error {
+			_, err := s.ID(1).Unscoped().Cols("deleted_at").Update(&models.Task{})
+			return err
+		})
+		events.TestListener(t, &models.TaskRestoredEvent{Task: task(t, 1)}, &duration.Listener{On: "task.restored"})
+		assert.Equal(t, []int64{1}, queued(t))
+		background.Work()
+		assert.Len(t, m.asked, 1)
+	})
+
+	t.Run("the tasks of a list in the trash are not asked about until the list is back", func(t *testing.T) {
+		m := start(t, 30)
+		write(t, func(s *xorm.Session) error {
+			_, err := s.ID(1).Delete(&models.Project{})
+			return err
+		})
+		// Tasks 1 and 3 are open tasks of list 1.
+		write(t, func(s *xorm.Session) error { return background.Add(s, duration.Kind, 1) })
+		background.Work()
+		assert.Empty(t, queued(t))
+		assert.Empty(t, m.asked)
+		duration.Fill()
+		assert.NotContains(t, queued(t), int64(1))
+		assert.NotContains(t, queued(t), int64(3))
+		write(t, func(s *xorm.Session) error { return background.Remove(s, duration.Kind, queued(t)...) })
+
+		write(t, func(s *xorm.Session) error {
+			_, err := s.ID(1).Unscoped().Cols("deleted_at").Update(&models.Project{})
+			return err
+		})
+		events.TestListener(t, &models.ProjectRestoredEvent{Project: &models.Project{ID: 1}}, &duration.Listener{On: "project.restored"})
+		ids := queued(t)
+		assert.Contains(t, ids, int64(1))
+		assert.Contains(t, ids, int64(3))
+		// Only that list's, and no task that is done.
+		assert.NotContains(t, ids, int64(2))
+		for _, id := range ids {
+			assert.Equal(t, int64(1), task(t, id).ProjectID)
+		}
+	})
+
 	t.Run("without a model nothing is queued", func(t *testing.T) {
 		db.LoadAndAssertFixtures(t)
 		duration.FillAgain()
+		on(t)
 		created(t, 1)
 		duration.Fill()
 		assert.Empty(t, queued(t))
+	})
+
+	t.Run("unless the server is set to, nothing is queued and a job that is there asks nothing", func(t *testing.T) {
+		m := start(t, 30)
+		config.Key("cria.ai.estimates.enabled").Set(false)
+		require.False(t, duration.Enabled())
+		created(t, 1)
+		duration.Fill()
+		assert.Empty(t, queued(t))
+
+		write(t, func(s *xorm.Session) error { return background.Add(s, duration.Kind, 1) })
+		background.Work()
+		assert.Empty(t, m.asked)
+		_, has := saved(t, 1)
+		assert.False(t, has)
 	})
 }
 
@@ -271,11 +350,21 @@ func TestFill(t *testing.T) {
 	require.Len(t, m.asked, 1)
 
 	// The open tasks that aren't in the trash and have no estimate.
+	// Those of a list that is gone or in the trash are not among them.
 	s := db.NewReadSession()
+	var tasks []*models.Task
+	require.NoError(t, s.Where("done = ? AND id <> ?", false, 1).Asc("id").Find(&tasks))
 	var open []int64
-	require.NoError(t, s.Table(&models.Task{}).Where("done = ? AND id <> ?", false, 1).Asc("id").Cols("id").Find(&open))
+	for _, each := range tasks {
+		there, err := s.Where("id = ?", each.ProjectID).Exist(&models.Project{})
+		require.NoError(t, err)
+		if there {
+			open = append(open, each.ID)
+		}
+	}
 	s.Close()
 	require.NotEmpty(t, open)
+	require.Less(t, len(open), len(tasks))
 
 	duration.Fill()
 	assert.Equal(t, open, queued(t))
@@ -285,6 +374,20 @@ func TestFill(t *testing.T) {
 	write(t, func(s *xorm.Session) error { return background.Remove(s, duration.Kind, open...) })
 	duration.Fill()
 	assert.Empty(t, queued(t))
+
+	t.Run("more tasks than one lot", func(t *testing.T) {
+		start(t, 30)
+		many := make([]*models.Task, 0, duration.FillAtOnce+5)
+		for i := range duration.FillAtOnce + 5 {
+			many = append(many, &models.Task{Title: "one of many", ProjectID: 2, CreatedByID: 1, Index: int64(1000 + i)})
+		}
+		write(t, func(s *xorm.Session) error {
+			_, err := s.Insert(&many)
+			return err
+		})
+		duration.Fill()
+		assert.Len(t, queued(t), len(open)+1+len(many))
+	})
 }
 
 func TestHooks(t *testing.T) {

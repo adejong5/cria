@@ -10,7 +10,7 @@ Cria's AI features call a language model through [Ollama](https://ollama.com). Y
 - **Grocery departments:** pick a department from a store's list, when Cria doesn't already remember one for that item.
 - **Questions:** answer questions about your tasks by calling read-only search tools. The model only sees tasks the person asking can see. This needs a model that takes tools: `ollama show <model>` lists `tools` among its capabilities.
 - **Finding a time:** pick, among the free times that Cria's own code has worked out from calendars, tasks and people's hours, the ones that suit a task.
-- **How long tasks take:** estimate a length for every open task, from its title, notes, list and labels. Nobody asks for this: the server does it by itself, one task at a time, while nobody has asked the model for ten minutes, and stops the moment someone does. The app doesn't show the estimates yet. Set `cria.ai.background.disabled` to `true` to have none made.
+- **How long tasks take:** estimate a length for every open task, from its title, notes, list and labels. Only when you set `cria.ai.estimates.enabled` to `true`: nobody asks for these, so the model is then told of everyone's open tasks, also of people who never use the AI features. The server does it by itself, one task at a time, while nobody has asked the model for ten minutes, and stops the moment someone does. The app doesn't show the estimates yet.
 
 ## Choosing a model
 
