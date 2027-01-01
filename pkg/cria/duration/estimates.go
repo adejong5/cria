@@ -47,8 +47,8 @@ const Kind = "duration"
 
 // keyEnabled turns the estimates on, see docs/cria/config.md. They are off
 // unless it is set: they tell the model of every person's tasks, also of
-// people who never ask it anything, and nobody can yet say for themselves
-// that theirs are left out.
+// people who never ask it anything. Someone who wants none for the tasks
+// they make says so for themselves, see Unwanted.
 const keyEnabled = config.Key("cria.ai.estimates.enabled")
 
 // Enabled says whether tasks are estimated: the server is set to, and the
@@ -172,7 +172,7 @@ func (l *Listener) Handle(msg *message.Message) error {
 		if event.Project == nil || event.Project.ID == 0 {
 			return nil
 		}
-		return queueOpen(event.Project.ID)
+		return queueOpen(builder.Eq{"tasks.project_id": event.Project.ID})
 	}
 	task := event.Task
 	// A task that is done needs no length any more: it gets one when it
@@ -194,7 +194,8 @@ func (l *Listener) Handle(msg *message.Message) error {
 
 // estimate is the queue's handler: it asks the model about one task and
 // saves what it says. A task that is gone, in the trash or done is left
-// alone, and so is one whose words the saved estimate is of.
+// alone, and so is one made by someone who wants no estimates, and one
+// whose words the saved estimate is of.
 func estimate(ctx context.Context, taskID int64) error {
 	// Turned off since the job was added: the model is told nothing.
 	if !Enabled() {
@@ -223,8 +224,14 @@ func estimate(ctx context.Context, taskID int64) error {
 	return cria.InWriteSession(func(s *xorm.Session) error {
 		// A task that went in the meantime gets no row: nothing would
 		// remove it.
-		there, err := s.Where("id = ?", taskID).Exist(&models.Task{})
+		// Neither does the task of someone who said meanwhile that they
+		// want none.
+		made := &models.Task{}
+		there, err := s.Where("id = ?", taskID).Cols("id", "created_by_id").Get(made)
 		if err != nil || !there {
+			return err
+		}
+		if wanted, err := Wanted(s, made.CreatedByID); err != nil || !wanted {
 			return err
 		}
 		saved := &Saved{TaskID: taskID, Minutes: said.Minutes, None: said.None, Asked: asked}
@@ -250,8 +257,13 @@ func read(taskID int64) (tells *Task, asked string, same bool, err error) {
 
 	// The trash's tasks are not found: the model's deleted tag.
 	task := &models.Task{}
-	has, err := s.Where("id = ?", taskID).Cols("id", "title", "description", "done", "project_id").Get(task)
+	has, err := s.Where("id = ?", taskID).Cols("id", "title", "description", "done", "project_id", "created_by_id").Get(task)
 	if err != nil || !has || task.Done {
+		return nil, "", false, err
+	}
+	// Whoever made the task may want none of their tasks told to the model.
+	wanted, err := Wanted(s, task.CreatedByID)
+	if err != nil || !wanted {
 		return nil, "", false, err
 	}
 	// A list in the trash is not found either, and its tasks are not
@@ -296,9 +308,24 @@ func duplicate(s *xorm.Session, newTaskIDs map[int64]int64) error {
 		if len(estimates) == 0 {
 			continue
 		}
-		copies := make([]*Saved, 0, len(estimates))
+		// Not for someone who wants none: a copy is its maker's task.
+		newIDs := make([]int64, 0, len(estimates))
 		for _, each := range estimates {
-			copies = append(copies, &Saved{TaskID: newTaskIDs[each.TaskID], Minutes: each.Minutes, None: each.None, Asked: each.Asked})
+			newIDs = append(newIDs, newTaskIDs[each.TaskID])
+		}
+		var theirs []int64
+		err := s.Table("tasks").Where(builder.In("id", newIDs)).And(builder.NotIn("created_by_id", unwanted())).Cols("id").Find(&theirs)
+		if err != nil {
+			return err
+		}
+		copies := make([]*Saved, 0, len(theirs))
+		for _, each := range estimates {
+			if id := newTaskIDs[each.TaskID]; slices.Contains(theirs, id) {
+				copies = append(copies, &Saved{TaskID: id, Minutes: each.Minutes, None: each.None, Asked: each.Asked})
+			}
+		}
+		if len(copies) == 0 {
+			continue
 		}
 		if _, err := s.Insert(&copies); err != nil {
 			return err
@@ -326,19 +353,20 @@ func Fill() {
 	if !Enabled() || !filled.CompareAndSwap(false, true) {
 		return
 	}
-	if err := queueOpen(0); err != nil {
+	if err := queueOpen(nil); err != nil {
 		// The next minute's run tries again.
 		filled.Store(false)
 		log.Errorf("[Cria duration] Queueing the tasks without an estimate: %s", err)
 	}
 }
 
-// queueOpen puts the open tasks without an estimate in the queue, and
-// those that changed after theirs was made: those of one list, or with 0
-// of all lists. Whether a task's words changed is the job's to tell. The trash's tasks and lists are
-// left out. A few hundred tasks at a time, each lot in a transaction of
-// its own: a server can have very many.
-func queueOpen(projectID int64) error {
+// queueOpen puts open tasks without an estimate in the queue, and those
+// that changed after theirs was made: the tasks the condition is true of,
+// or all of them with nil. Whether a task's words changed is the job's to
+// tell. The trash's tasks and lists are left out, and the tasks made by
+// people who want no estimates. A few hundred tasks at a time, each lot
+// in a transaction of its own: a server can have very many.
+func queueOpen(of builder.Cond) error {
 	for last := int64(0); ; {
 		var ids []int64
 		err := cria.InWriteSession(func(s *xorm.Session) error {
@@ -353,8 +381,9 @@ func queueOpen(projectID int64) error {
 				// second, and a change in the second of the estimate is
 				// missed: the Listener has queued that one.
 				And("cria_task_estimates.task_id IS NULL OR tasks.updated > cria_task_estimates.updated")
-			if projectID != 0 {
-				tasks = tasks.And("tasks.project_id = ?", projectID)
+			tasks = tasks.And(builder.NotIn("tasks.created_by_id", unwanted()))
+			if of != nil {
+				tasks = tasks.And(of)
 			}
 			if err := tasks.Asc("tasks.id").Limit(fillAtOnce).Cols("tasks.id").Find(&ids); err != nil {
 				return err

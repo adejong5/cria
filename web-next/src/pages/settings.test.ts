@@ -364,6 +364,38 @@ describe('hours kept free of tasks', () => {
 	})
 })
 
+describe('how long tasks take', () => {
+	const box = (wrapper: VueWrapper) => wrapper.find<HTMLInputElement>('[data-section="estimates"] input[type="checkbox"]')
+
+	it('is there only where the server estimates tasks', async () => {
+		expect(box((await open(home())).wrapper).exists()).toBe(false)
+		expect(box((await open(home({}, {ai: {ready: true}}))).wrapper).exists()).toBe(false)
+		const {wrapper} = await open(home({}, {ai: {ready: true, estimates: {}}}))
+		expect(box(wrapper).element.checked).toBe(true)
+	})
+
+	it('saves that the person wants none, and says so', async () => {
+		const world = home({}, {ai: {ready: true, estimates: {}}})
+		const {wrapper, sent} = await open(world)
+		await box(wrapper).setValue(false)
+		await flushPromises()
+		expect(sent.filter(each => each.path === '/ai/estimates').map(each => each.body)).toEqual([{wanted: false}])
+		expect(section(wrapper, 'estimates').find('[data-saved]').text()).toBe('Your tasks are no longer estimated.')
+		expect(world.ai!.estimatesWanted).toBe(false)
+		await box(wrapper).setValue(true)
+		await flushPromises()
+		expect(section(wrapper, 'estimates').find('[data-saved]').text()).toBe('Your tasks will be estimated.')
+	})
+
+	it('shows as before when the server refuses', async () => {
+		const {wrapper} = await open(home({}, {ai: {ready: true, estimates: {}}, refuses: path => path === '/ai/estimates'}))
+		await box(wrapper).setValue(false)
+		await flushPromises()
+		expect(box(wrapper).element.checked).toBe(true)
+		expect(section(wrapper, 'estimates').find('[role="alert"]').exists()).toBe(true)
+	})
+})
+
 describe('adding tasks and looks', () => {
 	it('saves the shortcuts where the classic app reads them, and keeps what else is kept there', async () => {
 		const {wrapper, sent} = await open(home({frontend: {color_schema: 'dark'}}))

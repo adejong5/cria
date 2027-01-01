@@ -344,6 +344,68 @@ func TestEstimates(t *testing.T) {
 	})
 }
 
+func TestWanted(t *testing.T) {
+	m := start(t, 30)
+	// User 1 made task 1.
+	created(t, 1)
+	background.Work()
+	require.Len(t, m.asked, 1)
+	_, has := saved(t, 1)
+	require.True(t, has)
+
+	t.Run("someone who wants none loses theirs, and their tasks are not asked about", func(t *testing.T) {
+		require.NoError(t, duration.SetWanted(1, false))
+		s := db.NewReadSession()
+		wanted, err := duration.Wanted(s, 1)
+		s.Close()
+		require.NoError(t, err)
+		assert.False(t, wanted)
+		_, has := saved(t, 1)
+		assert.False(t, has)
+
+		// A job about a task of theirs asks nothing.
+		created(t, 1)
+		background.Work()
+		assert.Empty(t, queued(t))
+		assert.Len(t, m.asked, 1)
+		_, has = saved(t, 1)
+		assert.False(t, has)
+
+		// The backfill leaves their tasks out, and takes other people's.
+		duration.Fill()
+		ids := queued(t)
+		require.NotEmpty(t, ids)
+		for _, id := range ids {
+			assert.NotEqual(t, int64(1), task(t, id).CreatedByID)
+		}
+		write(t, func(s *xorm.Session) error { return background.Remove(s, duration.Kind, ids...) })
+	})
+
+	t.Run("someone who wants them again gets them", func(t *testing.T) {
+		require.NoError(t, duration.SetWanted(1, true))
+		ids := queued(t)
+		assert.Contains(t, ids, int64(1))
+		for _, id := range ids {
+			assert.Equal(t, int64(1), task(t, id).CreatedByID)
+		}
+		// Said twice, it is as said once.
+		require.NoError(t, duration.SetWanted(1, true))
+		assert.Equal(t, ids, queued(t))
+	})
+
+	t.Run("the estimates of tasks, in the order asked", func(t *testing.T) {
+		write(t, func(s *xorm.Session) error {
+			_, err := s.Insert(&duration.Saved{TaskID: 3, Minutes: 45}, &duration.Saved{TaskID: 4, None: true}, &duration.Saved{TaskID: 5})
+			return err
+		})
+		s := db.NewReadSession()
+		defer s.Close()
+		got, err := duration.Many(s, []int64{5, 999, 4, 3, 2})
+		require.NoError(t, err)
+		assert.Equal(t, []*duration.OfTask{{TaskID: 5}, {TaskID: 4, None: true}, {TaskID: 3, Minutes: 45}}, got)
+	})
+}
+
 func TestFill(t *testing.T) {
 	m := start(t, 30)
 	created(t, 1)
@@ -433,17 +495,32 @@ func TestHooks(t *testing.T) {
 	t.Run("a copy of a task has its estimate, and isn't asked about", func(t *testing.T) {
 		write(t, func(s *xorm.Session) error {
 			// Task 3 has no estimate: its copy has none either.
-			copies := map[int64]int64{1: 901, 3: 903}
+			copies := map[int64]int64{1: 4, 3: 5}
 			// More tasks than one statement takes.
 			for id := int64(2000); id < 2000+2*duration.FillAtOnce; id++ {
 				copies[id] = id + 10000
 			}
 			return duration.Duplicate(s, copies)
 		})
-		estimate, has := saved(t, 901)
+		estimate, has := saved(t, 4)
 		assert.True(t, has)
 		assert.Equal(t, duration.Estimate{Minutes: 90}, estimate)
-		_, has = saved(t, 903)
+		_, has = saved(t, 5)
+		assert.False(t, has)
+	})
+
+	t.Run("not for someone who wants no estimates", func(t *testing.T) {
+		// User 1 made the tasks 1 and 6.
+		require.NoError(t, duration.SetWanted(1, false))
+		t.Cleanup(func() { require.NoError(t, duration.SetWanted(1, true)) })
+		write(t, func(s *xorm.Session) error {
+			_, err := s.Insert(&duration.Saved{TaskID: 1, Minutes: 90})
+			if err != nil {
+				return err
+			}
+			return duration.Duplicate(s, map[int64]int64{1: 6})
+		})
+		_, has := saved(t, 6)
 		assert.False(t, has)
 	})
 
@@ -456,6 +533,6 @@ func TestHooks(t *testing.T) {
 		})
 		_, has := saved(t, 1)
 		assert.False(t, has)
-		assert.Empty(t, queued(t))
+		assert.NotContains(t, queued(t), int64(1))
 	})
 }

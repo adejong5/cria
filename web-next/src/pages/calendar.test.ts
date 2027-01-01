@@ -597,6 +597,47 @@ describe('planning a task on the calendar', () => {
 		expect(hours(wrapper)).toContain('2026-12-24: Buy a tree@540')
 	})
 
+	it('starts from how long the task is guessed to take, and saves the length the person picks', async () => {
+		// Task 20 is in the tray, task 3 due that day; task 21 is a thing to buy, which has no length.
+		const world = undated({ai: {ready: true, estimates: {20: 90, 3: 45, 21: 'none'}}})
+		const {wrapper} = await open(world, '/calendar?day=2026-12-24')
+		await row(wrapper, 20).find('[data-plan]').trigger('click')
+		expect(fields(wrapper)).toEqual(['2026-12-24', '09:00', '90', '10:30'])
+		expect(dialog(wrapper).find('[data-plan-estimate]').text()).toContain('1 h 30 min is a guess by AI')
+		await field(wrapper, 'length').setValue('45')
+		expect(dialog(wrapper).find('[data-plan-estimate]').text()).toBe('AI guessed 1 h 30 min.')
+		await dialog(wrapper).find('form').trigger('submit')
+		await flushPromises()
+		const planned = world.tasks.find(each => each.id === 20)!
+		expect(new Date(planned.end_date as string).getTime() - new Date(planned.due_date as string).getTime()).toBe(45 * 60_000)
+
+		await row(wrapper, 3).find('[data-plan]').trigger('click')
+		expect(fields(wrapper).slice(2)).toEqual(['45', '09:45'])
+		await dialog(wrapper).findAll('button').find(each => each.text() === 'Cancel')!.trigger('click')
+
+		await row(wrapper, 21).find('[data-plan]').trigger('click')
+		expect(fields(wrapper).slice(2)).toEqual(['30', '09:30'])
+		expect(dialog(wrapper).find('[data-plan-estimate]').exists()).toBe(false)
+	})
+
+	it('drags a task as long as it is guessed to take', async () => {
+		const {wrapper} = await open(undated({ai: {ready: true, estimates: {20: 120}}}))
+		const column = await dragTo(wrapper, 20, '2026-12-24', 14 * 60)
+		expect(wrapper.find<HTMLElement>('[data-landing]').element.style.height).toBe(`${120 / 1440 * 100}%`)
+		await column.trigger('drop')
+		await row(wrapper, 20).trigger('dragend')
+		expect(fields(wrapper)).toEqual(['2026-12-24', '14:00', '120', '16:00'])
+	})
+
+	it('asks for no estimates on a server without a language model', async () => {
+		const asked = vi.spyOn(globalThis, 'fetch')
+		const {wrapper} = await open(undated())
+		await row(wrapper, 20).find('[data-plan]').trigger('click')
+		expect(field(wrapper, 'length').element.value).toBe('30')
+		expect(asked.mock.calls.some(([input]) => String(input instanceof Request ? input.url : input).includes('/tasks/estimates'))).toBe(false)
+		asked.mockRestore()
+	})
+
 	it('stays open with what was chosen when the server refuses, and says so', async () => {
 		const {wrapper} = await open(undated({refuses: () => true}))
 		await (await dragTo(wrapper, 20, '2026-12-24', 600)).trigger('drop')

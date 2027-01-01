@@ -65,6 +65,13 @@
 				</label>
 			</div>
 			<p
+				v-if="estimate !== undefined"
+				class="text-sm text-muted"
+				data-plan-estimate
+			>
+				{{ length === estimate ? `${sayLength(estimate)} is a guess by AI from the task's words. Pick another if it's off.` : `AI guessed ${sayLength(estimate)}.` }}
+			</p>
+			<p
 				class="text-sm text-muted"
 				aria-live="polite"
 				data-plan-says
@@ -123,7 +130,8 @@ import type {Row} from '@/tasks/rows'
  * when, for how long, until when. Saving it makes the task due at the
  * start, until the end, which is what the server makes its event in
  * Google Calendar from. Made anew for each task that is planned: it
- * starts from the time it is given.
+ * starts from the time it is given, and lasts as long as the task is
+ * estimated to take, where it has an estimate.
  */
 const props = defineProps<{
 	row: Row
@@ -133,6 +141,8 @@ const props = defineProps<{
 	today: Day
 	/** What becomes of it in Google Calendar, as a sentence. Empty: nothing to say. */
 	google: string
+	/** How long the server's model guesses the task takes, in minutes: what the duration starts at. Left out: no guess. */
+	estimate?: number
 }>()
 const open = defineModel<boolean>('open', {default: false})
 
@@ -143,7 +153,8 @@ const give = usePlanning()
 
 const day = ref<Day>(props.from.day)
 const minutes = ref(props.from.minutes)
-const length = ref(USUAL_LENGTH)
+// A guess is where the duration starts; what the person picks is what is saved.
+const length = ref(props.estimate ?? USUAL_LENGTH)
 const stretch = computed(() => stretchOf(day.value, minutes.value, length.value, props.zone))
 // A length that came from the end that was given is among the choices too.
 const lengths = computed(() => [...new Set([...LENGTHS, length.value])].sort((a, b) => a - b))

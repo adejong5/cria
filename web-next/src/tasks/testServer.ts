@@ -127,6 +127,10 @@ export interface World {
 		finds?: (task: number, zone: string | undefined) => {slots: {start: string, end: string, reason?: string}[], calendars_missing?: string[], not_sharing?: string[], until_due?: boolean}
 		/** The person's hours, as the server has them. Left out: what someone who saved none has. */
 		hours?: Record<string, unknown>
+		/** How long the model guessed tasks take, in minutes by the task's id, or 'none' for a thing to buy. Left out: a server that estimates nothing. */
+		estimates?: Record<number, number | 'none'>
+		/** Whether the person wants their tasks estimated. Left out: they do. */
+		estimatesWanted?: boolean
 	}
 	/** The state of each task's calendar event, by the task's id. */
 	events?: Record<number, {state: string, link?: string, user_id?: number}>
@@ -450,6 +454,18 @@ export function server(world: World) {
 			world.ai = {ready: false, ...world.ai, hours: {...saved, work_days: [...saved.work_days].sort(), shared_with: [...saved.shared_with].sort()}}
 			return json(world.ai.hours)
 		}
+		if (path === '/ai/estimates' && (input.method === 'GET' || input.method === 'PUT')) {
+			const enabled = world.ai?.estimates !== undefined
+			if (input.method === 'PUT') {
+				await world.holdsChange?.(path, body)
+				sent.push({method: input.method, path, body})
+				if (world.refuses?.(path, input.method)) {
+					return problem(500, 'Internal Server Error')
+				}
+				world.ai = {ready: false, ...world.ai, estimatesWanted: (body as {wanted: boolean}).wanted}
+			}
+			return json({enabled, wanted: world.ai?.estimatesWanted !== false})
+		}
 		if (input.method === 'POST' && path === '/ai/transcribe') {
 			// What is noted of a clip is its kind and how much there is of it.
 			const clip = (await input.clone().formData()).get('clip')
@@ -738,6 +754,11 @@ export function server(world: World) {
 			// As the server does: the ids are one value, with commas between them.
 			const ids = (url.searchParams.get('task_ids') ?? '').split(',').map(Number)
 			return json(ids.filter(each => tasks().some(task => task.id === each)).map(each => scheduleOf(each)))
+		}
+		if (get && path === '/tasks/estimates') {
+			const ids = (url.searchParams.get('task_ids') ?? '').split(',').map(Number)
+			const estimates = world.ai?.estimatesWanted === false ? {} : world.ai?.estimates ?? {}
+			return json(ids.filter(each => estimates[each] !== undefined).map(each => ({task_id: each, minutes: estimates[each] === 'none' ? 0 : estimates[each], no_length: estimates[each] === 'none'})))
 		}
 		if (get && path === '/tasks') {
 			return listed(tasks(), url, false)

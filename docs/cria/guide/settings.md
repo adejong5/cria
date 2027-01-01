@@ -36,6 +36,12 @@ This part shows only on a server with a [language model](/guide/voice-and-ai).
 - When you go to sleep and get up, when work starts and ends, and the days you work: Cria suggests no time for a task in these hours. See [Find a time](/guide/voice-and-ai#find-a-time).
 - **People who may see when I am free**: the usernames of the people who may have Cria look at your time, with Find a time for a task that is given to you, or by asking Cria when you and they are both free. They see times when you are free and never what you are doing. You aren't told when they look, and nobody you haven't named has anything of yours looked at. Empty until you add someone.
 
+## How long tasks take
+
+This part shows only on a server that has its language model [guess how long tasks take](/guide/voice-and-ai#how-long-tasks-take).
+
+- **Estimate how long my tasks take**: on unless you turn it off. Turned off, the tasks you make are no longer given to the model for a guess, and the guesses they had are deleted. Turn it on again and they are guessed anew, as the model has time.
+
 ## Signing in
 
 - **Password**: enter the current one and the new one. A new password signs you out everywhere, here too; sign in again with it.
