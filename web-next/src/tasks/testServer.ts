@@ -756,6 +756,10 @@ export function server(world: World) {
 			return json(ids.filter(each => tasks().some(task => task.id === each)).map(each => scheduleOf(each)))
 		}
 		if (get && path === '/tasks/estimates') {
+			// As the server does: the ids are one value, with commas between them. Given once for each, only the first would count.
+			if (url.searchParams.getAll('task_ids').length !== 1) {
+				return problem(422, 'task_ids is to be given once, with commas between the ids')
+			}
 			const ids = (url.searchParams.get('task_ids') ?? '').split(',').map(Number)
 			const estimates = world.ai?.estimatesWanted === false ? {} : world.ai?.estimates ?? {}
 			return json(ids.filter(each => estimates[each] !== undefined).map(each => ({task_id: each, minutes: estimates[each] === 'none' ? 0 : estimates[each], no_length: estimates[each] === 'none'})))

@@ -67,8 +67,10 @@ func init() {
 const KindUser = "duration.user"
 
 // catchUp is the queue's handler for KindUser. It asks the model nothing:
-// it looks through the tasks the person made, which can be many and is
-// not for the request in which they said so to wait for.
+// it looks through the tasks the person made, which is not for the
+// request in which they said so to wait for. Tasks have no index by who
+// made them, and Cria adds none to upstream's tables: at worst this
+// reads through all tasks, a few hundred found ones a transaction.
 func catchUp(_ context.Context, userID int64) error {
 	if !Enabled() {
 		return nil
@@ -120,9 +122,24 @@ func SetWanted(userID int64, wanted bool) error {
 		}
 		// The jobs about their tasks stay in the queue, and ask nothing
 		// when their turn comes.
-		theirs := builder.Select("id").From("tasks").Where(builder.Eq{"created_by_id": userID})
-		_, err = s.Where(builder.In("task_id", theirs)).Delete(&Saved{})
-		return err
+		//
+		// Their estimates are found from the estimates, each with its
+		// task by the task's key: tasks have no index by who made them,
+		// and the request waits for this.
+		var theirs []int64
+		err = s.Table(&Saved{}).
+			Join("INNER", "tasks", "tasks.id = cria_task_estimates.task_id").
+			Where("tasks.created_by_id = ?", userID).
+			Cols("cria_task_estimates.task_id").Find(&theirs)
+		if err != nil {
+			return err
+		}
+		for part := range slices.Chunk(theirs, fillAtOnce) {
+			if _, err := s.Where(builder.In("task_id", part)).Delete(&Saved{}); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 	if err != nil && !wanted {
 		// Said twice at once, the second finds the first's row in its way:

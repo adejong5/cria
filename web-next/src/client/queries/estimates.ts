@@ -39,7 +39,12 @@ export function useEstimates(tasks: MaybeRefOrGetter<readonly number[]>): Comput
 			for (let from = 0; from < missing.length; from += AT_ONCE) {
 				lots.push(missing.slice(from, from + AT_ONCE))
 			}
-			const answers = (await Promise.all(lots.map(async lot => (await criaTaskEstimatesList({query: {task_ids: lot}, signal})).data ?? []))).flat()
+			// The server reads the ids as one value with commas between them, as for the schedules of tasks (issue #75).
+			const answers = (await Promise.all(lots.map(async lot => (await criaTaskEstimatesList({
+				query: {task_ids: lot},
+				querySerializer: {array: {explode: false, style: 'form'}},
+				signal,
+			})).data ?? []))).flat()
 			// Given up meanwhile, as when the person's setting changed: what was answered is of before.
 			signal.throwIfAborted()
 			const said = new Map(answers.map(each => [each.task_id, each.minutes ?? 0]))

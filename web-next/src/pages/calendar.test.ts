@@ -624,6 +624,17 @@ describe('planning a task on the calendar', () => {
 		expect(dialog(wrapper).find('[data-plan-estimate]').exists()).toBe(false)
 	})
 
+	it('has the length of every task of a list, not only of the first', async () => {
+		// Both are in the tray, and asked about in one request.
+		const {wrapper, sent} = await open(undated({ai: {ready: true, estimates: {20: 90, 21: 120}}}))
+		expect(sent.asked.filter(each => each.startsWith('/tasks/estimates?')).map(each => decodeURIComponent(each))).toContain('/tasks/estimates?task_ids=20,21')
+		for (const [id, length] of [[20, '90'], [21, '120']] as const) {
+			await row(wrapper, id).find('[data-plan]').trigger('click')
+			expect(field(wrapper, 'length').element.value).toBe(length)
+			await dialog(wrapper).findAll('button').find(each => each.text() === 'Cancel')!.trigger('click')
+		}
+	})
+
 	it('drags a task as long as it is guessed to take', async () => {
 		const {wrapper} = await open(undated({ai: {ready: true, estimates: {20: 120}}}))
 		const column = await dragTo(wrapper, 20, '2026-12-24', 14 * 60)
